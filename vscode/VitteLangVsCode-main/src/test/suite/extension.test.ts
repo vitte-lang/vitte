@@ -1167,13 +1167,18 @@ suite("Vitte extension", () => {
     const hostProjectPath = process.env.VITTE_HOST_TEST_FOLDER;
     const expectedCompilerPath = process.env.VITTE_HOST_TEST_COMPILER;
     assert.ok(hostProjectPath && expectedCompilerPath, "The test runner must provide the isolated multi-root fixture.");
+    const canonicalPath = (filePath: string): string => {
+      const resolved = fs.realpathSync.native(filePath);
+      return process.platform === "win32" ? resolved.toLocaleLowerCase("en-US") : resolved;
+    };
     const projectRoot = path.resolve(hostProjectPath);
-    const folder = workspaceFolders.find((candidate) => path.resolve(candidate.uri.fsPath) === projectRoot);
+    const canonicalProjectRoot = canonicalPath(projectRoot);
+    const folder = workspaceFolders.find((candidate) => canonicalPath(candidate.uri.fsPath) === canonicalProjectRoot);
     assert.ok(folder, `The isolated Vitte project must be an independent workspace root. Open folders: ${workspaceFolders.map((candidate) => candidate.uri.fsPath).join(", ")}`);
     const otherFolder = workspaceFolders.find((candidate) => candidate.uri.toString() !== folder.uri.toString());
     assert.ok(otherFolder, "A second workspace root is required to prove folder-scoped configuration.");
     const otherCompilerPathBefore = vscode.workspace.getConfiguration("vitte", otherFolder.uri).get<string>("compiler.path", "");
-    const sourcePath = path.join(projectRoot, "src", "main.vit");
+    const sourcePath = path.join(folder.uri.fsPath, "src", "main.vit");
     assert.ok(fs.existsSync(sourcePath), "The isolated project source fixture is missing.");
     const initialSource = "proc main() -> int {\n    give 0;\n}\n";
     fs.writeFileSync(sourcePath, initialSource, "utf8");
@@ -1214,8 +1219,18 @@ suite("Vitte extension", () => {
         detectedRuntime.found,
         `Configured executable was not discovered: ${detectedRuntime.cliPath ?? "no executable path returned"}`,
       );
-      await waitUntil(() => testApi.getStatusTooltip().includes(expectedCompilerPath), 8000, 50);
-      assert.ok(testApi.getStatusTooltip().includes("Compiler:"), "The status item should identify the active folder compiler and its path.");
+      assert.ok(detectedRuntime.cliPath, "The active folder compiler should expose its executable path.");
+      assert.equal(canonicalPath(detectedRuntime.cliPath), canonicalPath(expectedCompilerPath), "Compiler discovery should select the configured executable for this folder.");
+      try {
+        await waitUntil(() => /(?:Path|Chemin):\s*/.test(testApi.getStatusTooltip()), 8000, 50);
+      } catch {
+        throw new Error(`The status item did not display the active compiler path: ${testApi.getStatusTooltip()}`);
+      }
+      const statusTooltip = testApi.getStatusTooltip();
+      const statusPath = /(?:Path|Chemin):\s*([^\r\n]+)/.exec(statusTooltip)?.[1];
+      assert.ok(statusTooltip.includes("Compiler:") || statusTooltip.includes("Compilateur :"), "The status item should identify the active folder compiler.");
+      assert.ok(statusPath, `The status item should show the active compiler path: ${statusTooltip}`);
+      assert.equal(canonicalPath(statusPath), canonicalPath(detectedRuntime.cliPath), "The status item should identify the compiler selected for this folder.");
 
       // The VSIX smoke loads this suite from a separate extension path, so its
       // vscode.window wrapper cannot be stubbed from the test extension. Keep
