@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="icons/vitte.png" alt="Vitte logo" width="112">
+  <img src="assets/logo.png" alt="Vitte logo" width="112">
 </p>
 
-<h1 align="center">Vitte Studio for VS Code</h1>
+<h1 align="center">Vitte Language Support for VS Code</h1>
 
 <p align="center">
-  Language support and a practical build, test, debug, and project workflow for Vitte.
+  Vitte language support, compiler discovery, and folder-aware project workflows.
 </p>
 
 <p align="center">
@@ -16,15 +16,18 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio">Install extension</a> ·
-  <a href="https://vitte.netlify.app">Documentation</a> ·
+  <a href="https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio">Install from Marketplace</a> ·
+  <a href="https://vitte-lang.org/">Documentation</a> ·
+  <a href="https://vitte-lang.org/reference/capabilities/">Capability matrix</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/vitte-lang/VitteLangVsCode/issues">Report an issue</a>
 </p>
 
 ---
 
-Write Vitte with the bundled language server and project commands close at hand. The extension supports canonical `.vit` and `.vitl` files, plus `.vitte` for legacy projects. See the [versioned capability matrix](../../docs/reference/capabilities.html) for the tested scope of each feature, compiler frontend, CLI command, and platform.
+Write Vitte with a bundled language server and native VS Code project workflows. The extension supports `.vit` and `.vitl` files, plus `.vitte` for legacy projects. Every capability is limited to the tested scope in the [versioned support matrix](https://vitte-lang.org/reference/capabilities/).
+
+[Get started](#get-started) · [Language support](#language-support) · [Build and install locally](#build-and-install-locally) · [Commands](#a-compact-command-center) · [Settings](#configure-only-what-you-need) · [Development](#development-and-validation)
 
 | ✍️ **Edit** | 🧭 **Understand** | ⚙️ **Build** | 🧠 **Suggestions** |
 | --- | --- | --- | --- |
@@ -89,7 +92,7 @@ Vitte: Build / Vitte: Run as the selected-CLI fallback. The selected folder's
 compiler, project root, environment, module roots, manifest and compiler
 arguments are preserved; the debugger never switches frontend silently.
 
-The 2.3 release synchronizes editor support with the current parser grammar, including canonical `return`, procedure contracts (`requires` / `ensures`), `pick` variants, `match` arms, and external procedures. Shared lexical scanning keeps completion, navigation, indexing, and semantic highlighting consistent inside nested comments and strings. Version 2.3.2 adds source-scoped completions, actual filesystem module/import candidates, public export filtering, supported trait-method completion, constructor snippets, and signature help for local/imported procedures, supported methods and callable values. Version 2.3.3 adds source-derived hover details, scoped local and imported navigation, type and implementation navigation, bounded workspace symbols/references, and nested outlines for breadcrumbs. Version 2.3.4 adds conservative symbol-aware rename and checked file/module updates. Version 2.3.5 adds semantic token deltas, safe literal-type and unique-signature inlay hints, source-indexed reference lenses, lexical folding, nested selection ranges and unique project-local import links. Version 2.3.6 checks saved and unsaved buffers through structured compiler diagnostics, removes duplicate heuristic syntax lint and unsafe source rewrites, and disables document/range formatting until a canonical compatible formatter exists. Version 2.3.7 generates packaged snippets from the shared catalog, validates their expansions with the active parser, configures canonical comments/brackets/indentation, and keeps on-type source rewrites disabled. Version 2.3.8 detects CLI project files, isolates multi-root toolchains and module roots, adds check/build/run tasks and a compiler problem matcher, and explains unavailable standalone tests. Version 2.3.9 generates extension-owned task templates, aligns native debug compilation with folder-scoped CLI settings, and limits native launch templates to the evidenced platform. Version 2.3.10 adds VSIX contents and lifecycle checks across supported editor platforms, hardens Expect path quoting, and reduces remote suggestion context. Compiler 0.1.1 exposes no test metadata, so Test Explorer discovery and source-level test actions remain unavailable. These editor providers remain explicitly partial because compiler 0.1.1 has no editor semantic query API; import organization, return/alias hints and call/type hierarchies stay unavailable.
+The 2.3 release line aligns editor syntax with the Vitte grammar and adds bounded language-server, project, task, and packaged-extension workflows. The [changelog](CHANGELOG.md) lists release-by-release changes. Compiler 0.1.1 does not expose editor semantic queries or reliable test metadata, so compiler-backed providers remain explicitly partial; formatting, import organization, Test Explorer discovery, and call/type hierarchies are not advertised.
 
 ```vit
 space hello
@@ -104,6 +107,18 @@ proc main() -> int {
 1. Install **Vitte Language Support** from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio), or install a `.vsix` with **Extensions: Install from VSIX...**.
 2. Open a Vitte workspace and run **Vitte: Detect Toolchain** from the Command Palette (`Ctrl/Cmd+Shift+P`).
 3. Run **Vitte: Quick** and choose **Run full setup**, or start with **Vitte: Build**.
+
+### Build and install locally
+
+From the extension directory, build a VSIX and install it into the VS Code profile selected by the `code` command:
+
+```sh
+npm ci
+npm run vsix
+code --install-extension vitte-studio.vsix --force
+```
+
+On Windows PowerShell, use `code --install-extension .\vitte-studio.vsix --force`. Reload the VS Code window after installation. To remove the local extension, run `code --uninstall-extension VitteStudio.vitte-studio`.
 
 Native DAP is an explicit experimental feature. The extension offers its
 current-file launch template only on Linux x86_64 / Ubuntu 24.04 with the
@@ -122,7 +137,7 @@ Project detection follows the native CLI: starting at the active Vitte file (or 
 
 The VSIX includes the compiled extension, TypeScript language server, production runtime dependencies, TextMate grammar, snippets, schemas, and icon. It does not include the Vitte compiler. Install from the Marketplace or use **Extensions: Install from VSIX...** with a locally available `.vsix`; after installation the bundled editor features work without a repository checkout or network access. Compiler-backed commands need a compatible local toolchain. Updating from the Marketplace requires network access; an offline update can be installed from a newer local VSIX.
 
-Release checks validate the VSIX version, MIT license, changelog, production dependencies and contributed runtime resources. The platform matrix builds and installs the exact package in an isolated profile on Linux x64, macOS arm64 and Windows x64, then verifies activation and that install, update, rollback and uninstall preserve a workspace file, a user-profile setting and another installed extension. These rows remain partial until CI reports a green run. VS Code 1.105.0 is tested separately on Linux; the packaged activation checks do not claim compiler or native-debugger support on every editor platform. To run the package checks without downloading VS Code, set `VSCODE_EXECUTABLE_PATH` to an existing VS Code executable; CI uses the downloaded stable build and a minimum-engine build.
+Release checks validate the VSIX version, MIT license, changelog, production dependencies, and runtime resources. The platform matrix installs the exact package in isolated profiles on Linux x64, macOS arm64, and Windows x64, then checks activation and confirms that install, update, rollback, and uninstall preserve workspace data, a user setting, and another extension. These checks certify the package lifecycle; they do not certify compiler or native-debugger support on every platform. VS Code 1.105.0 is tested separately on Linux. To run package checks without downloading VS Code, set `VSCODE_EXECUTABLE_PATH` to an existing executable.
 
 Toolchain discovery uses this precedence:
 
@@ -150,9 +165,8 @@ LSP work is version-checked against unsaved buffers and workspace/configuration 
 | **Vitte: Check** | Check the active Vitte file with the folder's compiler |
 | **Vitte: Build / Run** | Build or run the active source with the folder's selected CLI |
 | **Vitte: Test (compiler repository only)** | Run the compiler repository’s `make test` target; standalone `vitte test` is unavailable in compiler 0.1.1 |
-
-The task picker also offers **Vitte Build Compiler Repository** when the active workspace is the compiler checkout and its Make `all` target exists.
-| **Vitte: Test Current File (unavailable)** | Explain that the CLI has no current-file test command |
+| **Vitte Build Compiler Repository** (task) | Run Make's `all` target when the active workspace is the compiler checkout |
+| **Vitte: Test Current File** | Explain that the CLI has no current-file test command |
 | **Vitte: Show Capabilities** | Inspect tested editor features, compiler frontends, CLI commands, platforms, and exclusions |
 | **Vitte: Open Playground** | Try a small Vitte example in an isolated editor |
 | **Vitte: Project Assistant / Doctor** | Create project files or diagnose setup problems |
@@ -219,6 +233,8 @@ Open **Preferences: Open Settings (UI)** and search for `vitte`.
 ## Project
 
 Maintainers: see the [extension testing and capability guide](docs/testing.md) for extension-host tests, protocol fixtures, packaged VSIX checks, and how to add a capability, command or setting.
+
+The website documentation roadmap is tracked in [vitte-lang/vitte#68](https://github.com/vitte-lang/vitte/issues/68).
 
 - Extension: `VitteStudio.vitte-studio` · version `2.3.10`
 - Requires VS Code `1.105` or later
