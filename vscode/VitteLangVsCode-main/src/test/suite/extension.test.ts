@@ -258,16 +258,20 @@ suite("Vitte extension", () => {
       );
       assert.ok(definitions?.some((location) => location.range.start.line === 6));
 
-      const references = await withTimeout(
-        vscode.commands.executeCommand<vscode.Location[]>(
-          "vscode.executeReferenceProvider",
-          document.uri,
-          callPosition,
-          { includeDeclaration: true },
-        ),
-        8000,
-        "Vitte find references",
-      );
+      let references: vscode.Location[] | undefined;
+      await waitUntil(async () => {
+        references = await withTimeout(
+          vscode.commands.executeCommand<vscode.Location[]>(
+            "vscode.executeReferenceProvider",
+            document.uri,
+            callPosition,
+            { includeDeclaration: true },
+          ),
+          8000,
+          "Vitte find references",
+        );
+        return (references?.length ?? 0) >= 2;
+      }, 8000, 100);
       assert.ok(
         (references?.length ?? 0) >= 2,
         `La déclaration et l’appel doivent être référencés; reçu ${JSON.stringify(references ?? [])}`,

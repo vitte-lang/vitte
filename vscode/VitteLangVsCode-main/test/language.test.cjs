@@ -733,7 +733,8 @@ test('every advertised editor capability has positive and negative regression ev
   assert.match(negative, /unresolved_name/);
   const amountLine = /let amount: int = 1\r?\n/;
   assert.match(negative, amountLine);
-  assert.match(negative.replace(/\n/g, '\r\n'), amountLine, 'the capability fixture check must accept Windows CRLF checkouts');
+  const windowsNegative = negative.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
+  assert.match(windowsNegative, amountLine, 'the capability fixture check must accept Windows CRLF checkouts');
 
   for (const [feature, cases] of Object.entries(coverage.advertisedFeatures)) {
     for (const mode of ['positive', 'negative']) {
