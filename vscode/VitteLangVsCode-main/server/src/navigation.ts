@@ -27,6 +27,7 @@ import type {
   TypeHierarchySupertypesParams,
   WorkspaceSymbol,
 } from "vscode-languageserver/node";
+import { indexDocument as indexWorkspaceDocument, getIndex as getWorkspaceIndex, SK } from "./indexer.js";
 import {
   resolveSourceSymbol,
   resolveAliasType,
@@ -1044,14 +1045,23 @@ export function workspaceSymbols(
   const q = query.trim();
   const result: { ws: WorkspaceSymbol; score: number; idx: number }[] = [];
   let seq = 0;
+  const workspaceIndex = getWorkspaceIndex();
   for (const { uri, doc } of openDocs) {
-    const { symbols } = sourceIndex(doc);
+    indexWorkspaceDocument(doc);
+    const symbols = workspaceIndex.get(uri) ?? [];
     for (const s of symbols) {
-      if (s.role === "parameter" || s.role === "binding" || s.role === "module" || s.role === "implementation") continue;
+      if (s.kind === SK.Module || s.kind === SK.Namespace) continue;
       const score = q ? fuzzyScore(s.name, q) : 1;
       if (q && score <= 0) continue;
+      const start = Position.create(s.line, s.character);
+      const end = Position.create(s.line, s.character + s.name.length);
       result.push({
-        ws: { name: s.name, kind: s.kind, location: Location.create(uri, s.selectionRange), ...(s.containerName ? { containerName: s.containerName } : {}) },
+        ws: {
+          name: s.name,
+          kind: s.kind as SymbolKind,
+          location: Location.create(uri, Range.create(start, end)),
+          ...(s.containerName ? { containerName: s.containerName } : {}),
+        },
         score,
         idx: seq++,
       });

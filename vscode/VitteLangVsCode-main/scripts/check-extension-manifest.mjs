@@ -89,6 +89,17 @@ function contributionPaths(pkg) {
       if (typeof image === "string") paths.push(image);
     }
   }
+  for (const container of [
+    ...asArray(contributes.viewsContainers?.activitybar),
+    ...asArray(contributes.viewsContainers?.panel),
+  ]) {
+    if (typeof container.icon === "string") paths.push(container.icon);
+  }
+  for (const views of Object.values(contributes.views ?? {})) {
+    for (const view of asArray(views)) {
+      if (typeof view.icon === "string") paths.push(view.icon);
+    }
+  }
 
   return [...new Set(paths.map(stripRelativePrefix))].sort();
 }
@@ -134,6 +145,14 @@ async function main() {
   }
   if (activationEvents.some((event) => event === "*" || event === "onStartupFinished")) {
     errors.push("The extension must not start language services through broad startup activation events.");
+  }
+  const activityBarContainers = asArray(pkg.contributes?.viewsContainers?.activitybar);
+  if (!activityBarContainers.some((container) => container.id === "vitte-sidebar")) {
+    errors.push('The "vitte-sidebar" Activity Bar view container is missing.');
+  }
+  const contributedViewIds = new Set(Object.values(pkg.contributes?.views ?? {}).flatMap((views) => asArray(views).map((view) => view.id)));
+  for (const id of ["vitteCommandCenter", "vitteDiagnostics", "vitteTopSyntaxErrors", "vittePackageProblems", "vitteModuleGraph"]) {
+    if (!contributedViewIds.has(id)) errors.push(`The active view "${id}" is not contributed in package.json.`);
   }
   const grammarLanguages = new Set(asArray(pkg.contributes?.grammars).map((grammar) => grammar.language));
   const snippetLanguages = new Set(asArray(pkg.contributes?.snippets).map((snippet) => snippet.language));

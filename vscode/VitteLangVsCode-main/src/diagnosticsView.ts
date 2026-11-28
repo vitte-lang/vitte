@@ -385,7 +385,7 @@ export function registerDiagnosticsView(context: vscode.ExtensionContext): Diagn
   try {
     tree = vscode.window.createTreeView<TreeNode>("vitteDiagnostics", { treeDataProvider: provider });
   } catch {
-    // Keep diagnostics commands available even when the view contribution is not present.
+    // Keep diagnostics commands available if VS Code cannot create the contributed view.
   }
 
   const refresh = () => {

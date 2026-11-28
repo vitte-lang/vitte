@@ -37,6 +37,7 @@ export interface SourceIndex {
   symbols: SourceSymbol[];
   outline: DocumentSymbol[];
   model: ReturnType<typeof parseCompletionModel>;
+  maskedText: string;
 }
 
 const CACHE = new WeakMap<TextDocument, { version: number; index: SourceIndex }>();
@@ -98,14 +99,14 @@ export function sourceIndex(doc: TextDocument): SourceIndex {
   }
 
   const withContainers = assignContainers(doc, symbols);
-  const index = { symbols: withContainers, outline: buildOutline(withContainers), model };
+  const index = { symbols: withContainers, outline: buildOutline(withContainers), model, maskedText: code };
   CACHE.set(doc, { version: doc.version, index });
   return index;
 }
 
-export function sourceTokenAt(doc: TextDocument, position: Position): { name: string; start: number; end: number } | undefined {
+export function sourceTokenAt(doc: TextDocument, position: Position, maskedText?: string): { name: string; start: number; end: number } | undefined {
   const text = doc.getText();
-  const code = maskNonCode(text);
+  const code = maskedText ?? maskNonCode(text);
   const offset = doc.offsetAt(position);
   let point = offset;
   if (!(point < text.length && isIdentifier(code[point])) && point > 0 && isIdentifier(code[point - 1])) point--;
@@ -117,16 +118,15 @@ export function sourceTokenAt(doc: TextDocument, position: Position): { name: st
   return { name: text.slice(start, end), start, end };
 }
 
-export function resolveSourceSymbol(doc: TextDocument, position: Position): { token: string; symbol?: SourceSymbol } | undefined {
-  const span = sourceTokenAt(doc, position);
+export function resolveSourceSymbol(doc: TextDocument, position: Position, indexedSource?: SourceIndex): { token: string; symbol?: SourceSymbol } | undefined {
+  const index = indexedSource ?? sourceIndex(doc);
+  const span = sourceTokenAt(doc, position, index.maskedText);
   if (!span) return undefined;
-  const index = sourceIndex(doc);
   const offset = doc.offsetAt(position);
   const declaredHere = index.symbols.find((symbol) => symbol.nameStart <= span.start && span.start < symbol.nameEnd);
   if (declaredHere) return { token: span.name, symbol: declaredHere };
 
-  const text = doc.getText();
-  const prefix = maskNonCode(text.slice(0, span.start));
+  const prefix = index.maskedText.slice(0, span.start);
   const memberPrefix = /([A-Za-z_]\w*)\s*\.\s*$/.exec(prefix);
   if (memberPrefix?.[1]) {
     const receiver = memberPrefix[1];
@@ -169,7 +169,7 @@ export function resolveSourceSymbol(doc: TextDocument, position: Position): { to
     if (type) return { token: span.name, symbol: type };
     if (types.length > 1) return { token: span.name };
   }
-  const following = maskNonCode(text.slice(span.end)).trimStart();
+  const following = index.maskedText.slice(span.end).trimStart();
   const candidates = index.symbols.filter((symbol) => symbol.name === span.name && (symbol.role === "procedure" || symbol.role === "type" || symbol.role === "binding"));
   if (following.startsWith("(") || /\b(?:proc|intrinsic)\s*$/.test(linePrefix)) {
     const procedure = only(candidates.filter((symbol) => symbol.role === "procedure" && !symbol.traitOwner && !symbol.ownerType));

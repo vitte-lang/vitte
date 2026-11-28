@@ -3229,11 +3229,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Extens
     }
   }));
 
-  // Views are registered in best-effort mode so missing contributed view IDs
-  // do not interrupt extension activation.
-  // Register diagnostics/package views in best-effort mode.
-  // View registration may be skipped when the contribution is absent, but command
-  // registration remains available for tests and command palette usage.
+  // Register contributed views independently so a view-specific failure does
+  // not prevent language services and the remaining views from activating.
   safeRegisterView("vitteDiagnostics", () => registerDiagnosticsView(context));
   // safeRegisterView("vitteModules", () => registerModuleExplorerView(context));
   // safeRegisterView("vitteMetrics", () => registerMetricsView(context, () => client, getStreamingCompletionStats));

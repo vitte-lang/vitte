@@ -84,7 +84,7 @@ export function registerPackageProblemsView(context: vscode.ExtensionContext): v
       showCollapseAll: false,
     });
   } catch {
-    // Keep commands active even when the view contribution is not present.
+    // Keep palette commands active if VS Code cannot create the contributed view.
   }
 
   const refresh = () => provider.refreshSoon();

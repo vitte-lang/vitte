@@ -184,7 +184,7 @@ export function registerTopSyntaxErrorsView(context: vscode.ExtensionContext): v
   try {
     tree = vscode.window.createTreeView<TreeNode>("vitteTopSyntaxErrors", { treeDataProvider: provider });
   } catch {
-    // Keep commands active even when the view contribution is not present.
+    // Keep palette commands active if VS Code cannot create the contributed view.
   }
   const initialFilter = context.workspaceState.get<string>(FILTER_STATE_KEY);
   provider.setCodeFilter(initialFilter);

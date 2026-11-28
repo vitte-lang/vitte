@@ -111,6 +111,17 @@ test('semantic tokenization terminates for ordinary r identifiers and return', (
   `], { cwd: root, timeout: 5000 });
 });
 
+test('semantic tokens remain responsive on a real compiler source file', () => {
+  const compilerSource = path.resolve(root, '../../src/compiler/ir/ir.vitte');
+  if (!fs.existsSync(compilerSource)) return; // Standalone extension checkout.
+  const source = fs.readFileSync(compilerSource, 'utf8');
+  const document = TextDocument.create(require('node:url').pathToFileURL(compilerSource).toString(), 'vitte', 1, source);
+  const started = Date.now();
+  const tokens = buildSemanticTokens(document);
+  assert.ok(tokens.data.length > 0);
+  assert.ok(Date.now() - started < 5000, 'semantic tokens must not rescan a large source for each identifier');
+});
+
 test('all quoted EBNF word terminals remain available in language facts', () => {
   const grammarPath = path.resolve(root, '../../grammar/vitte.ebnf');
   if (!fs.existsSync(grammarPath)) return; // Standalone extension checkout.
@@ -688,6 +699,12 @@ test('versioned capability matrix records evidence and gates advertised behavior
   const matrix = JSON.parse(fs.readFileSync(path.join(root, 'server/src/capability-matrix.json'), 'utf8'));
   assert.equal(matrix.schema, 'vitte-capabilities@1');
   assert.match(matrix.matrixVersion, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual({
+    files: matrix.runtimeControls.limits.workspaceScanFiles,
+    bytes: matrix.runtimeControls.limits.workspaceScanBytes,
+    fileBytes: matrix.runtimeControls.limits.workspaceScanFileBytes,
+    milliseconds: matrix.runtimeControls.limits.workspaceScanMilliseconds,
+  }, { files: 1024, bytes: 64 * 1024 * 1024, fileBytes: 4 * 1024 * 1024, milliseconds: 2000 });
   for (const feature of matrix.editorFeatures) {
     assert.ok(feature.id && feature.label && feature.status && feature.description, JSON.stringify(feature));
     if (feature.advertised) {
@@ -771,6 +788,7 @@ test('extension manifest exposes the matrix and keeps unverified hints off', () 
   assert.equal(settings['vitte.suggestions.localEngine.enabled'].default, false);
   assert.equal(settings['vitte.suggestions.ghostTextTop1Stable'].default, false);
   assert.equal(settings['vitte.features.workspaceSymbols'].default, true);
+  assert.equal(settings['vitte.requestTimeouts.workspaceSymbols'].default, 2500);
   assert.equal(settings['vitte.features.inlayHints'].default, true);
   assert.match(settings['vitte.features.inlayHints'].description, /source-derived/i);
   assert.equal(settings['vitte.inlayHints.returnHints'].default, false);
@@ -911,8 +929,43 @@ test('bundled server serves editor features, navigation and workspace symbols ov
   assert.deepEqual(typeDefinition[0].range.start, navDoc.positionAt(navigationText.indexOf('EditorPoint')));
   const implementations = await connection.sendRequest('textDocument/implementation', { textDocument: { uri: navigationUri }, position: navAt('EditorReadable', 2) });
   assert.ok(implementations.some(location => location.range.start.line === 2));
+
+  // The repository has more than 256 source files. Workspace symbols must
+  // finish the bounded scan instead of reporting an unavailable result.
+  const workspaceSymbolBudgetPaths = [];
+  for (let i = 0; i < 260; i += 1) {
+    const fillerPath = path.join(workspace, `a-workspace-symbol-budget-${String(i).padStart(3, '0')}.vit`);
+    fs.writeFileSync(fillerPath, `// workspace symbol scan fixture ${i}\n`);
+    workspaceSymbolBudgetPaths.push(fillerPath);
+  }
+  const expandedSymbolPath = path.join(workspace, 'z-expanded-workspace-symbol.vit');
+  fs.writeFileSync(expandedSymbolPath, 'proc expandedWorkspaceSymbol() {}\n');
+  workspaceSymbolBudgetPaths.push(expandedSymbolPath);
+  const expandedWorkspaceSymbols = await connection.sendRequest('workspace/symbol', { query: 'expandedWorkspaceSymbol' });
+  assert.ok(expandedWorkspaceSymbols.some(symbol => symbol.name === 'expandedWorkspaceSymbol' && symbol.location.uri.endsWith('/z-expanded-workspace-symbol.vit')));
+  for (const filePath of workspaceSymbolBudgetPaths) fs.rmSync(filePath, { force: true });
+
+  // References use the repository-sized bounded scan. Exercise a
+  // workspace whose Vitte source exceeds the old 1 MiB/file and 16 MiB total
+  // limits, while keeping every file under the new per-file ceiling.
+  const fillerFileBytes = 950_000;
+  const fillerFiles = 18;
+  const fillerText = `//${'x'.repeat(fillerFileBytes - 2)}`;
+  const referenceBudgetPaths = [];
+  for (let i = 0; i < fillerFiles; i += 1) {
+    const fillerPath = path.join(workspace, `reference-budget-${String(i).padStart(2, '0')}.vit`);
+    fs.writeFileSync(fillerPath, fillerText);
+    referenceBudgetPaths.push(fillerPath);
+  }
+  const largeSourceBytes = 1024 * 1024 + 128;
+  const largeSourcePath = path.join(workspace, 'reference-budget-large.vit');
+  fs.writeFileSync(largeSourcePath, `//${'x'.repeat(largeSourceBytes - 2)}`);
+  referenceBudgetPaths.push(largeSourcePath);
+  assert.ok(fillerFiles * fillerFileBytes + largeSourceBytes > 16 * 1024 * 1024);
+  assert.ok(largeSourceBytes < 4 * 1024 * 1024);
   const references = await connection.sendRequest('textDocument/references', { textDocument: { uri: navigationUri }, position: navAt('editorUse', 2), context: { includeDeclaration: true } });
   assert.ok(references.some(location => location.range.start.line === 3));
+  for (const fillerPath of referenceBudgetPaths) fs.rmSync(fillerPath, { force: true });
   const lenses = await connection.sendRequest('textDocument/codeLens', { textDocument: { uri: navigationUri } });
   assert.ok(lenses.some(lens => lens.command?.title === 'Find references' && lens.command.command === 'vitte.codelens.openRefs'));
 

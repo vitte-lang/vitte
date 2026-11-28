@@ -34,7 +34,8 @@ export async function provideInlayHints(
   if (cfg.typeHints) addLiteralTypeHints(doc, text, code, start, end, hints);
   if (cfg.parameterHints) {
     const imports = await importedCompletionModel(doc, environment);
-    addUniqueParameterHints(doc, text, code, lexical.mask, lexical.spans, start, end, imports.symbols, hints);
+    const parentheses = matchingParentheses(code, lexical.mask);
+    addUniqueParameterHints(doc, text, code, lexical.mask, lexical.spans, parentheses, start, end, imports.symbols, hints);
   }
   // Return and import alias inference is deliberately omitted: the active
   // frontend does not expose the inferred return/alias model needed to prove it.
@@ -78,6 +79,7 @@ function addUniqueParameterHints(
   code: string,
   mask: Uint8Array,
   spans: ReturnType<typeof scanLexical>["spans"],
+  parentheses: ReadonlyMap<number, number>,
   start: number,
   end: number,
   importedSymbols: Awaited<ReturnType<typeof importedCompletionModel>>["symbols"],
@@ -86,12 +88,16 @@ function addUniqueParameterHints(
   const callOpen = /\b[A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*\s*\(/g;
   let match: RegExpExecArray | null;
   let calls = 0;
-  while ((match = callOpen.exec(code)) && calls++ < 120) {
+  while ((match = callOpen.exec(code))) {
+    if (match.index > end) break;
     const open = match.index + match[0].lastIndexOf("(");
     if (!mask[open]) continue;
+    const close = parentheses.get(open);
+    if (open > end || (close !== undefined && close < start)) continue;
     const prefix = code.slice(Math.max(0, match.index - 24), match.index);
     if (/\b(?:proc|intrinsic|if|while|for|match|select|when)\s*$/.test(prefix)) continue;
-    const segments = topLevelArguments(code, mask, open);
+    if (calls++ >= 120) break;
+    const segments = topLevelArguments(code, mask, open, close ?? code.length);
     const firstIndex = segments.findIndex((segment) => findArgumentStart(text, spans, segment.start, segment.end) < segment.end);
     if (firstIndex < 0) continue;
     const firstSegment = segments[firstIndex];
@@ -126,10 +132,24 @@ function addUniqueParameterHints(
   }
 }
 
-function topLevelArguments(code: string, mask: Uint8Array, open: number): { start: number; end: number }[] {
+function matchingParentheses(code: string, mask: Uint8Array): Map<number, number> {
+  const stack: number[] = [];
+  const pairs = new Map<number, number>();
+  for (let index = 0; index < code.length; index++) {
+    if (!mask[index]) continue;
+    if (code[index] === "(") stack.push(index);
+    else if (code[index] === ")") {
+      const open = stack.pop();
+      if (open !== undefined) pairs.set(open, index);
+    }
+  }
+  return pairs;
+}
+
+function topLevelArguments(code: string, mask: Uint8Array, open: number, close: number): { start: number; end: number }[] {
   const result: { start: number; end: number }[] = [];
   let paren = 0, bracket = 0, brace = 0, argumentStart = open + 1;
-  for (let index = open + 1; index < code.length; index++) {
+  for (let index = open + 1; index < close; index++) {
     if (!mask[index]) continue;
     const char = code[index];
     if (char === "(" ) paren++;
@@ -148,7 +168,7 @@ function topLevelArguments(code: string, mask: Uint8Array, open: number): { star
       argumentStart = index + 1;
     }
   }
-  if (argumentStart < code.length) result.push({ start: argumentStart, end: code.length });
+  if (argumentStart < close) result.push({ start: argumentStart, end: close });
   return result;
 }
 

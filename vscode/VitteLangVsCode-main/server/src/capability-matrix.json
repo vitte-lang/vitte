@@ -1,6 +1,6 @@
 {
   "schema": "vitte-capabilities@1",
-  "matrixVersion": "1.0.15",
+  "matrixVersion": "1.0.17",
   "updated": "2026-11-28",
   "versions": {
     "extension": "2.3.10",
@@ -194,7 +194,7 @@
       "setting": "workspaceSymbols",
       "provider": "Vitte language server indexer",
       "description": "Searches declarations in open documents and a bounded scan of Vitte source files under workspace, configured project and module roots; groups nested results by their container.",
-      "limitation": "This is a source index, not a compiler symbol table. It scans at most 256 files and 16 MiB of source per request and may omit results in larger workspaces.",
+      "limitation": "This is a source index, not a compiler symbol table. It scans at most 1,024 files, 64 MiB total and 4 MiB per file within two seconds; larger workspaces may omit results.",
       "evidence": [
         "test/language.test.cjs: navigation resolves local scopes, trait implementations, imports, aliases and workspace references",
         "test/language.test.cjs: bundled server serves editor features, navigation and workspace symbols over stdio LSP"
@@ -265,7 +265,7 @@
       "setting": "references",
       "provider": "Vitte language server source indexer",
       "description": "Finds a local symbol’s references in its lexical scope and public imported symbols in files that explicitly import the same source declaration.",
-      "limitation": "Results use bounded source scanning and identifier identity checks, not a compiler reference graph; files beyond the workspace scan limits may be omitted.",
+      "limitation": "Results use bounded source scanning and identifier identity checks, not a compiler reference graph. Reference scans cover at most 1,024 files, 64 MiB and two seconds, with a 4 MiB per-file limit; incomplete scans return no partial results.",
       "evidence": [
         "test/language.test.cjs: navigation resolves local scopes, trait implementations, imports, aliases and workspace references",
         "test/language.test.cjs: bundled server serves editor features, navigation and workspace symbols over stdio LSP",
@@ -729,10 +729,14 @@
     "limits": {
       "queuedLspRequests": 64,
       "indexedDocuments": 4096,
-      "workspaceScanFiles": 256,
-      "workspaceScanBytes": 16777216,
-      "workspaceScanMilliseconds": 450,
-      "workspaceScanFileBytes": 1048576,
+      "workspaceScanFiles": 1024,
+      "workspaceScanBytes": 67108864,
+      "workspaceScanMilliseconds": 2000,
+      "workspaceScanFileBytes": 4194304,
+      "referenceScanFiles": 1024,
+      "referenceScanBytes": 67108864,
+      "referenceScanMilliseconds": 2000,
+      "referenceScanFileBytes": 4194304,
       "renameWorkspaceFiles": 1024,
       "renameWorkspaceDirectories": 4096,
       "renameWorkspaceBytes": 67108864,

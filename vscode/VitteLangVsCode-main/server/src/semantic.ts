@@ -20,7 +20,7 @@ import type {
   SemanticTokens,
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
-import type { SourceSymbol } from "./sourceSymbols.js";
+import type { SourceIndex, SourceSymbol } from "./sourceSymbols.js";
 import { RESERVED_WORDS, PRIMITIVE_TYPE_SET, BOOL_LITERAL_SET, NIL_LITERAL_SET, NUMBER_PATTERN } from "./languageFacts.js";
 import { resolveAliasType, resolveSourceSymbol, sourceIndex, visibleBindingsAt } from "./sourceSymbols.js";
 import { COMPILER_BUILTINS } from "./callableFacts.js";
@@ -319,7 +319,15 @@ export function buildSemanticTokens(doc: TextDocument): SemanticTokens {
   // Compiler-independent source symbols give declarations and resolvable local
   // references stable roles; unresolved names retain lexical fallback below.
   const index = sourceIndex(doc);
-  const knownSymbolNames = new Set(index.symbols.map((symbol) => symbol.name));
+  const symbolsByName = new Map<string, SourceSymbol[]>();
+  for (const symbol of index.symbols) {
+    const candidates = symbolsByName.get(symbol.name);
+    if (candidates) candidates.push(symbol);
+    else symbolsByName.set(symbol.name, [symbol]);
+  }
+  const namespaceSymbols = index.symbols.filter((symbol) => symbol.role === "module"
+    && symbol.documentation?.startsWith("Espace de noms")
+    && symbol.bodyStart !== undefined && symbol.bodyEnd !== undefined);
   for (const symbol of index.symbols) {
     const type = semanticTypeForRole(symbol.role);
     if (type === undefined) continue;
@@ -338,8 +346,8 @@ export function buildSemanticTokens(doc: TextDocument): SemanticTokens {
   for (const m of matchAll(/[A-Za-z_]\w*/g, text)) {
     const start = m.index;
     if (!lex.mask[start]) continue;
-    if (!knownSymbolNames.has(m[0])) continue;
-    const symbol = resolveSourceSymbol(doc, doc.positionAt(start))?.symbol;
+    if (!symbolsByName.has(m[0])) continue;
+    const symbol = semanticSourceSymbolAt(index, symbolsByName, namespaceSymbols, text, m[0], start);
     if (!symbol) continue;
     const type = semanticTypeForRole(symbol.role);
     if (type === undefined) continue;
@@ -366,6 +374,78 @@ export function buildSemanticTokens(doc: TextDocument): SemanticTokens {
   const tokens = builder.build();
   semCache.set(doc, { version: doc.version, tokens });
   return tokens;
+}
+
+function semanticSourceSymbolAt(
+  index: SourceIndex,
+  symbolsByName: ReadonlyMap<string, readonly SourceSymbol[]>,
+  namespaceSymbols: readonly SourceSymbol[],
+  text: string,
+  name: string,
+  offset: number,
+): SourceSymbol | undefined {
+  const candidates = symbolsByName.get(name) ?? [];
+  const declaration = candidates.find((symbol) => symbol.nameStart === offset && symbol.nameEnd === offset + name.length);
+  if (declaration) return declaration;
+
+  const code = index.maskedText;
+  const lineStart = code.lastIndexOf("\n", offset - 1) + 1;
+  const lineEnd = code.indexOf("\n", offset + name.length);
+  const linePrefix = code.slice(lineStart, offset);
+  const lineSuffix = code.slice(offset + name.length, lineEnd === -1 ? code.length : lineEnd).trimStart();
+
+  const memberPrefix = /([A-Za-z_]\w*)\s*\.\s*$/.exec(linePrefix);
+  if (memberPrefix?.[1]) {
+    const receiver = memberPrefix[1];
+    const binding = visibleBindingsAt(symbolsByName.get(receiver) ?? [], receiver, offset)[0];
+    const receiverType = binding?.type?.match(/[A-Za-z_]\w*/)?.[0];
+    const owner = resolveAliasType(index.model.types, receiverType);
+    if (owner) {
+      const field = onlySemantic(candidates.filter((symbol) => symbol.role === "field" && symbol.ownerType === owner));
+      if (field) return field;
+      const method = onlySemantic(candidates.filter((symbol) => symbol.role === "procedure"
+        && (symbol.ownerType === owner || symbol.traitOwner === owner)));
+      if (method) return method;
+    }
+  }
+
+  const qualifierPrefix = /([A-Za-z_]\w*)\s*::\s*$/.exec(linePrefix);
+  if (qualifierPrefix?.[1]) {
+    const owner = qualifierPrefix[1];
+    const variant = onlySemantic(candidates.filter((symbol) => symbol.role === "variant" && symbol.ownerType === owner));
+    if (variant) return variant;
+    const global = onlySemantic(candidates.filter((symbol) => symbol.role === "global"
+      && symbol.containerName === owner && symbol.start <= offset));
+    if (global) return global;
+  }
+
+  const binding = visibleBindingsAt(candidates, name, offset)[0];
+  if (binding) return binding;
+
+  if (/:|->|\bas\s*$/.test(linePrefix)) {
+    const type = onlySemantic(candidates.filter((symbol) => symbol.role === "type"));
+    if (type) return type;
+  }
+
+  const callableTypes = candidates.filter((symbol) => symbol.role === "procedure" || symbol.role === "type" || symbol.role === "binding");
+  if (lineSuffix.startsWith("(")) {
+    const procedure = onlySemantic(callableTypes.filter((symbol) => symbol.role === "procedure" && !symbol.traitOwner && !symbol.ownerType));
+    if (procedure) return procedure;
+  }
+  const type = onlySemantic(callableTypes.filter((symbol) => symbol.role === "type"));
+  if (type) return type;
+  const procedure = onlySemantic(callableTypes.filter((symbol) => symbol.role === "procedure" && !symbol.ownerType && !symbol.traitOwner));
+  if (procedure) return procedure;
+
+  const namespace = namespaceSymbols
+    .filter((symbol) => (symbol.bodyStart ?? Number.POSITIVE_INFINITY) <= offset && offset <= (symbol.bodyEnd ?? -1))
+    .sort((left, right) => ((left.bodyEnd ?? 0) - (left.bodyStart ?? 0)) - ((right.bodyEnd ?? 0) - (right.bodyStart ?? 0)))[0];
+  return onlySemantic(candidates.filter((symbol) => symbol.role === "global"
+    && symbol.start <= offset && symbol.containerName === namespace?.name));
+}
+
+function onlySemantic<T>(values: readonly T[]): T | undefined {
+  return values.length === 1 ? values[0] : undefined;
 }
 
 function addIdentifierSpans(
