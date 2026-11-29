@@ -1,0 +1,134 @@
+---
+title: Utiliser l’extension Vitte pour VS Code
+permalink: /guides/vscode-extension/
+section: Outils
+lead: Installer l’extension, relier le compilateur et comprendre précisément les fonctions disponibles dans Visual Studio Code.
+description: "Guide pratique de l’extension Vitte pour Visual Studio Code : installation hors ligne, langage, commandes, projets, configuration, diagnostics, débogage et limites de compatibilité."
+summary: Installer et configurer l’extension VS Code, puis distinguer ses fonctions d’édition de celles qui nécessitent le compilateur Vitte.
+keywords: VS Code Visual Studio Code extension éditeur LSP Vitte installation VSIX compilation diagnostic navigation complétion débogage configuration hors ligne
+---
+<div class="reference-callout warning">
+  <strong>État vérifié le 28 novembre 2026</strong>
+  <p>Ce guide décrit l’extension <code>VitteStudio.vitte-studio</code> 2.3.10, son serveur de langage 2.3.10 et les preuves compilateur Vitte 0.1.1. Le compilateur reste partiel et ses gates de publication sont ouverts. La <a href="{{ '/reference/capabilities/' | relative_url }}">matrice de capacités</a> versionnée (1.0.17) donne le détail des tests, limites et plateformes ; une version détectée par l’extension ne certifie pas à elle seule le binaire local.</p>
+</div>
+
+<h2 id="role">Ce que fournit l’extension</h2>
+<p>L’extension ajoute la prise en charge de fichiers Vitte à Visual Studio Code. Elle embarque un serveur de langage pour les fonctions d’édition et s’appuie sur un compilateur local sélectionné pour les vérifications, la construction et l’exécution. Le paquet VSIX contient le client, le serveur, les dépendances nécessaires, la grammaire, les snippets et les schémas de configuration ; il ne contient pas le compilateur.</p>
+<p>Les fichiers reconnus sont <code>.vit</code> pour les programmes, <code>.vitl</code> pour les sources de bibliothèques et de la bibliothèque standard, et <code>.vitte</code> pour la compatibilité avec les anciens projets. La prise en charge de chaque construction du langage dépend aussi du frontend et du backend actifs : la grammaire seule ne garantit ni compilation ni exécution.</p>
+
+<h2 id="fonctions">Fonctions et niveau de support</h2>
+<table><thead><tr><th>Fonction</th><th>État</th><th>Ce que vous pouvez attendre</th></tr></thead><tbody>
+<tr><td>Coloration syntaxique et configuration de l’éditeur</td><td>Implémenté</td><td>Coloration lexicale, paires de délimiteurs, commentaires Vitte, indentation déterministe des blocs à accolades et snippets de déclarations, contrôle de flux, tests, imports et modules.</td></tr>
+<tr><td>Complétion, aide à la signature et survol</td><td>Partiel</td><td>Suggestions issues du code source visible, des imports explicites, des racines de modules configurées et des cas pris en charge. Les mots-clés affichent leur rôle et leur statut dans la complétion et au survol ; les signatures et le survol présentent aussi les informations trouvées dans le code.</td></tr>
+<tr><td>Diagnostics</td><td>Partiel</td><td>Diagnostics structurés du compilateur pour le fichier actif, y compris son contenu non enregistré, et avertissements de style du serveur. La précision dépend du frontend et de la sortie structurée fournie par le CLI local.</td></tr>
+<tr><td>Plan du fichier, symboles et navigation</td><td>Implémenté ou partiel selon l’action</td><td>Plan du document, recherche de symboles du workspace, définitions, références, implémentations de traits et renommage avec aperçu. La résolution repose sur un index de sources borné, pas sur un graphe sémantique du compilateur.</td></tr>
+<tr><td>Actions de code</td><td>Partiel</td><td>Corrections sûres quand le compilateur marque explicitement une modification comme applicable. Les changements sont proposés manuellement et les renommages affichent un aperçu multi-fichiers.</td></tr>
+<tr><td>Formatage, organiser les imports et Test Explorer</td><td>Indisponible</td><td>Le compilateur 0.1.1 ne fournit pas de formateur canonique ni de métadonnées de tests fiables. L’extension n’annonce pas de formatage de document ou de plage et ne fabrique pas de tests dans Test Explorer.</td></tr>
+<tr><td>Suggestions inline avancées</td><td>Expérimental, désactivé par défaut</td><td>Les moteurs locaux et le pipeline IA sont facultatifs. Leurs propositions heuristiques ne sont pas des résultats validés par le compilateur ; la complétion standard du serveur reste la source de symboles du langage.</td></tr>
+<tr><td>Débogueur natif</td><td>Expérimental, opt-in</td><td>Un backend DAP natif est candidat sous Linux x86_64 / Ubuntu 24.04 avec LLDB, Expect et Vitte 0.1.1. Il n’est pas activé par défaut et ne constitue pas une garantie de débogage multiplateforme.</td></tr>
+</tbody></table>
+<p>Les recherches dans le workspace et les renommages ont des limites de fichiers, de taille et de temps. Si le serveur ne peut pas établir un résultat complet ou non ambigu, il explique la limite et refuse de renvoyer des résultats partiels ou une modification incertaine. Consultez la <a href="{{ '/reference/capabilities/' | relative_url }}">matrice détaillée</a> pour les seuils et les cas vérifiés.</p>
+<p>Le répertoire <a href="{{ '/reference/mots-cles/' | relative_url }}">mot-clé par mot-clé</a> compare la grammaire canonique avec les mots suggérés ou colorés par l’extension et signale les formes contextuelles, obsolètes ou hors EBNF.</p>
+
+<h2 id="installation">Installation</h2>
+<p>La version déclarée minimale est Visual Studio Code 1.105. L’extension peut être installée depuis le <a href="https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio">Visual Studio Marketplace</a>, ou depuis un fichier VSIX déjà présent sur votre ordinateur.</p>
+<pre><code>code --install-extension VitteStudio.vitte-studio</code></pre>
+<p>Pour installer un VSIX local, utilisez la palette de commandes de VS Code : <strong>Extensions: Install from VSIX…</strong>. En ligne de commande :</p>
+<pre><code>code --install-extension ./vitte-studio.vsix</code></pre>
+<p>Une installation depuis un VSIX ne requiert ni clone du dépôt ni accès réseau. Le serveur de langage et les ressources de l’éditeur sont inclus dans le paquet. Les mises à jour depuis le Marketplace demandent une connexion ; sans réseau, installez un VSIX plus récent que vous avez déjà téléchargé.</p>
+
+<h2 id="demarrage">Premier démarrage</h2>
+<ol>
+  <li>Ouvrez le dossier de votre projet dans VS Code, puis un fichier <code>.vit</code>, <code>.vitl</code> ou <code>.vitte</code>.</li>
+  <li>Si le workspace est en mode restreint, faites confiance au dossier pour autoriser le serveur de langage et les actions qui lancent des outils locaux. Ces services restent suspendus tant que le workspace n’est pas approuvé.</li>
+  <li>Ouvrez la palette avec <code>Ctrl+Maj+P</code> (Windows/Linux) ou <code>Cmd+Maj+P</code> (macOS), puis lancez <strong>Vitte: Detect Toolchain</strong>.</li>
+  <li>Vérifiez l’élément Vitte dans la barre d’état. Sélectionnez-le, ou lancez <strong>Vitte: Status and Project Health</strong>, pour consulter l’état du serveur, du compilateur et du projet.</li>
+  <li>Si aucun compilateur compatible n’est détecté, utilisez <strong>Vitte: Select Compiler</strong> ou définissez <code>vitte.compiler.path</code>.</li>
+  <li>Lancez <strong>Vitte: Check</strong>, <strong>Vitte: Build</strong> ou <strong>Vitte: Run</strong> sur le fichier actif.</li>
+</ol>
+<p>La palette et la barre d’état donnent accès aux fonctions courantes sans fenêtre contextuelle au démarrage. Aucun raccourci Vitte n’est ajouté par défaut. Les titres de commandes peuvent rester en anglais même lorsque certaines vues sont en français.</p>
+
+<h2 id="projets">Détection des projets et toolchains</h2>
+<p>À partir du fichier Vitte actif, l’extension remonte les dossiers et choisit le fichier de projet pris en charge le plus proche : <code>vitte.toml</code> ou <code>.vitte/config</code>. Sans fichier trouvé, elle utilise le dossier de workspace correspondant. <code>vitte.project.root</code> permet de fixer une autre racine pour ce dossier de workspace. <strong>Vitte: Detect Project</strong> indique la racine retenue, le fichier de configuration et la règle de détection dans la sortie <strong>Vitte Project</strong>.</p>
+<p>Les fichiers <code>vitte.config.json</code> et <code>.vitte/config.json</code> peuvent activer les fonctions d’éditeur et être validés par les schémas JSON fournis. Le CLI 0.1.1 ne les charge pas comme configuration de compilation. Pour la configuration CLI, utilisez les formats compris par cette version et lancez les tâches dans le dossier attendu.</p>
+<p>La recherche du compilateur suit cet ordre :</p>
+<ol>
+  <li><code>vitte.compiler.path</code>, si un exécutable a été défini ;</li>
+  <li><code>vitte.toolchain.root</code> et son dossier <code>bin/</code> ;</li>
+  <li>les binaires locaux du projet, notamment <code>build/bin</code>, <code>.vitte/bin</code>, <code>vitte/bin</code>, <code>.bin</code> et <code>tools/vitte/bin</code> ;</li>
+  <li><code>VITTE_BIN_DIR</code>, puis <code>VITTE_TOOLCHAIN_ROOT</code>, <code>VITTE_ROOT</code> ou <code>VITTE_HOME</code> ;</li>
+  <li>les installations utilisateur et les exécutables trouvés dans <code>PATH</code>.</li>
+</ol>
+<p>Le serveur TypeScript inclus est utilisé par défaut. <code>vitte.serverPath</code> peut sélectionner un module JavaScript personnalisé ; <code>vitte.lsp.path</code> et <code>vitte.lsp.args</code> sélectionnent un serveur externe compatible avec la série LSP 2.3.x. Dans un workspace multi-dossier, choisissez le dossier concerné : compilateur, racine de projet, cible et chemins de modules sont configurés par dossier et ne sont pas partagés implicitement.</p>
+
+<h2 id="commandes">Commandes principales</h2>
+<table><thead><tr><th>Commande de la palette</th><th>Usage</th></tr></thead><tbody>
+<tr><td><strong>Vitte: Quick</strong></td><td>Ouvrir le menu d’actions rapides et l’assistant de configuration.</td></tr>
+<tr><td><strong>Vitte: Detect Toolchain</strong> / <strong>Vitte: Select Compiler</strong></td><td>Détecter ou choisir le compilateur du dossier actif.</td></tr>
+<tr><td><strong>Vitte: Detect Project</strong></td><td>Voir la racine et le fichier de configuration de projet retenus.</td></tr>
+<tr><td><strong>Vitte: Check</strong></td><td>Vérifier le fichier source actif avec le CLI sélectionné.</td></tr>
+<tr><td><strong>Vitte: Build</strong> / <strong>Vitte: Run</strong></td><td>Construire ou exécuter le fichier actif avec les paramètres de son dossier.</td></tr>
+<tr><td><strong>Vitte: Select Build Target</strong></td><td>Définir ou effacer la cible transmise au CLI ; la cible demandée doit être prise en charge par le backend actif.</td></tr>
+<tr><td><strong>Vitte: Show Capabilities</strong></td><td>Ouvrir la matrice embarquée des fournisseurs actifs, preuves, limites, commandes CLI et plateformes.</td></tr>
+<tr><td><strong>Vitte: Show Server Log</strong> / <strong>Vitte: Restart Language Server</strong></td><td>Diagnostiquer le serveur ou le redémarrer après une modification de configuration.</td></tr>
+<tr><td><strong>Vitte: Test</strong></td><td>Disponible comme tâche <code>make test</code> dans le dépôt du compilateur s’il possède une cible Make <code>test</code>. Ce n’est pas le support d’un explorateur de tests Vitte.</td></tr>
+</tbody></table>
+<p>Pour exécuter les tests du compilateur, utilisez le dépôt source Vitte et sa tâche Make. Le CLI 0.1.1 rejette la commande autonome <code>vitte test</code> et ne fournit pas de découverte de tests ou de résultats individuels. De même, <code>vitte fmt</code> n’est pas disponible dans cette version.</p>
+
+<h2 id="reglages">Réglages utiles</h2>
+<p>Ouvrez <strong>Preferences: Open Settings (UI)</strong> et recherchez <code>vitte.</code>. La plupart des réglages sont propres à une ressource et peuvent être définis au niveau utilisateur, workspace ou dossier. Les réglages de télémétrie et de consentement cloud sont des réglages d’application.</p>
+<table><thead><tr><th>Réglage</th><th>Rôle</th></tr></thead><tbody>
+<tr><td><code>vitte.compiler.path</code></td><td>Chemin explicite de l’exécutable <code>vitte</code>.</td></tr>
+<tr><td><code>vitte.toolchain.root</code></td><td>Préfixe d’installation contenant <code>bin/vitte</code>, lorsque vous ne définissez pas le chemin complet du compilateur.</td></tr>
+<tr><td><code>vitte.project.root</code></td><td>Remplacer la racine détectée pour un dossier de workspace.</td></tr>
+<tr><td><code>vitte.project.manifestPath</code></td><td>Choisir le manifest transmis aux tâches CLI qui prennent en charge <code>--manifest-path</code>.</td></tr>
+<tr><td><code>vitte.modulePaths</code></td><td>Ajouter des racines de recherche pour les modules ; les tâches CLI les transmettent avec <code>VITTE_MODULE_PATH</code>.</td></tr>
+<tr><td><code>vitte.build.args</code> et <code>vitte.build.env</code></td><td>Ajouter des arguments CLI et des variables d’environnement aux tâches check/build/run.</td></tr>
+<tr><td><code>vitte.build.target</code></td><td>Définir une cible transmise au CLI. La présence du réglage ne garantit pas une compilation cross-target.</td></tr>
+<tr><td><code>vitte.lang</code></td><td>Choisir <code>en</code> ou <code>fr</code> pour la barre d’état, les sélecteurs, la vue des modules et les résumés de diagnostics.</td></tr>
+<tr><td><code>vitte.notifications.showStartupCommands</code></td><td>Afficher le sélecteur de commandes après le démarrage du serveur ; désactivé par défaut.</td></tr>
+<tr><td><code>vitte.trace.server</code></td><td>Choisir <code>off</code>, <code>messages</code> ou <code>verbose</code> pour les traces LSP. Le texte source n’est pas journalisé par défaut.</td></tr>
+<tr><td><code>vitte.fmt.path</code></td><td>Configurer le formateur facultatif du playground uniquement ; ce réglage n’active pas le formatage des documents.</td></tr>
+</tbody></table>
+<p>Après un changement de toolchain ou de racine, l’extension redémarre les services concernés. Vous pouvez aussi utiliser <strong>Vitte: Restart Language Server</strong>.</p>
+
+<h2 id="taches">Tâches et comportement de la CLI</h2>
+<p>Les commandes et modèles de tâches générés réutilisent les paramètres du dossier actif : CLI, racine de projet, manifest, variables d’environnement, chemins de modules, cible et arguments. La tâche <strong>Vitte Build Compiler Repository</strong> utilise explicitement Make pour le dépôt du compilateur ; <strong>Vitte: Build</strong> continue de construire le fichier actif avec le CLI. Les tâches Make signalent les paramètres qu’elles ne peuvent pas honorer au lieu de les ignorer.</p>
+<ul>
+  <li>Le CLI lit sa configuration de projet depuis son dossier courant ; l’extension ne lui transmet pas l’option non prise en charge <code>--project-root</code>.</li>
+  <li>Les racines de modules supplémentaires doivent être indiquées avec <code>vitte.modulePaths</code> si elles ne sont pas trouvées automatiquement.</li>
+  <li>Le LSP ne déduit pas encore les sources générées ni les racines de paquets à partir des manifests.</li>
+  <li>Une cible configurée est transmise au CLI, mais Vitte 0.1.1 n’offre pas de chaîne de compilation cross-target vérifiée.</li>
+  <li>Les arguments du programme sont passés à <code>run</code> après le séparateur <code>--</code>.</li>
+</ul>
+
+<h2 id="debug">Débogage</h2>
+<p>Le backend natif est expérimental et désactivé par défaut. L’opt-in <code>vitte.debug.nativeBackend</code> n’est pertinent que sur Linux x86_64 / Ubuntu 24.04 avec le CLI Vitte 0.1.1, LLDB et Expect installés. Il utilise les informations DWARF et des directives de lignes pour associer le code généré aux sources. La CI de la révision documentée ne valide pas encore ce backend natif ; les variables, frames ou points d’arrêt ne sont pas garantis sur les autres systèmes. Sur macOS arm64, les essais locaux du compilateur 0.1.1 ont produit un exécutable sans sections DWARF utiles.</p>
+<p>Pour les autres plateformes, vous pouvez configurer un adaptateur DAP externe avec <code>vitte.debug.program</code> et <code>vitte.debug.adapterArgs</code>. Une configuration d’attachement à un adaptateur en cours d’exécution utilise TCP. Quand le backend natif ne convient pas, les commandes <strong>Vitte: Build</strong> et <strong>Vitte: Run</strong> restent les solutions de repli.</p>
+
+<h2 id="suggestions">Suggestions et confidentialité</h2>
+<p>Les moteurs de suggestions inline locaux sont expérimentaux et désactivés par défaut. Le pipeline IA et son backend dédié sont également désactivés par défaut ; le mode local seul est actif et le consentement cloud est désactivé. Une configuration de backend distant ne doit envoyer du contexte de code qu’après activation explicite du consentement et des réglages correspondants. Les suggestions expérimentales ne remplacent pas les réponses LSP et ne sont pas vérifiées par le compilateur.</p>
+<p>La télémétrie locale est désactivée par défaut. Si vous activez <code>vitte.telemetry.enabled</code>, ses événements sont enregistrés en JSONL sous <code>.vitte/telemetry</code>.</p>
+<p>Consultez la <a href="https://github.com/vitte-lang/VitteLangVsCode/blob/main/PRIVACY.md">notice de confidentialité de l’extension</a> avant d’activer un backend distant. Les fonctions intégrées au VSIX s’exécutent localement ; une installation déjà téléchargée continue de fournir ces fonctions d’édition sans connexion au site.</p>
+
+<h2 id="plateformes">Plateformes et compatibilité</h2>
+<p>Le manifeste déclare VS Code 1.105 ou ultérieur. La matrice actuelle classe toutefois les preuves de compatibilité comme partielles : les jobs d’installation, activation, mise à jour, retour arrière et désinstallation sur Linux x86_64, macOS arm64 et Windows x86_64 attendent encore leur premier résultat CI vert pour cette révision. Un smoke local de cycle de vie est passé sous macOS arm64 avec VS Code 1.148.0. Ces contrôles de paquet ne certifient pas le compilateur natif ni le débogueur pour chaque plateforme.</p>
+<p>Avant de dépendre d’une fonction expérimentale, vérifiez son statut dans la matrice versionnée. Elle sépare les preuves du paquet VS Code, du serveur de langage, des frontends du compilateur, du CLI et du backend de débogage.</p>
+
+<h2 id="diagnostic">Dépannage</h2>
+<ol>
+  <li><strong>Le serveur ne démarre pas.</strong> Vérifiez d’abord que le workspace est approuvé, puis exécutez <strong>Vitte: Show Server Log</strong>. Le serveur empaqueté est utilisé par défaut ; si vous en avez sélectionné un externe, vérifiez son chemin, ses arguments et sa version LSP.</li>
+  <li><strong>Le compilateur ou les diagnostics manquent.</strong> Lancez <strong>Vitte: Detect Toolchain</strong>, puis <strong>Vitte: Select Compiler</strong>. Consultez la sortie <strong>Vitte Language Server</strong> pour la version vérifiée et les erreurs CLI. L’extension ne remplace pas silencieusement un compilateur incompatible.</li>
+  <li><strong>Un import ou une complétion n’est pas résolu.</strong> Vérifiez le fichier importé et les racines visibles ; ajoutez-les à <code>vitte.modulePaths</code>. Le serveur explique les modules ou types de récepteur non résolus au lieu de proposer des membres devinés.</li>
+  <li><strong>Le projet détecté n’est pas le bon.</strong> Lancez <strong>Vitte: Detect Project</strong> et définissez <code>vitte.project.root</code> dans le dossier concerné. En workspace multi-dossier, vérifiez que vous avez sélectionné le bon dossier.</li>
+  <li><strong>Une tâche Make ne reprend pas mes réglages CLI.</strong> C’est volontaire : les tâches Make ne peuvent pas appliquer toutes les options propres au CLI. Utilisez <strong>Vitte: Check</strong>, <strong>Vitte: Build</strong> ou <strong>Vitte: Run</strong> pour le fichier actif, ou retirez les options incompatibles si vous lancez une tâche Make.</li>
+  <li><strong>Le formatage ou les tests ne sont pas disponibles.</strong> <code>vitte fmt</code>, <code>vitte test</code> et les résultats structurés de Test Explorer ne sont pas fournis par le CLI 0.1.1. Dans le dépôt du compilateur, la cible Make <code>test</code> peut être lancée comme tâche ordinaire.</li>
+</ol>
+<p>Les sorties sont accessibles dans <strong>View: Output</strong> : <strong>Vitte Language Server</strong>, <strong>Vitte Project</strong>, <strong>Vitte Build</strong> et, pour les benchmarks, <strong>Vitte Bench</strong>. Pour signaler un problème, joignez la version de l’extension, la sortie pertinente, le système d’exploitation, la version de VS Code et un exemple minimal au <a href="https://github.com/vitte-lang/VitteLangVsCode/issues">suivi des problèmes de l’extension</a>.</p>
+
+<h2 id="sources">Documentation disponible hors ligne</h2>
+<p>Si <code>vitte-lang.org</code> est momentanément inaccessible, la copie statique du site est disponible dans <code>docs/offline-site/</code> du dépôt Vitte. Elle rassemble les 18 leçons, la référence du langage, les guides, les exemples et cette documentation de l’extension, avec les styles et scripts nécessaires.</p>
+<pre><code>cd docs/offline-site
+python3 -m http.server 8000</code></pre>
+<p>Ouvrez ensuite <code>http://localhost:8000/</code>. La recherche, la navigation et les liens internes fonctionnent localement ; les liens vers GitHub, le Marketplace et les autres ressources externes demandent une connexion. La page source de la matrice complète est <code>docs/reference/capabilities.html</code> et son fichier JSON versionné se trouve dans <code>vscode/VitteLangVsCode-main/server/src/capability-matrix.json</code>. Le workflow GitHub Pages construit le site publié à partir du dossier source <code>docs/</code>.</p>
+<p>Pour les instructions destinées aux mainteneurs de l’extension — tests, changements de commandes ou de réglages et critères d’annonce d’une capacité — consultez le <a href="https://github.com/vitte-lang/VitteLangVsCode/blob/main/docs/testing.md">guide de maintenance et de tests</a> du dépôt de l’extension.</p>

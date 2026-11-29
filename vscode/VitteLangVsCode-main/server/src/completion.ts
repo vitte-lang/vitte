@@ -20,6 +20,7 @@ import {
 } from "./languageFacts.js";
 import { parseCompletionModel, type ProcedureSymbol, type TypeSymbol } from "./completionModel.js";
 import { COMPILER_BUILTINS } from "./callableFacts.js";
+import { getKeywordDocumentation, keywordDocumentationMarkdown } from "./keywordDocs.js";
 import {
   importedCompletionModel,
   importItemPosition,
@@ -388,11 +389,12 @@ export async function provideCompletions(
     }
     for (const keyword of KEYWORDS) {
       if (fuzzyScore(keyword, current.token) <= 0) continue;
+      const keywordDoc = getKeywordDocumentation(keyword);
       items.push({
         label: keyword,
         kind: CompletionItemKind.Keyword,
-        detail: "Mot-clé du langage",
-        documentation: md("Mot-clé Vitte " + keyword + "."),
+        detail: keywordDoc?.summary ?? "Mot-clé du langage",
+        documentation: md(keywordDocumentationMarkdown(keyword) ?? "Mot-clé Vitte " + keyword + "."),
         sortText: tier(4, keyword),
         filterText: keyword,
         textEdit: edit(current.range, keyword),
@@ -470,7 +472,8 @@ function largeFileCompletions(token: string, range: Range, typePosition: boolean
     }
     for (const keyword of KEYWORDS) {
       if (fuzzyScore(keyword, token) <= 0) continue;
-      items.push({ label: keyword, kind: CompletionItemKind.Keyword, detail: "Mot-clé — complétion légère pour gros fichier", sortText: tier(2, keyword), filterText: keyword, textEdit: edit(range, keyword), commitCharacters: SAFE_COMMIT_CHARS });
+      const keywordDoc = getKeywordDocumentation(keyword);
+      items.push({ label: keyword, kind: CompletionItemKind.Keyword, detail: (keywordDoc?.summary ?? "Mot-clé") + " — complétion légère pour gros fichier", documentation: md(keywordDocumentationMarkdown(keyword) ?? "Mot-clé Vitte " + keyword + "."), sortText: tier(2, keyword), filterText: keyword, textEdit: edit(range, keyword), commitCharacters: SAFE_COMMIT_CHARS });
     }
   }
   return items.slice(0, completionSettings.maxItems);

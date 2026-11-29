@@ -24,6 +24,7 @@ import type { SourceIndex, SourceSymbol } from "./sourceSymbols.js";
 import { RESERVED_WORDS, PRIMITIVE_TYPE_SET, BOOL_LITERAL_SET, NIL_LITERAL_SET, NUMBER_PATTERN } from "./languageFacts.js";
 import { resolveAliasType, resolveSourceSymbol, sourceIndex, visibleBindingsAt } from "./sourceSymbols.js";
 import { COMPILER_BUILTINS } from "./callableFacts.js";
+import { keywordDocumentationMarkdown } from "./keywordDocs.js";
 import { importedCompletionModel, readModuleExports, type CompletionEnvironment, type ImportedCompletionSymbol } from "./moduleResolver.js";
 
 /* ------------------------------ Legend stable ----------------------------- */
@@ -125,6 +126,8 @@ export function provideHover(doc: TextDocument, position: Position, importedSymb
   if (resolved) return hoverForSourceSymbol(resolved);
   const imported = importedSymbols.find((symbol) => symbol.name === w);
   if (imported) return hoverForImportedSymbol(imported);
+  const keywordDocumentation = keywordDocumentationMarkdown(w);
+  if (keywordDocumentation) return hoverMarkdown(keywordDocumentation);
   const info = HOVER_DOC[w];
   if (info) {
     return { contents: { kind: MarkupKind.Markdown, value: `**${w}** — ${info}` } };
