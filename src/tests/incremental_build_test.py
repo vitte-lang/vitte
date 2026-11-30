@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -35,14 +36,15 @@ def source_for(value: int) -> str:
     return f"proc main() -> i64 {{ return {value}; }}\n"
 
 
+def compile_command(source: Path, generated_c: Path) -> list[str]:
+    return [
+        str(VITTE), "compile", str(source), "--emit-c", "--incremental",
+        "--quiet", "--no-color", "-o", str(generated_c),
+    ]
+
+
 def compile_vitte(source: Path, generated_c: Path, *, expected: int = 0) -> None:
-    run(
-        [
-            str(VITTE), "compile", str(source), "--emit-c", "--incremental",
-            "--quiet", "--no-color", "-o", str(generated_c),
-        ],
-        expected=expected,
-    )
+    run(compile_command(source, generated_c), expected=expected)
 
 
 def compile_and_run_c(generated_c: Path, executable: Path, expected_exit: int) -> None:
@@ -83,9 +85,34 @@ def main() -> int:
         # A failed edit must fail the build, and a later valid edit must recover.
         source.write_text("proc main( -> i64 { return 31; }\n", encoding="utf-8")
         compile_vitte(source, generated_c, expected=1)
+        if generated_c.read_bytes() != second_output:
+            raise AssertionError("failed compilation damaged the last valid generated output")
         source.write_text(source_for(31), encoding="utf-8")
         compile_vitte(source, generated_c)
         compile_and_run_c(generated_c, executable, 31)
+
+        # Concurrent processes writing the same destination must leave one
+        # complete artifact, never a partial interleaving of generated C.
+        source_a = work / "concurrent-a.vit"
+        source_b = work / "concurrent-b.vit"
+        output_a = work / "concurrent-a.c"
+        output_b = work / "concurrent-b.c"
+        shared_output = work / "concurrent-shared.c"
+        source_a.write_text(source_for(41), encoding="utf-8")
+        source_b.write_text(source_for(43), encoding="utf-8")
+        compile_vitte(source_a, output_a)
+        compile_vitte(source_b, output_b)
+        expected_outputs = {output_a.read_bytes(), output_b.read_bytes()}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(
+                lambda source_path: run(compile_command(source_path, shared_output)),
+                (source_a, source_b),
+            ))
+        if any(result.returncode != 0 for result in results):
+            raise AssertionError("a concurrent compiler invocation failed")
+        if shared_output.read_bytes() not in expected_outputs:
+            raise AssertionError("concurrent writers left a partial or corrupted C artifact")
+        compile_and_run_c(shared_output, executable, 41 if shared_output.read_bytes() == output_a.read_bytes() else 43)
 
     print("Incremental source invalidation passed: unchanged, edited, failed, and recovered builds.")
     return 0

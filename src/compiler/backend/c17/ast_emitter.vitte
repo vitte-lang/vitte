@@ -207,6 +207,8 @@ form C17AstEmitter {
     alias_count: usize,
     imports: [C17AstImportSymbol; 1024],
     import_count: usize,
+    canonical_imports: [C17AstImportSymbol],
+    canonical_import_count: usize,
     forms: [C17AstFormSymbol; 1024],
     form_count: usize,
     opaques: [C17AstOpaqueSymbol; 1024],
@@ -1290,9 +1292,36 @@ proc ast_canonical_import_path(emitter: &C17AstEmitter, path: ?&ASTNode) -> stri
     let mut resolved: string = "";
     let mut found: bool = false;
     let mut ambiguous: bool = false;
+    let mut import_index: usize = 0;
+    while import_index < emitter.canonical_import_count {
+        let imported: &C17AstImportSymbol = &emitter.canonical_imports[import_index];
+        if imported.name == alias {
+            let mut candidate = imported.qualified_name;
+            let mut segment_index: usize = 1;
+            while segment_index < path?.child_count {
+                set candidate += "::" + ast_token_text(
+                    emitter,
+                    ast_child(emitter, path, segment_index)
+                );
+                set segment_index += 1;
+            }
+            if found and candidate != resolved {
+                set ambiguous = true;
+            } else {
+                set resolved = candidate;
+                set found = true;
+            }
+        }
+        set import_index += 1;
+    }
+    if ambiguous { return ""; }
+    return if found { resolved } else { ast_path_text(emitter, path) };
+}
+
+proc ast_collect_canonical_imports(emitter: &mut C17AstEmitter) {
     let mut node_index: usize = 0;
-    while node_index < emitter.parser.node_count {
-        let use_node = &emitter.parser.nodes[node_index];
+    while node_index < emitter.parser.node_count and not emitter.failed {
+        let use_node: &ASTNode = &emitter.parser.nodes[node_index];
         if use_node.kind == ASTNodeKind::UseDecl and
            (use_node.node_flags & PARSER_AST_FLAG_GLOB_IMPORT) == 0 and
            use_node.child_count >= 1 and use_node.child_count <= 2 {
@@ -1305,29 +1334,31 @@ proc ast_canonical_import_path(emitter: &C17AstEmitter, path: ?&ASTNode) -> stri
             } else {
                 null
             };
-            if module_path != null and alias_node != null and
-               ast_token_text(emitter, alias_node) == alias {
-                let mut candidate = ast_path_text(emitter, module_path);
-                let mut segment_index: usize = 1;
-                while segment_index < path?.child_count {
-                    set candidate += "::" + ast_token_text(
-                        emitter,
-                        ast_child(emitter, path, segment_index)
-                    );
-                    set segment_index += 1;
+            if module_path != null and alias_node != null {
+                let alias = ast_token_text(emitter, alias_node);
+                let module_name = ast_path_text(emitter, module_path);
+                if alias.len() != 0 and module_name.len() != 0 and
+                   not emitter.canonical_imports.push(C17AstImportSymbol {
+                       name: alias,
+                       qualified_name: module_name,
+                       namespace: "",
+                   }) {
+                    ast_fail(emitter, "unable to grow canonical import table");
+                    return;
                 }
-                if found and candidate != resolved {
-                    set ambiguous = true;
-                } else {
-                    set resolved = candidate;
-                    set found = true;
+                if alias.len() != 0 and module_name.len() != 0 {
+                    set emitter.canonical_import_count += 1;
                 }
             }
         }
         set node_index += 1;
     }
-    if ambiguous { return ""; }
-    return if found { resolved } else { ast_path_text(emitter, path) };
+}
+
+proc ast_discard_canonical_imports(emitter: &mut C17AstEmitter) {
+    deallocate(emitter.canonical_imports.as_ptr() as *mut u8);
+    set emitter.canonical_imports = [];
+    set emitter.canonical_import_count = 0;
 }
 
 proc ast_proc_node_index(emitter: &C17AstEmitter, node_id: ASTNodeId) -> usize {
@@ -10897,13 +10928,20 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     if root == null or root?.kind != ASTNodeKind::TranslationUnit {
         return C17AstEmitResult { success: false, source: "", error: "parser root is not a translation unit", has_span: root != null and root?.span.valid, span: if root == null { ParserSpan { file_id: 0, begin: 0, end: 0, line: 0, column: 0, valid: false } } else { root?.span } };
     }
+    ast_collect_canonical_imports(&mut emitter);
+    if emitter.failed {
+        ast_discard_canonical_imports(&mut emitter);
+        return ast_failure_result(&emitter);
+    }
     ast_reject_unsupported_modifiers(&mut emitter);
     ast_reject_unsupported_attributes(&mut emitter);
     if emitter.failed {
+        ast_discard_canonical_imports(&mut emitter);
         return ast_failure_result(&emitter);
     }
     ast_collect_symbols(&mut emitter, root?, "", 0);
     if emitter.failed {
+        ast_discard_canonical_imports(&mut emitter);
         return ast_failure_result(&emitter);
     }
     ast_collect_generic_instances_in_scope(&mut emitter, root?, "", 0);
@@ -10912,6 +10950,7 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     ast_collect_impl_methods_in_scope(&mut emitter, root?, "", 0);
     ast_collect_generic_impl_methods_in_scope(&mut emitter, root?, "", 0);
     if emitter.failed {
+        ast_discard_canonical_imports(&mut emitter);
         return ast_failure_result(&emitter);
     }
     if options.emit_banner {
@@ -10956,6 +10995,7 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
             let entry_index = ast_proc_node_index(&emitter, entry_proc?.id);
             if entry_index == usize.MAX {
                 ast_fail(&mut emitter, "entry procedure symbol is ambiguous");
+                ast_discard_canonical_imports(&mut emitter);
                 return ast_failure_result(&emitter);
             }
             if (entry_proc?.node_flags & PARSER_AST_FLAG_ASYNC) != 0 {
@@ -11009,9 +11049,11 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     }
     if emitter.failed {
         ast_discard_source(&mut emitter);
+        ast_discard_canonical_imports(&mut emitter);
         return ast_failure_result(&emitter);
     }
     let source = ast_finish_source(&mut emitter);
+    ast_discard_canonical_imports(&mut emitter);
     return C17AstEmitResult { success: true, source: source, error: "", has_span: false, span: ParserSpan { file_id: 0, begin: 0, end: 0, line: 0, column: 0, valid: false } };
 }
 

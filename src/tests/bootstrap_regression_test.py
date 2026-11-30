@@ -16,6 +16,11 @@ if len(sys.argv) != 2:
 BINARY = Path(sys.argv[1]).resolve()
 
 
+def write_utf8_fixture(path: Path, source: str) -> None:
+    """Write fixture bytes without platform newline conversion."""
+    path.write_bytes(source.encode("utf-8"))
+
+
 def run(path: Path, fmt: str = "json") -> object:
     result = subprocess.run(
         [
@@ -549,11 +554,11 @@ def test_imported_generic_form_runtime_and_argument_validation(root: Path) -> No
         )
 
     main = package / "main.vit"
-    main.write_text(
+    write_utf8_fixture(
+        main,
         "space generic::main;\n"
         "use generic::lib as lib;\n"
         "proc main() { let value: lib::Box<Missing>; }\n",
-        encoding="utf-8",
     )
 
     document = run(main)

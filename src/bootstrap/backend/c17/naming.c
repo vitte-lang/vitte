@@ -785,7 +785,12 @@ vitte_c17_naming_builder_reserve(
         return false;
     }
 
-    if (required <= builder->capacity) {
+    if (builder->data == NULL && builder->length != 0u) {
+        return false;
+    }
+
+    if (required <= builder->capacity &&
+        builder->data != NULL) {
         return true;
     }
 
@@ -838,6 +843,10 @@ vitte_c17_naming_builder_append(
     if (!vitte_c17_naming_builder_reserve(
             builder,
             length)) {
+        return false;
+    }
+
+    if (builder->data == NULL) {
         return false;
     }
 

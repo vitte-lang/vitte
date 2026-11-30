@@ -649,7 +649,7 @@ typedef struct vitte_parser {
      */
     size_t recursion_depth;
 
-    /* Expression depth at which a match subject ends before its body brace. */
+    /* Expression depth where the following brace belongs to an enclosing body. */
     size_t match_subject_depth;
 
     /* Nonzero while parsing a direct match-arm statement body. */

@@ -32,6 +32,7 @@
 #endif
 
 #include "../../platform/platform.h"
+#include "../../filesystem/filesystem.h"
 
 typedef struct vitte_c17_ir_emitter {
     FILE *output;
@@ -1768,6 +1769,62 @@ vitte_c17_ir_compile_temp(
 }
 #endif
 
+static vitte_c17_ir_compile_result_t
+vitte_c17_emit_ir_to_path_atomically(
+    const vitte_ir_context_t *ir,
+    const char *output_path,
+    const vitte_c17_ir_emit_options_t *options)
+{
+    FILE *temporary;
+    long output_length;
+    size_t output_size;
+    uint8_t *output_data;
+    vitte_filesystem_result_t write_result;
+
+    temporary = tmpfile();
+    if (temporary == NULL) {
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    if (!vitte_c17_emit_ir(temporary, ir, options)) {
+        (void)fclose(temporary);
+        return VITTE_C17_IR_COMPILE_EMIT_FAILED;
+    }
+    if (fseek(temporary, 0L, SEEK_END) != 0 ||
+        (output_length = ftell(temporary)) < 0L ||
+        fseek(temporary, 0L, SEEK_SET) != 0) {
+        (void)fclose(temporary);
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    if ((uintmax_t)output_length > (uintmax_t)SIZE_MAX) {
+        (void)fclose(temporary);
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    output_size = (size_t)output_length;
+    output_data = (uint8_t *)malloc(output_size == 0u ? 1u : output_size);
+    if (output_data == NULL) {
+        (void)fclose(temporary);
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    if (output_size != 0u &&
+        fread(output_data, 1u, output_size, temporary) != output_size) {
+        free(output_data);
+        (void)fclose(temporary);
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    if (fclose(temporary) != 0) {
+        free(output_data);
+        return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+    }
+    write_result = vitte_filesystem_write_file_atomic(
+        output_path,
+        output_data,
+        output_size);
+    free(output_data);
+    return write_result.error == VITTE_FILESYSTEM_ERROR_NONE
+        ? VITTE_C17_IR_COMPILE_SUCCESS
+        : VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+}
+
 vitte_c17_ir_compile_result_t
 vitte_c17_compile_ir_result(
     const vitte_ir_context_t *ir,
@@ -1786,16 +1843,14 @@ vitte_c17_compile_ir_result(
         FILE *output;
         bool success;
 
-        output = output_path == NULL
-            ? stdout
-            : fopen(output_path, "wb");
-        if (output == NULL) {
-            return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
+        if (output_path != NULL) {
+            return vitte_c17_emit_ir_to_path_atomically(
+                ir,
+                output_path,
+                options);
         }
+        output = stdout;
         success = vitte_c17_emit_ir(output, ir, options);
-        if (output_path != NULL && fclose(output) != 0) {
-            return VITTE_C17_IR_COMPILE_OUTPUT_FAILED;
-        }
         return success
             ? VITTE_C17_IR_COMPILE_SUCCESS
             : VITTE_C17_IR_COMPILE_EMIT_FAILED;

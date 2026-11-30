@@ -93,8 +93,10 @@ use compiler::diagnostic::help::{
     diagnostic_help_for_code
 };
 use compiler::filesystem::filesystem::{
+    FilesystemError,
     vitte_filesystem_is_file,
-    vitte_filesystem_normalize
+    vitte_filesystem_normalize,
+    vitte_filesystem_write_file_atomic
 };
 use compiler::lexer::lexer::{
     Lexer,
@@ -169,7 +171,6 @@ extern proc vitte_native_write_stderr(data: *const char, length: usize);
 extern proc vitte_native_write_stdout_bytes(data: *const u8, length: usize);
 extern proc vitte_native_write_stderr_bytes(data: *const u8, length: usize);
 extern proc vitte_native_render_cli_diagnostics(source_name: *const char, source: *const char, source_length: usize, source_id: u64, diagnostics: *const u8, diagnostic_count: usize, color: bool, format: u32) -> bool;
-extern proc vitte_native_write_file(path: string, data: *const u8, length: usize) -> i32;
 
 proc vitte_native_api_bytes_to_string(data: *mut u8, length: usize) -> ?string {
     let result = vitte_native_api_bytes_to_string_raw(data, length);
@@ -2675,11 +2676,11 @@ export proc vitte_api_compile_path(source_path: string, output_path: string, dia
             vitte_native_write_stdout_bytes(bytes.as_ptr(), output_size);
             set write_succeeded = true;
         } else {
-            set write_succeeded = vitte_native_write_file(
+            set write_succeeded = vitte_filesystem_write_file_atomic(
                 output_path,
-                bytes.as_ptr(),
+                bytes.as_ptr() as *mut u8,
                 output_size
-            ) != 0;
+            ).error == FilesystemError::None;
         }
     }
 

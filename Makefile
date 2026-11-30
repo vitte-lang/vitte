@@ -49,6 +49,11 @@ PROJECT := Vitte
 TARGET  := vitte
 .DEFAULT_GOAL := all
 
+# Shell exit traps do not run for an unhandled signal. Convert common build
+# interrupts into exits so the atomic-output cleanup trap always runs.
+CLEANUP_OUTPUT_TRAPS = trap 'rm -f "$$tmp"' 0; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+CLEANUP_DEP_TRAPS = trap 'rm -f "$$tmp" "$$dep_tmp"' 0; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+
 BUILD_HOST_OS := $(shell uname -s 2>/dev/null || echo unknown)
 EXE_SUFFIX ?= $(if $(filter MINGW% MSYS% CYGWIN%,$(BUILD_HOST_OS)),.exe,)
 
@@ -95,6 +100,8 @@ BOOTSTRAP_ARCHIVE := $(BUILD)/lib/libvitte-bootstrap.a
 
 TARGET_BIN := $(BIN_DIR)/$(TARGET)$(EXE_SUFFIX)
 BOOTSTRAP_TARGET_BIN := $(BIN_DIR)/$(TARGET)-bootstrap$(EXE_SUFFIX)
+VITTE_MODULE_PATH ?= modules/core/src
+NATIVE_FRONTEND_COMPILER ?= $(BOOTSTRAP_TARGET_BIN)
 
 # -----------------------------------------------------------------------------
 # Source discovery
@@ -194,6 +201,8 @@ MODE ?= debug
 LDFLAGS :=
 LDLIBS   :=
 
+CC_VERSION := $(shell $(CC) --version 2>/dev/null | sed -n '1p')
+
 # constant_fold and generated/runtime code require the C math library on
 # Unix platforms where libm is linked separately.
 UNAME_S := $(shell uname -s 2>/dev/null || echo unknown)
@@ -234,11 +243,16 @@ BUILD_CONFIG_KEY := $(shell printf '%s\n' \
 	$(call shell_quote,$(UNAME_S)) \
 	$(call shell_quote,$(UNAME_M)) \
 	$(call shell_quote,$(CC)) \
+	$(call shell_quote,$(CC_VERSION)) \
 	$(call shell_quote,$(AR)) \
+	$(call shell_quote,$(RANLIB)) \
 	$(call shell_quote,$(CPPFLAGS)) \
 	$(call shell_quote,$(CFLAGS)) \
 	$(call shell_quote,$(LDFLAGS)) \
-	$(call shell_quote,$(LDLIBS)) | \
+	$(call shell_quote,$(LDLIBS)) \
+	$(call shell_quote,$(VITTE_MODULE_PATH)) \
+	$(call shell_quote,$(NATIVE_FRONTEND_COMPILER)) \
+	$(call shell_quote,$(EXE_SUFFIX)) | \
 	if command -v shasum >/dev/null 2>&1; then \
 		shasum -a 256 | awk '{print $$1}'; \
 	elif command -v sha256sum >/dev/null 2>&1; then \
@@ -294,25 +308,36 @@ check-toolchain:
 NATIVE_FRONTEND_ENTRY := $(VITTE_ROOT)/compiler/api/api.vitte
 NATIVE_FRONTEND_SOURCES := $(shell find $(VITTE_ROOT)/compiler -type f -name '*.vitte' | LC_ALL=C sort)
 # The manifest defines the package prefix stripped by the source module loader.
-NATIVE_MODULE_SOURCES := modules/core/Vitte.toml $(shell find modules/core/src -type f \( -name '*.vit' -o -name '*.vitte' \) | LC_ALL=C sort)
-VITTE_MODULE_PATH ?= modules/core/src
-NATIVE_FRONTEND_COMPILER ?= $(BOOTSTRAP_TARGET_BIN)
+ifeq ($(filter MINGW% MSYS% CYGWIN%,$(BUILD_HOST_OS)),)
+NATIVE_MODULE_PATHS := $(subst :, ,$(VITTE_MODULE_PATH))
+else
+NATIVE_MODULE_PATHS := $(subst ;, ,$(VITTE_MODULE_PATH))
+endif
+NATIVE_MODULE_SOURCES := modules/core/Vitte.toml $(sort $(foreach module_root,$(NATIVE_MODULE_PATHS),$(shell find "$(module_root)" -type f \( -name '*.vit' -o -name '*.vitte' \) 2>/dev/null)))
 # The C bootstrap backend emits root parser symbols while the native backend
 # retains the compiler module path. The grammar harness selects the matching
 # ABI; callers can override this for custom frontend compiler wrappers.
 NATIVE_CANONICAL_PARSER_QUALIFIED ?= $(if $(findstring vitte-bootstrap,$(NATIVE_FRONTEND_COMPILER)),0,1)
 NATIVE_FRONTEND_DIR := $(BUILD)/native-frontend
 NATIVE_FRONTEND_C := $(NATIVE_FRONTEND_DIR)/api-implementation.c
+# Self-host stages generate this translation unit before invoking their isolated
+# build. Let those builds consume the verified input without rerunning its compiler.
+NATIVE_FRONTEND_C_PREGENERATED ?= 0
 NATIVE_FRONTEND_OBJECT := $(NATIVE_FRONTEND_DIR)/api-implementation.o
 NATIVE_HOST_OBJECT := $(NATIVE_FRONTEND_DIR)/native-host.o
+NATIVE_HOST_DEP := $(NATIVE_FRONTEND_DIR)/native-host.d
 # C ABI bridge retained for the parity harness; never link it into vitte.
 NATIVE_API_OBJECT := $(NATIVE_FRONTEND_DIR)/api.o
 NATIVE_API_DEP := $(NATIVE_FRONTEND_DIR)/api.d
 NATIVE_MAIN_OBJECT := $(NATIVE_FRONTEND_DIR)/main.o
+NATIVE_MAIN_DEP := $(NATIVE_FRONTEND_DIR)/main.d
 NATIVE_IO_OBJECT := $(NATIVE_FRONTEND_DIR)/io.o
+NATIVE_IO_DEP := $(NATIVE_FRONTEND_DIR)/io.d
 NATIVE_PLATFORM_OBJECT := $(OBJ_DIR)/platform/platform.o
 NATIVE_FILESYSTEM_OBJECT := $(OBJ_DIR)/filesystem/filesystem.o
 NATIVE_FRONTEND_LIBRARY := $(NATIVE_FRONTEND_DIR)/libvitte-native-frontend.a
+NATIVE_FRONTEND_DEP := $(NATIVE_FRONTEND_DIR)/api-implementation.d
+NATIVE_GRAMMAR_PARSER_DEP := $(NATIVE_FRONTEND_DIR)/canonical-parser.d
 SELFHOST_DIR := $(BUILD)/selfhost
 SELFHOST_STAGE1_C := $(SELFHOST_DIR)/stage1-api.c
 SELFHOST_STAGE2_C := $(SELFHOST_DIR)/stage2-api.c
@@ -347,75 +372,94 @@ NATIVE_LINK_OBJECTS := \
 .PHONY: native-frontend
 native-frontend: $(NATIVE_FRONTEND_LIBRARY)
 
-$(NATIVE_FRONTEND_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCES) $(NATIVE_MODULE_SOURCES)
+ifeq ($(NATIVE_FRONTEND_C_PREGENERATED),1)
+$(NATIVE_FRONTEND_C):
+	@test -f "$@" || { printf 'error: pre-generated native frontend source is missing: %s\n' "$@" >&2; exit 1; }
+else
+$(NATIVE_FRONTEND_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCES) $(NATIVE_MODULE_SOURCES) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[VITTE-C] %s\n' "$(NATIVE_FRONTEND_ENTRY)"
-	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(NATIVE_FRONTEND_COMPILER) compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --verbose --no-color -o "$@"
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
+	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(NATIVE_FRONTEND_COMPILER) compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --verbose --no-color -o "$$tmp" && \
+	mv -f "$$tmp" "$@"
+endif
 
-$(NATIVE_FRONTEND_OBJECT): $(NATIVE_FRONTEND_C) $(BUILD_CONFIG_STAMP)
+$(NATIVE_FRONTEND_OBJECT): $(NATIVE_FRONTEND_C) $(BUILD_CONFIG_STAMP) Makefile
 	@printf '[CC] %s\n' "$<"
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c "$<" -o "$@"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_FRONTEND_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_FRONTEND_DEP)" && mv -f "$$tmp" "$@"
 
-$(NATIVE_HOST_OBJECT): $(VITTE_ROOT)/compiler/driver/native_host.c $(SRC_ROOT)/platform/platform.h $(BUILD_CONFIG_STAMP)
+$(NATIVE_HOST_OBJECT): $(VITTE_ROOT)/compiler/driver/native_host.c $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[CC-NATIVE-HOST] %s\n' "$<"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_HOST_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DVITTE_NATIVE_FRONTEND_LINKED \
-		-MMD -MP -c "$<" -o "$@"
+		-MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_HOST_DEP)" && mv -f "$$tmp" "$@"
 
-$(NATIVE_API_OBJECT): $(SRC_ROOT)/api/api.c $(SRC_ROOT)/api/native_api_bridge.inc $(BUILD_CONFIG_STAMP)
+$(NATIVE_API_OBJECT): $(SRC_ROOT)/api/api.c $(SRC_ROOT)/api/native_api_bridge.inc $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[CC-NATIVE-API] %s\n' "$<"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_API_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DVITTE_NATIVE_FRONTEND_LINKED \
-		-MMD -MP -MF "$(NATIVE_API_DEP)" -c "$<" -o "$@"
+		-MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_API_DEP)" && mv -f "$$tmp" "$@"
 
-$(NATIVE_MAIN_OBJECT): $(VITTE_ROOT)/compiler/driver/native_main.c $(BUILD_CONFIG_STAMP)
+$(NATIVE_MAIN_OBJECT): $(VITTE_ROOT)/compiler/driver/native_main.c $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[CC-NATIVE-MAIN] %s\n' "$<"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_MAIN_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DVITTE_NATIVE_FRONTEND_LINKED \
-		-MMD -MP -c "$<" -o "$@"
+		-MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_MAIN_DEP)" && mv -f "$$tmp" "$@"
 
-$(NATIVE_IO_OBJECT): $(VITTE_ROOT)/compiler/driver/native_io.c $(SRC_ROOT)/diagnostic/cli_bridge.h $(SRC_ROOT)/source/source.h $(BUILD_CONFIG_STAMP)
+$(NATIVE_IO_OBJECT): $(VITTE_ROOT)/compiler/driver/native_io.c $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[CC-NATIVE-IO] %s\n' "$<"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_IO_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DVITTE_NATIVE_FRONTEND_LINKED \
-		-MMD -MP -c "$<" -o "$@"
+		-MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_IO_DEP)" && mv -f "$$tmp" "$@"
 
 $(NATIVE_FRONTEND_LIBRARY): $(NATIVE_FRONTEND_OBJECT) Makefile
 	@printf '[AR] %s\n' "$@"
-	@rm -f "$@"
-	$(AR) rcs "$@" $(NATIVE_FRONTEND_OBJECT)
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
+	$(AR) rcs "$$tmp" $(NATIVE_FRONTEND_OBJECT) && mv -f "$$tmp" "$@"
 
-$(BOOTSTRAP_TARGET_BIN): $(OBJECTS) $(BUILD_CONFIG_STAMP)
+$(BOOTSTRAP_TARGET_BIN): $(OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(dir $@)
 	@printf '\n[LD] %s\n' "$@"
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(OBJECTS) \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 	@printf '\nBuilt Vitte bootstrap compiler:\n'
 	@printf '  %s\n\n' "$@"
 
 .PHONY: bootstrap-archive
 bootstrap-archive: $(BOOTSTRAP_ARCHIVE)
 
-$(BOOTSTRAP_ARCHIVE): $(LIB_OBJECTS)
+$(BOOTSTRAP_ARCHIVE): $(LIB_OBJECTS) Makefile
 	@mkdir -p $(dir $@)
 	@printf '[AR-BOOTSTRAP] %s\n' "$@"
-	@rm -f "$@"
-	$(AR) rcs "$@" $(LIB_OBJECTS)
-	$(RANLIB) "$@"
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
+	$(AR) rcs "$$tmp" $(LIB_OBJECTS) && \
+	$(RANLIB) "$$tmp" && mv -f "$$tmp" "$@"
 
-$(TARGET_BIN): $(NATIVE_LINK_OBJECTS) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(BUILD_CONFIG_STAMP)
+$(TARGET_BIN): $(NATIVE_LINK_OBJECTS) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(dir $@)
 	@printf '\n[LD] %s\n' "$@"
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(NATIVE_LINK_OBJECTS) \
 		$(NATIVE_FRONTEND_LIBRARY) \
 		$(BOOTSTRAP_ARCHIVE) \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 	@printf '\nBuilt Vitte compiler with native frontend:\n'
 	@printf '  %s\n\n' "$@"
 
@@ -423,22 +467,25 @@ $(TARGET_BIN): $(NATIVE_LINK_OBJECTS) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARC
 # Object compilation
 # -----------------------------------------------------------------------------
 
-$(OBJ_DIR)/%.o: $(SRC_ROOT)/%.c $(BUILD_CONFIG_STAMP)
+$(OBJ_DIR)/%.o: $(SRC_ROOT)/%.c $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(dir $@)
 	@mkdir -p $(dir $(DEP_DIR)/$*.d)
 	@printf '[CC] %s\n' "$<"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(DEP_DIR)/$*.d.tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(CFLAGS) \
 		-MMD \
 		-MP \
-		-MF $(DEP_DIR)/$*.d \
+		-MT "$@" \
+		-MF "$$dep_tmp" \
 		-c $< \
-		-o $@
+		-o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(DEP_DIR)/$*.d" && mv -f "$$tmp" "$@"
 
 -include $(DEPS)
--include $(NATIVE_CLI_PIPELINE_DEP)
 -include $(NATIVE_API_DEP)
+-include $(NATIVE_FRONTEND_DEP) $(NATIVE_HOST_DEP) $(NATIVE_MAIN_DEP) $(NATIVE_IO_DEP) $(NATIVE_GRAMMAR_PARSER_DEP)
 
 # -----------------------------------------------------------------------------
 # Build modes
@@ -572,6 +619,35 @@ check: check-toolchain
 	done
 	@printf '\nAll C translation units passed syntax checking.\n'
 
+STATIC_ANALYZER ?= clang
+STATIC_ANALYZER_FLAGS ?= -Xanalyzer -analyzer-output=text
+ANALYZE_NATIVE_SOURCES := \
+	$(VITTE_ROOT)/compiler/driver/native_host.c \
+	$(VITTE_ROOT)/compiler/driver/native_io.c \
+	$(VITTE_ROOT)/compiler/driver/native_main.c \
+	$(SRC_ROOT)/api/api.c
+
+.PHONY: analyze
+analyze:
+	@if ! command -v "$(firstword $(STATIC_ANALYZER))" >/dev/null 2>&1; then \
+		printf 'error: static analyzer "%s" was not found; set STATIC_ANALYZER to Clang.\n' \
+			"$(firstword $(STATIC_ANALYZER))" >&2; \
+		exit 127; \
+	fi
+	@set -e; \
+	for file in $(SOURCES); do \
+		printf '[ANALYZE] %s\n' "$$file"; \
+		$(STATIC_ANALYZER) $(CPPFLAGS) $(CFLAGS_COMMON) -Werror --analyze \
+			$(STATIC_ANALYZER_FLAGS) -o /dev/null "$$file"; \
+	done; \
+	for file in $(ANALYZE_NATIVE_SOURCES); do \
+		printf '[ANALYZE-NATIVE] %s\n' "$$file"; \
+		$(STATIC_ANALYZER) $(CPPFLAGS) $(CFLAGS_COMMON) \
+			-DVITTE_NATIVE_FRONTEND_LINKED -Werror --analyze \
+			$(STATIC_ANALYZER_FLAGS) -o /dev/null "$$file"; \
+	done
+	@printf '\nClang static analysis completed successfully.\n'
+
 # -----------------------------------------------------------------------------
 # Source manager test
 # -----------------------------------------------------------------------------
@@ -593,32 +669,48 @@ test-source: check-toolchain
 		-o $(SOURCE_TEST_BIN)
 	$(SOURCE_TEST_BIN)
 
+SYMBOL_REALLOCATION_TEST_BIN := $(BIN_DIR)/symbol_string_reallocation_test
+
+$(SYMBOL_REALLOCATION_TEST_BIN): $(TEST_DIR)/symbol_string_reallocation_test.c $(LIB_OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
+	@mkdir -p $(BIN_DIR)
+	@printf '[TEST-CC] symbol_string_reallocation_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
+	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
+		$(TEST_DIR)/symbol_string_reallocation_test.c $(LIB_OBJECTS) \
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
+
+.PHONY: test-symbol-reallocation
+test-symbol-reallocation: $(SYMBOL_REALLOCATION_TEST_BIN)
+	$(SYMBOL_REALLOCATION_TEST_BIN)
+
 IR_COMPONENT_TEST_BIN := $(BIN_DIR)/ir_component_test
 
-$(IR_COMPONENT_TEST_BIN): $(TEST_DIR)/ir_component_test.c $(SRC_ROOT)/ir/ir.c $(SRC_ROOT)/ir/ir.h
+$(IR_COMPONENT_TEST_BIN): $(TEST_DIR)/ir_component_test.c $(SRC_ROOT)/ir/ir.c $(SRC_ROOT)/ir/ir.h $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] ir_component_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
 		$(TEST_DIR)/ir_component_test.c $(SRC_ROOT)/ir/ir.c \
-		$(LDFLAGS) $(LDLIBS) -o $@
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-ir-component
 test-ir-component: $(IR_COMPONENT_TEST_BIN)
 	$(IR_COMPONENT_TEST_BIN)
 
 .PHONY: test-unit
-test-unit: test-source test-frontend-tokens test-grammar test-ir-component test-api-error-component
+test-unit: test-source test-frontend-tokens test-grammar test-ir-component test-api-error-component test-symbol-reallocation
 
 API_ERROR_COMPONENT_TEST_BIN := $(BIN_DIR)/native_api_error_lifecycle_test
 
-$(API_ERROR_COMPONENT_TEST_BIN): $(TEST_DIR)/native_api_error_lifecycle_test.c $(NATIVE_FRONTEND_C) $(NATIVE_LINK_OBJECTS) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) Makefile
+$(API_ERROR_COMPONENT_TEST_BIN): $(TEST_DIR)/native_api_error_lifecycle_test.c $(NATIVE_FRONTEND_C) $(NATIVE_LINK_OBJECTS) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] native_api_error_lifecycle_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) -include "$(NATIVE_FRONTEND_C)" \
 		$(TEST_DIR)/native_api_error_lifecycle_test.c \
 		$(filter-out $(NATIVE_MAIN_OBJECT),$(NATIVE_LINK_OBJECTS)) \
 		$(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) \
-		$(LDFLAGS) $(LDLIBS) -o $@
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-api-error-component
 test-api-error-component: $(API_ERROR_COMPONENT_TEST_BIN)
@@ -712,13 +804,14 @@ test-diagnostic-matrix: test-diagnostic test-diagnostic-contract test-diagnostic
 .PHONY: test-native-bootstrap-parity
 NATIVE_BOOTSTRAP_PARITY_TEST_BIN := $(BIN_DIR)/native_bootstrap_parity_test
 
-$(NATIVE_BOOTSTRAP_PARITY_TEST_BIN): $(TEST_DIR)/native_parser_parity_test.c $(NATIVE_LINK_OBJECTS) $(NATIVE_API_OBJECT) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) Makefile
+$(NATIVE_BOOTSTRAP_PARITY_TEST_BIN): $(TEST_DIR)/native_parser_parity_test.c $(NATIVE_LINK_OBJECTS) $(NATIVE_API_OBJECT) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] native_parser_parity_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) -DVITTE_NATIVE_FRONTEND_LINKED \
 		$(TEST_DIR)/native_parser_parity_test.c \
 		$(filter-out $(MAIN_OBJECT) $(NATIVE_MAIN_OBJECT),$(NATIVE_LINK_OBJECTS)) \
-		$(NATIVE_API_OBJECT) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(LDFLAGS) $(LDLIBS) -o $@
+		$(NATIVE_API_OBJECT) $(NATIVE_FRONTEND_LIBRARY) $(BOOTSTRAP_ARCHIVE) $(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 test-native-bootstrap-parity: $(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN) $(NATIVE_BOOTSTRAP_PARITY_TEST_BIN)
 	$(PYTHON) $(TEST_DIR)/native_bootstrap_parity_test.py \
@@ -908,9 +1001,10 @@ GRAMMAR_FIXTURES := \
 	$(TEST_DIR)/sema_const_generic_declaration_ok.vit \
 	$(TEST_DIR)/grammar_alignment/canonical_productions.vit
 
-$(GRAMMAR_TEST_BIN): $(TEST_DIR)/grammar_parser_test.c $(LIB_OBJECTS)
+$(GRAMMAR_TEST_BIN): $(TEST_DIR)/grammar_parser_test.c $(LIB_OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] grammar_parser_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -918,27 +1012,31 @@ $(GRAMMAR_TEST_BIN): $(TEST_DIR)/grammar_parser_test.c $(LIB_OBJECTS)
 		$(LIB_OBJECTS) \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-native-grammar
-$(NATIVE_GRAMMAR_PARSER_C): $(BOOTSTRAP_TARGET_BIN) $(NATIVE_FRONTEND_SOURCES) $(NATIVE_MODULE_SOURCES)
+$(NATIVE_GRAMMAR_PARSER_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCES) $(NATIVE_MODULE_SOURCES) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[VITTE-C] %s\n' "$(VITTE_ROOT)/compiler/parser/parser.vitte"
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" \
 		$(NATIVE_FRONTEND_COMPILER) compile "$(VITTE_ROOT)/compiler/parser/parser.vitte" \
-		--emit-c --verbose --no-color -o "$@"
+		--emit-c --verbose --no-color -o "$$tmp" && mv -f "$$tmp" "$@"
 
-$(NATIVE_GRAMMAR_PARSER_OBJECT): $(NATIVE_GRAMMAR_PARSER_C) $(BUILD_CONFIG_STAMP)
+$(NATIVE_GRAMMAR_PARSER_OBJECT): $(NATIVE_GRAMMAR_PARSER_C) $(BUILD_CONFIG_STAMP) Makefile
 	@printf '[CC] %s\n' "$<"
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c "$<" -o "$@"
+	@tmp="$@.tmp.$$$$"; dep_tmp="$(NATIVE_GRAMMAR_PARSER_DEP).tmp.$$$$"; $(CLEANUP_DEP_TRAPS); \
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -MT "$@" -MF "$$dep_tmp" -c "$<" -o "$$tmp" && \
+	mv -f "$$dep_tmp" "$(NATIVE_GRAMMAR_PARSER_DEP)" && mv -f "$$tmp" "$@"
 
-$(NATIVE_GRAMMAR_TEST_BIN): $(TEST_DIR)/native_canonical_grammar_test.c $(NATIVE_GRAMMAR_PARSER_OBJECT) Makefile
+$(NATIVE_GRAMMAR_TEST_BIN): $(TEST_DIR)/native_canonical_grammar_test.c $(NATIVE_GRAMMAR_PARSER_OBJECT) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] native_canonical_grammar_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
 		$(if $(filter 1,$(NATIVE_CANONICAL_PARSER_QUALIFIED)),-DVITTE_CANONICAL_PARSER_QUALIFIED,) \
 		$(TEST_DIR)/native_canonical_grammar_test.c \
-		$(NATIVE_GRAMMAR_PARSER_OBJECT) $(LDFLAGS) $(LDLIBS) -o $@
+		$(NATIVE_GRAMMAR_PARSER_OBJECT) $(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 test-native-grammar: $(NATIVE_GRAMMAR_TEST_BIN)
 	$(NATIVE_GRAMMAR_TEST_BIN) $(TEST_DIR)/grammar_alignment/canonical_productions.vit
@@ -956,9 +1054,10 @@ FRONTEND_FUZZ_TEST_BIN := $(BIN_DIR)/frontend_fuzz_test
 CONFIG_FUZZ_TEST_BIN := $(BIN_DIR)/config_fuzz_test
 ROBUSTNESS_TEST_BIN := $(BIN_DIR)/robustness_test
 
-$(FRONTEND_TOKEN_TEST_BIN): $(TEST_DIR)/frontend_token_test.c $(LIB_OBJECTS) $(SRC_ROOT)/unicode/unicode_xid_table.h
+$(FRONTEND_TOKEN_TEST_BIN): $(TEST_DIR)/frontend_token_test.c $(LIB_OBJECTS) $(SRC_ROOT)/unicode/unicode_xid_table.h $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] frontend_token_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -966,11 +1065,12 @@ $(FRONTEND_TOKEN_TEST_BIN): $(TEST_DIR)/frontend_token_test.c $(LIB_OBJECTS) $(S
 		$(LIB_OBJECTS) \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
-$(FRONTEND_FUZZ_TEST_BIN): $(TEST_DIR)/frontend_fuzz_test.c $(LIB_OBJECTS)
+$(FRONTEND_FUZZ_TEST_BIN): $(TEST_DIR)/frontend_fuzz_test.c $(LIB_OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] frontend_fuzz_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -978,25 +1078,28 @@ $(FRONTEND_FUZZ_TEST_BIN): $(TEST_DIR)/frontend_fuzz_test.c $(LIB_OBJECTS)
 		$(LIB_OBJECTS) \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
 $(CONFIG_FUZZ_TEST_BIN): \
 	$(TEST_DIR)/config_fuzz_test.c \
 	$(OBJ_DIR)/config/config.o \
-	$(OBJ_DIR)/filesystem/filesystem.o
+	$(OBJ_DIR)/filesystem/filesystem.o \
+	$(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] config_fuzz_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
 		$(TEST_DIR)/config_fuzz_test.c \
 		$(OBJ_DIR)/config/config.o $(OBJ_DIR)/filesystem/filesystem.o \
-		$(LDFLAGS) $(LDLIBS) -o $@
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
-$(ROBUSTNESS_TEST_BIN): $(TEST_DIR)/robustness_test.c $(LIB_OBJECTS)
+$(ROBUSTNESS_TEST_BIN): $(TEST_DIR)/robustness_test.c $(LIB_OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] robustness_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
 		$(TEST_DIR)/robustness_test.c \
-		$(LIB_OBJECTS) $(LDFLAGS) $(LDLIBS) -o $@
+		$(LIB_OBJECTS) $(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-frontend-tokens
 test-frontend-tokens: $(FRONTEND_TOKEN_TEST_BIN)
@@ -1143,9 +1246,11 @@ $(IMPORT_GRAPH_TEST_BIN): \
 	check-toolchain \
 	$(TEST_DIR)/import_graph_test.c \
 	$(SRC_ROOT)/import/import.c \
-	$(SRC_ROOT)/import/import.h
+	$(SRC_ROOT)/import/import.h \
+	$(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] import_graph_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -1153,7 +1258,7 @@ $(IMPORT_GRAPH_TEST_BIN): \
 		$(SRC_ROOT)/import/import.c \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-imports
 test-imports: $(IMPORT_GRAPH_TEST_BIN)
@@ -1165,9 +1270,11 @@ $(IMPORT_FUZZ_TEST_BIN): \
 	check-toolchain \
 	$(TEST_DIR)/import_fuzz_test.c \
 	$(SRC_ROOT)/import/import.c \
-	$(SRC_ROOT)/import/import.h
+	$(SRC_ROOT)/import/import.h \
+	$(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] import_fuzz_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -1175,7 +1282,7 @@ $(IMPORT_FUZZ_TEST_BIN): \
 		$(SRC_ROOT)/import/import.c \
 		$(LDFLAGS) \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-import-fuzz
 test-import-fuzz: $(IMPORT_FUZZ_TEST_BIN)
@@ -1185,9 +1292,11 @@ CONCURRENT_TEST_BIN := $(BIN_DIR)/concurrent_compile_test
 
 $(CONCURRENT_TEST_BIN): \
 	$(TEST_DIR)/concurrent_compile_test.c \
-	$(LIB_OBJECTS)
+	$(LIB_OBJECTS) \
+	$(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] concurrent_compile_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) \
 		$(CPPFLAGS) \
 		$(TEST_CFLAGS) \
@@ -1197,7 +1306,7 @@ $(CONCURRENT_TEST_BIN): \
 		$(LDFLAGS) \
 		-pthread \
 		$(LDLIBS) \
-		-o $@
+		-o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-concurrent
 test-concurrent: $(CONCURRENT_TEST_BIN) $(TARGET_BIN)
@@ -1396,19 +1505,21 @@ test-regressions: test-compiler-regressions test-bootstrap-regressions test-boot
 CODEGEN_TARGET_ABI_BOOTSTRAP_TEST := $(BIN_DIR)/codegen_target_abi_bootstrap_test
 CODEGEN_TARGET_ABI_NATIVE_TEST := $(BIN_DIR)/codegen_target_abi_native_test
 
-$(CODEGEN_TARGET_ABI_BOOTSTRAP_TEST): $(TEST_DIR)/codegen_target_abi_test.c src/bootstrap/codegen/codegen.c src/bootstrap/codegen/codegen.h Makefile
+$(CODEGEN_TARGET_ABI_BOOTSTRAP_TEST): $(TEST_DIR)/codegen_target_abi_test.c src/bootstrap/codegen/codegen.c src/bootstrap/codegen/codegen.h $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] codegen_target_abi_test (bootstrap)\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) -Isrc/bootstrap/codegen $(TEST_CFLAGS) \
 		$(TEST_DIR)/codegen_target_abi_test.c src/bootstrap/codegen/codegen.c \
-		$(LDFLAGS) $(LDLIBS) -o $@
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
-$(CODEGEN_TARGET_ABI_NATIVE_TEST): $(TEST_DIR)/codegen_target_abi_test.c src/src/codegen/codegen.c src/src/codegen/codegen.h Makefile
+$(CODEGEN_TARGET_ABI_NATIVE_TEST): $(TEST_DIR)/codegen_target_abi_test.c src/src/codegen/codegen.c src/src/codegen/codegen.h $(BUILD_CONFIG_STAMP) Makefile
 	@mkdir -p $(BIN_DIR)
 	@printf '[TEST-CC] codegen_target_abi_test (native)\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	$(CC) $(CPPFLAGS) -Isrc/src/codegen $(TEST_CFLAGS) \
 		$(TEST_DIR)/codegen_target_abi_test.c src/src/codegen/codegen.c \
-		$(LDFLAGS) $(LDLIBS) -o $@
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-target-abi
 test-target-abi: $(CODEGEN_TARGET_ABI_BOOTSTRAP_TEST) $(CODEGEN_TARGET_ABI_NATIVE_TEST) $(BOOTSTRAP_TARGET_BIN)
@@ -1436,6 +1547,10 @@ test-mir-control-flow: $(TARGET_BIN)
 .PHONY: test-build-invalidation
 test-build-invalidation: $(BOOTSTRAP_TARGET_BIN)
 	VITTE_BIN="$(BOOTSTRAP_TARGET_BIN)" $(PYTHON) $(TEST_DIR)/incremental_build_test.py
+
+.PHONY: test-build-recovery
+test-build-recovery:
+	CC="$(CC)" $(PYTHON) $(TEST_DIR)/make_build_recovery_test.py
 
 .PHONY: test-packaging-matrix
 test-packaging-matrix:
@@ -1483,6 +1598,7 @@ compiler-power-gate: \
 	test-robustness \
 	test-mir-control-flow \
 	test-build-invalidation \
+	test-build-recovery \
 	test-packaging-matrix \
 	compiler-release-criteria
 	@printf '\nCompiler power gate passed.\n'
@@ -1550,7 +1666,8 @@ $(SELFHOST_STAGE1_BIN): $(SELFHOST_STAGE1_C) $(BUILD_CONFIG_STAMP) \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage1" -- \
 	$(MAKE) BUILD="$(SELFHOST_STAGE1_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(TARGET_BIN))" \
-		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE1_C))" all
+		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE1_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 all
 	@touch "$@"
 
 $(SELFHOST_STAGE1_STAMP): $(SELFHOST_STAGE0_STAMP) $(SELFHOST_STAGE1_BIN) \
@@ -1562,6 +1679,7 @@ $(SELFHOST_STAGE1_STAMP): $(SELFHOST_STAGE0_STAMP) $(SELFHOST_STAGE1_BIN) \
 	$(MAKE) BUILD="$(SELFHOST_STAGE1_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(TARGET_BIN))" \
 		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE1_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 \
 		test-grammar test-native-frontend-subset test-native-bootstrap-parity
 	$(SELFHOST_STEP_RUNNER) --stage 1 --step "record stage1 verification" $(call SELFHOST_STEP_EVIDENCE,1) \
 		--compiler "$(SELFHOST_STAGE1_BIN)" --generated "$(SELFHOST_STAGE1_C)" \
@@ -1592,7 +1710,8 @@ $(SELFHOST_STAGE2_BIN): $(SELFHOST_STAGE2_C) $(BUILD_CONFIG_STAMP) \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage2" -- \
 	$(MAKE) BUILD="$(SELFHOST_STAGE2_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(SELFHOST_STAGE1_BIN))" \
-		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE2_C))" all
+		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE2_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 all
 	@touch "$@"
 
 $(SELFHOST_STAGE2_STAMP): $(SELFHOST_STAGE1_STAMP) $(SELFHOST_STAGE2_BIN) \
@@ -1610,6 +1729,7 @@ $(SELFHOST_STAGE2_STAMP): $(SELFHOST_STAGE1_STAMP) $(SELFHOST_STAGE2_BIN) \
 	$(MAKE) BUILD="$(SELFHOST_STAGE2_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(SELFHOST_STAGE1_BIN))" \
 		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE2_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 \
 		test-grammar test-native-frontend-subset test-native-bootstrap-parity
 	$(SELFHOST_STEP_RUNNER) --stage 2 --step "record stage2 verification" $(call SELFHOST_STEP_EVIDENCE,2) \
 		--compiler "$(SELFHOST_STAGE2_BIN)" --generated "$(SELFHOST_STAGE2_C)" \
@@ -1640,7 +1760,8 @@ $(SELFHOST_STAGE3_BIN): $(SELFHOST_STAGE3_C) $(BUILD_CONFIG_STAMP) \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage3" -- \
 	$(MAKE) BUILD="$(SELFHOST_STAGE3_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(SELFHOST_STAGE2_BIN))" \
-		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE3_C))" all
+		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE3_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 all
 	@touch "$@"
 
 $(SELFHOST_STAGE3_STAMP): $(SELFHOST_STAGE2_STAMP) $(SELFHOST_STAGE3_BIN) \
@@ -1658,6 +1779,7 @@ $(SELFHOST_STAGE3_STAMP): $(SELFHOST_STAGE2_STAMP) $(SELFHOST_STAGE3_BIN) \
 	$(MAKE) BUILD="$(SELFHOST_STAGE3_BUILD)" \
 		NATIVE_FRONTEND_COMPILER="$(abspath $(SELFHOST_STAGE2_BIN))" \
 		NATIVE_FRONTEND_C="$(abspath $(SELFHOST_STAGE3_C))" \
+		NATIVE_FRONTEND_C_PREGENERATED=1 \
 		test-grammar test-native-frontend-subset test-native-bootstrap-parity
 	$(SELFHOST_STEP_RUNNER) --stage 3 --step "record stage3 verification" $(call SELFHOST_STEP_EVIDENCE,3) \
 		--compiler "$(SELFHOST_STAGE3_BIN)" --generated "$(SELFHOST_STAGE3_C)" \
@@ -1719,6 +1841,7 @@ test: \
 	test-imports \
 	test-import-fuzz \
 	test-concurrent \
+	test-build-recovery \
 	test-scale \
 	test-frontend \
 	test-corpus
@@ -1729,23 +1852,32 @@ test: \
 # -----------------------------------------------------------------------------
 
 .PHONY: test-sanitizers
+SANITIZER_BUILD_ROOT ?= $(BUILD)/sanitizers
+SANITIZER_TEST_TARGETS := \
+	test-source \
+	test-api-error-component \
+	test-symbol-reallocation \
+	test-import-fuzz \
+	test-concurrent \
+	test-diagnostic \
+	test-diagnostic-fuzz \
+	test-frontend-tokens \
+	test-frontend-fuzz \
+	test-config-fuzz \
+	test-robustness \
+	test-runtime \
+	test-diagnostic-golden
+
 test-sanitizers:
-	$(MAKE) clean
-	$(MAKE) MODE=asan -j4 all
-	$(MAKE) MODE=asan \
-		test-source \
-		test-api-error-component \
-		test-import-fuzz \
-		test-concurrent \
-		test-diagnostic \
-		test-diagnostic-fuzz \
-		test-frontend-tokens \
-		test-frontend-fuzz \
-		test-config-fuzz \
-		test-robustness \
-		test-runtime \
-		test-diagnostic-golden
-	$(MAKE) MODE=asan VITTE_C17_CFLAGS="-fsanitize=address,undefined" \
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/asan" MODE=asan all
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/asan" MODE=asan \
+		$(SANITIZER_TEST_TARGETS)
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/asan" MODE=asan VITTE_C17_CFLAGS="-fsanitize=address,undefined" \
+		test-compiler-integration test-compiler-regressions
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/ubsan" MODE=ubsan all
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/ubsan" MODE=ubsan \
+		$(SANITIZER_TEST_TARGETS)
+	$(MAKE) BUILD="$(SANITIZER_BUILD_ROOT)/ubsan" MODE=ubsan VITTE_C17_CFLAGS="-fsanitize=undefined" \
 		test-compiler-integration test-compiler-regressions
 	@printf '\nASan/UBSan tests completed successfully.\n'
 
@@ -2019,6 +2151,7 @@ help:
 		'  make docs-site               Regenerate static site audits and metadata' \
 		'  make docs-site-check         Check generated site audits and metadata' \
 		'  make check                   Syntax-check every C source' \
+		'  make analyze                 Run Clang static analysis' \
 		'  make test                    Run complete test suite' \
 		'  make test-unit               Run compiler component unit tests' \
 		'  make test-integration        Compile and run end-to-end tests' \
@@ -2039,6 +2172,7 @@ help:
 		'  make test-diagnostic-recovery Check multi-error recovery and stable order' \
 		'  make test-diagnostic-contract Check exact bootstrap error codes, phases and byte spans' \
 		'  make test-build-invalidation Check incremental rebuild dependencies' \
+		'  make test-build-recovery     Check failed build recovery and retained logs' \
 		'  make test-packaging-matrix     Check cross-platform package targets' \
 		'  make compiler-release-criteria Require diagnostic and compiler-path ownership' \
 		'  make compiler-power-gate       Run the focused compiler reliability gate' \

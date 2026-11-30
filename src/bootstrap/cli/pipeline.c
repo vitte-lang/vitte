@@ -6013,7 +6013,6 @@ vitte_main_emit_native_ir(
     vitte_main_driver_context_t *context)
 {
     FILE *output = stdout;
-    bool close_output = false;
     bool success;
 
     if (context == NULL || context->options == NULL ||
@@ -6021,8 +6020,12 @@ vitte_main_emit_native_ir(
         return false;
     }
     if (context->options->output_path != NULL) {
-        output = fopen(context->options->output_path, "wb");
-        if (output == NULL) {
+        vitte_filesystem_result_t write_result =
+            vitte_filesystem_write_file_atomic(
+                context->options->output_path,
+                context->native_output,
+                context->native_output_length);
+        if (write_result.error != VITTE_FILESYSTEM_ERROR_NONE) {
             vitte_main_report_path_error(
                 "VITTE_BACKEND_E_OUTPUT",
                 "native IR output could not be opened",
@@ -6030,7 +6033,7 @@ vitte_main_emit_native_ir(
                 "creating the requested IR output file failed");
             return false;
         }
-        close_output = true;
+        return true;
     }
 
     success = fwrite(
@@ -6038,11 +6041,8 @@ vitte_main_emit_native_ir(
         1u,
         context->native_output_length,
         output) == context->native_output_length;
-    if (success && !close_output) {
+    if (success) {
         success = fflush(output) == 0;
-    }
-    if (close_output && fclose(output) != 0) {
-        success = false;
     }
     if (!success) {
         vitte_main_report_path_error(

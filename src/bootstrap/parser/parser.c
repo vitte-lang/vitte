@@ -6877,6 +6877,30 @@ vitte_parser_recover_if_tail(vitte_parser_t *parser)
     }
 }
 
+/*
+ * Parse an expression whose following brace starts its control-flow body.
+ * Otherwise an empty block after a qualified path can be consumed as an
+ * empty form initializer, as in `kind == State::Ready {}`.
+ */
+static vitte_ast_node_id_t
+vitte_parser_parse_expression_before_block(
+    vitte_parser_t *parser)
+{
+    size_t previous_match_subject_depth;
+    vitte_ast_node_id_t expression;
+
+    if (parser == NULL) {
+        return VITTE_AST_INVALID_ID;
+    }
+
+    previous_match_subject_depth = parser->match_subject_depth;
+    parser->match_subject_depth = parser->recursion_depth == SIZE_MAX
+        ? SIZE_MAX : parser->recursion_depth + 1u;
+    expression = vitte_parser_parse_expression(parser);
+    parser->match_subject_depth = previous_match_subject_depth;
+    return expression;
+}
+
 static vitte_ast_node_id_t
 vitte_parser_parse_if_expression_inner(
     vitte_parser_t *parser)
@@ -6898,7 +6922,7 @@ vitte_parser_parse_if_expression_inner(
         return VITTE_AST_INVALID_ID;
     }
     (void)vitte_parser_advance(parser);
-    condition = vitte_parser_parse_expression(parser);
+    condition = vitte_parser_parse_expression_before_block(parser);
     if (condition == VITTE_AST_INVALID_ID) {
         vitte_parser_recover_if_tail(parser);
         return condition;
@@ -7526,7 +7550,7 @@ vitte_parser_parse_if_statement_inner(
     (void)vitte_parser_advance(parser);
 
     condition =
-        vitte_parser_parse_expression(parser);
+        vitte_parser_parse_expression_before_block(parser);
 
     if (condition == VITTE_AST_INVALID_ID) {
         vitte_parser_recover_if_tail(parser);
@@ -7654,7 +7678,7 @@ vitte_parser_parse_while_statement_inner(
     (void)vitte_parser_advance(parser);
 
     condition =
-        vitte_parser_parse_expression(parser);
+        vitte_parser_parse_expression_before_block(parser);
 
     if (condition == VITTE_AST_INVALID_ID) {
         return condition;
@@ -7796,7 +7820,7 @@ vitte_parser_parse_for_statement_inner(
     }
 
     iterable =
-        vitte_parser_parse_expression(parser);
+        vitte_parser_parse_expression_before_block(parser);
 
     if (iterable == VITTE_AST_INVALID_ID) {
         return iterable;

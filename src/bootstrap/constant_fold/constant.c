@@ -1622,7 +1622,7 @@ vitte_constant_fold_unary_signed(
             raw = ((uint64_t)value) & mask;
             raw = (~raw) & mask;
 
-            if (bits < 64u &&
+            if (bits != 0u && bits < 64u &&
                 (raw & (UINT64_C(1) << (bits - 1u))) != UINT64_C(0)) {
                 raw |= ~mask;
             }

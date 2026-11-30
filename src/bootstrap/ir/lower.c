@@ -1253,18 +1253,16 @@ vitte_ir_lower_hir(vitte_ir_context_t *ir, const vitte_hir_t *hir)
         size_t parameter_index;
         if (item == NULL || (item->kind != VITTE_HIR_NODE_PROC_DECL && item->kind != VITTE_HIR_NODE_EXTERN_PROC_DECL)) continue;
         name = vitte_hir_get_symbol(hir, item->as.procedure.symbol)->name;
-        for (parameter_index = 0u; parameter_index < item->as.procedure.parameters.count; ++parameter_index) {
-            const vitte_hir_node_t *parameter = vitte_hir_get_node(hir, item->as.procedure.parameters.items[parameter_index]);
-            if (parameter != NULL) ++parameter_count;
+        parameter_count = item->as.procedure.parameters.count;
+        if (parameter_count != 0u) {
+            parameters = (vitte_ir_type_id_t *)calloc(parameter_count, sizeof(*parameters));
+            if (parameters == NULL) goto failure;
         }
-        parameters = (vitte_ir_type_id_t *)calloc(parameter_count, sizeof(*parameters));
-        if (parameter_count != 0u && parameters == NULL) goto failure;
-        parameter_count = 0u;
         for (parameter_index = 0u; parameter_index < item->as.procedure.parameters.count; ++parameter_index) {
             const vitte_hir_node_t *parameter = vitte_hir_get_node(hir, item->as.procedure.parameters.items[parameter_index]);
             const vitte_hir_symbol_t *symbol = parameter == NULL ? NULL : vitte_hir_get_symbol(hir, parameter->as.binding_pattern.symbol);
-            if (symbol == NULL) { free(parameters); goto failure; }
-            parameters[parameter_count++] = vitte_ir_lower_type(&context, symbol->type);
+            if (symbol == NULL || parameters == NULL) { free(parameters); goto failure; }
+            parameters[parameter_index] = vitte_ir_lower_type(&context, symbol->type);
         }
         memset(&type_desc, 0, sizeof(type_desc)); type_desc.kind = VITTE_IR_TYPE_FUNCTION;
         type_desc.parameter_types = parameters; type_desc.parameter_count = parameter_count;

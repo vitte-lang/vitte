@@ -84,7 +84,10 @@ vitte_symbol_reserve_strings(
 {
     size_t capacity;
     size_t index;
+    size_t offset;
+    uintptr_t string_base;
     char *strings;
+    char *old_strings;
 
     if (required <= context->string_capacity) {
         return true;
@@ -98,15 +101,65 @@ vitte_symbol_reserve_strings(
         vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_STRING_LIMIT);
         return false;
     }
-    strings = realloc(context->strings, capacity);
+
+    old_strings = context->strings;
+    if (context->string_size > context->string_capacity ||
+        (context->symbol_count != 0u &&
+         (context->symbols == NULL || old_strings == NULL))) {
+        vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_CORRUPTION);
+        return false;
+    }
+
+    strings = malloc(capacity);
     if (strings == NULL) {
         vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_OUT_OF_MEMORY);
         return false;
     }
+
+    /* Validate and copy while the old arena is still alive. realloc() would
+     * invalidate the base pointer before existing symbol offsets are read. */
+    string_base = (uintptr_t)(void *)old_strings;
     for (index = 0u; index < context->symbol_count; index++) {
-        size_t offset = (size_t)(context->symbols[index].name - context->strings);
+        uintptr_t name_address =
+            (uintptr_t)(void *)context->symbols[index].name;
+        uintptr_t offset_address;
+
+        if (context->symbols[index].name == NULL ||
+            name_address < string_base) {
+            free(strings);
+            vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_CORRUPTION);
+            return false;
+        }
+
+        offset_address = name_address - string_base;
+        if (offset_address > (uintptr_t)SIZE_MAX) {
+            free(strings);
+            vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_CORRUPTION);
+            return false;
+        }
+        offset = (size_t)offset_address;
+        if (offset >= context->string_size ||
+            context->symbols[index].name_length >=
+                context->string_size - offset ||
+            old_strings[offset + context->symbols[index].name_length] != '\0') {
+            free(strings);
+            vitte_symbol_set_error(context, VITTE_SYMBOL_ERROR_CORRUPTION);
+            return false;
+        }
+    }
+
+    if (context->string_size != 0u) {
+        memcpy(strings, old_strings, context->string_size);
+    }
+    for (index = 0u; index < context->symbol_count; index++) {
+        uintptr_t name_address =
+            (uintptr_t)(void *)context->symbols[index].name;
+
+        offset = (size_t)(name_address - string_base);
         context->symbols[index].name = strings + offset;
     }
+
+    free(old_strings);
     context->strings = strings;
     context->string_capacity = capacity;
     context->stats.reallocations++;

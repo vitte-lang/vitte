@@ -1811,8 +1811,9 @@ vitte_pool_create_page(
                     index);
 
             if (slot == NULL) {
-                vitte_pool_destroy_page_storage(
-                    page);
+                /* This page is still locally owned and was never published. */
+                page->magic = VITTE_POOL_PAGE_DEAD_MAGIC;
+                free(page);
 
                 vitte_pool_set_error(
                     pool,

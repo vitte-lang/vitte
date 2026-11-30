@@ -408,6 +408,7 @@ export form Parser {
     max_recursion_depth: usize,
     max_recovery_tokens: usize,
     recursion_depth: usize,
+    // Expression depth where the following brace belongs to an enclosing body.
     match_subject_depth: usize,
     match_arm_depth: usize,
     recovering: bool,
@@ -1029,6 +1030,7 @@ proc parser_reclassify_last_diagnostic(
     set (*diag_entry).error = error;
     set (*parser).last_error = error;
 }
+
 
 proc parser_span_from_range(parser: *const Parser, first: usize, last_exclusive: usize) -> ParserSpan {
     if parser == null or first >= (*parser).token_count or last_exclusive <= first {
@@ -3658,7 +3660,7 @@ proc parser_parse_if_statement_inner(parser: *mut Parser) -> ASTNodeId {
     }
     parser_advance(parser);
 
-    let condition = parser_parse_expression(parser);
+    let condition = parser_parse_expression_before_block(parser);
     if condition == PARSER_INVALID_NODE_ID {
         return condition;
     }
@@ -3732,7 +3734,7 @@ proc parser_parse_while_statement_inner(parser: *mut Parser) -> ASTNodeId {
     if start_token == null or parser_expect(parser, TokenKind::KwWhile) == null {
         return PARSER_INVALID_NODE_ID;
     }
-    let condition = parser_parse_expression(parser);
+    let condition = parser_parse_expression_before_block(parser);
     if condition == PARSER_INVALID_NODE_ID {
         return condition;
     }
@@ -3820,7 +3822,7 @@ proc parser_parse_for_statement_inner(parser: *mut Parser) -> ASTNodeId {
        parser_expect(parser, TokenKind::KwIn) == null {
         return PARSER_INVALID_NODE_ID;
     }
-    let iterable = parser_parse_expression(parser);
+    let iterable = parser_parse_expression_before_block(parser);
     if iterable == PARSER_INVALID_NODE_ID {
         return iterable;
     }
@@ -5154,7 +5156,7 @@ proc parser_parse_if_expression_inner(parser: *mut Parser) -> ASTNodeId {
     }
     parser_advance(parser);
 
-    let condition = parser_parse_expression(parser);
+    let condition = parser_parse_expression_before_block(parser);
     if condition == PARSER_INVALID_NODE_ID {
         parser_recover_if_tail(parser);
         return condition;
@@ -5924,6 +5926,18 @@ proc parser_parse_expression(parser: *mut Parser) -> ASTNodeId {
             );
         }
     }
+    return expression;
+}
+
+proc parser_parse_expression_before_block(parser: *mut Parser) -> ASTNodeId {
+    let previous_block_depth = (*parser).match_subject_depth;
+    if (*parser).recursion_depth == PARSER_SIZE_MAX {
+        set (*parser).match_subject_depth = PARSER_SIZE_MAX;
+    } else {
+        set (*parser).match_subject_depth = (*parser).recursion_depth + 1;
+    }
+    let expression = parser_parse_expression(parser);
+    set (*parser).match_subject_depth = previous_block_depth;
     return expression;
 }
 

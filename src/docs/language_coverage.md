@@ -23,6 +23,6 @@ Pour les choix (`pick`), les constructeurs de valeurs et les motifs de branche `
 
 ## Plateformes et commandes
 
-Les seules cibles de paquets 0.1.1 déclarées par la CI sont Linux x86_64, macOS arm64 et Windows x86_64/MSYS2 UCRT64. La publication reste bloquée tant que leurs gates de build, de self-host et d’installation ne sont pas toutes vertes. Les builds d’architectures 32 bits, embarquées, BSD, Solaris et illumos sont des expériences de portabilité, pas des plateformes officiellement supportées.
+Les cibles de paquets candidates pour 0.1.1 dans la CI sont Linux x86_64, macOS arm64 et Windows x86_64/MSYS2 UCRT64; aucune release n’est publiée et aucune plateforme n’est encore officiellement supportée. La publication reste bloquée tant que leurs gates de build, de self-host et d’installation ne sont pas toutes vertes. Les builds d’architectures 32 bits, embarquées, BSD, Solaris et illumos sont des expériences de portabilité, pas des plateformes officiellement supportées.
 
 Le seed C se construit avec `make bootstrap`; `make bootstrap-check` vérifie le seed et ses diagnostics; `make` construit le binaire principal; `make MODE=release bootstrap-selfhost` vérifie les stages 0 à 3. Le contrat complet et l’état de chaque gate figurent dans [l’audit 0.1.1](compiler_0.1.1_audit.md). Les toolchains C doivent accepter C17. Les workflows utilisent GCC sur Linux, le `cc`/Clang fourni avec Xcode sur macOS et MinGW-w64 GCC dans MSYS2 UCRT64 sur Windows ; leurs versions ne sont pas épinglées.

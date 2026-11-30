@@ -2,9 +2,9 @@
 title: Installation et dépannage
 permalink: /guides/installation-depannage/
 section: Utiliser Vitte
-lead: Installer le paquet natif publié, utiliser une archive binaire ou construire Vitte depuis les sources ; configurer les modules et isoler les erreurs.
-description: Installation de Vitte sur macOS, Debian, Ubuntu, FreeBSD, Windows et Solaris expérimental ; paquets natifs, archives portables, installation manuelle et dépannage.
-summary: Choisir et vérifier un paquet, lancer une distribution binaire portable ou construire Vitte depuis les sources.
+lead: Vérifier la disponibilité des paquets, construire Vitte depuis les sources, configurer les modules et isoler les erreurs.
+description: Vérifier l’état de publication de Vitte, construire depuis les sources et dépanner une installation ; les paquets 0.1.1 ne sont pas encore publiés.
+summary: Vérifier l’état des distributions, puis utiliser le parcours de construction depuis les sources.
 keywords: installation compiler compilateur bootstrap seed selfhost stage0 stage1 stage2 stage3 pkg deb exe portable binaire macOS Linux Debian Ubuntu FreeBSD Windows Solaris expérimental make build install PREFIX PATH dépannage erreur lex parse check compile run module VITTE_MODULE_PATH
 ---
 <div class="reference-callout">
@@ -12,58 +12,56 @@ keywords: installation compiler compilateur bootstrap seed selfhost stage0 stage
   <p>Les noms de commandes et les étapes de compilation sont ceux du dépôt. La prise en charge du langage reste limitée à des sous-ensembles précis : consultez la <a href="{{ '/reference/support/' | relative_url }}">matrice de compatibilité</a> avant de conclure qu’une construction peut être compilée.</p>
 </div>
 
-<h2 id="paquets">Installation habituelle par paquet</h2>
-<p>Pour une installation normale, choisissez le paquet natif correspondant à votre système et à votre processeur dans les <a href="https://github.com/vitte-lang/vitte/releases/latest">dernières versions de Vitte</a>. Téléchargez le fichier <code>.sha256</code> associé avec le paquet, puis vérifiez son empreinte avant l’installation.</p>
-<p>État vérifié le 9 novembre 2026 : la dernière release publique est <a href="https://github.com/vitte-lang/vitte/releases/tag/v0.1.1"><code>v0.1.1</code></a>. Le tableau indique les artefacts réellement publiés ; les cibles supplémentaires des scripts ne sont pas toutes des téléchargements disponibles.</p>
+<h2 id="paquets">État de publication des paquets</h2>
+<p>État vérifié le 29 novembre 2026 : Vitte 0.1.1 est différée et aucune release ni aucun artefact natif ne sont publiés. Consultez les <a href="https://github.com/vitte-lang/vitte/releases">versions publiées</a> pour savoir quand les paquets seront disponibles. Les fichiers générés par les scripts du dépôt ne sont pas des téléchargements utilisateur tant qu’ils n’apparaissent pas dans une release.</p>
 <table><thead><tr><th>Système</th><th>Format normal</th><th>État de distribution vérifié</th></tr></thead><tbody>
-<tr><td>macOS</td><td><code>.pkg</code> ou image <code>.dmg</code> pour Apple Silicon (<code>arm64</code>)</td><td>Disponible : <code>vitte-0.1.1-macos-arm64.pkg</code> et <code>vitte-0.1.1-macos-arm64.dmg</code>.</td></tr>
-<tr><td>Linux Debian/Ubuntu</td><td><code>.deb</code> ou archive portable <code>.tar.gz</code> (<code>amd64</code>)</td><td>Disponible : <code>vitte_0.1.1_amd64.deb</code> et <code>vitte-0.1.1-portable-linux-amd64.tar.gz</code>.</td></tr>
-<tr><td>FreeBSD</td><td>Paquet natif <code>.pkg</code></td><td>Le générateur du dépôt prévoit ce format, mais aucun paquet FreeBSD n’est joint à la dernière release. Ne lancez l’installation que lorsqu’un fichier correspondant apparaît dans les versions publiées.</td></tr>
-<tr><td>Windows 11</td><td>Installateur exécutable <code>.exe</code> (<code>amd64</code>)</td><td>Disponible : <code>vitte-0.1.1-windows-amd64-installer.exe</code>. L’archive <code>vitte-0.1.1-windows-amd64-nsis.tar.gz</code> est un kit de génération, pas l’installateur utilisateur.</td></tr>
-<tr><td>Solaris</td><td>Paquet système SVR4 <code>.pkg</code></td><td><strong>Expérimental.</strong> La CI vérifie la portabilité sur une VM Solaris, mais aucun installateur Solaris n’est publié.</td></tr>
+<tr><td>macOS arm64</td><td><code>.pkg</code> ou <code>.dmg</code></td><td>Aucun artefact publié. Cible candidate; release différée.</td></tr>
+<tr><td>Linux Debian/Ubuntu amd64</td><td><code>.deb</code> ou archive portable <code>.tar.gz</code></td><td>Aucun artefact publié. Cible candidate; release différée.</td></tr>
+<tr><td>Windows x86_64</td><td>Installateur exécutable <code>.exe</code></td><td>Aucun artefact publié. Cible candidate; release différée.</td></tr>
+<tr><td>FreeBSD et Solaris</td><td>Formats éventuels de paquets du dépôt</td><td><strong>Expérimental, non supporté.</strong> Aucun paquet publié; ces systèmes ne font pas partie des cibles 0.1.1.</td></tr>
 </tbody></table>
-<p>Chaque artefact publié possède un fichier de somme SHA-256 et un manifeste. La matrice des scripts décrit davantage de cibles que les paquets validés et publiés pour cette release ; si votre système ou architecture n’apparaît pas dans la liste, construisez Vitte depuis les sources.</p>
+<p>Construisez Vitte depuis les sources en attendant la publication. Les plateformes candidates et l’état des gates figurent dans la <a href="{{ '/reference/support/' | relative_url }}">matrice de support</a> et l’<a href="https://github.com/vitte-lang/vitte/blob/main/src/docs/compiler_0.1.1_audit.md">audit 0.1.1</a>.</p>
 
 <h3 id="integrations">Éditeurs et complétions</h3>
-<p>Les paquets installent les ressources d’éditeur et de shell sous <code>/usr/local/share/vitte/editors</code> et <code>/usr/local/share/vitte/completions</code>. Sur les systèmes Unix, le script inclus installe ou retire les prises en charge Vim, Emacs, Nano, Geany, Bash, Fish et Zsh :</p>
+<p>Les paquets, lorsqu’ils seront publiés, installeront les ressources d’éditeur et de shell sous <code>/usr/local/share/vitte/editors</code> et <code>/usr/local/share/vitte/completions</code>. Sur les systèmes Unix, le script inclus installe ou retire les prises en charge Vim, Emacs, Nano, Geany, Bash, Fish et Zsh :</p>
 <pre><code>sudo /usr/local/share/vitte/tools/install-unix-integrations.sh install
 sudo /usr/local/share/vitte/tools/install-unix-integrations.sh uninstall</code></pre>
 
 <h3 id="installer-macos">Installer le paquet macOS</h3>
-<p>La release 0.1.1 fournit le paquet <code>arm64</code> pour Apple Silicon. Après avoir téléchargé le paquet et son fichier de somme, ouvrez Terminal dans le dossier des téléchargements :</p>
-<pre><code>shasum -a 256 --check vitte-0.1.1-macos-arm64.pkg.sha256
-sudo installer -pkg vitte-0.1.1-macos-arm64.pkg -target /
+<p>Quand un paquet macOS arm64 apparaît dans une release, téléchargez le paquet et le fichier <code>.sha256</code> correspondant. Dans Terminal, depuis le dossier de téléchargement :</p>
+<pre><code>shasum -a 256 --check vitte-&lt;version&gt;-macos-arm64.pkg.sha256
+sudo installer -pkg vitte-&lt;version&gt;-macos-arm64.pkg -target /
 vitte --version</code></pre>
 <p>Le vérificateur doit afficher <code>OK</code>. Vous pouvez aussi ouvrir le <code>.pkg</code> dans le Finder et suivre l’assistant d’installation. L’installation système demande les droits d’administration.</p>
 
 <h3 id="installer-debian">Installer le paquet Debian ou Ubuntu</h3>
-<p>La release 0.1.1 fournit le paquet <code>amd64</code>. Depuis le dossier contenant le téléchargement et sa somme :</p>
-<pre><code>sha256sum --check vitte_0.1.1_amd64.deb.sha256
-sudo apt install ./vitte_0.1.1_amd64.deb
+<p>Quand un paquet Debian/Ubuntu amd64 apparaît dans une release, téléchargez-le avec son fichier <code>.sha256</code>. Depuis le dossier contenant le téléchargement :</p>
+<pre><code>sha256sum --check vitte_&lt;version&gt;_amd64.deb.sha256
+sudo apt install ./vitte_&lt;version&gt;_amd64.deb
 vitte --version</code></pre>
 <p>Le contrôle doit afficher <code>OK</code>. Gardez le préfixe <code>./</code> devant le nom du paquet : il indique à <code>apt</code> que vous installez le fichier local téléchargé.</p>
 
 <h3 id="installer-freebsd">Installer un paquet FreeBSD</h3>
-<p>Le script de packaging produit, lorsqu’un paquet natif a été construit, un nom de la forme <code>vitte-&lt;version&gt;-freebsd-&lt;architecture&gt;.pkg</code>. La dernière release publique vérifiée ne contient pas encore cet artefact. Lorsqu’il sera effectivement publié, téléchargez aussi son fichier de somme, vérifiez-le, puis installez le fichier local avec <code>pkg add</code> :</p>
+<p>FreeBSD est une cible expérimentale, hors du contrat 0.1.1, et aucun paquet n’est publié. Si un paquet apparaît ultérieurement dans une release, son nom et sa somme y seront indiqués; installez uniquement l’artefact effectivement publié avec <code>pkg add</code>.</p>
 <pre><code>sha256 -q vitte-&lt;version&gt;-freebsd-&lt;architecture&gt;.pkg
 sudo pkg add ./vitte-&lt;version&gt;-freebsd-&lt;architecture&gt;.pkg
 vitte --version</code></pre>
-<p>Comparez la somme affichée par <code>sha256</code> à celle publiée dans le fichier <code>.sha256</code>. N’utilisez cette commande qu’avec le nom d’un paquet présent dans les <a href="https://github.com/vitte-lang/vitte/releases/latest">artefacts publiés</a>. Le tableau des cibles du dépôt n’est pas un dépôt binaire FreeBSD.</p>
+<p>Comparez la somme affichée par <code>sha256</code> à celle publiée. N’utilisez cette commande qu’avec le nom d’un paquet présent dans les <a href="https://github.com/vitte-lang/vitte/releases">artefacts publiés</a>. Le tableau des cibles du dépôt n’est pas un dépôt binaire FreeBSD.</p>
 
 <h3 id="installer-windows">Installer sous Windows</h3>
-<p>La release 0.1.1 fournit l’installateur Windows 11 <code>amd64</code> <code>vitte-0.1.1-windows-amd64-installer.exe</code>. Lancez-le, suivez l’assistant, puis ouvrez un nouveau terminal et vérifiez la commande :</p>
+<p>Aucun installateur Windows n’est publié pour 0.1.1. Quand un installateur x86_64 est ajouté à une release, téléchargez-le depuis la page des <a href="https://github.com/vitte-lang/vitte/releases">versions publiées</a>, lancez-le, suivez l’assistant, puis ouvrez un nouveau terminal et vérifiez la commande :</p>
 <pre><code>vitte --version</code></pre>
-<p>Ne téléchargez pas un kit NSIS de génération en pensant qu’il s’agit du programme d’installation : le kit contient les fichiers pour fabriquer l’installateur et n’est pas l’installateur exécutable destiné à l’utilisateur.</p>
+<p>Les kits NSIS de génération ne sont pas des installateurs utilisateurs.</p>
 
 <h3 id="solaris-experimental">Solaris : expérimental</h3>
-<p>Le dépôt contient un générateur de paquets Solaris SVR4 et la CI vérifie la portabilité sur une VM Solaris. Aucun installateur Solaris n’est publié dans la release 0.1.1 ; considérez donc ce format comme <strong>expérimental</strong> jusqu’à ce qu’un paquet soit construit, publié et vérifié sur la version de Solaris visée.</p>
+<p>Le dépôt contient un générateur de paquets Solaris SVR4 et une CI expérimentale. Aucun installateur n’est publié; Solaris reste <strong>hors support 0.1.1</strong> jusqu’à une validation et une annonce explicites.</p>
 
 <h2 id="portable">Installation manuelle depuis une archive binaire</h2>
 <p>Une archive portable est une distribution précompilée que vous décompressez vous-même, sans assistant système. Elle n’est pas équivalente à un fichier compilateur isolé : elle comprend des lanceurs dans <code>bin/</code>, les exécutables natifs dans <code>libexec/vitte/</code> et les ressources requises sous <code>share/vitte/</code>. Gardez toute cette arborescence ensemble.</p>
-<p>La release 0.1.1 fournit l’archive portable Linux amd64 <code>vitte-0.1.1-portable-linux-amd64.tar.gz</code>. Téléchargez-la ainsi que son fichier <code>.sha256</code>, puis placez-vous dans le dossier de téléchargement :</p>
-<pre><code>sha256sum --check vitte-0.1.1-portable-linux-amd64.tar.gz.sha256
-tar -xzf vitte-0.1.1-portable-linux-amd64.tar.gz
-cd vitte-0.1.1-portable-linux-amd64
+<p>Aucune archive portable n’est publiée pour 0.1.1. Lorsqu’une archive Linux amd64 apparaîtra dans une release, utilisez son nom exact et son fichier <code>.sha256</code> :</p>
+<pre><code>sha256sum --check vitte-&lt;version&gt;-portable-linux-amd64.tar.gz.sha256
+tar -xzf vitte-&lt;version&gt;-portable-linux-amd64.tar.gz
+cd vitte-&lt;version&gt;-portable-linux-amd64
 ./bin/vitte --version
 ./bin/vitte-installer-doctor</code></pre>
 <p>Sur macOS, remplacez <code>sha256sum</code> par <code>shasum -a 256 --check</code>. Le résultat du contrôle doit être <code>OK</code>. Le diagnostic d’installation intégré vérifie ensuite l’arborescence et les ressources de la distribution.</p>
@@ -73,6 +71,7 @@ vitte --version</code></pre>
 <p>Pour que le chemin persiste, ajoutez le chemin absolu vers ce dossier <code>bin</code> au fichier de configuration de votre shell. Ne déplacez pas uniquement <code>bin/vitte</code> : les lanceurs repèrent la racine de l’archive et ont besoin des dossiers <code>libexec/</code> et <code>share/</code> voisins.</p>
 
 <h2 id="sources">Construire depuis les sources</h2>
+<div class="reference-callout warning"><strong>Blocage connu du checkout actuel</strong><p>Le build propre de <code>main</code> au commit <code>56588ec</code> échoue avec E0281 dans le parseur en lisant des sources du compilateur. Le correctif local est suivi sous C-23 dans <a href="https://github.com/vitte-lang/vitte/blob/main/src/docs/compiler_0.1.1_audit.md">l’audit 0.1.1</a>; il attend une nouvelle CI et n’est pas encore présent sur <code>main</code>. Les commandes ci-dessous décrivent le parcours prévu après intégration de ce correctif.</p></div>
 <p>Choisissez la construction depuis le dépôt si aucun paquet ou binaire portable correspondant à votre système n’est publié, ou si vous souhaitez travailler sur le compilateur. Il faut un compilateur C compatible C17, <code>make</code> et Git. Python 3 est également utilisé par les vérifications et scripts de développement du dépôt. Le workflow CI du projet installe ces outils avant de construire et de contrôler le compilateur.</p>
 <pre><code>cc --version
 make --version

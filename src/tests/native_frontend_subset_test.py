@@ -354,7 +354,7 @@ INVALID_CASES = {
     "reference pointee types must match": (
         "proc expects_int(value: &int) {}\n"
         "proc pass_i64(value: &i64) { expects_int(value); }\n",
-        "VITTE_TYPE_E_MISMATCH",
+        "VITTE_CALL_E_ARGUMENT_TYPE",
     ),
     "logical negation requires a boolean": (
         "proc main() -> bool { return not 1; }\n",

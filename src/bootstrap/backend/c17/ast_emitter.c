@@ -23,6 +23,7 @@
 
 #include "../../platform/platform.h"
 #include "../../constant_fold/constant.h"
+#include "../../filesystem/filesystem.h"
 
 #define VITTE_C17_AST_GENERIC_FORM_ARGUMENT_NAME_MAX 512u
 #define VITTE_C17_AST_GENERIC_FORM_TYPE_DEPTH_MAX 512u
@@ -16990,6 +16991,62 @@ vitte_c17_emit_ast(
     return vitte_c17_emit_ast_with_options(output, parser, NULL);
 }
 
+static vitte_c17_compile_result_t
+vitte_c17_emit_ast_to_path_atomically(
+    const vitte_parser_t *parser,
+    const char *output_path,
+    const vitte_c17_compile_options_t *options)
+{
+    FILE *temporary;
+    long output_length;
+    size_t output_size;
+    uint8_t *output_data;
+    vitte_filesystem_result_t write_result;
+
+    temporary = tmpfile();
+    if (temporary == NULL) {
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    if (!vitte_c17_emit_ast_with_options(temporary, parser, options)) {
+        (void)fclose(temporary);
+        return VITTE_C17_COMPILE_EMIT_FAILED;
+    }
+    if (fseek(temporary, 0L, SEEK_END) != 0 ||
+        (output_length = ftell(temporary)) < 0L ||
+        fseek(temporary, 0L, SEEK_SET) != 0) {
+        (void)fclose(temporary);
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    if ((uintmax_t)output_length > (uintmax_t)SIZE_MAX) {
+        (void)fclose(temporary);
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    output_size = (size_t)output_length;
+    output_data = (uint8_t *)malloc(output_size == 0u ? 1u : output_size);
+    if (output_data == NULL) {
+        (void)fclose(temporary);
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    if (output_size != 0u &&
+        fread(output_data, 1u, output_size, temporary) != output_size) {
+        free(output_data);
+        (void)fclose(temporary);
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    if (fclose(temporary) != 0) {
+        free(output_data);
+        return VITTE_C17_COMPILE_OUTPUT_FAILED;
+    }
+    write_result = vitte_filesystem_write_file_atomic(
+        output_path,
+        output_data,
+        output_size);
+    free(output_data);
+    return write_result.error == VITTE_FILESYSTEM_ERROR_NONE
+        ? VITTE_C17_COMPILE_SUCCESS
+        : VITTE_C17_COMPILE_OUTPUT_FAILED;
+}
+
 vitte_c17_compile_result_t
 vitte_c17_compile_ast_result_with_options(
     const vitte_parser_t *parser,
@@ -17013,21 +17070,21 @@ vitte_c17_compile_ast_result_with_options(
 
     if (emit_c) {
         FILE *output;
-        bool close_output;
         bool success;
 
-        close_output = output_path != NULL;
-        output = close_output
-            ? fopen(output_path, "wb")
-            : stdout;
+        if (output_path != NULL) {
+            return vitte_c17_emit_ast_to_path_atomically(
+                parser,
+                output_path,
+                options);
+        }
+
+        output = stdout;
         if (output == NULL) {
             return VITTE_C17_COMPILE_OUTPUT_FAILED;
         }
 
         success = vitte_c17_emit_ast_with_options(output, parser, options);
-        if (close_output && fclose(output) != 0) {
-            return VITTE_C17_COMPILE_OUTPUT_FAILED;
-        }
         return success
             ? VITTE_C17_COMPILE_SUCCESS
             : VITTE_C17_COMPILE_EMIT_FAILED;
@@ -17229,17 +17286,26 @@ vitte_c17_compile_source_result_with_options(
 
     if (emit_c) {
         FILE *output;
-        bool close_output;
         bool succeeded;
 
-        close_output = output_path != NULL;
-        output = close_output ? fopen(output_path, "wb") : stdout;
+        if (output_path != NULL) {
+            vitte_filesystem_result_t write_result =
+                vitte_filesystem_write_file_atomic(
+                    output_path,
+                    source,
+                    source_length);
+            return write_result.error == VITTE_FILESYSTEM_ERROR_NONE
+                ? VITTE_C17_COMPILE_SUCCESS
+                : VITTE_C17_COMPILE_OUTPUT_FAILED;
+        }
+
+        output = stdout;
         if (output == NULL) {
             return VITTE_C17_COMPILE_OUTPUT_FAILED;
         }
         succeeded = source_length == 0u ||
             fwrite(source, 1u, source_length, output) == source_length;
-        if (close_output && fclose(output) != 0) {
+        if (fflush(output) != 0) {
             succeeded = false;
         }
         return succeeded
