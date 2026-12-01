@@ -16372,6 +16372,7 @@ vitte_c17_emit_ast_with_options(
         "#define _POSIX_C_SOURCE 200809L\n"
         "#endif\n"
         "#include <assert.h>\n"
+        "#include <math.h>\n"
         "#include <inttypes.h>\n"
         "#include <stdbool.h>\n"
         "#include <stddef.h>\n"

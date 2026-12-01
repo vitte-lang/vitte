@@ -1621,6 +1621,8 @@ vitte_api_sema_diagnostic_code(vitte_sema_diagnostic_code_t code)
             return "VITTE_TYPE_E_INVALID_CAST";
         case VITTE_SEMA_DIAGNOSTIC_NOT_A_VALUE:
             return "VITTE_TYPE_E_NOT_A_VALUE";
+        case VITTE_SEMA_DIAGNOSTIC_UNSUPPORTED_BUILTIN:
+            return "VITTE_TYPE_E_UNSUPPORTED_BUILTIN";
         case VITTE_SEMA_DIAGNOSTIC_INVALID_UNARY_OPERAND:
         case VITTE_SEMA_DIAGNOSTIC_INVALID_BINARY_OPERANDS:
             return "VITTE_TYPE_E_INVALID_OPERAND";

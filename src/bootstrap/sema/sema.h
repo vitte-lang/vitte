@@ -45,7 +45,7 @@ extern "C" {
 /* ========================================================================= */
 
 #define VITTE_SEMA_API_VERSION_MAJOR 2u
-#define VITTE_SEMA_API_VERSION_MINOR 6u
+#define VITTE_SEMA_API_VERSION_MINOR 7u
 #define VITTE_SEMA_API_VERSION_PATCH 0u
 
 #define VITTE_SEMA_API_VERSION \
@@ -580,6 +580,7 @@ typedef enum vitte_sema_diagnostic_code {
     VITTE_SEMA_DIAGNOSTIC_INVALID_ASM,
     VITTE_SEMA_DIAGNOSTIC_FFI_ABI,
     VITTE_SEMA_DIAGNOSTIC_FFI_TYPE,
+    VITTE_SEMA_DIAGNOSTIC_UNSUPPORTED_BUILTIN,
 
     VITTE_SEMA_DIAGNOSTIC_CODE_COUNT
 } vitte_sema_diagnostic_code_t;

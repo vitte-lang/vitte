@@ -121,6 +121,47 @@ vitte_main_buffer_append(
     return true;
 }
 
+/* Return a portable spelling for physical-path identity.  Canonicalization
+ * resolves symlinks when the filesystem can do so; normalization then gives
+ * every platform the same forward-slash representation.  The lexical
+ * fallback keeps diagnostics and missing-file handling deterministic. */
+static bool
+vitte_main_module_path_identity(
+    const char *path,
+    char **identity)
+{
+    char *canonical;
+    vitte_filesystem_result_t result;
+
+    if (path == NULL || identity == NULL) {
+        return false;
+    }
+
+    *identity = NULL;
+    canonical = NULL;
+    result = vitte_filesystem_canonicalize(path, &canonical);
+    if (result.error == VITTE_FILESYSTEM_ERROR_NONE && canonical != NULL) {
+        result = vitte_filesystem_normalize(canonical, identity);
+        free(canonical);
+        if (result.error == VITTE_FILESYSTEM_ERROR_NONE &&
+            *identity != NULL) {
+            return true;
+        }
+        free(*identity);
+        *identity = NULL;
+        return false;
+    }
+
+    free(canonical);
+    result = vitte_filesystem_normalize(path, identity);
+    if (result.error == VITTE_FILESYSTEM_ERROR_NONE && *identity != NULL) {
+        return true;
+    }
+    free(*identity);
+    *identity = NULL;
+    return false;
+}
+
 static size_t
 vitte_main_module_path_index(
     const vitte_main_module_set_t *modules,
@@ -132,9 +173,7 @@ vitte_main_module_path_index(
 
     identity = NULL;
     identity_key = path;
-    if (vitte_filesystem_canonicalize(path, &identity).error ==
-            VITTE_FILESYSTEM_ERROR_NONE &&
-        identity != NULL) {
+    if (vitte_main_module_path_identity(path, &identity)) {
         identity_key = identity;
     }
 
@@ -155,7 +194,8 @@ vitte_main_module_path_index(
                     module->path);
 
             if (module_path != NULL &&
-                strcmp(module_path, identity_key) == 0) {
+                (strcmp(module_path, identity_key) == 0 ||
+                 vitte_filesystem_same_file(module_path, path))) {
                 const vitte_import_module_id_t module_id = module->id;
 
                 for (index = 0u;
@@ -171,11 +211,12 @@ vitte_main_module_path_index(
     }
 
     for (index = 0u; index < modules->count; ++index) {
-        if (strcmp(
-                modules->identity_paths[index] != NULL
-                    ? modules->identity_paths[index]
-                    : modules->paths[index],
-                identity_key) == 0) {
+        const char *known_path = modules->identity_paths[index] != NULL
+            ? modules->identity_paths[index]
+            : modules->paths[index];
+
+        if (strcmp(known_path, identity_key) == 0 ||
+            vitte_filesystem_same_file(known_path, path)) {
             free(identity);
             return index;
         }
@@ -197,7 +238,6 @@ vitte_main_module_record_path(
     bool *next_loaded_paths;
     char *copy;
     char *identity_copy;
-    vitte_filesystem_result_t canonical_result;
 
     if (modules->count == modules->capacity) {
         next_capacity = modules->capacity != 0u
@@ -263,16 +303,9 @@ vitte_main_module_record_path(
     }
     memcpy(copy, path, strlen(path) + 1u);
     identity_copy = NULL;
-    canonical_result = vitte_filesystem_canonicalize(path, &identity_copy);
-    if (canonical_result.error != VITTE_FILESYSTEM_ERROR_NONE ||
-        identity_copy == NULL) {
-        free(identity_copy);
-        identity_copy = (char *)malloc(strlen(path) + 1u);
-        if (identity_copy == NULL) {
-            free(copy);
-            return false;
-        }
-        memcpy(identity_copy, path, strlen(path) + 1u);
+    if (!vitte_main_module_path_identity(path, &identity_copy)) {
+        free(copy);
+        return false;
     }
     modules->paths[modules->count] = copy;
     modules->identity_paths[modules->count] = identity_copy;
@@ -1384,7 +1417,6 @@ vitte_main_module_store_canonical_path(
     char *canonical;
     char absolute_candidate[VITTE_MAIN_MODULE_PATH_MAX];
     const char *path;
-    vitte_filesystem_result_t result;
     size_t length;
     int written;
 
@@ -1413,11 +1445,9 @@ vitte_main_module_store_canonical_path(
         path = absolute_candidate;
     }
 
-    canonical = NULL;
-    /* Keep the logical absolute path stable in diagnostics while collapsing
-       '.', '..', and duplicate separators before graph identity checks. */
-    result = vitte_filesystem_normalize(path, &canonical);
-    if (result.error != VITTE_FILESYSTEM_ERROR_NONE || canonical == NULL) {
+    /* Resolve symlinks before the graph sees the path, then normalize path
+       separators so identities compare the same way on every platform. */
+    if (!vitte_main_module_path_identity(path, &canonical)) {
         return false;
     }
     length = strlen(canonical);
@@ -1447,7 +1477,8 @@ vitte_main_module_try_candidate(
     }
 
     base_length = strlen(base);
-    separator = base_length != 0u && base[base_length - 1u] == '/'
+    separator = base_length != 0u &&
+        (base[base_length - 1u] == '/' || base[base_length - 1u] == '\\')
         ? ""
         : "/";
 
@@ -1855,29 +1886,38 @@ vitte_main_set_executable_path(
         return;
     }
 
-    if (strchr(argument_zero, '/') != NULL) {
+    if (strchr(argument_zero, '/') != NULL ||
+        strchr(argument_zero, '\\') != NULL) {
+        char *identity;
+
         if (vitte_filesystem_path_is_absolute(argument_zero)) {
             written = snprintf(
-                vitte_main_executable_path,
-                sizeof(vitte_main_executable_path),
+                candidate,
+                sizeof(candidate),
                 "%s",
                 argument_zero);
         } else if (vitte_platform_getcwd(
                        working_directory,
                        sizeof(working_directory))) {
             written = snprintf(
-                vitte_main_executable_path,
-                sizeof(vitte_main_executable_path),
+                candidate,
+                sizeof(candidate),
                 "%s/%s",
                 working_directory,
                 argument_zero);
         } else {
             return;
         }
-        if (written < 0 ||
-            (size_t)written >= sizeof(vitte_main_executable_path)) {
-            vitte_main_executable_path[0] = '\0';
+        if (written < 0 || (size_t)written >= sizeof(candidate) ||
+            !vitte_main_module_path_identity(candidate, &identity)) {
+            return;
         }
+        if (strlen(identity) >= sizeof(vitte_main_executable_path)) {
+            free(identity);
+            return;
+        }
+        memcpy(vitte_main_executable_path, identity, strlen(identity) + 1u);
+        free(identity);
         return;
     }
 
@@ -1902,7 +1942,20 @@ vitte_main_set_executable_path(
                 (size_t)written < sizeof(vitte_main_executable_path) &&
                 vitte_platform_is_executable(
                     vitte_main_executable_path)) {
-                return;
+                char *identity;
+
+                if (vitte_main_module_path_identity(
+                        vitte_main_executable_path,
+                        &identity) &&
+                    strlen(identity) < sizeof(vitte_main_executable_path)) {
+                    memcpy(
+                        vitte_main_executable_path,
+                        identity,
+                        strlen(identity) + 1u);
+                    free(identity);
+                    return;
+                }
+                free(identity);
             }
         }
         if (separator == NULL) {
@@ -1941,7 +1994,8 @@ vitte_main_module_resolve_path(
     char ancestor[VITTE_MAIN_MODULE_PATH_MAX];
     char absolute_importer[VITTE_MAIN_MODULE_PATH_MAX];
     char project_modules[VITTE_MAIN_MODULE_PATH_MAX];
-    char working_directory[VITTE_MAIN_MODULE_PATH_MAX];
+    char repository_core[VITTE_MAIN_MODULE_PATH_MAX];
+    char *importer_identity;
     const char *cursor;
     char *slash;
     size_t path_length;
@@ -2007,28 +2061,16 @@ vitte_main_module_resolve_path(
         return true;
     }
 
-    if (vitte_filesystem_path_is_absolute(importer_path)) {
-        written = snprintf(
-            absolute_importer,
-            sizeof(absolute_importer),
-            "%s",
-            importer_path);
-    } else if (!vitte_platform_getcwd(
-                   working_directory,
-                   sizeof(working_directory))) {
-        return false;
-    } else {
-        written = snprintf(
-            absolute_importer,
-            sizeof(absolute_importer),
-            "%s/%s",
-            working_directory,
-            importer_path);
-    }
-    if (written < 0 ||
-        (size_t)written >= sizeof(absolute_importer)) {
+    importer_identity = NULL;
+    if (!vitte_main_module_path_identity(importer_path, &importer_identity)) {
         return false;
     }
+    if (strlen(importer_identity) >= sizeof(absolute_importer)) {
+        free(importer_identity);
+        return false;
+    }
+    memcpy(absolute_importer, importer_identity, strlen(importer_identity) + 1u);
+    free(importer_identity);
 
     memcpy(
         ancestor,
@@ -2082,6 +2124,30 @@ vitte_main_module_resolve_path(
                 resolved,
                 resolved_capacity)) {
             return true;
+        }
+
+        /* A source checkout carries the core package at this fixed location.
+         * Discover it from any importing file inside the repository while
+         * still letting explicit and workspace roots take precedence. */
+        written = snprintf(
+            repository_core,
+            sizeof(repository_core),
+            "%s%smodules/core/src",
+            ancestor,
+            path_separator);
+        if (written >= 0 &&
+            (size_t)written < sizeof(repository_core)) {
+            vitte_main_module_trace_root(
+                lookup_roots,
+                lookup_roots_capacity,
+                repository_core);
+            if (vitte_main_module_try_root(
+                    repository_core,
+                    module_path,
+                    resolved,
+                    resolved_capacity)) {
+                return true;
+            }
         }
         if (strcmp(ancestor, "/") == 0 ||
             strcmp(ancestor, ".") == 0) {

@@ -71,6 +71,9 @@
 #include <wchar.h>
 
 #if defined(_WIN32)
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
@@ -819,6 +822,11 @@ bool
 vitte_filesystem_exists(const char *path);
 
 bool
+vitte_filesystem_same_file(
+    const char *left,
+    const char *right);
+
+bool
 vitte_filesystem_is_file(const char *path);
 
 bool
@@ -1362,6 +1370,88 @@ vitte_filesystem_exists(const char *path)
     }
 
     return VITTE_FILESYSTEM_LSTAT(path, &value) == 0;
+}
+
+bool
+vitte_filesystem_same_file(
+    const char *left,
+    const char *right)
+{
+    if (!vitte_filesystem_path_valid(left) ||
+        !vitte_filesystem_path_valid(right)) {
+        return false;
+    }
+
+#if defined(_WIN32)
+    {
+        wchar_t *wide_left;
+        wchar_t *wide_right;
+        HANDLE left_handle;
+        HANDLE right_handle;
+        BY_HANDLE_FILE_INFORMATION left_information;
+        BY_HANDLE_FILE_INFORMATION right_information;
+        bool same;
+
+        wide_left = vitte_windows_utf8_to_wide(left);
+        wide_right = vitte_windows_utf8_to_wide(right);
+        if (wide_left == NULL || wide_right == NULL) {
+            free(wide_left);
+            free(wide_right);
+            return false;
+        }
+
+        left_handle = CreateFileW(
+            wide_left,
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            NULL);
+        right_handle = CreateFileW(
+            wide_right,
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            NULL);
+        free(wide_left);
+        free(wide_right);
+        if (left_handle == INVALID_HANDLE_VALUE ||
+            right_handle == INVALID_HANDLE_VALUE) {
+            if (left_handle != INVALID_HANDLE_VALUE) {
+                (void)CloseHandle(left_handle);
+            }
+            if (right_handle != INVALID_HANDLE_VALUE) {
+                (void)CloseHandle(right_handle);
+            }
+            return false;
+        }
+
+        same = GetFileInformationByHandle(left_handle, &left_information) &&
+            GetFileInformationByHandle(right_handle, &right_information) &&
+            left_information.dwVolumeSerialNumber ==
+                right_information.dwVolumeSerialNumber &&
+            left_information.nFileIndexHigh ==
+                right_information.nFileIndexHigh &&
+            left_information.nFileIndexLow ==
+                right_information.nFileIndexLow;
+        (void)CloseHandle(left_handle);
+        (void)CloseHandle(right_handle);
+        return same;
+    }
+#else
+    {
+        struct stat left_information;
+        struct stat right_information;
+
+        return stat(left, &left_information) == 0 &&
+            stat(right, &right_information) == 0 &&
+            left_information.st_dev == right_information.st_dev &&
+            left_information.st_ino == right_information.st_ino;
+    }
+#endif
 }
 
 bool
@@ -3337,6 +3427,7 @@ vitte_filesystem_canonicalize(
     {
         wchar_t *wide_path;
         wchar_t *wide_resolved;
+        HANDLE file_handle;
 
         wide_path = vitte_windows_utf8_to_wide(path);
         if (wide_path == NULL) {
@@ -3344,7 +3435,59 @@ vitte_filesystem_canonicalize(
                 VITTE_FILESYSTEM_ERROR_CANONICALIZE,
                 errno);
         }
-        wide_resolved = _wfullpath(NULL, wide_path, 0u);
+        wide_resolved = NULL;
+        file_handle = CreateFileW(
+            wide_path,
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            NULL);
+        if (file_handle != INVALID_HANDLE_VALUE) {
+            DWORD required = GetFinalPathNameByHandleW(
+                file_handle,
+                NULL,
+                0u,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            if (required != 0u &&
+                (size_t)required <=
+                    VITTE_FILESYSTEM_DEFAULT_MAX_PATH_BYTES + 16u &&
+                (size_t)required <
+                    SIZE_MAX / sizeof(*wide_resolved) - 1u) {
+                wchar_t *final_path = (wchar_t *)malloc(
+                    ((size_t)required + 1u) * sizeof(*final_path));
+                if (final_path != NULL) {
+                    DWORD written = GetFinalPathNameByHandleW(
+                        file_handle,
+                        final_path,
+                        required + 1u,
+                        FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+                    if (written != 0u && written <= required) {
+                        /* Remove the Win32 extended-length prefix so the
+                         * public UTF-8 path stays portable and normalizable. */
+                        if (wcsncmp(final_path, L"\\\\?\\UNC\\", 8u) == 0) {
+                            size_t tail_length = wcslen(final_path + 8u);
+                            memmove(final_path + 2u, final_path + 8u,
+                                (tail_length + 1u) * sizeof(*final_path));
+                            final_path[0] = L'\\';
+                            final_path[1] = L'\\';
+                        } else if (wcsncmp(final_path, L"\\\\?\\", 4u) == 0) {
+                            memmove(final_path, final_path + 4u,
+                                (wcslen(final_path + 4u) + 1u) *
+                                    sizeof(*final_path));
+                        }
+                        wide_resolved = final_path;
+                        final_path = NULL;
+                    }
+                    free(final_path);
+                }
+            }
+            (void)CloseHandle(file_handle);
+        }
+        if (wide_resolved == NULL) {
+            wide_resolved = _wfullpath(NULL, wide_path, 0u);
+        }
         free(wide_path);
         if (wide_resolved == NULL) {
             saved_errno = errno;

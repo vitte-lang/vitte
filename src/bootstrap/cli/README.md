@@ -109,6 +109,19 @@ sources. Configuration is merged and validated once before the pipeline.
 `VITTE_MODULE_PATH` adds module search roots separated by the host path-list
 separator (`:` on Unix and `;` on Windows).
 
+For source imports, explicit `VITTE_MODULE_PATH` roots are searched first in
+their listed order. The bootstrap CLI then searches the importing file's
+directory and up to eleven parents, checking modules directly and under
+`.vitte/modules`; it discovers `modules/core/src` when the importer is inside
+a source checkout. Finally it checks per-user modules, the install tree beside
+the executable, and the system module directories on Unix. A root may contain
+modules directly or be a package source directory with a `Vitte.toml` name.
+Each module path maps to `.vit`, `.vitte`, `mod.vit`, or `mod.vitte` in that
+order. Physical file identity prevents duplicate loads through symlinks and
+case variants on case-insensitive volumes; case behavior follows the host
+filesystem. These resolution rules apply to the C17 bootstrap CLI; the direct
+native frontend does not yet resolve source imports.
+
 ## Package installation
 
 ```sh

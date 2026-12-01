@@ -4139,6 +4139,9 @@ vitte_main_sema_diagnostic_code(
             return "VITTE_FFI_E_ABI";
         case VITTE_SEMA_DIAGNOSTIC_FFI_TYPE:
             return "VITTE_FFI_E_TYPE";
+
+        case VITTE_SEMA_DIAGNOSTIC_UNSUPPORTED_BUILTIN:
+            return "VITTE_TYPE_E_UNSUPPORTED_BUILTIN";
         case VITTE_SEMA_DIAGNOSTIC_REFERENCE_ESCAPE:
             return "VITTE_MEMORY_E_REFERENCE_ESCAPE";
         case VITTE_SEMA_DIAGNOSTIC_BORROW_CONFLICT:

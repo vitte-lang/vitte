@@ -2069,6 +2069,34 @@ vitte_sema_type_is_pointer_like_private(
                VITTE_SEMA_TYPE_OPTIONAL;
 }
 
+static bool
+vitte_sema_type_is_builtin_address_private(
+    const vitte_sema_t *context,
+    vitte_sema_type_id_t type_id,
+    bool require_mutable)
+{
+    const vitte_sema_type_t *type;
+    const vitte_sema_type_t *pointee;
+
+    type_id = vitte_sema_resolve_alias_type_private(context, type_id);
+    type = vitte_sema_type_private(context, type_id);
+    if (type == NULL) {
+        return false;
+    }
+    if (type->kind == VITTE_SEMA_TYPE_STRING) {
+        return !require_mutable;
+    }
+    if (type->kind != VITTE_SEMA_TYPE_POINTER &&
+        type->kind != VITTE_SEMA_TYPE_REFERENCE) {
+        return false;
+    }
+    pointee = vitte_sema_type_private(context, type->element_type);
+    if (pointee == NULL || pointee->kind == VITTE_SEMA_TYPE_FUNCTION) {
+        return false;
+    }
+    return !require_mutable || type->is_mutable;
+}
+
 static vitte_sema_type_id_t
 vitte_sema_value_type_private(
     const vitte_sema_t *context,
@@ -7327,6 +7355,14 @@ typedef enum vitte_sema_builtin_kind {
     VITTE_SEMA_BUILTIN_NONE = 0,
     VITTE_SEMA_BUILTIN_PRINT,
     VITTE_SEMA_BUILTIN_LEN,
+    VITTE_SEMA_BUILTIN_MEMCPY,
+    VITTE_SEMA_BUILTIN_MEMMOVE,
+    VITTE_SEMA_BUILTIN_MEMSET,
+    VITTE_SEMA_BUILTIN_MEMCMP,
+    VITTE_SEMA_BUILTIN_ISNAN,
+    VITTE_SEMA_BUILTIN_ISINF,
+    VITTE_SEMA_BUILTIN_ISFINITE,
+    VITTE_SEMA_BUILTIN_UNSUPPORTED,
     VITTE_SEMA_BUILTIN_TRIM,
     VITTE_SEMA_BUILTIN_STARTS_WITH,
     VITTE_SEMA_BUILTIN_ENDS_WITH,
@@ -7356,6 +7392,58 @@ vitte_sema_builtin_kind_from_name(
     }
     if (name_length == 3u && memcmp(name, "len", 3u) == 0) {
         return VITTE_SEMA_BUILTIN_LEN;
+    }
+    if (name_length == 6u && memcmp(name, "memcpy", 6u) == 0) {
+        return VITTE_SEMA_BUILTIN_MEMCPY;
+    }
+    if (name_length == 7u && memcmp(name, "memmove", 7u) == 0) {
+        return VITTE_SEMA_BUILTIN_MEMMOVE;
+    }
+    if (name_length == 6u && memcmp(name, "memset", 6u) == 0) {
+        return VITTE_SEMA_BUILTIN_MEMSET;
+    }
+    if (name_length == 6u && memcmp(name, "memcmp", 6u) == 0) {
+        return VITTE_SEMA_BUILTIN_MEMCMP;
+    }
+    if (name_length == 5u && memcmp(name, "isnan", 5u) == 0) {
+        return VITTE_SEMA_BUILTIN_ISNAN;
+    }
+    if (name_length == 5u && memcmp(name, "isinf", 5u) == 0) {
+        return VITTE_SEMA_BUILTIN_ISINF;
+    }
+    if (name_length == 8u && memcmp(name, "isfinite", 8u) == 0) {
+        return VITTE_SEMA_BUILTIN_ISFINITE;
+    }
+    if ((name_length == 10u && memcmp(name, "ptr_offset", 10u) == 0) ||
+        (name_length == 8u && memcmp(name, "ptr_diff", 8u) == 0) ||
+        (name_length == 11u && memcmp(name, "ptr_is_null", 11u) == 0) ||
+        (name_length == 6u && memcmp(name, "sizeof", 6u) == 0) ||
+        (name_length == 7u && memcmp(name, "alignof", 7u) == 0) ||
+        (name_length == 8u && memcmp(name, "offsetof", 8u) == 0) ||
+        (name_length == 12u && memcmp(name, "add_overflow", 12u) == 0) ||
+        (name_length == 12u && memcmp(name, "sub_overflow", 12u) == 0) ||
+        (name_length == 12u && memcmp(name, "mul_overflow", 12u) == 0) ||
+        (name_length == 3u && memcmp(name, "clz", 3u) == 0) ||
+        (name_length == 3u && memcmp(name, "ctz", 3u) == 0) ||
+        (name_length == 8u && memcmp(name, "popcount", 8u) == 0) ||
+        (name_length == 5u && memcmp(name, "bswap", 5u) == 0) ||
+        (name_length == 4u && memcmp(name, "rotl", 4u) == 0) ||
+        (name_length == 4u && memcmp(name, "rotr", 4u) == 0) ||
+        (name_length == 11u && memcmp(name, "atomic_load", 11u) == 0) ||
+        (name_length == 12u && memcmp(name, "atomic_store", 12u) == 0) ||
+        (name_length == 15u && memcmp(name, "atomic_exchange", 15u) == 0) ||
+        (name_length == 23u && memcmp(name, "atomic_compare_exchange", 23u) == 0) ||
+        (name_length == 16u && memcmp(name, "atomic_fetch_add", 16u) == 0) ||
+        (name_length == 16u && memcmp(name, "atomic_fetch_sub", 16u) == 0) ||
+        (name_length == 12u && memcmp(name, "atomic_fence", 12u) == 0) ||
+        (name_length == 11u && memcmp(name, "unreachable", 11u) == 0) ||
+        (name_length == 4u && memcmp(name, "trap", 4u) == 0) ||
+        (name_length == 6u && memcmp(name, "assume", 6u) == 0) ||
+        (name_length == 11u && memcmp(name, "debug_break", 11u) == 0) ||
+        (name_length == 16u && memcmp(name, "compiler_version", 16u) == 0) ||
+        (name_length == 19u && memcmp(name, "target_pointer_bits", 19u) == 0) ||
+        (name_length == 13u && memcmp(name, "target_endian", 13u) == 0)) {
+        return VITTE_SEMA_BUILTIN_UNSUPPORTED;
     }
     if (name_length == 4u && memcmp(name, "trim", 4u) == 0) {
         return VITTE_SEMA_BUILTIN_TRIM;
@@ -7745,6 +7833,12 @@ vitte_sema_analyze_identifier(
             function->return_type =
                 builtin_kind == VITTE_SEMA_BUILTIN_PRINT
                     ? context->type_void
+                    : builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP
+                        ? context->type_int
+                    : builtin_kind == VITTE_SEMA_BUILTIN_ISNAN ||
+                      builtin_kind == VITTE_SEMA_BUILTIN_ISINF ||
+                      builtin_kind == VITTE_SEMA_BUILTIN_ISFINITE
+                        ? context->type_bool
                     : builtin_kind == VITTE_SEMA_BUILTIN_TRIM
                         ? context->type_string
                         : (builtin_kind == VITTE_SEMA_BUILTIN_STARTS_WITH ||
@@ -9772,7 +9866,12 @@ vitte_sema_analyze_call(
             context,
             vitte_sema_node(context, node->children[0]));
         expected_arguments =
-            builtin_kind == VITTE_SEMA_BUILTIN_STRING_FROM_SLICE
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMCPY ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMMOVE ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMSET ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP
+                ? 3u
+                : builtin_kind == VITTE_SEMA_BUILTIN_STRING_FROM_SLICE
                 ? 3u
                 : builtin_kind == VITTE_SEMA_BUILTIN_STRING_FROM_BYTES ||
                   builtin_kind == VITTE_SEMA_BUILTIN_STRING_SLICE ||
@@ -9785,7 +9884,38 @@ vitte_sema_analyze_call(
                         ? 0u
                         : 1u;
         result = type->return_type;
-        if (node->child_count != expected_arguments + 1u) {
+        if (builtin_kind == VITTE_SEMA_BUILTIN_UNSUPPORTED) {
+            const vitte_ast_node_t *unsupported_callee =
+                vitte_sema_node(context, node->children[0]);
+            const vitte_token_t *unsupported_token =
+                vitte_sema_node_token(context, unsupported_callee);
+            if (vitte_sema_add_diagnostic(
+                    context,
+                    VITTE_SEMA_DIAGNOSTIC_ERROR,
+                    VITTE_SEMA_DIAGNOSTIC_UNSUPPORTED_BUILTIN,
+                    node->span,
+                    node->id,
+                    VITTE_SCOPE_INVALID_SYMBOL_ID,
+                    VITTE_SEMA_INVALID_TYPE_ID,
+                    VITTE_SEMA_INVALID_TYPE_ID)) {
+                if (unsupported_token != NULL &&
+                    unsupported_token->lexeme != NULL &&
+                    unsupported_token->length != 0u) {
+                    size_t name_length = unsupported_token->length < 96u
+                        ? unsupported_token->length
+                        : 96u;
+                    (void)snprintf(
+                        context->diagnostics[
+                            context->diagnostic_count - 1u].help,
+                        sizeof(context->diagnostics[
+                            context->diagnostic_count - 1u].help),
+                        "Builtin `%.*s` has no implementation in the Vitte 0.1.1 C17 backend. Use a supported operation or a declared external procedure.",
+                        (int)name_length,
+                        unsupported_token->lexeme);
+                }
+            }
+            result = context->type_error;
+        } else if (node->child_count != expected_arguments + 1u) {
             if (vitte_sema_add_diagnostic(
                 context,
                 VITTE_SEMA_DIAGNOSTIC_ERROR,
@@ -9825,8 +9955,54 @@ vitte_sema_analyze_call(
                 if (argument_info == NULL) {
                     continue;
                 }
+                if (vitte_sema_type_is_error_private(
+                        context, argument_info->type_id)) {
+                    continue;
+                }
                 argument_expected_type = context->type_string;
-                if (builtin_kind == VITTE_SEMA_BUILTIN_LEN) {
+                if (builtin_kind == VITTE_SEMA_BUILTIN_MEMCPY ||
+                    builtin_kind == VITTE_SEMA_BUILTIN_MEMMOVE) {
+                    if (index == 0u) {
+                        argument_valid =
+                            vitte_sema_type_is_builtin_address_private(
+                                context, argument_info->type_id, true);
+                        argument_expected_type = VITTE_SEMA_INVALID_TYPE_ID;
+                    } else if (index == 1u) {
+                        argument_valid =
+                            vitte_sema_type_is_builtin_address_private(
+                                context, argument_info->type_id, false);
+                        argument_expected_type = VITTE_SEMA_INVALID_TYPE_ID;
+                    } else {
+                        argument_valid = vitte_sema_type_is_integer_private(
+                            context, argument_info->type_id);
+                    }
+                } else if (builtin_kind == VITTE_SEMA_BUILTIN_MEMSET) {
+                    if (index == 0u) {
+                        argument_valid =
+                            vitte_sema_type_is_builtin_address_private(
+                                context, argument_info->type_id, true);
+                        argument_expected_type = VITTE_SEMA_INVALID_TYPE_ID;
+                    } else {
+                        argument_valid = vitte_sema_type_is_integer_private(
+                            context, argument_info->type_id);
+                    }
+                } else if (builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP) {
+                    if (index < 2u) {
+                        argument_valid =
+                            vitte_sema_type_is_builtin_address_private(
+                                context, argument_info->type_id, false);
+                        argument_expected_type = VITTE_SEMA_INVALID_TYPE_ID;
+                    } else {
+                        argument_valid = vitte_sema_type_is_integer_private(
+                            context, argument_info->type_id);
+                    }
+                } else if (builtin_kind == VITTE_SEMA_BUILTIN_ISNAN ||
+                           builtin_kind == VITTE_SEMA_BUILTIN_ISINF ||
+                           builtin_kind == VITTE_SEMA_BUILTIN_ISFINITE) {
+                    argument_valid = vitte_sema_type_is_float_private(
+                        context, argument_info->type_id);
+                    argument_expected_type = context->type_f64;
+                } else if (builtin_kind == VITTE_SEMA_BUILTIN_LEN) {
                     argument_type_record = vitte_sema_type_private(
                         context,
                         argument_info->type_id);
@@ -9984,13 +10160,39 @@ vitte_sema_analyze_call(
                             callee_token->length < 96u
                                 ? callee_token->length
                                 : 96u;
-                        (void)snprintf(
-                            help,
-                            sizeof(help),
-                            "Argument %zu to builtin `%.*s` has an incompatible type.",
-                            index + 1u,
-                            (int)name_length,
-                            callee_token->lexeme);
+                        if ((builtin_kind == VITTE_SEMA_BUILTIN_MEMCPY ||
+                             builtin_kind == VITTE_SEMA_BUILTIN_MEMMOVE ||
+                             builtin_kind == VITTE_SEMA_BUILTIN_MEMSET ||
+                             builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP) &&
+                            argument_expected_type ==
+                                VITTE_SEMA_INVALID_TYPE_ID) {
+                            const char *role = index == 0u
+                                ? (builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP
+                                    ? "first compared region"
+                                    : "destination region")
+                                : (builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP
+                                    ? "second compared region"
+                                    : "source region");
+                            (void)snprintf(
+                                help,
+                                sizeof(help),
+                                "Argument %zu to builtin `%.*s` must be a %s pointer or reference%s.",
+                                index + 1u,
+                                (int)name_length,
+                                callee_token->lexeme,
+                                role,
+                                index == 0u && builtin_kind != VITTE_SEMA_BUILTIN_MEMCMP
+                                    ? " to writable memory"
+                                    : "");
+                        } else {
+                            (void)snprintf(
+                                help,
+                                sizeof(help),
+                                "Argument %zu to builtin `%.*s` has an incompatible type.",
+                                index + 1u,
+                                (int)name_length,
+                                callee_token->lexeme);
+                        }
                     } else {
                         (void)snprintf(
                             help,
@@ -10006,6 +10208,39 @@ vitte_sema_analyze_call(
                         node->children[index + 1u],
                         argument_expected_type,
                         argument_info->type_id);
+                }
+                result = context->type_error;
+            }
+        }
+        if (builtin_kind == VITTE_SEMA_BUILTIN_MEMCPY ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMMOVE ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMSET ||
+            builtin_kind == VITTE_SEMA_BUILTIN_MEMCMP) {
+            if (result != context->type_error &&
+                builtin_kind != VITTE_SEMA_BUILTIN_MEMCMP) {
+                const vitte_sema_node_info_t *destination_info =
+                    node->child_count > 1u
+                    ? vitte_sema_node_info_private(
+                          context, node->children[1u])
+                    : NULL;
+                result = destination_info != NULL
+                    ? destination_info->type_id
+                    : context->type_error;
+            }
+            if (!context->current_unsafe) {
+                if (vitte_sema_add_diagnostic(
+                        context,
+                        VITTE_SEMA_DIAGNOSTIC_ERROR,
+                        VITTE_SEMA_DIAGNOSTIC_UNSAFE_REQUIRED,
+                        node->span,
+                        node->id,
+                        VITTE_SCOPE_INVALID_SYMBOL_ID,
+                        VITTE_SEMA_INVALID_TYPE_ID,
+                        VITTE_SEMA_INVALID_TYPE_ID)) {
+                    vitte_sema_append_diagnostic_help(
+                        &context->diagnostics[
+                            context->diagnostic_count - 1u],
+                        "Memory access builtins require an `unsafe` block because they read or write through raw addresses.");
                 }
                 result = context->type_error;
             }
@@ -19903,6 +20138,8 @@ vitte_sema_diagnostic_code_name(
             return "ffi_abi";
         case VITTE_SEMA_DIAGNOSTIC_FFI_TYPE:
             return "ffi_type";
+        case VITTE_SEMA_DIAGNOSTIC_UNSUPPORTED_BUILTIN:
+            return "unsupported_builtin";
         case VITTE_SEMA_DIAGNOSTIC_REFERENCE_ESCAPE:
             return "reference_escape";
         case VITTE_SEMA_DIAGNOSTIC_BORROW_CONFLICT:

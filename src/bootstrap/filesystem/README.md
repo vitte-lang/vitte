@@ -10,6 +10,9 @@ opening files or using host directory functions directly.
 - Read buffers, directory lists and returned paths have explicit destroy
   functions.
 - Reads and path operations enforce bounded sizes and checked arithmetic.
+- `same_file` follows symbolic links and compares device/inode identity on
+  POSIX or volume/file identity on Windows; case behavior comes from the host
+  filesystem.
 - Directory enumeration is sorted by entry name for deterministic builds.
 - Symlinks can be queried separately from their target on POSIX; Windows
   reparse points are handled through the native file API when available.

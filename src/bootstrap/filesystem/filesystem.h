@@ -14,6 +14,7 @@
  *
  *   - metadata queries;
  *   - existence/type queries;
+ *   - physical filesystem identity checks;
  *   - bounded whole-file reads;
  *   - complete whole-file writes;
  *   - atomic replacement writes;
@@ -344,6 +345,12 @@ vitte_filesystem_stat(
  */
 bool
 vitte_filesystem_exists(const char *path);
+
+/* Compare filesystem objects after following symbolic links. */
+bool
+vitte_filesystem_same_file(
+    const char *left,
+    const char *right);
 
 /*
  * is_file() and is_directory() follow symbolic links.

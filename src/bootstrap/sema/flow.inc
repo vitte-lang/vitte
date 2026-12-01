@@ -31,6 +31,7 @@ vitte_sema_flow(vitte_sema_t *context, const vitte_ast_node_t *node, size_t dept
         case VITTE_AST_NODE_BREAK_STMT: return VITTE_FLOW_BREAK;
         case VITTE_AST_NODE_CONTINUE_STMT: return VITTE_FLOW_CONTINUE;
         case VITTE_AST_NODE_BLOCK:
+        case VITTE_AST_NODE_BLOCK_EXPR:
         case VITTE_AST_NODE_UNSAFE_BLOCK: {
             unsigned int flow = VITTE_FLOW_NEXT;
             for (index = 0u; index < node->child_count && (flow & VITTE_FLOW_NEXT) != 0u; ++index) {
@@ -39,7 +40,8 @@ vitte_sema_flow(vitte_sema_t *context, const vitte_ast_node_t *node, size_t dept
             }
             return flow;
         }
-        case VITTE_AST_NODE_IF_STMT: {
+        case VITTE_AST_NODE_IF_STMT:
+        case VITTE_AST_NODE_IF_EXPR: {
             vitte_constant_t condition;
             unsigned int left, right;
             if (node->child_count < 2u) return VITTE_FLOW_UNKNOWN;
@@ -104,8 +106,17 @@ vitte_sema_flow(vitte_sema_t *context, const vitte_ast_node_t *node, size_t dept
         case VITTE_AST_NODE_LET_STMT:
             for (index = 0u; index < node->child_count; ++index) {
                 const vitte_sema_node_info_t *info = vitte_sema_get_node_info(context, node->children[index]);
+                const vitte_ast_node_t *expression =
+                    vitte_sema_node(context, node->children[index]);
                 if (info != NULL && info->type_id == context->type_never) return VITTE_FLOW_RETURN;
                 if (info != NULL && info->type_id == context->type_error) return VITTE_FLOW_UNKNOWN;
+                if (node->kind == VITTE_AST_NODE_EXPR_STMT &&
+                    expression != NULL &&
+                    (expression->kind == VITTE_AST_NODE_IF_EXPR ||
+                     expression->kind == VITTE_AST_NODE_BLOCK_EXPR)) {
+                    return vitte_sema_flow(context,
+                        expression, depth + 1u);
+                }
             }
             return VITTE_FLOW_NEXT;
         default:

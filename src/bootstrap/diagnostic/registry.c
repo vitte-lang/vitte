@@ -949,6 +949,16 @@ vitte_registry_entries[] = {
         "The name resolves to a type, which cannot be evaluated as a value."
     ),
 
+    ENTRY(
+        "VITTE_TYPE_E_UNSUPPORTED_BUILTIN",
+        "E0517",
+        VITTE_DIAGNOSTIC_ERROR,
+        VITTE_DIAGNOSTIC_ORIGIN_TYPE_CHECK,
+        "builtin",
+        "builtin is unsupported",
+        "This builtin has no implementation in the Vitte 0.1.1 C17 backend."
+    ),
+
     /* ===================================================================== */
     /* E0600-E0699: calls/procedures                                         */
     /* ===================================================================== */
