@@ -12,7 +12,8 @@ keywords: "types bool int i64 u64 f32 f64 string char array reference pointer nu
 <h2>Types primitifs documentés dans le registre bootstrap</h2>
 <table><thead><tr><th>Famille</th><th>Noms listés</th><th>Notes</th></tr></thead><tbody>
 <tr><td>Contrôle</td><td><code>bool</code>, <code>void</code>, <code>never</code>, <code>error</code></td><td>Valeurs logiques, absence de résultat, absence normale de retour et valeur d’erreur.</td></tr>
-<tr><td>Entiers</td><td><code>u8</code>, <code>u32</code>, <code>u64</code>, <code>usize</code>, <code>int</code>, <code>i64</code></td><td>Le registre bootstrap n’énumère qu’un sous-ensemble ; les modules et fixtures emploient aussi des types plus larges.</td></tr>
+<tr><td>Entiers documentés pour 0.1.1</td><td><code>u8</code>, <code>u32</code>, <code>u64</code>/<code>usize</code>, <code>int</code>, <code>i64</code></td><td>Les largeurs sont fixes : <code>int</code> vaut 32 bits et <code>usize</code> 64 bits sur les cibles natives candidates.</td></tr>
+<tr><td>Extension entière locale, hors contrat 0.1.1</td><td><code>i8</code>, <code>i16</code>, <code>u16</code>, <code>i32</code> (alias de <code>int</code>), <code>isize</code> (alias de <code>i64</code>)</td><td>Ces noms sont reconnus par les semas locaux et leur couverture est ajoutée, mais ils ne sont pas encore promis par le contrat de release. Les conversions implicites acceptent les élargissements sans perte de même signe, ou non signé vers signé avec une largeur strictement supérieure; les autres conversions numériques demandent <code>as</code>.</td></tr>
 <tr><td>Flottants</td><td><code>f32</code>, <code>f64</code></td><td>Valeurs à virgule flottante.</td></tr>
 <tr><td>Texte</td><td><code>string</code></td><td>Chaîne dans les interfaces intégrées.</td></tr>
 </tbody></table>
@@ -49,7 +50,7 @@ proc identite&lt;T&gt;(valeur: T) -&gt; T {
 }</code></pre>
 
 <h2>Conversions</h2>
-<p>Le mot de conversion <code>as</code> est accepté et compilé dans les tests natifs, notamment pour convertir des valeurs en <code>u8</code> et <code>f64</code>. Il n’apparaît pas dans la production d’expression de l’EBNF actuelle. Une conversion explicite annonce le changement de type ; elle ne prouve pas à elle seule que la valeur reste dans la plage de destination. La bibliothèque <code>core::convert</code> fournit des conversions vérifiées pour certains couples de types.</p>
+<p>Le mot de conversion <code>as</code> est accepté et compilé dans les tests natifs, notamment pour convertir des valeurs en <code>u8</code> et <code>f64</code>. Il n’apparaît pas dans la production d’expression de l’EBNF actuelle. Une conversion explicite annonce le changement de type ; elle ne prouve pas à elle seule que la valeur reste dans la plage de destination. Les opérations constantes entières rejettent les dépassements détectés par l’évaluateur. Les dépassements d’entiers et les décalages invalides à l’exécution ne bénéficient pas encore d’une vérification cohérente dans le backend C17; les programmes qui peuvent les produire ne sont pas garantis portables. La bibliothèque <code>core::convert</code> fournit des conversions vérifiées pour certains couples de types.</p>
 
 <h2>Vérification par famille de types</h2>
 <table><thead><tr><th>Construction</th><th>EBNF</th><th>Analyseur</th><th>Compilation constatée</th><th>Statut</th></tr></thead><tbody>

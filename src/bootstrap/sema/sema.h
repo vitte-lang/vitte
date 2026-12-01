@@ -45,7 +45,7 @@ extern "C" {
 /* ========================================================================= */
 
 #define VITTE_SEMA_API_VERSION_MAJOR 2u
-#define VITTE_SEMA_API_VERSION_MINOR 5u
+#define VITTE_SEMA_API_VERSION_MINOR 6u
 #define VITTE_SEMA_API_VERSION_PATCH 0u
 
 #define VITTE_SEMA_API_VERSION \
@@ -213,6 +213,12 @@ typedef enum vitte_sema_type_kind {
     /* C-compatible signed 32-bit integer (`int`/`i32`). */
     VITTE_SEMA_TYPE_INT,
 
+    /* Fixed-width integer types distinct from C's default int model. */
+    VITTE_SEMA_TYPE_I8,
+    VITTE_SEMA_TYPE_I16,
+    VITTE_SEMA_TYPE_U16,
+    VITTE_SEMA_TYPE_U32,
+
     VITTE_SEMA_TYPE_COUNT
 } vitte_sema_type_kind_t;
 
@@ -378,6 +384,10 @@ typedef uint32_t vitte_sema_node_flags_t;
 
 #define VITTE_SEMA_NODE_FLAG_PREDECLARED \
     (UINT32_C(1) << 11)
+
+/* A procedure declaration belongs to a same-scope overload set. */
+#define VITTE_SEMA_NODE_FLAG_OVERLOADED \
+    (UINT32_C(1) << 12)
 
 /* ========================================================================= */
 /* Per-node semantic information                                             */
@@ -798,6 +808,12 @@ typedef struct vitte_sema {
     /* Appended in API 2.5: loops created inside a deferred action may use
      * their own break/continue without escaping the deferred action. */
     size_t current_defer_loop_depth;
+
+    /* Appended in API 2.6: fixed-width builtin integer type IDs. */
+    vitte_sema_type_id_t type_i8;
+    vitte_sema_type_id_t type_i16;
+    vitte_sema_type_id_t type_u16;
+    vitte_sema_type_id_t type_u32;
 } vitte_sema_t;
 
 /* ========================================================================= */
@@ -1220,6 +1236,30 @@ vitte_sema_u8_type(
     return context != NULL
         ? context->type_u8
         : VITTE_SEMA_INVALID_TYPE_ID;
+}
+
+static inline vitte_sema_type_id_t
+vitte_sema_i8_type(const vitte_sema_t *context)
+{
+    return context != NULL ? context->type_i8 : VITTE_SEMA_INVALID_TYPE_ID;
+}
+
+static inline vitte_sema_type_id_t
+vitte_sema_i16_type(const vitte_sema_t *context)
+{
+    return context != NULL ? context->type_i16 : VITTE_SEMA_INVALID_TYPE_ID;
+}
+
+static inline vitte_sema_type_id_t
+vitte_sema_u16_type(const vitte_sema_t *context)
+{
+    return context != NULL ? context->type_u16 : VITTE_SEMA_INVALID_TYPE_ID;
+}
+
+static inline vitte_sema_type_id_t
+vitte_sema_u32_type(const vitte_sema_t *context)
+{
+    return context != NULL ? context->type_u32 : VITTE_SEMA_INVALID_TYPE_ID;
 }
 
 static inline vitte_sema_type_id_t

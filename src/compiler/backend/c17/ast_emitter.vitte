@@ -48,7 +48,6 @@ use vitte::core::memory::{allocate, deallocate};
 use vitte::core::pointer;
 
 const AST_EMIT_MAX_DEPTH: usize = 256;
-const AST_EMIT_MAX_LOCALS: usize = 512;
 const AST_EMIT_MAX_SYMBOLS: usize = 1024;
 
 export form C17AstEmitOptions {
@@ -191,7 +190,7 @@ form C17AstEmitter {
     loop_defer_bases: [usize; 128],
     loop_continue_labels: [string; 128],
     loop_defer_depth: usize,
-    locals: [C17AstLocal; 512],
+    locals: [C17AstLocal],
     local_count: usize,
     procedures: [C17AstProcSymbol],
     procedure_count: usize,
@@ -1355,10 +1354,13 @@ proc ast_collect_canonical_imports(emitter: &mut C17AstEmitter) {
     }
 }
 
-proc ast_discard_canonical_imports(emitter: &mut C17AstEmitter) {
+proc ast_discard_emission_tables(emitter: &mut C17AstEmitter) {
     deallocate(emitter.canonical_imports.as_ptr() as *mut u8);
     set emitter.canonical_imports = [];
     set emitter.canonical_import_count = 0;
+    deallocate(emitter.locals.as_ptr() as *mut u8);
+    set emitter.locals = [];
+    set emitter.local_count = 0;
 }
 
 proc ast_proc_node_index(emitter: &C17AstEmitter, node_id: ASTNodeId) -> usize {
@@ -3330,16 +3332,15 @@ proc ast_add_local(
     type_text: string,
     is_reference: bool
 ) {
-    if emitter.local_count >= AST_EMIT_MAX_LOCALS {
-        ast_fail(emitter, "function exceeds the C17 emitter local-variable limit");
-        return;
-    }
-    set emitter.locals[emitter.local_count] = C17AstLocal {
+    if not emitter.locals.push(C17AstLocal {
         name: name,
         type_id: type_id,
         type_text: type_text,
         is_reference: is_reference,
-    };
+    }) {
+        ast_fail(emitter, "out of memory while recording a C17 local variable");
+        return;
+    }
     set emitter.local_count += 1;
 }
 
@@ -10930,18 +10931,18 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     }
     ast_collect_canonical_imports(&mut emitter);
     if emitter.failed {
-        ast_discard_canonical_imports(&mut emitter);
+        ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
     }
     ast_reject_unsupported_modifiers(&mut emitter);
     ast_reject_unsupported_attributes(&mut emitter);
     if emitter.failed {
-        ast_discard_canonical_imports(&mut emitter);
+        ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
     }
     ast_collect_symbols(&mut emitter, root?, "", 0);
     if emitter.failed {
-        ast_discard_canonical_imports(&mut emitter);
+        ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
     }
     ast_collect_generic_instances_in_scope(&mut emitter, root?, "", 0);
@@ -10950,7 +10951,7 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     ast_collect_impl_methods_in_scope(&mut emitter, root?, "", 0);
     ast_collect_generic_impl_methods_in_scope(&mut emitter, root?, "", 0);
     if emitter.failed {
-        ast_discard_canonical_imports(&mut emitter);
+        ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
     }
     if options.emit_banner {
@@ -10995,7 +10996,7 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
             let entry_index = ast_proc_node_index(&emitter, entry_proc?.id);
             if entry_index == usize.MAX {
                 ast_fail(&mut emitter, "entry procedure symbol is ambiguous");
-                ast_discard_canonical_imports(&mut emitter);
+                ast_discard_emission_tables(&mut emitter);
                 return ast_failure_result(&emitter);
             }
             if (entry_proc?.node_flags & PARSER_AST_FLAG_ASYNC) != 0 {
@@ -11049,11 +11050,11 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     }
     if emitter.failed {
         ast_discard_source(&mut emitter);
-        ast_discard_canonical_imports(&mut emitter);
+        ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
     }
     let source = ast_finish_source(&mut emitter);
-    ast_discard_canonical_imports(&mut emitter);
+    ast_discard_emission_tables(&mut emitter);
     return C17AstEmitResult { success: true, source: source, error: "", has_span: false, span: ParserSpan { file_id: 0, begin: 0, end: 0, line: 0, column: 0, valid: false } };
 }
 

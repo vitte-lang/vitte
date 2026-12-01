@@ -109,6 +109,14 @@ vitte_sema_resolve_import_module(
     vitte_scope_id_t *module_scope);
 
 static bool
+vitte_sema_resolve_namespace_symbol_path(
+    vitte_sema_t *context,
+    const vitte_ast_node_t *path,
+    vitte_scope_id_t requester_scope,
+    vitte_symbol_id_t *resolved_symbol,
+    vitte_symbol_id_t *inaccessible_symbol);
+
+static bool
 vitte_sema_help_module_member_import(
     vitte_sema_t *context,
     vitte_scope_id_t requester_scope,
@@ -1672,6 +1680,19 @@ vitte_sema_create_builtin_types(
             VITTE_SCOPE_INVALID_SYMBOL_ID,
             false);
 
+    context->type_i8 = vitte_sema_create_type_private(
+        context, VITTE_SEMA_TYPE_I8, VITTE_SEMA_INVALID_TYPE_ID, 0u,
+        VITTE_SCOPE_INVALID_SYMBOL_ID, false);
+    context->type_i16 = vitte_sema_create_type_private(
+        context, VITTE_SEMA_TYPE_I16, VITTE_SEMA_INVALID_TYPE_ID, 0u,
+        VITTE_SCOPE_INVALID_SYMBOL_ID, false);
+    context->type_u16 = vitte_sema_create_type_private(
+        context, VITTE_SEMA_TYPE_U16, VITTE_SEMA_INVALID_TYPE_ID, 0u,
+        VITTE_SCOPE_INVALID_SYMBOL_ID, false);
+    context->type_u32 = vitte_sema_create_type_private(
+        context, VITTE_SEMA_TYPE_U32, VITTE_SEMA_INVALID_TYPE_ID, 0u,
+        VITTE_SCOPE_INVALID_SYMBOL_ID, false);
+
     if (context->type_error ==
             VITTE_SEMA_INVALID_TYPE_ID ||
         context->type_void ==
@@ -1697,7 +1718,11 @@ vitte_sema_create_builtin_types(
         context->type_null ==
             VITTE_SEMA_INVALID_TYPE_ID ||
         context->type_never ==
-            VITTE_SEMA_INVALID_TYPE_ID) {
+            VITTE_SEMA_INVALID_TYPE_ID ||
+        context->type_i8 == VITTE_SEMA_INVALID_TYPE_ID ||
+        context->type_i16 == VITTE_SEMA_INVALID_TYPE_ID ||
+        context->type_u16 == VITTE_SEMA_INVALID_TYPE_ID ||
+        context->type_u32 == VITTE_SEMA_INVALID_TYPE_ID) {
         return false;
     }
 
@@ -1919,10 +1944,13 @@ vitte_sema_type_is_integer_private(
         return false;
     }
 
-    return type->kind ==
-               VITTE_SEMA_TYPE_I64 ||
+    return type->kind == VITTE_SEMA_TYPE_I8 ||
+           type->kind == VITTE_SEMA_TYPE_I16 ||
+           type->kind == VITTE_SEMA_TYPE_I64 ||
            type->kind ==
                VITTE_SEMA_TYPE_INT ||
+           type->kind == VITTE_SEMA_TYPE_U16 ||
+           type->kind == VITTE_SEMA_TYPE_U32 ||
            type->kind ==
                VITTE_SEMA_TYPE_U64 ||
            type->kind ==
@@ -2279,6 +2307,63 @@ vitte_sema_function_signature_compatible_private(
     return true;
 }
 
+static unsigned
+vitte_sema_integer_width_for_kind_private(
+    vitte_sema_type_kind_t kind)
+{
+    switch (kind) {
+        case VITTE_SEMA_TYPE_I8:
+        case VITTE_SEMA_TYPE_U8:
+            return 8u;
+        case VITTE_SEMA_TYPE_I16:
+        case VITTE_SEMA_TYPE_U16:
+            return 16u;
+        case VITTE_SEMA_TYPE_INT:
+        case VITTE_SEMA_TYPE_U32:
+            return 32u;
+        case VITTE_SEMA_TYPE_I64:
+        case VITTE_SEMA_TYPE_U64:
+            return 64u;
+        case VITTE_SEMA_TYPE_CHAR:
+            return 21u;
+        default:
+            return 0u;
+    }
+}
+
+static bool
+vitte_sema_integer_kind_is_signed_private(
+    vitte_sema_type_kind_t kind)
+{
+    return kind == VITTE_SEMA_TYPE_I8 ||
+           kind == VITTE_SEMA_TYPE_I16 ||
+           kind == VITTE_SEMA_TYPE_I64 ||
+           kind == VITTE_SEMA_TYPE_INT;
+}
+
+static vitte_sema_type_id_t
+vitte_sema_integer_promoted_type_private(
+    const vitte_sema_t *context,
+    vitte_sema_type_id_t type_id)
+{
+    const vitte_sema_type_t *type;
+    unsigned width;
+
+    type_id = vitte_sema_resolve_alias_type_private(context, type_id);
+    type = vitte_sema_type_private(context, type_id);
+    if (type == NULL) return context != NULL
+        ? context->type_error : VITTE_SEMA_INVALID_TYPE_ID;
+    /* `char` is represented as uint32_t by the C17 backend.  Promote it to
+     * the same unsigned rank so semantic operator results agree with C's
+     * usual arithmetic conversions. */
+    if (type->kind == VITTE_SEMA_TYPE_CHAR) {
+        return context->type_u32;
+    }
+    width = vitte_sema_integer_width_for_kind_private(type->kind);
+    if (width != 0u && width < 32u) return context->type_int;
+    return type_id;
+}
+
 static vitte_sema_type_conversion_kind_t
 vitte_sema_type_conversion_private(
     const vitte_sema_t *context,
@@ -2501,74 +2586,55 @@ vitte_sema_type_conversion_private(
             : VITTE_SEMA_TYPE_CONVERSION_SAFE;
     }
 
-    /*
-     * Numeric conversion policy. Small unsigned integers and characters
-     * widen without loss. Conversions from i64/u64 to f64 or across signed
-     * and unsigned 64-bit domains can lose precision or range and therefore
-     * remain explicit-only.
-     */
-    if (source_type->kind == VITTE_SEMA_TYPE_U8 ||
-        source_type->kind == VITTE_SEMA_TYPE_CHAR) {
-        if (destination_type->kind == VITTE_SEMA_TYPE_INT ||
-            destination_type->kind == VITTE_SEMA_TYPE_I64 ||
-            destination_type->kind == VITTE_SEMA_TYPE_U64 ||
-            destination_type->kind == VITTE_SEMA_TYPE_F32 ||
-            destination_type->kind == VITTE_SEMA_TYPE_F64) {
-            return VITTE_SEMA_TYPE_CONVERSION_SAFE;
-        }
-    }
+    {
+        unsigned destination_width =
+            vitte_sema_integer_width_for_kind_private(
+                destination_type->kind);
+        unsigned source_width =
+            vitte_sema_integer_width_for_kind_private(source_type->kind);
+        bool destination_signed =
+            vitte_sema_integer_kind_is_signed_private(
+                destination_type->kind);
+        bool source_signed =
+            vitte_sema_integer_kind_is_signed_private(source_type->kind);
 
-    if (source_type->kind == VITTE_SEMA_TYPE_INT) {
-        if (destination_type->kind == VITTE_SEMA_TYPE_I64 ||
-            destination_type->kind == VITTE_SEMA_TYPE_F64) {
-            return VITTE_SEMA_TYPE_CONVERSION_SAFE;
-        }
-        if (destination_type->kind == VITTE_SEMA_TYPE_F32) {
+        if (destination_width != 0u && source_width != 0u) {
+            if (destination_signed == source_signed &&
+                destination_width >= source_width) {
+                return VITTE_SEMA_TYPE_CONVERSION_SAFE;
+            }
+            if (!source_signed && destination_signed &&
+                destination_width > source_width) {
+                return VITTE_SEMA_TYPE_CONVERSION_SAFE;
+            }
             return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
         }
-    }
 
-    if (destination_type->kind == VITTE_SEMA_TYPE_INT &&
-        (source_type->kind == VITTE_SEMA_TYPE_U64 ||
-         source_type->kind == VITTE_SEMA_TYPE_F32 ||
-         source_type->kind == VITTE_SEMA_TYPE_F64)) {
-        return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
-    }
-
-    if ((destination_type->kind == VITTE_SEMA_TYPE_INT &&
-         source_type->kind == VITTE_SEMA_TYPE_I64) ||
-        (destination_type->kind == VITTE_SEMA_TYPE_I64 &&
-         source_type->kind == VITTE_SEMA_TYPE_INT)) {
-        return VITTE_SEMA_TYPE_CONVERSION_SAFE;
-    }
-
-    if (source_type->kind == VITTE_SEMA_TYPE_F32 &&
-        destination_type->kind == VITTE_SEMA_TYPE_F64) {
-        return VITTE_SEMA_TYPE_CONVERSION_SAFE;
-    }
-
-    if (source_type->kind == VITTE_SEMA_TYPE_F64 &&
-        destination_type->kind == VITTE_SEMA_TYPE_F32) {
-        return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
-    }
-
-    if ((source_type->kind == VITTE_SEMA_TYPE_I64 ||
-         source_type->kind == VITTE_SEMA_TYPE_U64) &&
-        destination_type->kind == VITTE_SEMA_TYPE_F32) {
-        return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
-    }
-
-    if ((source_type->kind == VITTE_SEMA_TYPE_I64 ||
-         source_type->kind == VITTE_SEMA_TYPE_U64) &&
-        destination_type->kind == VITTE_SEMA_TYPE_F64) {
-        return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
-    }
-
-    if ((source_type->kind == VITTE_SEMA_TYPE_I64 &&
-         destination_type->kind == VITTE_SEMA_TYPE_U64) ||
-        (source_type->kind == VITTE_SEMA_TYPE_U64 &&
-         destination_type->kind == VITTE_SEMA_TYPE_I64)) {
-        return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
+        if (destination_type->kind == VITTE_SEMA_TYPE_F32 &&
+            source_width != 0u) {
+            return source_width <= 24u
+                ? VITTE_SEMA_TYPE_CONVERSION_SAFE
+                : VITTE_SEMA_TYPE_CONVERSION_LOSSY;
+        }
+        if (destination_type->kind == VITTE_SEMA_TYPE_F64 &&
+            source_width != 0u) {
+            return source_width <= 53u
+                ? VITTE_SEMA_TYPE_CONVERSION_SAFE
+                : VITTE_SEMA_TYPE_CONVERSION_LOSSY;
+        }
+        if (destination_width != 0u &&
+            (source_type->kind == VITTE_SEMA_TYPE_F32 ||
+             source_type->kind == VITTE_SEMA_TYPE_F64)) {
+            return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
+        }
+        if (source_type->kind == VITTE_SEMA_TYPE_F32 &&
+            destination_type->kind == VITTE_SEMA_TYPE_F64) {
+            return VITTE_SEMA_TYPE_CONVERSION_SAFE;
+        }
+        if (source_type->kind == VITTE_SEMA_TYPE_F64 &&
+            destination_type->kind == VITTE_SEMA_TYPE_F32) {
+            return VITTE_SEMA_TYPE_CONVERSION_LOSSY;
+        }
     }
 
     if ((destination_type->kind ==
@@ -2800,19 +2866,33 @@ vitte_sema_contextualize_integer_literal(
     vitte_sema_node_info_t *info;
     uint64_t value;
     vitte_sema_type_id_t value_type = expected_type;
+    const vitte_sema_type_t *expected;
+    unsigned integer_width;
+    bool signed_integer;
 
     expected_type = vitte_sema_resolve_alias_type_private(
         context, expected_type);
 
-    if (context == NULL ||
-        (expected_type != context->type_u8 &&
-         expected_type != context->type_u64 &&
-         expected_type != context->type_i64 &&
-         expected_type != context->type_int &&
-         expected_type != context->type_f32 &&
-         expected_type != context->type_f64)) {
+    if (context == NULL) {
         return false;
     }
+    expected = vitte_sema_type_private(context, expected_type);
+    if (expected == NULL) return false;
+    integer_width = expected->kind == VITTE_SEMA_TYPE_I8 ||
+                    expected->kind == VITTE_SEMA_TYPE_U8 ? 8u :
+                    expected->kind == VITTE_SEMA_TYPE_I16 ||
+                    expected->kind == VITTE_SEMA_TYPE_U16 ? 16u :
+                    expected->kind == VITTE_SEMA_TYPE_INT ||
+                    expected->kind == VITTE_SEMA_TYPE_U32 ? 32u :
+                    expected->kind == VITTE_SEMA_TYPE_I64 ||
+                    expected->kind == VITTE_SEMA_TYPE_U64 ? 64u : 0u;
+    signed_integer = expected->kind == VITTE_SEMA_TYPE_I8 ||
+                     expected->kind == VITTE_SEMA_TYPE_I16 ||
+                     expected->kind == VITTE_SEMA_TYPE_I64 ||
+                     expected->kind == VITTE_SEMA_TYPE_INT;
+    if (integer_width == 0u &&
+        expected->kind != VITTE_SEMA_TYPE_F32 &&
+        expected->kind != VITTE_SEMA_TYPE_F64) return false;
 
     node =
         vitte_sema_node(
@@ -2821,6 +2901,56 @@ vitte_sema_contextualize_integer_literal(
 
     if (node == NULL) {
         return false;
+    }
+
+    if (node->kind == VITTE_AST_NODE_UNARY_EXPR &&
+        node->child_count == 1u &&
+        node->operator_kind == VITTE_TOKEN_PLUS) {
+        return vitte_sema_contextualize_integer_literal(
+            context, node->children[0], expected_type);
+    }
+
+    if (node->kind == VITTE_AST_NODE_UNARY_EXPR &&
+        node->child_count == 1u &&
+        node->operator_kind == VITTE_TOKEN_MINUS) {
+        const vitte_ast_node_t *operand = vitte_sema_node(
+            context, node->children[0]);
+        vitte_sema_node_info_t *operand_info;
+        if (operand == NULL ||
+            !vitte_sema_parse_unsigned_integer_literal(
+                context, operand, &value)) return false;
+        if (integer_width != 0u) {
+            uint64_t limit;
+            if (!signed_integer) return false;
+            limit = integer_width == 64u
+                ? (UINT64_C(1) << 63)
+                : (UINT64_C(1) << (integer_width - 1u));
+            if (value > limit) return false;
+        } else if (value > (expected->kind == VITTE_SEMA_TYPE_F32
+                                ? UINT64_C(16777215)
+                                : UINT64_C(9007199254740991))) {
+            return false;
+        }
+        operand_info = vitte_sema_node_info_mut_private(
+            context, operand->id);
+        info = vitte_sema_node_info_mut_private(context, node->id);
+        if (operand_info == NULL || info == NULL) return false;
+        operand_info->type_id = expected_type;
+        operand_info->flags |= VITTE_SEMA_NODE_FLAG_IMPLICIT_CONVERSION;
+        info->type_id = expected_type;
+        info->flags |= VITTE_SEMA_NODE_FLAG_IMPLICIT_CONVERSION;
+        if (integer_width != 0u) {
+            info->constant.kind = VITTE_SEMA_CONSTANT_INTEGER;
+            if (integer_width == 64u && value == (UINT64_C(1) << 63)) {
+                info->constant.value.integer_value = INT64_MIN;
+            } else {
+                info->constant.value.integer_value = -(int64_t)value;
+            }
+        } else {
+            info->constant.kind = VITTE_SEMA_CONSTANT_FLOAT;
+            info->constant.value.float_value = -(double)value;
+        }
+        return true;
     }
 
     if (node->kind ==
@@ -2853,17 +2983,13 @@ vitte_sema_contextualize_integer_literal(
         return false;
     }
 
-    if (expected_type == context->type_u8 &&
-        value > UINT8_MAX) {
-        return false;
-    }
-    if (expected_type == context->type_i64 &&
-        value > (uint64_t)INT64_MAX) {
-        return false;
-    }
-    if (expected_type == context->type_int &&
-        value > (uint64_t)INT32_MAX) {
-        return false;
+    if (integer_width != 0u && signed_integer) {
+        uint64_t maximum = integer_width == 64u
+            ? (uint64_t)INT64_MAX
+            : (UINT64_C(1) << (integer_width - 1u)) - 1u;
+        if (value > maximum) return false;
+    } else if (integer_width != 0u && integer_width < 64u) {
+        if (value > (UINT64_C(1) << integer_width) - 1u) return false;
     }
     if (expected_type == context->type_f64 &&
         value > UINT64_C(9007199254740991)) {
@@ -2889,8 +3015,7 @@ vitte_sema_contextualize_integer_literal(
         expected_type == context->type_f64) {
         info->constant.kind = VITTE_SEMA_CONSTANT_FLOAT;
         info->constant.value.float_value = (double)value;
-    } else if (expected_type == context->type_int ||
-               expected_type == context->type_i64) {
+    } else if (signed_integer) {
         info->constant.kind = VITTE_SEMA_CONSTANT_INTEGER;
         info->constant.value.integer_value = (int64_t)value;
     } else {
@@ -3274,43 +3399,64 @@ vitte_sema_common_numeric_type(
         return context->type_f32;
     }
 
-    if (left_type->kind ==
-            VITTE_SEMA_TYPE_U64 &&
-        right_type->kind ==
-            VITTE_SEMA_TYPE_U64) {
-        return context->type_u64;
-    }
+    {
+        unsigned left_width =
+            vitte_sema_integer_width_for_kind_private(left_type->kind);
+        unsigned right_width =
+            vitte_sema_integer_width_for_kind_private(right_type->kind);
+        bool left_signed =
+            vitte_sema_integer_kind_is_signed_private(left_type->kind);
+        bool right_signed =
+            vitte_sema_integer_kind_is_signed_private(right_type->kind);
+        unsigned common_width;
+        bool common_signed;
 
-    if (left_type->kind ==
-            VITTE_SEMA_TYPE_U8 &&
-        right_type->kind ==
-            VITTE_SEMA_TYPE_U8) {
-        return context->type_u8;
+        if (left_width == 0u || right_width == 0u) {
+            return context->type_error;
+        }
+        /* `char` has a 21-bit Unicode scalar domain but a uint32_t C
+         * representation.  It therefore participates at unsigned-int rank
+         * in mixed arithmetic, exactly as emitted C does. */
+        if (left_type->kind == VITTE_SEMA_TYPE_CHAR) {
+            left_width = 32u;
+            left_signed = false;
+        }
+        if (right_type->kind == VITTE_SEMA_TYPE_CHAR) {
+            right_width = 32u;
+            right_signed = false;
+        }
+        /* C17 integer promotions convert every sub-int integer to int. */
+        if (left_width < 32u) {
+            left_width = 32u;
+            left_signed = true;
+        }
+        if (right_width < 32u) {
+            right_width = 32u;
+            right_signed = true;
+        }
+        if (left_signed == right_signed) {
+            common_width = left_width > right_width
+                ? left_width : right_width;
+            common_signed = left_signed;
+        } else {
+            unsigned signed_width = left_signed
+                ? left_width : right_width;
+            unsigned unsigned_width = left_signed
+                ? right_width : left_width;
+            if (signed_width > unsigned_width) {
+                common_width = signed_width;
+                common_signed = true;
+            } else {
+                common_width = signed_width > unsigned_width
+                    ? signed_width : unsigned_width;
+                common_signed = false;
+            }
+        }
+        if (common_width <= 32u) {
+            return common_signed ? context->type_int : context->type_u32;
+        }
+        return common_signed ? context->type_i64 : context->type_u64;
     }
-
-    if (left_type->kind == VITTE_SEMA_TYPE_INT &&
-        right_type->kind == VITTE_SEMA_TYPE_INT) {
-        return context->type_int;
-    }
-    if ((left_type->kind == VITTE_SEMA_TYPE_INT &&
-         right_type->kind == VITTE_SEMA_TYPE_U8) ||
-        (right_type->kind == VITTE_SEMA_TYPE_INT &&
-         left_type->kind == VITTE_SEMA_TYPE_U8)) {
-        return context->type_int;
-    }
-
-    if ((left_type->kind ==
-             VITTE_SEMA_TYPE_U64 &&
-         right_type->kind ==
-             VITTE_SEMA_TYPE_U8) ||
-        (right_type->kind ==
-             VITTE_SEMA_TYPE_U64 &&
-         left_type->kind ==
-             VITTE_SEMA_TYPE_U8)) {
-        return context->type_u64;
-    }
-
-    return context->type_i64;
 }
 
 /* ========================================================================= */
@@ -6802,8 +6948,10 @@ vitte_sema_analyze_type_node(
             vitte_sema_type_id_t type_id;
             const vitte_ast_node_t *qualified_path;
             const vitte_ast_node_t *diagnostic_name_node;
+            vitte_symbol_id_t inaccessible_symbol_id;
 
             symbol_id = VITTE_SCOPE_INVALID_SYMBOL_ID;
+            inaccessible_symbol_id = VITTE_SCOPE_INVALID_SYMBOL_ID;
 
             qualified_path = node;
             if (node->kind == VITTE_AST_NODE_TYPE_EXPR &&
@@ -6860,12 +7008,55 @@ vitte_sema_analyze_type_node(
             }
 
             if (qualified_path->kind == VITTE_AST_NODE_PATH &&
-                qualified_path->child_count > 1u &&
-                vitte_sema_resolve_qualified_import_type(
-                    context,
-                    qualified_path,
-                    scope_id,
-                    &symbol_id)) {
+                qualified_path->child_count > 1u) {
+                bool qualified_path_resolved =
+                    vitte_sema_resolve_qualified_import_type(
+                        context,
+                        qualified_path,
+                        scope_id,
+                        &symbol_id);
+                if (!qualified_path_resolved) {
+                    qualified_path_resolved =
+                        vitte_sema_resolve_namespace_symbol_path(
+                            context,
+                            qualified_path,
+                            scope_id,
+                            &symbol_id,
+                            &inaccessible_symbol_id);
+                }
+                if (!qualified_path_resolved) {
+                    const vitte_ast_node_t *failed_path =
+                        qualified_path;
+                    if (inaccessible_symbol_id !=
+                        VITTE_SCOPE_INVALID_SYMBOL_ID) {
+                        const vitte_ast_node_t *last_segment =
+                            vitte_sema_node(
+                                context,
+                                qualified_path->children[
+                                    qualified_path->child_count - 1u]);
+                        if (last_segment != NULL) {
+                            failed_path = last_segment;
+                        }
+                    }
+                    (void)vitte_sema_add_diagnostic(
+                        context,
+                        VITTE_SEMA_DIAGNOSTIC_ERROR,
+                        inaccessible_symbol_id !=
+                                VITTE_SCOPE_INVALID_SYMBOL_ID
+                            ? VITTE_SEMA_DIAGNOSTIC_PRIVATE_SYMBOL
+                            : VITTE_SEMA_DIAGNOSTIC_UNKNOWN_TYPE,
+                        failed_path->span,
+                        failed_path->id,
+                        inaccessible_symbol_id,
+                        VITTE_SEMA_INVALID_TYPE_ID,
+                        VITTE_SEMA_INVALID_TYPE_ID);
+                    if (info != NULL) {
+                        info->type_id = context->type_error;
+                        info->scope_id = scope_id;
+                    }
+                    return context->type_error;
+                }
+
                 symbol =
                     vitte_scope_get_symbol(
                         &context->scopes,
@@ -6971,21 +7162,18 @@ vitte_sema_analyze_type_node(
                 type_id = context->type_i64;
             } else if (VITTE_SEMA_MATCH_BUILTIN("int")) {
                 type_id = context->type_int;
-            } else if (VITTE_SEMA_MATCH_BUILTIN("i8") ||
-                       VITTE_SEMA_MATCH_BUILTIN("i16")) {
-                /* Match the widened signed arithmetic model used for i64. */
-                type_id = context->type_i64;
+            } else if (VITTE_SEMA_MATCH_BUILTIN("i8")) {
+                type_id = context->type_i8;
+            } else if (VITTE_SEMA_MATCH_BUILTIN("i16")) {
+                type_id = context->type_i16;
             } else if (VITTE_SEMA_MATCH_BUILTIN("i32")) {
                 type_id = context->type_int;
             } else if (VITTE_SEMA_MATCH_BUILTIN("u64")) {
                 type_id = context->type_u64;
             } else if (VITTE_SEMA_MATCH_BUILTIN("u32")) {
-                /* The bootstrap arithmetic model is 64-bit; the C backend
-                 * still preserves the source width for declarations. */
-                type_id = context->type_u64;
+                type_id = context->type_u32;
             } else if (VITTE_SEMA_MATCH_BUILTIN("u16")) {
-                /* Keep the same widened arithmetic model used for u32. */
-                type_id = context->type_u64;
+                type_id = context->type_u16;
             } else if (VITTE_SEMA_MATCH_BUILTIN("usize")) {
                 type_id = context->type_u64;
             } else if (VITTE_SEMA_MATCH_BUILTIN("isize")) {
@@ -7411,14 +7599,16 @@ vitte_sema_builtin_type_from_name(
     if (context == NULL || name == NULL) return VITTE_SEMA_INVALID_TYPE_ID;
     if (VITTE_SEMA_MATCH_TYPE_NAME("bool")) return context->type_bool;
     if (VITTE_SEMA_MATCH_TYPE_NAME("i64") ||
-        VITTE_SEMA_MATCH_TYPE_NAME("i8") || VITTE_SEMA_MATCH_TYPE_NAME("i16") ||
         VITTE_SEMA_MATCH_TYPE_NAME("isize"))
         return context->type_i64;
+    if (VITTE_SEMA_MATCH_TYPE_NAME("i8")) return context->type_i8;
+    if (VITTE_SEMA_MATCH_TYPE_NAME("i16")) return context->type_i16;
     if (VITTE_SEMA_MATCH_TYPE_NAME("int") || VITTE_SEMA_MATCH_TYPE_NAME("i32"))
         return context->type_int;
-    if (VITTE_SEMA_MATCH_TYPE_NAME("u64") || VITTE_SEMA_MATCH_TYPE_NAME("u32") ||
-        VITTE_SEMA_MATCH_TYPE_NAME("u16") || VITTE_SEMA_MATCH_TYPE_NAME("usize"))
+    if (VITTE_SEMA_MATCH_TYPE_NAME("u64") || VITTE_SEMA_MATCH_TYPE_NAME("usize"))
         return context->type_u64;
+    if (VITTE_SEMA_MATCH_TYPE_NAME("u16")) return context->type_u16;
+    if (VITTE_SEMA_MATCH_TYPE_NAME("u32")) return context->type_u32;
     if (VITTE_SEMA_MATCH_TYPE_NAME("u8")) return context->type_u8;
     if (VITTE_SEMA_MATCH_TYPE_NAME("f32")) return context->type_f32;
     if (VITTE_SEMA_MATCH_TYPE_NAME("f64") || VITTE_SEMA_MATCH_TYPE_NAME("float"))
@@ -7859,7 +8049,11 @@ vitte_sema_analyze_unary(
             if (vitte_sema_type_is_numeric_private(
                     context,
                     operand_type)) {
-                result = operand_type;
+                result = vitte_sema_type_is_integer_private(
+                        context, operand_type)
+                    ? vitte_sema_integer_promoted_type_private(
+                          context, operand_type)
+                    : operand_type;
             }
             break;
 
@@ -7871,7 +8065,8 @@ vitte_sema_analyze_unary(
             if (vitte_sema_type_is_integer_private(
                     context,
                     operand_type)) {
-                result = operand_type;
+                result = vitte_sema_integer_promoted_type_private(
+                    context, operand_type);
             }
             break;
 
@@ -8102,7 +8297,6 @@ vitte_sema_analyze_binary(
         case VITTE_TOKEN_MINUS:
         case VITTE_TOKEN_STAR:
         case VITTE_TOKEN_SLASH:
-        case VITTE_TOKEN_PERCENT:
             if (vitte_sema_type_is_numeric_private(
                     context,
                     left) &&
@@ -8127,11 +8321,17 @@ vitte_sema_analyze_binary(
             }
             break;
 
+        case VITTE_TOKEN_PERCENT:
+            if (vitte_sema_type_is_integer_private(context, left) &&
+                vitte_sema_type_is_integer_private(context, right)) {
+                result = vitte_sema_common_numeric_type(
+                    context, left, right);
+            }
+            break;
+
         case VITTE_TOKEN_AMP:
         case VITTE_TOKEN_PIPE:
         case VITTE_TOKEN_CARET:
-        case VITTE_TOKEN_SHIFT_LEFT:
-        case VITTE_TOKEN_SHIFT_RIGHT:
             if (vitte_sema_type_is_integer_private(
                     context,
                     left) &&
@@ -8143,6 +8343,15 @@ vitte_sema_analyze_binary(
                         context,
                         left,
                         right);
+            }
+            break;
+
+        case VITTE_TOKEN_SHIFT_LEFT:
+        case VITTE_TOKEN_SHIFT_RIGHT:
+            if (vitte_sema_type_is_integer_private(context, left) &&
+                vitte_sema_type_is_integer_private(context, right)) {
+                result = vitte_sema_integer_promoted_type_private(
+                    context, left);
             }
             break;
 
@@ -8171,7 +8380,12 @@ vitte_sema_analyze_binary(
 
         case VITTE_TOKEN_EQUAL_EQUAL:
         case VITTE_TOKEN_BANG_EQUAL:
-            if (vitte_sema_type_assignable_private(
+            if (vitte_sema_type_is_numeric_private(context, left) &&
+                vitte_sema_type_is_numeric_private(context, right) &&
+                vitte_sema_common_numeric_type(
+                    context, left, right) != context->type_error) {
+                result = context->type_bool;
+            } else if (vitte_sema_type_assignable_private(
                     context,
                     left,
                     right) ||
@@ -9822,14 +10036,23 @@ vitte_sema_analyze_call(
                 : NULL;
         if (function_declaration != NULL &&
             type->symbol_id != VITTE_SCOPE_INVALID_SYMBOL_ID) {
+            const vitte_sema_node_info_t *declaration_info =
+                vitte_sema_node_info_private(
+                    context, function_declaration->id);
             vitte_sema_overload_result_t overload_result =
-                vitte_sema_resolve_procedure_overload_private(
-                    context,
-                    node,
-                    type->symbol_id,
-                    function_declaration,
-                    function_symbol,
-                    &function_declaration);
+                VITTE_SEMA_OVERLOAD_NONE;
+            if (declaration_info != NULL &&
+                (declaration_info->flags &
+                 VITTE_SEMA_NODE_FLAG_OVERLOADED) != 0u) {
+                overload_result =
+                    vitte_sema_resolve_procedure_overload_private(
+                        context,
+                        node,
+                        type->symbol_id,
+                        function_declaration,
+                        function_symbol,
+                        &function_declaration);
+            }
             if (overload_result == VITTE_SEMA_OVERLOAD_NO_MATCH ||
                 overload_result == VITTE_SEMA_OVERLOAD_AMBIGUOUS ||
                 overload_result == VITTE_SEMA_OVERLOAD_ARGUMENT_ERROR) {
@@ -11824,12 +12047,21 @@ vitte_sema_register_declaration(
                          VITTE_AST_NODE_EXTERN_PROC_DECL) &&
                     vitte_sema_procedure_overload_distinct_private(
                         context, existing_declaration, node)) {
+                    vitte_sema_node_info_t *existing_info =
+                        vitte_sema_node_info_mut_private(
+                            context, existing_declaration->id);
                     info = vitte_sema_node_info_mut_private(
                         context, node->id);
+                    if (existing_info != NULL) {
+                        existing_info->flags |=
+                            VITTE_SEMA_NODE_FLAG_OVERLOADED;
+                    }
                     if (info != NULL) {
                         info->symbol_id = existing_id;
                         info->scope_id = scope_id;
-                        info->flags |= VITTE_SEMA_NODE_FLAG_DECLARATION;
+                        info->flags |=
+                            VITTE_SEMA_NODE_FLAG_DECLARATION |
+                            VITTE_SEMA_NODE_FLAG_OVERLOADED;
                     }
                     context->stats.declarations =
                         vitte_sema_u64_add_sat(
@@ -13030,6 +13262,111 @@ vitte_sema_scope_module_path_text(
     return used != 0u;
 }
 
+/* Resolve every segment of a qualified namespace path.  A failed path must
+ * never be repaired by looking up only its final segment: doing so can bind
+ * an unrelated declaration (or even a builtin type) and hide the source
+ * error. */
+static bool
+vitte_sema_resolve_namespace_symbol_path(
+    vitte_sema_t *context,
+    const vitte_ast_node_t *path,
+    vitte_scope_id_t requester_scope,
+    vitte_symbol_id_t *resolved_symbol,
+    vitte_symbol_id_t *inaccessible_symbol)
+{
+    vitte_scope_id_t current_scope;
+    vitte_symbol_id_t symbol_id = VITTE_SCOPE_INVALID_SYMBOL_ID;
+    size_t segment_index;
+
+    if (resolved_symbol != NULL) {
+        *resolved_symbol = VITTE_SCOPE_INVALID_SYMBOL_ID;
+    }
+    if (inaccessible_symbol != NULL) {
+        *inaccessible_symbol = VITTE_SCOPE_INVALID_SYMBOL_ID;
+    }
+    if (context == NULL || path == NULL ||
+        path->kind != VITTE_AST_NODE_PATH || path->child_count < 2u ||
+        resolved_symbol == NULL) {
+        return false;
+    }
+
+    current_scope = requester_scope;
+    for (segment_index = 0u;
+         segment_index < path->child_count;
+         ++segment_index) {
+        const vitte_ast_node_t *segment = vitte_sema_node(
+            context, path->children[segment_index]);
+        const vitte_token_t *token = segment != NULL
+            ? vitte_sema_node_token(context, segment)
+            : NULL;
+        const char *name = NULL;
+        size_t name_length = 0u;
+        const vitte_symbol_t *symbol;
+
+        if (!vitte_sema_token_name(token, &name, &name_length)) {
+            return false;
+        }
+
+        symbol_id = vitte_scope_lookup_visible_n(
+            &context->scopes,
+            current_scope,
+            requester_scope,
+            name,
+            name_length);
+        symbol = symbol_id != VITTE_SCOPE_INVALID_SYMBOL_ID
+            ? vitte_scope_get_symbol(&context->scopes, symbol_id)
+            : NULL;
+        if (symbol == NULL) {
+            vitte_symbol_id_t hidden_id = vitte_scope_lookup_n(
+                &context->scopes, current_scope, name, name_length);
+            const vitte_symbol_t *hidden = hidden_id !=
+                    VITTE_SCOPE_INVALID_SYMBOL_ID
+                ? vitte_scope_get_symbol(&context->scopes, hidden_id)
+                : NULL;
+            if (vitte_symbol_is_private(hidden) &&
+                inaccessible_symbol != NULL) {
+                *inaccessible_symbol = hidden_id;
+            }
+            return false;
+        }
+
+        if (segment_index + 1u == path->child_count) {
+            *resolved_symbol = symbol_id;
+            return true;
+        }
+        if (symbol->kind != VITTE_SYMBOL_KIND_SPACE ||
+            symbol->payload == NULL) {
+            return false;
+        }
+
+        {
+            const vitte_ast_node_t *declaration =
+                (const vitte_ast_node_t *)symbol->payload;
+            const vitte_sema_node_info_t *declaration_info = declaration != NULL
+                ? vitte_sema_node_info_private(context, declaration->id)
+                : NULL;
+            vitte_scope_id_t child_scope = VITTE_SCOPE_INVALID_SCOPE_ID;
+
+            if (vitte_sema_space_scope_private(
+                    context, symbol, declaration, &child_scope)) {
+                current_scope = child_scope;
+            } else if (declaration_info != NULL &&
+                       vitte_sema_node(context, declaration->id) == declaration &&
+                       declaration_info->scope_id !=
+                           VITTE_SCOPE_INVALID_SCOPE_ID) {
+                /* Imported namespace aliases keep the original declaration
+                 * as payload; its node info identifies the shared module
+                 * scope even though the alias has no child scope of its own. */
+                current_scope = declaration_info->scope_id;
+            } else {
+                return false;
+            }
+        }
+    }
+
+    return false;
+}
+
 static bool
 vitte_sema_help_module_member_import(
     vitte_sema_t *context,
@@ -13460,76 +13797,6 @@ vitte_sema_resolve_import_item(
 }
 
 static bool
-vitte_sema_find_unique_public_type(
-    const vitte_sema_t *context,
-    const char *name,
-    size_t name_length,
-    vitte_symbol_id_t *resolved_symbol)
-{
-    vitte_symbol_id_t match;
-    const void *match_payload;
-    size_t scope_index;
-
-    if (context == NULL ||
-        name == NULL ||
-        name_length == 0u ||
-        resolved_symbol == NULL) {
-        return false;
-    }
-
-    match = VITTE_SCOPE_INVALID_SYMBOL_ID;
-    match_payload = NULL;
-
-    for (scope_index = 0u;
-         scope_index < context->scopes.scope_count;
-         ++scope_index) {
-        const vitte_scope_entry_t *scope;
-        size_t symbol_index;
-
-        scope = &context->scopes.scopes[scope_index];
-        for (symbol_index = 0u;
-             symbol_index <
-                 vitte_scope_entry_symbol_count(scope);
-             ++symbol_index) {
-            vitte_symbol_id_t candidate_id;
-            const vitte_symbol_t *candidate;
-
-            candidate_id =
-                vitte_scope_entry_symbol_at(
-                    scope,
-                    symbol_index);
-            candidate =
-                vitte_scope_get_symbol(
-                    &context->scopes,
-                    candidate_id);
-            if (candidate == NULL ||
-                !vitte_symbol_kind_is_type(
-                    candidate->kind) ||
-                !vitte_symbol_is_public(candidate) ||
-                candidate->name_length != name_length ||
-                memcmp(candidate->name, name, name_length) != 0) {
-                continue;
-            }
-
-            if (match != VITTE_SCOPE_INVALID_SYMBOL_ID &&
-                candidate->payload != match_payload) {
-                return false;
-            }
-
-            match = candidate_id;
-            match_payload = candidate->payload;
-        }
-    }
-
-    if (match == VITTE_SCOPE_INVALID_SYMBOL_ID) {
-        return false;
-    }
-
-    *resolved_symbol = match;
-    return true;
-}
-
-static bool
 vitte_sema_resolve_qualified_import_type(
     vitte_sema_t *context,
     const vitte_ast_node_t *path,
@@ -13642,28 +13909,6 @@ vitte_sema_resolve_qualified_import_type(
                 module_path,
                 use_info->scope_id,
                 &module_scope)) {
-            const vitte_ast_node_t *type_segment;
-            const char *type_name;
-            size_t type_name_length;
-
-            type_segment =
-                vitte_sema_node(
-                    context,
-                    path->children[path->child_count - 1u]);
-            if (vitte_sema_token_name(
-                    vitte_sema_node_token(
-                        context,
-                        type_segment),
-                    &type_name,
-                    &type_name_length) &&
-                vitte_sema_find_unique_public_type(
-                    context,
-                    type_name,
-                    type_name_length,
-                    resolved_symbol)) {
-                return true;
-            }
-
             continue;
         }
 
@@ -16246,9 +16491,13 @@ vitte_sema_ffi_type_supported_depth_private(
         return true;
     }
     if (type->kind == VITTE_SEMA_TYPE_BOOL ||
+        type->kind == VITTE_SEMA_TYPE_I8 ||
+        type->kind == VITTE_SEMA_TYPE_I16 ||
         type->kind == VITTE_SEMA_TYPE_I64 ||
         type->kind == VITTE_SEMA_TYPE_INT ||
         type->kind == VITTE_SEMA_TYPE_U64 ||
+        type->kind == VITTE_SEMA_TYPE_U32 ||
+        type->kind == VITTE_SEMA_TYPE_U16 ||
         type->kind == VITTE_SEMA_TYPE_U8 ||
         type->kind == VITTE_SEMA_TYPE_F32 ||
         type->kind == VITTE_SEMA_TYPE_F64 ||
@@ -19426,12 +19675,20 @@ vitte_sema_type_kind_name(
             return "bool";
         case VITTE_SEMA_TYPE_I64:
             return "i64";
+        case VITTE_SEMA_TYPE_I8:
+            return "i8";
+        case VITTE_SEMA_TYPE_I16:
+            return "i16";
         case VITTE_SEMA_TYPE_INT:
             return "int";
         case VITTE_SEMA_TYPE_U64:
             return "u64";
         case VITTE_SEMA_TYPE_U8:
             return "u8";
+        case VITTE_SEMA_TYPE_U16:
+            return "u16";
+        case VITTE_SEMA_TYPE_U32:
+            return "u32";
         case VITTE_SEMA_TYPE_F32:
             return "f32";
         case VITTE_SEMA_TYPE_F64:

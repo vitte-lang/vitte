@@ -35,6 +35,13 @@ Builtin types:
 - `never`
 - `error`
 
+This registry list is the stable static builtin table, not the complete set of
+names currently recognized by semantic analysis. The local semantic layer also
+recognizes `i8`, `i16`, `u16`, `i32` (an alias for `int`) and `isize` (an alias
+for `i64`). The first three are a local language-support extension and remain
+outside the Vitte 0.1.1 release contract until the platform and runtime
+overflow gates are complete; see `src/docs/compiler_0.1.1_audit.md` C-29/C-30.
+
 Builtin constants:
 - `true: bool`
 - `false: bool`

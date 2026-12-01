@@ -93,6 +93,7 @@ Current compiler grammar:
 - when `use a::b` fails as a module import but `a` exports `b`, the driver emits a dedicated diagnostic pointing to `use a::{b}`
 - standalone compiler export clauses only target local top-level items
 - compiler re-exports such as `export mod::{x}` and `export mod as alias` are explicitly rejected with dedicated diagnostics
+- procedure declarations and procedure types are fixed-arity; variadic parameter syntax is not part of the canonical grammar and is unsupported in 0.1.1
 - `let` may infer its type from the initializer; an explicit type still
   constrains the initializer through the centralized conversion policy
 - `const` without a type relies on simple literal/operator inference

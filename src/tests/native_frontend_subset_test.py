@@ -27,6 +27,33 @@ proc caller() -> i64 { return later(); }
 proc later() -> i64 { return 42; }
 proc main() -> i64 { return caller() - 42; }
 """,
+    "qualified namespace type resolves every segment": """\
+space actual { pub form Widget { value: i64 } }
+proc main() -> i64 {
+    let value: actual::Widget = actual::Widget { value: 42 };
+    return value.value - 42;
+}
+""",
+    "integer promotions preserve mixed signed equality": """\
+proc main() -> i64 {
+    let signed: i8 = -1;
+    let unsigned: u8 = 1;
+    if signed == unsigned { return 1; }
+    if signed < unsigned { return 0; }
+    return 2;
+}
+""",
+    "char arithmetic follows uint32 backend promotion": """\
+proc add_codepoints(left: char, right: char) -> u32 { return left + right; }
+proc main() -> i64 { return add_codepoints('A', 'B') as i64 - 131; }
+""",
+    "call with 513 arguments": (
+        "proc select_last(" + ", ".join(
+            f"value{index}: i64" for index in range(513)
+        ) + ") -> i64 { return value512; }\n"
+        "proc main() -> i64 { return select_last(" +
+        ", ".join(str(index) for index in range(513)) + ") - 512; }\n"
+    ),
     "imported pointer intrinsic result type is inferred": """\
 space probe::pointer_intrinsic;
 use vitte::core::pointer;
@@ -350,6 +377,24 @@ INVALID_CASES = {
     "equality requires compatible operands": (
         'proc main() -> bool { return 1 == "wrong"; }\n',
         "VITTE_TYPE_E_INVALID_OPERAND",
+    ),
+    "qualified primitive spelling cannot bypass a missing namespace": (
+        "proc main(value: ghost::i8) -> i64 { return 0; }\n",
+        "VITTE_TYPE_E_UNKNOWN_TYPE",
+    ),
+    "qualified path cannot fall back to another public type with the same suffix": (
+        "space actual { pub form Widget { value: i64 } }\n"
+        "proc main(value: ghost::Widget) -> i64 { return 0; }\n",
+        "VITTE_TYPE_E_UNKNOWN_TYPE",
+    ),
+    "fixed-width integer literal must fit its declared type": (
+        "proc main() -> i64 { let value: i8 = 128; return value as i64; }\n",
+        "VITTE_TYPE_E_MISMATCH",
+    ),
+    "lossy signed-to-unsigned call conversion is rejected": (
+        "proc takes(value: u64) {}\n"
+        "proc main(value: i64) -> i64 { takes(value); return 0; }\n",
+        "VITTE_CALL_E_ARGUMENT_TYPE",
     ),
     "reference pointee types must match": (
         "proc expects_int(value: &int) {}\n"
@@ -867,6 +912,9 @@ def main() -> int:
                         f"stdout={executed.stdout!r}; stderr={executed.stderr!r}"
                     )
             if name in {
+                "integer promotions preserve mixed signed equality",
+                "char arithmetic follows uint32 backend promotion",
+                "call with 513 arguments",
                 "qualified module header with exported runtime declarations",
                 "qualified module header preserves forward procedure signatures",
                 "while branches with continue and break",
