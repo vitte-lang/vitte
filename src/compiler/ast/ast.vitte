@@ -226,6 +226,20 @@ export pick AstBinaryOperator {
     Ge,
     And,
     Or,
+    Assign,
+    AddAssign,
+    SubAssign,
+    MulAssign,
+    DivAssign,
+    ModAssign,
+    BitAndAssign,
+    BitOrAssign,
+    BitXorAssign,
+    ShlAssign,
+    ShrAssign,
+    Coalesce,
+    Range,
+    RangeInclusive,
     OperatorCount,
 }
 
@@ -747,6 +761,20 @@ export proc ast_binary_operator_name(op: AstBinaryOperator) -> str {
         case AstBinaryOperator::Ge => return ">=";
         case AstBinaryOperator::And => return "and";
         case AstBinaryOperator::Or => return "or";
+        case AstBinaryOperator::Assign => return "=";
+        case AstBinaryOperator::AddAssign => return "+=";
+        case AstBinaryOperator::SubAssign => return "-=";
+        case AstBinaryOperator::MulAssign => return "*=";
+        case AstBinaryOperator::DivAssign => return "/=";
+        case AstBinaryOperator::ModAssign => return "%=";
+        case AstBinaryOperator::BitAndAssign => return "&=";
+        case AstBinaryOperator::BitOrAssign => return "|=";
+        case AstBinaryOperator::BitXorAssign => return "^=";
+        case AstBinaryOperator::ShlAssign => return "<<=";
+        case AstBinaryOperator::ShrAssign => return ">>=";
+        case AstBinaryOperator::Coalesce => return "??";
+        case AstBinaryOperator::Range => return "..";
+        case AstBinaryOperator::RangeInclusive => return "..=";
         case AstBinaryOperator::Invalid => return "invalid";
         case AstBinaryOperator::OperatorCount => return "invalid";
     }
@@ -1463,6 +1491,24 @@ export proc ast_node_set_binary_operator(node: *mut AstNode, op: AstBinaryOperat
     if ast_node_is_valid(node) {
         set (*node).binary_operator = op;
     }
+}
+
+export proc ast_node_unary_operator(node: ?&AstNode) -> AstUnaryOperator {
+    if node == null { return AstUnaryOperator::Invalid; }
+    let value = node?;
+    if not ast_node_is_valid(value as *const AstNode) {
+        return AstUnaryOperator::Invalid;
+    }
+    return (*value).unary_operator;
+}
+
+export proc ast_node_binary_operator(node: ?&AstNode) -> AstBinaryOperator {
+    if node == null { return AstBinaryOperator::Invalid; }
+    let value = node?;
+    if not ast_node_is_valid(value as *const AstNode) {
+        return AstBinaryOperator::Invalid;
+    }
+    return (*value).binary_operator;
 }
 
 proc ast_find_id_recursive(node: *mut AstNode, id: u64, depth: usize) -> *mut AstNode {

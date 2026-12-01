@@ -68,6 +68,36 @@ int main(void) {
         vitte_source_destroy(&context);
     }
 
+    {
+        static const char tab_and_cr_text[] = "α\tb\rnext";
+        size_t offset;
+
+        assert(vitte_source_init(&context));
+        assert(vitte_source_add(
+            &context,
+            "columns.vit",
+            "columns.vit",
+            tab_and_cr_text,
+            sizeof(tab_and_cr_text) - 1u,
+            &id));
+        assert(vitte_source_location_from_offset(
+            &context, id, 3u, &location));
+        assert(location.line == 1u && location.column == 6u);
+        assert(vitte_source_location_from_offset(
+            &context, id, 4u, &location));
+        assert(location.line == 1u && location.column == 7u);
+        assert(vitte_source_location_from_offset(
+            &context, id, 5u, &location));
+        assert(location.line == 2u && location.column == 1u);
+        assert(vitte_source_offset_from_location(
+            &context, id, 1u, 6u, &offset));
+        assert(offset == 3u);
+        assert(vitte_source_offset_from_location(
+            &context, id, 1u, 7u, &offset));
+        assert(offset == 4u);
+        vitte_source_destroy(&context);
+    }
+
     /* A large source exercises line-index allocation, offset arithmetic and
        cleanup without relying on the compiler driver. */
     {

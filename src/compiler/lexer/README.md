@@ -7,8 +7,9 @@ kinds, public function names and helper queries mirror
 ## Contract
 
 - Source offsets and token spans are half-open byte ranges.
-- Lines and columns are 1-based; columns follow the bootstrap lexer's byte
-  advancement rules, including its tab width of four.
+- Lines and columns are 1-based. Columns count Unicode scalar values; each tab
+  advances four columns. LF, CRLF and CR each start one new line. Byte spans
+  and columns are tracked independently.
 - The lexer stores tokens in a Vitte array and owns a terminated copy of each
   token lexeme. `reset` and `destroy` release those copies.
 - UTF-8 decoding and identifier classification use
@@ -20,9 +21,15 @@ kinds, public function names and helper queries mirror
   configured depth.
 - Number support includes binary, octal, decimal and hexadecimal integers,
   decimal and hexadecimal floats, digit separators, and checked unsigned
-  64-bit integer range validation.
+  64-bit integer range validation. A leading minus is a separate token.
 - String and character literals validate the bootstrap escape set.
-- Operators use longest-match ordering.
+- Supported escapes are `\\`, `\'`, `\"`, `\0`, `\a`, `\b`, `\f`, `\n`,
+  `\r`, `\t`, `\v`, `\xNN`, `\uNNNN` and `\UNNNNNNNN`.
+- Operators use longest-match ordering. The lexer also recognizes several
+  explicitly invalid operator spellings as one diagnostic span.
+- `//` comments end at LF or CR; nested `/* ... */` comments are supported.
+- Source size defaults to 1 GiB, token count to 16,777,216, and nested comment
+  depth to 4,096. Limits can be lowered through `vitte_lexer_set_limits`.
 - Token limits, validation, statistics and FNV fingerprints are implemented
   in Vitte.
 

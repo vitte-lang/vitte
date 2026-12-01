@@ -508,6 +508,46 @@ test_maximal_munch_operators(void)
     expect_tokens(source, kinds, sizeof(kinds) / sizeof(kinds[0]));
 }
 
+static void
+test_adjacent_operators_and_unicode_newlines(void)
+{
+    static const char operators[] = "a+=b<<=c??d::e..=f";
+    static const vitte_token_kind_t operator_kinds[] = {
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_PLUS_EQUAL,
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_SHIFT_LEFT_EQUAL,
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_QUESTION_QUESTION,
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_COLON_COLON,
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_DOT_DOT_EQUAL,
+        VITTE_TOKEN_IDENTIFIER, VITTE_TOKEN_EOF
+    };
+    static const char source[] = "\xCE\xB1 + x\r\n// comment\rnext";
+    vitte_lexer_t lexer;
+    const vitte_token_t *alpha;
+    const vitte_token_t *x;
+    const vitte_token_t *next;
+    const vitte_token_t *eof;
+
+    expect_tokens(
+        operators,
+        operator_kinds,
+        sizeof(operator_kinds) / sizeof(operator_kinds[0]));
+
+    assert(vitte_lexer_init(&lexer, source, sizeof(source) - 1u, 41u));
+    assert(vitte_lexer_run(&lexer));
+    assert(vitte_lexer_token_count(&lexer) == 5u);
+    alpha = vitte_lexer_token_at(&lexer, 0u);
+    x = vitte_lexer_token_at(&lexer, 2u);
+    next = vitte_lexer_token_at(&lexer, 3u);
+    eof = vitte_lexer_token_at(&lexer, 4u);
+    assert(alpha != NULL && x != NULL && next != NULL && eof != NULL);
+    assert(alpha->line == 1u && alpha->column == 1u);
+    assert(alpha->span.begin == 0u && alpha->span.end == 2u);
+    assert(x->line == 1u && x->column == 5u);
+    assert(next->line == 3u && next->column == 1u);
+    assert(eof->line == 3u && eof->column == 5u);
+    vitte_lexer_destroy(&lexer);
+}
+
 int
 main(void)
 {
@@ -522,6 +562,7 @@ main(void)
     test_keywords();
     test_keyword_prefixes_remain_identifiers();
     test_maximal_munch_operators();
+    test_adjacent_operators_and_unicode_newlines();
     (void)puts("frontend_token_test: OK");
     return 0;
 }

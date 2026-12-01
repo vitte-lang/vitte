@@ -12,6 +12,7 @@ const SOURCE_ID_MAX: u64 = 4294967294;
 const SOURCE_FNV_OFFSET: u64 = 14695981039346656037;
 const SOURCE_FNV_PRIME: u64 = 1099511628211;
 const SOURCE_SIZE_MAX_VALUE: usize = 18446744073709551615;
+const SOURCE_TAB_WIDTH: usize = 4;
 
 export pick SourceState {
     Invalid,
@@ -300,7 +301,13 @@ proc source_compute_column(source: &SourceEntry, line_start: usize, offset: usiz
             return false;
         }
         set cursor += width;
-        set result += 1;
+        if codepoint == 9 {
+            if result > SOURCE_SIZE_MAX_VALUE - SOURCE_TAB_WIDTH { return false; }
+            set result += SOURCE_TAB_WIDTH;
+        } else {
+            if result == SOURCE_SIZE_MAX_VALUE { return false; }
+            set result += 1;
+        }
     }
     if cursor != offset {
         return false;
@@ -625,7 +632,12 @@ export proc vitte_source_offset_from_location(context: ?&SourceContext, source_i
         let mut width: usize = 0;
         if not source_decode(source_entry.data, source_entry.length, cursor, &mut codepoint, &mut width) { return false; }
         set cursor += width;
-        set current_column += 1;
+        if codepoint == 9 {
+            if current_column > SOURCE_SIZE_MAX_VALUE - SOURCE_TAB_WIDTH { return false; }
+            set current_column += SOURCE_TAB_WIDTH;
+        } else {
+            set current_column += 1;
+        }
     }
     if current_column != column { return false; }
     set *output = cursor;

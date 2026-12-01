@@ -183,18 +183,39 @@ proc lexer_starts_with(lexer: &Lexer, text: string) -> bool {
     return true;
 }
 
+proc lexer_utf8_continuation_of_valid_scalar(lexer: &Lexer, offset: usize) -> bool {
+    if offset >= lexer.source_length { return false; }
+    let byte: u8 = lexer.source[offset] as u8;
+    if (byte & 192) != 128 { return false; }
+    let mut distance: usize = 1;
+    while distance <= 3 and distance <= offset {
+        let start = offset - distance;
+        let decoded = vitte_unicode_decode_utf8(lexer.source, start, lexer.source_length);
+        if decoded.error == UnicodeError::None and decoded.length > distance {
+            return true;
+        }
+        set distance += 1;
+    }
+    return false;
+}
+
 proc lexer_advance_byte(lexer: &mut Lexer) {
     if lexer_eof(lexer) { return; }
     let byte: u8 = lexer.source[lexer.offset] as u8;
     set lexer.offset += 1;
-    if byte == 10 {
-        set lexer.line += 1;
+    if byte == 13 {
+        if lexer.line < 18446744073709551615 { set lexer.line += 1; }
         set lexer.column = 1;
+    } else if byte == 10 {
+        if lexer.offset < 2 or lexer.source[lexer.offset - 2] as u8 != 13 {
+            if lexer.line < 18446744073709551615 { set lexer.line += 1; }
+            set lexer.column = 1;
+        }
     } else if byte == 9 {
         if lexer.column > 18446744073709551611 { set lexer.column = 18446744073709551615; }
         else { set lexer.column += 4; }
-    } else if lexer.column < 18446744073709551615 {
-        set lexer.column += 1;
+    } else if not lexer_utf8_continuation_of_valid_scalar(lexer, lexer.offset - 1) {
+        if lexer.column < 18446744073709551615 { set lexer.column += 1; }
     }
 }
 
@@ -416,7 +437,7 @@ proc lexer_skip_whitespace(lexer: &mut Lexer) {
 proc lexer_skip_line_comment(lexer: &mut Lexer) -> bool {
     let begin: usize = lexer.offset;
     lexer_advance_n(lexer, 2);
-    while not lexer_eof(lexer)  and  lexer_peek(lexer, 0) != 10 { lexer_advance_byte(lexer); }
+    while not lexer_eof(lexer)  and  lexer_peek(lexer, 0) != 10  and  lexer_peek(lexer, 0) != 13 { lexer_advance_byte(lexer); }
     set lexer.stats.comments = lexer_sat_add(lexer.stats.comments, 1);
     set lexer.stats.comment_bytes = lexer_sat_add(lexer.stats.comment_bytes, (lexer.offset - begin) as u64);
     return true;

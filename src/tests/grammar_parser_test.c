@@ -87,7 +87,8 @@ find_operator(
         return NULL;
     }
 
-    if (node->kind == VITTE_AST_NODE_BINARY_EXPR &&
+    if ((node->kind == VITTE_AST_NODE_BINARY_EXPR ||
+         node->kind == VITTE_AST_NODE_ASSIGN_EXPR) &&
         node->operator_kind == operator_kind) {
         return node;
     }
@@ -102,6 +103,56 @@ find_operator(
     }
 
     return NULL;
+}
+
+static int
+check_associativity_in_node(
+    const vitte_parser_t *parser,
+    vitte_ast_node_id_t id,
+    vitte_token_kind_t operator_kind,
+    int right_associative)
+{
+    const vitte_ast_node_t *node = vitte_parser_get_node(
+        parser, id);
+    size_t index;
+
+    if (node == NULL) {
+        return 0;
+    }
+    if ((node->kind == VITTE_AST_NODE_BINARY_EXPR ||
+         node->kind == VITTE_AST_NODE_ASSIGN_EXPR) &&
+        node->operator_kind == operator_kind && node->child_count == 2u) {
+        size_t associated_child = right_associative ? 1u : 0u;
+        size_t opposite_child = right_associative ? 0u : 1u;
+        const vitte_ast_node_t *associated = find_operator(
+            parser, node->children[associated_child], operator_kind);
+        const vitte_ast_node_t *opposite = find_operator(
+            parser, node->children[opposite_child], operator_kind);
+        if (associated != NULL && opposite == NULL) {
+            return 1;
+        }
+    }
+    for (index = 0u; index < node->child_count; ++index) {
+        if (check_associativity_in_node(
+                parser, node->children[index], operator_kind,
+                right_associative)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int
+check_associativity(
+    const vitte_parser_t *parser,
+    vitte_token_kind_t operator_kind,
+    int right_associative)
+{
+    return check_associativity_in_node(
+        parser,
+        vitte_parser_root(parser),
+        operator_kind,
+        right_associative);
 }
 
 static const vitte_ast_node_t *
@@ -175,7 +226,39 @@ check_precedence(void)
         "space tests::precedence;\n"
         "proc precedence() {\n"
         "  left + right * third << high == equal and truth or alternative;\n"
+        "  a = b = c; a += b += c; a -= b -= c; a *= b *= c;\n"
+        "  a /= b /= c; a %= b %= c; a &= b &= c; a |= b |= c;\n"
+        "  a ^= b ^= c; a <<= b <<= c; a >>= b >>= c; a ?? b ?? c;\n"
+        "  a || b || c; a or b or c; a && b && c; a and b and c;\n"
+        "  a | b | c; a ^ b ^ c; a & b & c;\n"
+        "  a == b == c; a != b != c; a < b < c; a <= b <= c;\n"
+        "  a > b > c; a >= b >= c; a << b << c; a >> b >> c;\n"
+        "  a + b + c; a - b - c; a * b * c; a / b / c; a % b % c;\n"
+        "  a .. b .. c; a ..= b ..= c; factory(a)(b);\n"
         "}\n";
+    static const struct {
+        vitte_token_kind_t kind;
+        int right_associative;
+    } associativity[] = {
+        { VITTE_TOKEN_EQUAL, 1 }, { VITTE_TOKEN_PLUS_EQUAL, 1 },
+        { VITTE_TOKEN_MINUS_EQUAL, 1 }, { VITTE_TOKEN_STAR_EQUAL, 1 },
+        { VITTE_TOKEN_SLASH_EQUAL, 1 }, { VITTE_TOKEN_PERCENT_EQUAL, 1 },
+        { VITTE_TOKEN_AMP_EQUAL, 1 }, { VITTE_TOKEN_PIPE_EQUAL, 1 },
+        { VITTE_TOKEN_CARET_EQUAL, 1 }, { VITTE_TOKEN_SHIFT_LEFT_EQUAL, 1 },
+        { VITTE_TOKEN_SHIFT_RIGHT_EQUAL, 1 },
+        { VITTE_TOKEN_QUESTION_QUESTION, 1 },
+        { VITTE_TOKEN_PIPE_PIPE, 0 }, { VITTE_TOKEN_KW_OR, 0 },
+        { VITTE_TOKEN_AMP_AMP, 0 }, { VITTE_TOKEN_KW_AND, 0 },
+        { VITTE_TOKEN_PIPE, 0 }, { VITTE_TOKEN_CARET, 0 },
+        { VITTE_TOKEN_AMP, 0 }, { VITTE_TOKEN_EQUAL_EQUAL, 0 },
+        { VITTE_TOKEN_BANG_EQUAL, 0 }, { VITTE_TOKEN_LESS, 0 },
+        { VITTE_TOKEN_LESS_EQUAL, 0 }, { VITTE_TOKEN_GREATER, 0 },
+        { VITTE_TOKEN_GREATER_EQUAL, 0 }, { VITTE_TOKEN_SHIFT_LEFT, 0 },
+        { VITTE_TOKEN_SHIFT_RIGHT, 0 }, { VITTE_TOKEN_PLUS, 0 },
+        { VITTE_TOKEN_MINUS, 0 }, { VITTE_TOKEN_STAR, 0 },
+        { VITTE_TOKEN_SLASH, 0 }, { VITTE_TOKEN_PERCENT, 0 },
+        { VITTE_TOKEN_DOT_DOT, 0 }, { VITTE_TOKEN_DOT_DOT_EQUAL, 0 }
+    };
     vitte_lexer_t lexer;
     vitte_parser_t parser;
     const vitte_ast_node_t *or_node;
@@ -231,6 +314,106 @@ check_precedence(void)
         ok = 0;
     }
 
+    for (size_t index = 0u;
+         ok && index < sizeof(associativity) / sizeof(associativity[0]);
+         ++index) {
+        if (!check_associativity(
+                &parser,
+                associativity[index].kind,
+                associativity[index].right_associative)) {
+            (void)fprintf(stderr,
+                "[GRAMMAR] associativity mismatch for %s\n",
+                vitte_token_kind_name(associativity[index].kind));
+            ok = 0;
+        }
+    }
+    if (ok) {
+        const vitte_ast_node_t *call = find_kind(
+            &parser,
+            vitte_parser_root(&parser),
+            VITTE_AST_NODE_CALL_EXPR);
+        const vitte_ast_node_t *callee = call != NULL && call->child_count != 0u
+            ? vitte_parser_get_node(&parser, call->children[0])
+            : NULL;
+        if (callee == NULL || callee->kind != VITTE_AST_NODE_CALL_EXPR) {
+            (void)fprintf(stderr,
+                "[GRAMMAR] chained calls were not left-associated\n");
+            ok = 0;
+        }
+    }
+
+    destroy_frontend(&lexer, &parser);
+    return ok;
+}
+
+static int
+check_full_precedence_ladder(void)
+{
+    static const char source[] =
+        "proc mixed() { a = b ?? c or d and e | f ^ g & h == i < j "
+        "<< k + l * m .. n; }";
+    static const vitte_token_kind_t right_chain[] = {
+        VITTE_TOKEN_QUESTION_QUESTION,
+        VITTE_TOKEN_KW_OR,
+        VITTE_TOKEN_KW_AND,
+        VITTE_TOKEN_PIPE,
+        VITTE_TOKEN_CARET,
+        VITTE_TOKEN_AMP,
+        VITTE_TOKEN_EQUAL_EQUAL,
+        VITTE_TOKEN_LESS,
+        VITTE_TOKEN_SHIFT_LEFT,
+        VITTE_TOKEN_PLUS,
+        VITTE_TOKEN_STAR,
+        VITTE_TOKEN_DOT_DOT
+    };
+    vitte_lexer_t lexer;
+    vitte_parser_t parser;
+    const vitte_ast_node_t *node;
+    size_t index;
+    int ok = 1;
+
+    if (!parse_source(source, &lexer, &parser)) {
+        return 0;
+    }
+    if (!vitte_parser_run(&parser)) {
+        destroy_frontend(&lexer, &parser);
+        return 0;
+    }
+    node = find_operator(
+        &parser, vitte_parser_root(&parser), VITTE_TOKEN_EQUAL);
+    if (node == NULL || node->kind != VITTE_AST_NODE_ASSIGN_EXPR ||
+        node->child_count != 2u) {
+        (void)fprintf(stderr,
+            "[GRAMMAR] mixed ladder starts at %s (%s), children=%zu\n",
+            node != NULL ? vitte_ast_node_kind_name(node->kind) : "missing",
+            node != NULL ? vitte_token_kind_name(node->operator_kind) : "none",
+            node != NULL ? node->child_count : 0u);
+        ok = 0;
+    } else {
+        node = vitte_parser_get_node(&parser, node->children[1]);
+    }
+    for (index = 0u; ok && index < sizeof(right_chain) / sizeof(right_chain[0]); ++index) {
+        if (node == NULL || node->kind != VITTE_AST_NODE_BINARY_EXPR ||
+            node->operator_kind != right_chain[index] || node->child_count != 2u) {
+            (void)fprintf(stderr,
+                "[GRAMMAR] mixed ladder level %zu: expected %s, got %s (%s), children=%zu\n",
+                index,
+                vitte_token_kind_name(right_chain[index]),
+                node != NULL ? vitte_ast_node_kind_name(node->kind) : "missing",
+                node != NULL ? vitte_token_kind_name(node->operator_kind) : "none",
+                node != NULL ? node->child_count : 0u);
+            ok = 0;
+            break;
+        }
+        node = vitte_parser_get_node(&parser, node->children[1]);
+    }
+    if (ok && node == NULL) {
+        ok = 0;
+    }
+    if (!ok) {
+        (void)fprintf(stderr,
+            "[GRAMMAR] mixed expression precedence ladder was not preserved\n");
+    }
     destroy_frontend(&lexer, &parser);
     return ok;
 }
@@ -2042,6 +2225,9 @@ main(int argc, char **argv)
     int i;
 
     ok = check_precedence();
+    if (!check_full_precedence_ladder()) {
+        ok = 0;
+    }
     if (!check_division_is_not_a_path_separator()) {
         ok = 0;
     }

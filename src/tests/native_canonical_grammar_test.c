@@ -69,9 +69,24 @@ typedef struct native_parser_diagnostic {
     int32_t found;
 } native_parser_diagnostic_t;
 
+typedef struct native_ast_span {
+    uint32_t file_id;
+    size_t begin;
+    size_t end;
+    uint64_t source_id;
+    const char *source_name;
+    size_t start_offset;
+    size_t end_offset;
+    uint32_t start_line;
+    uint32_t start_column;
+    uint32_t end_line;
+    uint32_t end_column;
+    bool valid;
+} native_ast_span_t;
+
 typedef union native_storage {
     max_align_t alignment;
-    unsigned char bytes[1024];
+    unsigned char bytes[4096];
 } native_storage_t;
 
 extern bool compiler_lexer_lexer_vitte_lexer_init(
@@ -80,6 +95,11 @@ extern bool compiler_lexer_lexer_vitte_lexer_init(
     size_t source_length,
     uint64_t file_id);
 extern bool compiler_lexer_lexer_vitte_lexer_run(void *lexer);
+extern bool compiler_lexer_lexer_vitte_lexer_reset(
+    void *lexer,
+    const char *source,
+    size_t source_length,
+    uint64_t file_id);
 extern void compiler_lexer_lexer_vitte_lexer_destroy(void *lexer);
 extern size_t compiler_lexer_lexer_vitte_lexer_token_count(void *lexer);
 extern native_lexer_token_t *compiler_lexer_lexer_vitte_lexer_token_at(
@@ -111,6 +131,21 @@ extern native_parser_diagnostic_t *vitte_parser_diagnostic_at(
 extern const char *compiler_lexer_lexer_vitte_token_kind_name(int32_t kind);
 extern uint64_t vitte_parser_root(void *parser);
 extern void vitte_parser_destroy(void *parser);
+extern bool vitte_parser_lower_to_ast(void *parser, void *ast);
+extern bool compiler_arena_arena_arena_context_init_default(void *context);
+extern void compiler_arena_arena_arena_context_destroy(void *context);
+extern bool compiler_ast_ast_ast_init(void *ast, void *arena);
+extern void compiler_ast_ast_ast_destroy(void *ast);
+extern void *compiler_ast_ast_ast_root_const(void *ast);
+extern size_t compiler_ast_ast_ast_node_child_count(void *node);
+extern void *compiler_ast_ast_ast_node_child_const(void *node, size_t index);
+extern int32_t compiler_ast_ast_ast_node_kind(void *node);
+extern native_ast_span_t compiler_ast_ast_ast_node_span(void *node);
+extern int32_t compiler_ast_ast_ast_node_binary_operator(void *node);
+extern int32_t compiler_ast_ast_ast_node_unary_operator(void *node);
+extern const char *compiler_ast_ast_ast_kind_name(int32_t kind);
+extern const char *compiler_ast_ast_ast_binary_operator_name(int32_t op);
+extern const char *compiler_ast_ast_ast_unary_operator_name(int32_t op);
 
 void *
 native_allocate(size_t size)
@@ -238,6 +273,419 @@ expect_native_token_lexemes(void)
     result = 1;
 
 cleanup:
+    compiler_lexer_lexer_vitte_lexer_destroy(lexer_storage.bytes);
+    return result;
+}
+
+static int
+expect_native_lexer_coordinates_and_reset(void)
+{
+    static const char source[] = "\xCE\xB1 + x\r\n// comment\rnext";
+    static const char adjacent[] = "a+=b<<=c??d::e..=f";
+    static const char *const adjacent_kinds[] = {
+        "identifier", "+=", "identifier", "<<=", "identifier",
+        "??", "identifier", "::", "identifier", "..=", "identifier", "eof"
+    };
+    native_storage_t lexer_storage = { 0 };
+    native_lexer_token_t *alpha;
+    native_lexer_token_t *x;
+    native_lexer_token_t *next;
+    native_lexer_token_t *eof;
+    size_t index;
+    int result = 0;
+
+    if (!compiler_lexer_lexer_vitte_lexer_init(
+            lexer_storage.bytes, source, sizeof(source) - 1u, UINT64_C(41)) ||
+        !compiler_lexer_lexer_vitte_lexer_run(lexer_storage.bytes) ||
+        compiler_lexer_lexer_vitte_lexer_token_count(lexer_storage.bytes) != 5u) {
+        goto cleanup;
+    }
+    alpha = compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, 0u);
+    x = compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, 2u);
+    next = compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, 3u);
+    eof = compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, 4u);
+    if (alpha == NULL || x == NULL || next == NULL || eof == NULL ||
+        alpha->line != 1u || alpha->column != 1u ||
+        alpha->span.begin != 0u || alpha->span.end != 2u ||
+        x->line != 1u || x->column != 5u ||
+        next->line != 3u || next->column != 1u ||
+        eof->line != 3u || eof->column != 5u) {
+        goto cleanup;
+    }
+
+    if (!compiler_lexer_lexer_vitte_lexer_reset(
+            lexer_storage.bytes, adjacent, sizeof(adjacent) - 1u, UINT64_C(42)) ||
+        !compiler_lexer_lexer_vitte_lexer_run(lexer_storage.bytes) ||
+        compiler_lexer_lexer_vitte_lexer_token_count(lexer_storage.bytes) !=
+            sizeof(adjacent_kinds) / sizeof(adjacent_kinds[0])) {
+        goto cleanup;
+    }
+    for (index = 0u; index < sizeof(adjacent_kinds) / sizeof(adjacent_kinds[0]); ++index) {
+        native_lexer_token_t *token =
+            compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, index);
+        const char *kind = token != NULL
+            ? compiler_lexer_lexer_vitte_token_kind_name(token->kind)
+            : NULL;
+        if (kind == NULL || strcmp(kind, adjacent_kinds[index]) != 0) {
+            goto cleanup;
+        }
+    }
+    if (!compiler_lexer_lexer_vitte_lexer_reset(
+            lexer_storage.bytes, NULL, 0u, UINT64_C(43)) ||
+        !compiler_lexer_lexer_vitte_lexer_run(lexer_storage.bytes) ||
+        compiler_lexer_lexer_vitte_lexer_token_count(lexer_storage.bytes) != 1u) {
+        goto cleanup;
+    }
+    eof = compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, 0u);
+    if (eof == NULL || eof->line != 1u || eof->column != 1u ||
+        eof->span.begin != 0u || eof->span.end != 0u || eof->length != 0u) {
+        goto cleanup;
+    }
+    result = 1;
+
+cleanup:
+    compiler_lexer_lexer_vitte_lexer_destroy(lexer_storage.bytes);
+    return result;
+}
+
+typedef struct ast_operator_expectation {
+    const char *kind;
+    const char *operator_name;
+    size_t matches;
+    native_ast_span_t span;
+} ast_operator_expectation_t;
+
+static void
+collect_ast_operator(
+    void *node,
+    ast_operator_expectation_t *expectation,
+    size_t depth)
+{
+    const char *kind_name;
+    const char *operator_name;
+    size_t child_count;
+    size_t index;
+
+    if (node == NULL || depth > 256u) {
+        return;
+    }
+    kind_name = compiler_ast_ast_ast_kind_name(
+        compiler_ast_ast_ast_node_kind(node));
+    operator_name = compiler_ast_ast_ast_binary_operator_name(
+        compiler_ast_ast_ast_node_binary_operator(node));
+    if (kind_name != NULL && operator_name != NULL &&
+        strcmp(kind_name, expectation->kind) == 0 &&
+        strcmp(operator_name, expectation->operator_name) == 0) {
+        if (expectation->matches == 0u) {
+            expectation->span = compiler_ast_ast_ast_node_span(node);
+        }
+        ++expectation->matches;
+    }
+    child_count = compiler_ast_ast_ast_node_child_count(node);
+    for (index = 0u; index < child_count; ++index) {
+        collect_ast_operator(
+            compiler_ast_ast_ast_node_child_const(node, index),
+            expectation,
+            depth + 1u);
+    }
+}
+
+static size_t
+count_ast_kind(void *node, const char *expected_kind, size_t depth)
+{
+    const char *kind_name;
+    size_t count = 0u;
+    size_t child_count;
+    size_t index;
+
+    if (node == NULL || depth > 256u) {
+        return 0u;
+    }
+    kind_name = compiler_ast_ast_ast_kind_name(
+        compiler_ast_ast_ast_node_kind(node));
+    if (kind_name != NULL && strcmp(kind_name, expected_kind) == 0) {
+        count = 1u;
+    }
+    child_count = compiler_ast_ast_ast_node_child_count(node);
+    for (index = 0u; index < child_count; ++index) {
+        count += count_ast_kind(
+            compiler_ast_ast_ast_node_child_const(node, index),
+            expected_kind,
+            depth + 1u);
+    }
+    return count;
+}
+
+static bool
+ast_contains_operator(void *node, const char *kind, const char *operator_name)
+{
+    const char *node_kind;
+    const char *node_operator;
+    size_t child_count;
+    size_t index;
+
+    if (node == NULL) {
+        return false;
+    }
+    node_kind = compiler_ast_ast_ast_kind_name(
+        compiler_ast_ast_ast_node_kind(node));
+    node_operator = compiler_ast_ast_ast_binary_operator_name(
+        compiler_ast_ast_ast_node_binary_operator(node));
+    if (node_kind != NULL && node_operator != NULL &&
+        strcmp(node_kind, kind) == 0 && strcmp(node_operator, operator_name) == 0) {
+        return true;
+    }
+    child_count = compiler_ast_ast_ast_node_child_count(node);
+    for (index = 0u; index < child_count; ++index) {
+        if (ast_contains_operator(
+                compiler_ast_ast_ast_node_child_const(node, index),
+                kind,
+                operator_name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static size_t
+count_ast_unary_operator(void *node, const char *operator_name)
+{
+    const char *kind;
+    const char *operator_text;
+    size_t count = 0u;
+    size_t child_count;
+    size_t index;
+
+    if (node == NULL) {
+        return 0u;
+    }
+    kind = compiler_ast_ast_ast_kind_name(
+        compiler_ast_ast_ast_node_kind(node));
+    operator_text = compiler_ast_ast_ast_unary_operator_name(
+        compiler_ast_ast_ast_node_unary_operator(node));
+    if (kind != NULL && operator_text != NULL &&
+        strcmp(kind, "unary-expr") == 0 &&
+        strcmp(operator_text, operator_name) == 0) {
+        count = 1u;
+    }
+    child_count = compiler_ast_ast_ast_node_child_count(node);
+    for (index = 0u; index < child_count; ++index) {
+        count += count_ast_unary_operator(
+            compiler_ast_ast_ast_node_child_const(node, index),
+            operator_name);
+    }
+    return count;
+}
+
+static bool
+ast_has_associativity(
+    void *node,
+    const char *kind,
+    const char *operator_name,
+    bool right_associative,
+    size_t depth)
+{
+    const char *node_kind;
+    const char *node_operator;
+    size_t child_count;
+    size_t associated_child = right_associative ? 1u : 0u;
+    size_t opposite_child = right_associative ? 0u : 1u;
+    size_t index;
+
+    if (node == NULL || depth > 256u) {
+        return false;
+    }
+    node_kind = compiler_ast_ast_ast_kind_name(
+        compiler_ast_ast_ast_node_kind(node));
+    node_operator = compiler_ast_ast_ast_binary_operator_name(
+        compiler_ast_ast_ast_node_binary_operator(node));
+    child_count = compiler_ast_ast_ast_node_child_count(node);
+    if (node_kind != NULL && node_operator != NULL && child_count == 2u &&
+        strcmp(node_kind, kind) == 0 && strcmp(node_operator, operator_name) == 0) {
+        void *associated = compiler_ast_ast_ast_node_child_const(
+            node, associated_child);
+        void *opposite = compiler_ast_ast_ast_node_child_const(
+            node, opposite_child);
+        if (ast_contains_operator(associated, kind, operator_name) &&
+            !ast_contains_operator(opposite, kind, operator_name)) {
+            return true;
+        }
+    }
+    for (index = 0u; index < child_count; ++index) {
+        if (ast_has_associativity(
+                compiler_ast_ast_ast_node_child_const(node, index),
+                kind,
+                operator_name,
+                right_associative,
+                depth + 1u)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int
+expect_parser_to_ast_operator_spans(void)
+{
+    static const char source[] =
+        "proc f() { let r = α..=β; let r2 = a..b; let c = x ?? y ?? z; "
+        "a || b || c; a or b or c; a && b && c; a and b and c; "
+        "a | b | c; a ^ b ^ c; a & b & c; "
+        "a == b == c; a != b != c; a < b < c; a <= b <= c; "
+        "a > b > c; a >= b >= c; a << b << c; a >> b >> c; "
+        "a + b + c; a - b - c; a * b * c; a / b / c; a % b % c; "
+        "a = b = c; a += b += c; a -= b -= c; a *= b *= c; "
+        "a /= b /= c; a %= b %= c; a &= b &= c; a |= b |= c; "
+        "a ^= b ^= c; a <<= b <<= c; a >>= b >>= c; "
+        "a .. b .. c; a ..= b ..= c; "
+        "+a; -a; ~a; *a; &a; not a; move a; ref a; await a; "
+        "factory(a)(b)[c].field?; }";
+    static const struct {
+        const char *kind;
+        const char *operator_name;
+        size_t expected_matches;
+        bool right_associative;
+    } expected[] = {
+        { "range-expr", "..=", 3u, false }, { "range-expr", "..", 3u, false },
+        { "binary-expr", "??", 2u, true },
+        { "binary-expr", "and", 4u, false }, { "binary-expr", "or", 4u, false },
+        { "binary-expr", "|", 2u, false }, { "binary-expr", "^", 2u, false },
+        { "binary-expr", "&", 2u, false }, { "binary-expr", "==", 2u, false },
+        { "binary-expr", "!=", 2u, false }, { "binary-expr", "<", 2u, false },
+        { "binary-expr", "<=", 2u, false }, { "binary-expr", ">", 2u, false },
+        { "binary-expr", ">=", 2u, false }, { "binary-expr", "<<", 2u, false },
+        { "binary-expr", ">>", 2u, false }, { "binary-expr", "+", 2u, false },
+        { "binary-expr", "-", 2u, false }, { "binary-expr", "*", 2u, false },
+        { "binary-expr", "/", 2u, false }, { "binary-expr", "%", 2u, false },
+        { "assign-expr", "=", 2u, true }, { "assign-expr", "+=", 2u, true },
+        { "assign-expr", "-=", 2u, true }, { "assign-expr", "*=", 2u, true },
+        { "assign-expr", "/=", 2u, true }, { "assign-expr", "%=", 2u, true },
+        { "assign-expr", "&=", 2u, true }, { "assign-expr", "|=", 2u, true },
+        { "assign-expr", "^=", 2u, true }, { "assign-expr", "<<=", 2u, true },
+        { "assign-expr", ">>=", 2u, true }
+    };
+    native_storage_t lexer_storage = { 0 };
+    native_storage_t parser_storage = { 0 };
+    native_storage_t arena_storage = { 0 };
+    native_storage_t ast_storage = { 0 };
+    native_parser_token_t *parser_tokens = NULL;
+    void *root;
+    size_t token_count;
+    size_t index;
+    int result = 0;
+    bool arena_initialized = false;
+    bool ast_initialized = false;
+    bool parser_initialized = false;
+
+    if (!compiler_lexer_lexer_vitte_lexer_init(
+            lexer_storage.bytes, source, sizeof(source) - 1u, UINT64_C(51)) ||
+        !compiler_lexer_lexer_vitte_lexer_run(lexer_storage.bytes)) {
+        goto cleanup;
+    }
+    token_count = compiler_lexer_lexer_vitte_lexer_token_count(lexer_storage.bytes);
+    parser_tokens = (native_parser_token_t *)calloc(token_count, sizeof(*parser_tokens));
+    if (parser_tokens == NULL && token_count != 0u) {
+        goto cleanup;
+    }
+    for (index = 0u; index < token_count; ++index) {
+        native_lexer_token_t *token =
+            compiler_lexer_lexer_vitte_lexer_token_at(lexer_storage.bytes, index);
+        if (token == NULL) {
+            goto cleanup;
+        }
+        parser_tokens[index].kind = token->kind;
+        parser_tokens[index].span.file_id = (uint32_t)token->span.file_id;
+        parser_tokens[index].span.begin = token->span.begin;
+        parser_tokens[index].span.end = token->span.end;
+        parser_tokens[index].span.valid = token->span.valid;
+        parser_tokens[index].line = token->line;
+        parser_tokens[index].column = token->column;
+        parser_tokens[index].lexeme = token->lexeme;
+        parser_tokens[index].length = token->length;
+    }
+    if (!vitte_parser_init(parser_storage.bytes, parser_tokens, token_count)) {
+        goto cleanup;
+    }
+    parser_initialized = true;
+    if (!vitte_parser_run_native(parser_storage.bytes) ||
+        !compiler_arena_arena_arena_context_init_default(arena_storage.bytes)) {
+        goto cleanup;
+    }
+    arena_initialized = true;
+    if (!compiler_ast_ast_ast_init(ast_storage.bytes, arena_storage.bytes)) {
+        goto cleanup;
+    }
+    ast_initialized = true;
+    if (!vitte_parser_lower_to_ast(parser_storage.bytes, ast_storage.bytes)) {
+        goto cleanup;
+    }
+    root = compiler_ast_ast_ast_root_const(ast_storage.bytes);
+    if (root == NULL || count_ast_kind(root, "move-expr", 0u) != 1u ||
+        count_ast_kind(root, "await-expr", 0u) != 1u ||
+        count_ast_kind(root, "unary-expr", 0u) != 7u ||
+        count_ast_kind(root, "call-expr", 0u) != 2u ||
+        count_ast_kind(root, "index-expr", 0u) != 1u ||
+        count_ast_kind(root, "member-expr", 0u) != 1u ||
+        count_ast_kind(root, "try-expr", 0u) != 1u ||
+        count_ast_unary_operator(root, "+") != 1u ||
+        count_ast_unary_operator(root, "-") != 1u ||
+        count_ast_unary_operator(root, "~") != 1u ||
+        count_ast_unary_operator(root, "*") != 1u ||
+        count_ast_unary_operator(root, "not") != 1u ||
+        count_ast_unary_operator(root, "ref") != 2u) {
+        goto cleanup;
+    }
+    for (index = 0u; index < sizeof(expected) / sizeof(expected[0]); ++index) {
+        ast_operator_expectation_t expectation = {
+            expected[index].kind, expected[index].operator_name, 0u, { 0 }
+        };
+        collect_ast_operator(root, &expectation, 0u);
+        if (expectation.matches != expected[index].expected_matches) {
+            goto cleanup;
+        }
+        if (!ast_has_associativity(
+                root,
+                expected[index].kind,
+                expected[index].operator_name,
+                expected[index].right_associative,
+                0u)) {
+            goto cleanup;
+        }
+        if (index == 0u) {
+            const char *range_text = strstr(source, "α..=β");
+            size_t start_byte;
+            size_t end_byte;
+            size_t start_column;
+            if (range_text == NULL) {
+                goto cleanup;
+            }
+            start_byte = (size_t)(range_text - source);
+            end_byte = start_byte + strlen("α..=β");
+            start_column = start_byte + 1u;
+            if (!expectation.span.valid ||
+                expectation.span.begin != start_byte ||
+                expectation.span.end != end_byte ||
+                expectation.span.start_line != 1u ||
+                expectation.span.start_column != start_column ||
+                expectation.span.end_line != 1u ||
+                expectation.span.end_column != start_column + 5u) {
+                goto cleanup;
+            }
+        }
+    }
+    result = 1;
+
+cleanup:
+    if (ast_initialized) {
+        compiler_ast_ast_ast_destroy(ast_storage.bytes);
+    }
+    if (arena_initialized) {
+        compiler_arena_arena_arena_context_destroy(arena_storage.bytes);
+    }
+    if (parser_initialized) {
+        vitte_parser_destroy(parser_storage.bytes);
+    }
+    free(parser_tokens);
     compiler_lexer_lexer_vitte_lexer_destroy(lexer_storage.bytes);
     return result;
 }
@@ -653,6 +1101,8 @@ run_native_regression_cases(void)
                invalid_escape, sizeof(invalid_escape) - 1u,
                "invalid_escape") &&
         expect_native_token_lexemes() &&
+        expect_native_lexer_coordinates_and_reset() &&
+        expect_parser_to_ast_operator_spans() &&
         expect_native_keyword_mappings() &&
         expect_native_parser_result(
                valid_source, sizeof(valid_source) - 1u,

@@ -35,6 +35,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define VITTE_SOURCE_TAB_WIDTH ((size_t)4u)
+
 /* ========================================================================= */
 /* Internal constants                                                        */
 /* ========================================================================= */
@@ -808,7 +810,17 @@ vitte_source_compute_column(
         }
 
         cursor += width;
-        result++;
+        if (codepoint == (uint32_t)'\t') {
+            if (result > SIZE_MAX - VITTE_SOURCE_TAB_WIDTH) {
+                return false;
+            }
+            result += VITTE_SOURCE_TAB_WIDTH;
+        } else {
+            if (result == SIZE_MAX) {
+                return false;
+            }
+            result++;
+        }
     }
 
     if (cursor != offset) {
@@ -1521,7 +1533,14 @@ vitte_source_offset_from_location(
         (void)codepoint;
 
         cursor += width;
-        current_column++;
+        if (codepoint == (uint32_t)'\t') {
+            if (current_column > SIZE_MAX - VITTE_SOURCE_TAB_WIDTH) {
+                return false;
+            }
+            current_column += VITTE_SOURCE_TAB_WIDTH;
+        } else {
+            current_column++;
+        }
     }
 
     /*

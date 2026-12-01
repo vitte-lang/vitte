@@ -13,8 +13,9 @@ Identifier spelling is compared as UTF-8 bytes; Vitte does not normalize
 canonically equivalent Unicode spellings.
 
 The lexer ignores a UTF-8 BOM only at the beginning of a source file. Token
-spans remain byte offsets, and line and column counters keep their documented
-bootstrap-compatible behavior.
+spans remain byte offsets. Line/column tracking counts valid UTF-8 scalars as
+one column, advances tabs by four columns, and treats LF, CRLF and CR as one
+line break each.
 
 The native frontend imports this module directly; its generated XID data is
 kept in sync with the bootstrap table by the script above.

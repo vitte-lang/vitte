@@ -240,6 +240,35 @@ vitte_lexer_eof(const vitte_lexer_t *lexer)
     return lexer == NULL || lexer->offset >= lexer->source_length;
 }
 
+static bool
+vitte_lexer_utf8_continuation_of_valid_scalar(
+    const vitte_lexer_t *lexer,
+    size_t offset)
+{
+    size_t distance;
+
+    if (lexer == NULL || offset >= lexer->source_length ||
+        (((unsigned char)lexer->source[offset] & 0xc0u) != 0x80u)) {
+        return false;
+    }
+
+    for (distance = 1u;
+         distance <= VITTE_LEXER_MAX_UTF8_BYTES - 1u && distance <= offset;
+         ++distance) {
+        const size_t start = offset - distance;
+        const vitte_unicode_result_t decoded = vitte_unicode_decode_utf8(
+            (const unsigned char *)lexer->source + start,
+            lexer->source_length - start);
+
+        if (decoded.error == VITTE_UNICODE_ERROR_NONE &&
+            decoded.length > distance) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static unsigned char
 vitte_lexer_peek(const vitte_lexer_t *lexer, size_t lookahead)
 {
@@ -283,9 +312,19 @@ vitte_lexer_advance_byte(vitte_lexer_t *lexer)
     c = (unsigned char)lexer->source[lexer->offset];
     ++lexer->offset;
 
-    if (c == (unsigned char)'\n') {
-        ++lexer->line;
+    if (c == (unsigned char)'\r') {
+        if (lexer->line != SIZE_MAX) {
+            ++lexer->line;
+        }
         lexer->column = 1u;
+    } else if (c == (unsigned char)'\n') {
+        if (lexer->offset < 2u ||
+            lexer->source[lexer->offset - 2u] != '\r') {
+            if (lexer->line != SIZE_MAX) {
+                ++lexer->line;
+            }
+            lexer->column = 1u;
+        }
     } else if (c == (unsigned char)'\t') {
         size_t next;
 
@@ -297,7 +336,9 @@ vitte_lexer_advance_byte(vitte_lexer_t *lexer)
         } else {
             lexer->column = SIZE_MAX;
         }
-    } else {
+    } else if (!vitte_lexer_utf8_continuation_of_valid_scalar(
+                   lexer,
+                   lexer->offset - 1u)) {
         if (lexer->column != SIZE_MAX) {
             ++lexer->column;
         }
@@ -919,8 +960,8 @@ vitte_lexer_skip_line_comment(vitte_lexer_t *lexer)
     vitte_lexer_advance_n(lexer, 2u);
 
     while (!vitte_lexer_eof(lexer) &&
-           vitte_lexer_peek(lexer, 0u) !=
-               (unsigned char)'\n') {
+           vitte_lexer_peek(lexer, 0u) != (unsigned char)'\n' &&
+           vitte_lexer_peek(lexer, 0u) != (unsigned char)'\r') {
         vitte_lexer_advance_byte(lexer);
     }
 
