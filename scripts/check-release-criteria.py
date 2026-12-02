@@ -414,6 +414,7 @@ def check_filesystem_ownership_witnesses() -> None:
         "vitte_filesystem_remove_file",
         "vitte_filesystem_rename",
         "vitte_filesystem_stat",
+        "vitte_filesystem_same_file",
     )
     for symbol in active_filesystem_imports:
         if symbol not in robustness_test:

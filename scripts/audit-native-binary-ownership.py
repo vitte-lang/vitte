@@ -47,6 +47,7 @@ EXPECTED_FILESYSTEM_EXPORTS = {
     "vitte_filesystem_stat",
     "vitte_filesystem_stats",
     "vitte_filesystem_stats_reset",
+    "vitte_filesystem_same_file",
     "vitte_filesystem_write_file",
     "vitte_filesystem_write_file_atomic",
 }

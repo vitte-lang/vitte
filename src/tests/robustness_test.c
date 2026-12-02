@@ -137,6 +137,9 @@ test_active_filesystem_abi(void)
            VITTE_FILESYSTEM_ERROR_NONE);
     assert(!vitte_filesystem_exists(source_path));
     assert(vitte_filesystem_is_file(renamed_path));
+    assert(vitte_filesystem_same_file(renamed_path, renamed_path));
+    assert(!vitte_filesystem_same_file(source_path, renamed_path));
+    assert(!vitte_filesystem_same_file(NULL, renamed_path));
     assert(vitte_filesystem_read_file(renamed_path, 0u, &buffer).error ==
            VITTE_FILESYSTEM_ERROR_NONE);
     assert(buffer.length == sizeof(payload) - (size_t)1u);
