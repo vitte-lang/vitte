@@ -75,7 +75,7 @@ extern "C" {
 /* ========================================================================= */
 
 #define VITTE_IR_API_VERSION_MAJOR 1u
-#define VITTE_IR_API_VERSION_MINOR 0u
+#define VITTE_IR_API_VERSION_MINOR 1u
 #define VITTE_IR_API_VERSION_PATCH 0u
 
 /* ========================================================================= */
@@ -167,6 +167,7 @@ typedef enum vitte_ir_error {
 
     VITTE_IR_ERROR_UNSUPPORTED,
     VITTE_IR_ERROR_INTERNAL,
+    VITTE_IR_ERROR_CONSTANT_CYCLE,
 
     VITTE_IR_ERROR_COUNT
 } vitte_ir_error_t;
@@ -495,6 +496,23 @@ typedef struct vitte_ir_span {
 
     bool valid;
 } vitte_ir_span_t;
+
+typedef enum vitte_ir_invariant {
+    VITTE_IR_INVARIANT_NONE = 0,
+    VITTE_IR_INVARIANT_TYPE_SHAPE,
+    VITTE_IR_INVARIANT_VALUE_KIND,
+    VITTE_IR_INVARIANT_VALUE_OWNERSHIP,
+    VITTE_IR_INVARIANT_INSTRUCTION_SHAPE,
+    VITTE_IR_INVARIANT_CAST_TYPES,
+    VITTE_IR_INVARIANT_CALL_SIGNATURE,
+    VITTE_IR_INVARIANT_PHI_PREDECESSORS,
+    VITTE_IR_INVARIANT_BLOCK_TERMINATOR,
+    VITTE_IR_INVARIANT_BRANCH_TARGET_OWNERSHIP,
+    VITTE_IR_INVARIANT_CFG_EDGES,
+    VITTE_IR_INVARIANT_FUNCTION_SHAPE,
+    VITTE_IR_INVARIANT_STORAGE_COHERENCE,
+    VITTE_IR_INVARIANT_COUNT
+} vitte_ir_invariant_t;
 
 /* ========================================================================= */
 /* Interned string                                                           */
@@ -878,6 +896,24 @@ typedef struct vitte_ir_context {
 
     vitte_ir_state_t state;
     vitte_ir_error_t last_error;
+    vitte_ir_invariant_t last_error_invariant;
+    vitte_ir_span_t last_error_span;
+    vitte_ir_instruction_id_t last_error_instruction;
+    vitte_ir_block_id_t last_error_block;
+    vitte_ir_function_id_t last_error_function;
+    vitte_ir_opcode_t last_error_opcode;
+    vitte_ir_value_id_t last_error_value;
+    vitte_ir_type_id_t last_error_type;
+
+    /* Set only while validation attributes an invariant failure. */
+    bool validation_active;
+    vitte_ir_span_t validation_span;
+    vitte_ir_instruction_id_t validation_instruction;
+    vitte_ir_block_id_t validation_block;
+    vitte_ir_function_id_t validation_function;
+    vitte_ir_opcode_t validation_opcode;
+    vitte_ir_value_id_t validation_value;
+    vitte_ir_type_id_t validation_type;
 
     /* --------------------------------------------------------------------- */
     /* Strings                                                               */
@@ -982,6 +1018,10 @@ vitte_ir_value_kind_name(
 const char *
 vitte_ir_opcode_name(
     vitte_ir_opcode_t opcode);
+
+const char *
+vitte_ir_invariant_name(
+    vitte_ir_invariant_t invariant);
 
 /* ========================================================================= */
 /* Lifecycle                                                                 */
@@ -1945,6 +1985,14 @@ VITTE_IR_STATIC_ASSERT(
 VITTE_IR_STATIC_ASSERT(
     VITTE_IR_ERROR_COUNT > VITTE_IR_ERROR_INTERNAL,
     "IR error enum invariant");
+
+VITTE_IR_STATIC_ASSERT(
+    VITTE_IR_ERROR_COUNT > VITTE_IR_ERROR_CONSTANT_CYCLE,
+    "IR constant-cycle error enum invariant");
+
+VITTE_IR_STATIC_ASSERT(
+    VITTE_IR_INVARIANT_COUNT > VITTE_IR_INVARIANT_STORAGE_COHERENCE,
+    "IR invariant enum invariant");
 
 VITTE_IR_STATIC_ASSERT(
     VITTE_IR_STATE_COUNT > VITTE_IR_STATE_DESTROYED,

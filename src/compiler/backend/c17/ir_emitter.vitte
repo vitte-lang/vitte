@@ -6,7 +6,7 @@ const C17_IR_U64_MAX: u64 = 18446744073709551615;
 use compiler::ir::ir::{
     IRBlock, IRCallingConvention, IRContext, IRFunction, IRInstruction,
     IRLinkage, IROpcode, IRState, IRString, IRType, IRTypeKind, IRValue,
-    IRValueKind,
+    IRValueKind, vitte_ir_validate,
 };
 use compiler::backend::c17::naming::{naming_is_c_identifier, naming_is_keyword};
 
@@ -60,6 +60,13 @@ proc ir_has_opcode(context: &IRContext, opcode: IROpcode) -> bool {
         set index += 1;
     }
     return false;
+}
+
+proc ir_pick_payload_bytes(context: &IRContext, type_id: u64) -> usize {
+    let ty = ir_type(context, type_id);
+    if ty == null { return 1; }
+    if ty?.pick_payload_count == 0 { return 1; }
+    return ty?.pick_payload_count * 8;
 }
 
 proc ir_block(context: &IRContext, id: u64) -> ?&IRBlock {
@@ -535,7 +542,7 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
         return text;
     }
     if opcode == IROpcode::PickMake {
-        if instruction.operand_count < 1 or instruction.operand_count > 17 { return null; }
+        if instruction.operand_count < 1 { return null; }
         let type_name = ir_type_text(context, instruction.result_type, 0);
         let tag = ir_value_text(context, instruction.operands[0]);
         if type_name == null or tag == null { return null; }
@@ -566,7 +573,10 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
         let payload_index_id = instruction.operands[1] as usize;
         if subject == null or payload_index_id == 0 or payload_index_id > context.value_count { return null; }
         let payload_index_value = context.values[payload_index_id - 1];
-        if payload_index_value.kind != IRValueKind::ConstantInteger or payload_index_value.integer_value >= 16 { return null; }
+        let subject_value = ir_value(context, instruction.operands[0]);
+        let subject_type = if subject_value == null { null } else { ir_type(context, subject_value?.type_) };
+        if payload_index_value.kind != IRValueKind::ConstantInteger or subject_type == null or
+           payload_index_value.integer_value >= subject_type?.pick_payload_count as u64 { return null; }
         let byte_offset = payload_index_value.integer_value * 8;
         return "memcpy(&" + name? + ", &" + subject? + ".payload[" + ir_u64(byte_offset as u64) + "], sizeof(" + name? + "));";
     }
@@ -831,6 +841,9 @@ export proc c17_ir_emit_options_default() -> C17IREmitOptions {
 
 export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOptions) -> C17IRResult {
     if context.state != IRState::Sealed { return C17IRResult { success: false, source: "", error: "IR context is not sealed" }; }
+    if not vitte_ir_validate(context as *const IRContext as *mut IRContext) {
+        return C17IRResult { success: false, source: "", error: "IR verification failed before C17 emission" };
+    }
     if ir_has_opcode(context, IROpcode::Switch) {
         return C17IRResult { success: false, source: "", error: "C17 switch emission requires case-table metadata in the IR" };
     }
@@ -995,7 +1008,7 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
         if ty.kind == IRTypeKind::Pick {
             let name = ir_type_symbol(context, ty, "vitte_type_");
             if name == null { return C17IRResult { success: false, source: "", error: "invalid named pick IR type" }; }
-            set source += "struct " + name? + " { uint64_t tag; unsigned char payload[128]; };\n";
+            set source += "struct " + name? + " { uint64_t tag; unsigned char payload[" + ir_u64(ir_pick_payload_bytes(context, ty.id) as u64) + "]; };\n";
         }
         if ty.kind == IRTypeKind::Slice {
             let name = ir_type_symbol(context, ty, "vitte_slice_");

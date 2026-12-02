@@ -21,23 +21,25 @@ before optimization/backend-specific lowering.
 
 ## Contract
 
-- Allocation uses `vitte_arena_t`.
-- No direct `malloc` or `free` is used by this layer.
-- Errors use `compiler/src/api/error.h`.
+- The native module owns dynamically resized arrays and releases their storage
+  through `vitte::core::memory`.
+- Errors use the native `IRError` code and preserve validation context.
 - No dependency on `runtime/*`.
 - Values, blocks, and functions have stable non-zero IDs.
-- Instructions are stored in block-local linked lists.
+- Instructions, blocks, functions, and operands are stored in dynamically
+  sized arrays.
 - Blocks must end in a terminator.
-- Validation is deterministic and checks list/count coherence.
+- Validation is deterministic and checks storage, ownership, operand, CFG,
+  and terminator invariants.
 - Backend-facing IR must not contain `unknown` or `error` types.
 - Numeric conversions accepted by sema are represented by explicit `cast`
   instructions before backend emission.
 
 ## Model
 
-The module owns a linked list of global constant declarations and a linked list
-of functions. Each function owns linked blocks. Each block owns linked
-instructions and has a `terminated` flag.
+The module owns arrays of globals, functions, and strings. Functions own their
+parameters and block IDs; blocks own ordered instruction IDs and CFG edges.
+Each block also records its terminator state.
 
 The native IR type model includes:
 
@@ -69,38 +71,19 @@ Common instructions include:
 - `cond_branch`
 - `unreachable`
 
-Instructions use a fixed small operand array. Calls currently support at most
-three arguments because operand slot zero is reserved for the callee. A call
-may have no result when its value is intentionally discarded, but its instruction
-type still records the callee return type.
+Instructions own dynamically sized operand storage. Calls accept the number of
+arguments described by the callee signature, subject to checked allocation and
+the configured IR value/resource limits; there is no fixed three-argument cap.
+A call may have no result when its value is intentionally discarded, but its
+instruction type still records the callee return type.
+Pick payload storage follows the largest declared variant payload for that pick
+type; the IR and C17 backend do not impose a separate fixed operand count.
 
-## Builder
+## Lifecycle
 
-`vitte_ir_builder_t` creates modules, functions, blocks, values, and
-instructions. It tracks a current function and block. Emitting after a terminator
-fails and sets the IR last error.
-
-Typical flow:
-
-```c
-vitte_ir_builder_t builder;
-vitte_ir_module_t *module;
-vitte_ir_function_t *function;
-vitte_ir_block_t *entry;
-vitte_ir_type_t *i32;
-vitte_ir_value_t *zero;
-
-vitte_ir_builder_init(&builder, &ir);
-module = vitte_ir_make_module(&builder, "main");
-i32 = vitte_ir_make_type(&ir, VITTE_IR_TYPE_I32);
-function = vitte_ir_make_function(&builder, "main", i32, NULL);
-vitte_ir_module_add_function(module, function);
-entry = vitte_ir_make_block(&builder, "entry", NULL);
-vitte_ir_function_add_block(function, entry);
-vitte_ir_builder_position_at_end(&builder, function, entry);
-zero = vitte_ir_emit_const_int(&builder, 0, i32, NULL);
-vitte_ir_emit_return(&builder, zero, NULL);
-```
+The public API initializes a building context, adds typed IR objects, validates
+and seals it, and then exposes the immutable context to the backend. A failed
+HIR lowering marks the context failed so partial IR cannot be sealed or emitted.
 
 ## Lowering
 
@@ -129,20 +112,29 @@ vitte_ir_emit_return(&builder, zero, NULL);
 - integer and string literals
 - variable as local load, global const reference, builtin const, or function reference
 - binary expression
-- call expression with bounded args
+- call expression with signature-checked, dynamically sized args
 - nongeneric form declarations and named form initializers
 - form member reads and assignable field projections, including nested forms
 - fixed-array construction and indexed access
 - scalar and payload pick construction, tag tests, and payload extraction
 
-Global constant initializers are resolved recursively. Cycles are rejected.
-Unsupported declarations or nodes return an error status instead of creating
-partial silent IR. The native driver may choose its AST fallback for constructs
+The native lowerer accepts literals and references in global constant
+initializers. It registers all constants before resolving them, follows
+dependencies recursively independent of declaration order, and rejects cycles
+with a dedicated error. Arithmetic constant expressions are not part of this
+native lowerer's current subset. Unsupported declarations or nodes return an
+error status and leave the context failed, so partial IR cannot be reused. The
+native driver may choose its AST fallback for constructs
 outside this IR model, including async tasks, inline assembly, type reflection,
 and target-layout queries (`sizeof`, `alignof`, and `offsetof`). These queries
 must use a target-aware lowering path instead of guessed host sizes.
 
 ## Validation
+
+Validation records the failing invariant, instruction or block identity, and
+originating source span where the IR object has one. The native CLI includes
+that context in verification diagnostics. The C17 IR emitter validates the
+sealed context again before generating C, so invalid IR is not emitted.
 
 `vitte_ir_validate` checks:
 

@@ -55,6 +55,8 @@ use compiler::hir::hir::{
 use compiler::ir::ir::{
     IRContext,
     IRError,
+    IRInvariant,
+    IROpcode,
     IRState,
     IRStats,
     vitte_ir_destroy,
@@ -62,7 +64,9 @@ use compiler::ir::ir::{
     vitte_ir_fingerprint,
     vitte_ir_init,
     vitte_ir_is_valid,
+    vitte_ir_invariant_name,
     vitte_ir_lower_hir,
+    vitte_ir_opcode_name,
     vitte_ir_stats,
     vitte_ir_validate
 };
@@ -540,6 +544,7 @@ form NativePipelineEmitResult {
     source: string,
     error: string,
     help: string,
+    diagnostic_details: string,
     diagnostic_code: *const char,
     diagnostic_origin: CliDiagnosticOrigin,
     codegen_error: CodegenError,
@@ -558,6 +563,7 @@ proc native_pipeline_emit_failure(
         source: "",
         error: error,
         help: "",
+        diagnostic_details: "",
         diagnostic_code: code,
         diagnostic_origin: origin,
         codegen_error: codegen_error,
@@ -699,10 +705,31 @@ proc native_pipeline_hir_failure(error: HIRError, validation: bool) -> NativePip
     );
 }
 
-proc native_pipeline_ir_failure(error: IRError, verification: bool) -> NativePipelineEmitResult {
+proc native_pipeline_ir_failure(error: IRError, verification: bool, ir: ?&IRContext) -> NativePipelineEmitResult {
     let effective_error: IRError = if error == IRError::None {
         if verification { IRError::Validation } else { IRError::Internal }
     } else { error };
+    if effective_error == IRError::ConstantCycle {
+        let mut result = native_pipeline_emit_failure(
+            "global constant dependency cycle",
+            native_pipeline_c_string("VITTE_IR_E_CONST_CYCLE"),
+            CliDiagnosticOrigin::Ir,
+            CodegenError::Backend
+        );
+        set result.diagnostic_details = "construct=global constant dependency; invariant=constant-cycle-free dependency graph";
+        if ir != null and (*ir).last_error_span.valid {
+            set result.has_source_span = true;
+            set result.source_span = ParserSpan {
+                file_id: (*ir).last_error_span.file_id,
+                begin: (*ir).last_error_span.begin,
+                end: (*ir).last_error_span.end,
+                line: 0,
+                column: 0,
+                valid: true
+            };
+        }
+        return result;
+    }
     if effective_error == IRError::Unsupported {
         return native_pipeline_emit_failure(
             "source construct is not supported by IR lowering",
@@ -740,6 +767,37 @@ proc native_pipeline_ir_failure(error: IRError, verification: bool) -> NativePip
             CodegenError::Corruption
         );
         set result.help = native_pipeline_ir_error_help(effective_error, true);
+        if ir != null and (*ir).last_error_invariant != IRInvariant::None {
+            let construct: string = if (*ir).last_error_opcode != IROpcode::Invalid {
+                vitte_ir_opcode_name((*ir).last_error_opcode)
+            } elif (*ir).last_error_block != 0 {
+                "basic block"
+            } elif (*ir).last_error_function != 0 {
+                "function"
+            } elif (*ir).last_error_value != 0 {
+                "value"
+            } elif (*ir).last_error_type != 0 {
+                "type"
+            } else {
+                "IR object"
+            };
+            set result.diagnostic_details = "construct=" + construct + "; invariant=" +
+                vitte_ir_invariant_name((*ir).last_error_invariant) +
+                "; instruction=" + native_pipeline_u64_to_string((*ir).last_error_instruction) +
+                "; block=" + native_pipeline_u64_to_string((*ir).last_error_block) +
+                "; function=" + native_pipeline_u64_to_string((*ir).last_error_function);
+            if (*ir).last_error_span.valid {
+                set result.has_source_span = true;
+                set result.source_span = ParserSpan {
+                    file_id: (*ir).last_error_span.file_id,
+                    begin: (*ir).last_error_span.begin,
+                    end: (*ir).last_error_span.end,
+                    line: 0,
+                    column: 0,
+                    valid: true
+                };
+            }
+        }
         return result;
     }
     let mut result = native_pipeline_emit_failure(
@@ -3083,7 +3141,7 @@ proc native_pipeline_export_diagnostics(
             "C17 code generation failed"
         };
         let mut codegen_details: string = if (*codegen_output).diagnostic_origin == CliDiagnosticOrigin::Ir {
-            ""
+            (*codegen_output).diagnostic_details
         } elif (*codegen_output).diagnostic_origin == CliDiagnosticOrigin::Hir {
             ""
         } elif (*codegen_output).diagnostic_origin == CliDiagnosticOrigin::Internal {
@@ -3533,6 +3591,7 @@ export proc native_pipeline_emit_c17_unit(
             source: emitted_source,
             error: emitted_error,
             help: "",
+            diagnostic_details: "",
             diagnostic_code: native_pipeline_c_string(native_pipeline_codegen_code(emitted_error)),
             diagnostic_origin: native_pipeline_codegen_origin(emitted_error),
             codegen_error: native_pipeline_codegen_error(emitted_error),
@@ -3555,6 +3614,7 @@ export proc native_pipeline_emit_c17_unit(
         source: emitted_source,
         error: "",
         help: "",
+        diagnostic_details: "",
         diagnostic_code: null,
         diagnostic_origin: CliDiagnosticOrigin::Unknown,
         codegen_error: CodegenError::None,
@@ -4631,7 +4691,7 @@ proc native_pipeline_run_with_config(
 
             if not vitte_ir_init(&mut ir) {
                 set ir_error = ir.last_error as u32;
-                set output = native_pipeline_ir_failure(ir.last_error, false);
+                set output = native_pipeline_ir_failure(ir.last_error, false, &ir);
             } else {
                 set ir_initialized = true;
                 if not vitte_ir_lower_hir(&mut ir, &hir) {
@@ -4640,7 +4700,7 @@ proc native_pipeline_run_with_config(
                        (ast_fallback or generic_proc_c17_fallback) {
                         set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
                     } else {
-                        set output = native_pipeline_ir_failure(ir.last_error, false);
+                        set output = native_pipeline_ir_failure(ir.last_error, false, &ir);
                     }
                 } elif not vitte_ir_is_valid(&ir) or not vitte_ir_validate(&mut ir) or ir.state != IRState::Sealed {
                     set ir_error = ir.last_error as u32;
@@ -4648,7 +4708,7 @@ proc native_pipeline_run_with_config(
                        (ast_fallback or generic_proc_c17_fallback) {
                         set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
                     } else {
-                        set output = native_pipeline_ir_failure(ir.last_error, true);
+                        set output = native_pipeline_ir_failure(ir.last_error, true, &ir);
                     }
                 } else {
                     let ir_statistics: IRStats = vitte_ir_stats(&ir);
@@ -4661,6 +4721,7 @@ proc native_pipeline_run_with_config(
                             source: vitte_ir_dump_text(&ir),
                             error: "",
                             help: "",
+                            diagnostic_details: "",
                             diagnostic_code: null,
                             diagnostic_origin: CliDiagnosticOrigin::Unknown,
                             codegen_error: CodegenError::None,

@@ -1597,8 +1597,7 @@ vitte_c17_emit_ir(
     if (output == NULL ||
         ir == NULL ||
         ir->magic != VITTE_IR_MAGIC ||
-        ir->state == VITTE_IR_STATE_DESTROYED ||
-        ir->state == VITTE_IR_STATE_INVALID) {
+        ir->state != VITTE_IR_STATE_SEALED) {
         return false;
     }
     if (!vitte_ir_validate((vitte_ir_context_t *)ir)) {

@@ -425,6 +425,7 @@ vitte_ir_error_name(vitte_ir_error_t error)
         case VITTE_IR_ERROR_INVALID_STRING: return "invalid_string";
         case VITTE_IR_ERROR_INVALID_TYPE: return "invalid_type";
         case VITTE_IR_ERROR_INVALID_VALUE: return "invalid_value";
+        case VITTE_IR_ERROR_CONSTANT_CYCLE: return "constant_cycle";
         case VITTE_IR_ERROR_INVALID_INSTRUCTION: return "invalid_instruction";
         case VITTE_IR_ERROR_INVALID_BLOCK: return "invalid_block";
         case VITTE_IR_ERROR_INVALID_FUNCTION: return "invalid_function";
@@ -592,6 +593,28 @@ vitte_ir_opcode_name(vitte_ir_opcode_t opcode)
     return "unknown";
 }
 
+const char *
+vitte_ir_invariant_name(vitte_ir_invariant_t invariant)
+{
+    switch (invariant) {
+        case VITTE_IR_INVARIANT_NONE: return "none";
+        case VITTE_IR_INVARIANT_TYPE_SHAPE: return "type-shape";
+        case VITTE_IR_INVARIANT_VALUE_KIND: return "backend-supported-value-kind";
+        case VITTE_IR_INVARIANT_VALUE_OWNERSHIP: return "value-ownership";
+        case VITTE_IR_INVARIANT_INSTRUCTION_SHAPE: return "instruction-shape";
+        case VITTE_IR_INVARIANT_CAST_TYPES: return "cast-source-destination-types";
+        case VITTE_IR_INVARIANT_CALL_SIGNATURE: return "call-arity-and-argument-types";
+        case VITTE_IR_INVARIANT_PHI_PREDECESSORS: return "phi-predecessor-coverage";
+        case VITTE_IR_INVARIANT_BLOCK_TERMINATOR: return "block-terminator-position";
+        case VITTE_IR_INVARIANT_BRANCH_TARGET_OWNERSHIP: return "branch-target-function-ownership";
+        case VITTE_IR_INVARIANT_CFG_EDGES: return "cfg-edge-reciprocity";
+        case VITTE_IR_INVARIANT_FUNCTION_SHAPE: return "function-signature-and-block-ownership";
+        case VITTE_IR_INVARIANT_STORAGE_COHERENCE: return "id-and-storage-coherence";
+        case VITTE_IR_INVARIANT_COUNT: return "count";
+    }
+    return "unknown";
+}
+
 /* ========================================================================= */
 /* Enum validation                                                           */
 /* ========================================================================= */
@@ -682,11 +705,97 @@ vitte_ir_context_mutable(const vitte_ir_context_t *context)
            context->state == VITTE_IR_STATE_BUILDING;
 }
 
+static vitte_ir_invariant_t
+vitte_ir_invariant_for_error(const vitte_ir_context_t *context,
+                             vitte_ir_error_t error)
+{
+    switch (error) {
+        case VITTE_IR_ERROR_INVALID_TYPE:
+        case VITTE_IR_ERROR_TYPE_MISMATCH:
+            if (context != NULL &&
+                context->validation_opcode == VITTE_IR_OP_CALL) {
+                return VITTE_IR_INVARIANT_CALL_SIGNATURE;
+            }
+            return context != NULL &&
+                   context->validation_opcode >= VITTE_IR_OP_TRUNC &&
+                   context->validation_opcode <= VITTE_IR_OP_BITCAST
+                ? VITTE_IR_INVARIANT_CAST_TYPES
+                : VITTE_IR_INVARIANT_TYPE_SHAPE;
+        case VITTE_IR_ERROR_INVALID_VALUE:
+            return VITTE_IR_INVARIANT_VALUE_OWNERSHIP;
+        case VITTE_IR_ERROR_INVALID_INSTRUCTION:
+            if (context != NULL &&
+                context->validation_opcode == VITTE_IR_OP_CALL) {
+                return VITTE_IR_INVARIANT_CALL_SIGNATURE;
+            }
+            return VITTE_IR_INVARIANT_INSTRUCTION_SHAPE;
+        case VITTE_IR_ERROR_UNSUPPORTED:
+            return context != NULL &&
+                   context->validation_value != VITTE_IR_INVALID_ID &&
+                   context->validation_opcode == VITTE_IR_OP_INVALID
+                ? VITTE_IR_INVARIANT_VALUE_KIND
+                : VITTE_IR_INVARIANT_INSTRUCTION_SHAPE;
+        case VITTE_IR_ERROR_INVALID_BLOCK:
+        case VITTE_IR_ERROR_MISSING_TERMINATOR:
+        case VITTE_IR_ERROR_TERMINATED_BLOCK:
+            return VITTE_IR_INVARIANT_BLOCK_TERMINATOR;
+        case VITTE_IR_ERROR_INVALID_CFG:
+            return context != NULL &&
+                   (context->validation_opcode == VITTE_IR_OP_BR ||
+                    context->validation_opcode == VITTE_IR_OP_COND_BR)
+                ? VITTE_IR_INVARIANT_BRANCH_TARGET_OWNERSHIP
+                : VITTE_IR_INVARIANT_CFG_EDGES;
+        case VITTE_IR_ERROR_INVALID_PHI:
+            return VITTE_IR_INVARIANT_PHI_PREDECESSORS;
+        case VITTE_IR_ERROR_DUPLICATE:
+            return context != NULL &&
+                   context->validation_opcode == VITTE_IR_OP_PHI
+                ? VITTE_IR_INVARIANT_PHI_PREDECESSORS
+                : VITTE_IR_INVARIANT_STORAGE_COHERENCE;
+        case VITTE_IR_ERROR_INVALID_FUNCTION:
+            return VITTE_IR_INVARIANT_FUNCTION_SHAPE;
+        case VITTE_IR_ERROR_INVALID_STRING:
+        case VITTE_IR_ERROR_VALIDATION:
+        case VITTE_IR_ERROR_CORRUPTION:
+            return VITTE_IR_INVARIANT_STORAGE_COHERENCE;
+        case VITTE_IR_ERROR_NONE:
+        case VITTE_IR_ERROR_INVALID_ARGUMENT:
+        case VITTE_IR_ERROR_INVALID_CONTEXT:
+        case VITTE_IR_ERROR_INVALID_STATE:
+        case VITTE_IR_ERROR_CONSTANT_CYCLE:
+        case VITTE_IR_ERROR_LIMIT:
+        case VITTE_IR_ERROR_OVERFLOW:
+        case VITTE_IR_ERROR_OUT_OF_MEMORY:
+        case VITTE_IR_ERROR_INTERNAL:
+        case VITTE_IR_ERROR_COUNT:
+            return VITTE_IR_INVARIANT_NONE;
+    }
+    return VITTE_IR_INVARIANT_NONE;
+}
+
 static bool
 vitte_ir_fail(vitte_ir_context_t *context, vitte_ir_error_t error)
 {
     if (context != NULL && context->magic == VITTE_IR_MAGIC) {
         context->last_error = error;
+        if (context->validation_active) {
+            context->last_error_invariant =
+                vitte_ir_invariant_for_error(context, error);
+            context->last_error_span = context->validation_span;
+            context->last_error_instruction =
+                context->validation_instruction;
+            context->last_error_block = context->validation_block;
+            context->last_error_function = context->validation_function;
+            context->last_error_opcode = context->validation_opcode;
+            context->last_error_value = context->validation_value;
+            context->last_error_type = context->validation_type;
+            if (!context->last_error_span.valid &&
+                context->validation_value != VITTE_IR_INVALID_ID &&
+                vitte_ir_value_id_exists(context, context->validation_value)) {
+                context->last_error_span = context->values[
+                    (size_t)(context->validation_value - UINT64_C(1))].span;
+            }
+        }
     }
 
     return false;
@@ -2565,6 +2674,11 @@ vitte_ir_validate_value(
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_VALUE);
     }
 
+    if (value->kind == VITTE_IR_VALUE_UNDEF ||
+        value->kind == VITTE_IR_VALUE_POISON) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_UNSUPPORTED);
+    }
+
     if (value->name != VITTE_IR_INVALID_ID &&
         !vitte_ir_string_id_exists(context, value->name)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_STRING);
@@ -2722,7 +2836,13 @@ vitte_ir_validate_instruction(
             context,
             VITTE_IR_ERROR_INVALID_INSTRUCTION);
     }
+    context->validation_span = instruction->span;
+    context->validation_instruction = instruction->id;
+    context->validation_block = instruction->block;
+    context->validation_opcode = instruction->opcode;
+    context->validation_value = instruction->result;
     block = &context->blocks[(size_t)(instruction->block - UINT64_C(1))];
+    context->validation_function = block->function;
     if (!vitte_ir_function_id_exists(context, block->function)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
     }
@@ -3112,6 +3232,14 @@ vitte_ir_validate_block(
 {
     size_t index;
 
+    if (block != NULL) {
+        context->validation_span = block->span;
+        context->validation_instruction = VITTE_IR_INVALID_ID;
+        context->validation_block = block->id;
+        context->validation_function = block->function;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
+        context->validation_value = VITTE_IR_INVALID_ID;
+    }
     if (block == NULL ||
         !vitte_ir_function_id_exists(context, block->function)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_BLOCK);
@@ -3276,6 +3404,14 @@ vitte_ir_validate_function(
     size_t index;
     const vitte_ir_type_t *signature;
 
+    if (function != NULL) {
+        context->validation_span = function->span;
+        context->validation_instruction = VITTE_IR_INVALID_ID;
+        context->validation_block = VITTE_IR_INVALID_ID;
+        context->validation_function = function->id;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
+        context->validation_value = VITTE_IR_INVALID_ID;
+    }
     if (function == NULL ||
         !vitte_ir_string_id_exists(context, function->name) ||
         !vitte_ir_type_id_exists(context, function->type) ||
@@ -3388,6 +3524,28 @@ vitte_ir_validate(vitte_ir_context_t *context)
     if (!vitte_ir_context_envelope_valid(context)) {
         return false;
     }
+    if (context->state == VITTE_IR_STATE_FAILED ||
+        context->state == VITTE_IR_STATE_DESTROYED) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_STATE);
+    }
+
+    context->last_error = VITTE_IR_ERROR_NONE;
+    context->last_error_invariant = VITTE_IR_INVARIANT_NONE;
+    memset(&context->last_error_span, 0, sizeof(context->last_error_span));
+    context->last_error_instruction = VITTE_IR_INVALID_ID;
+    context->last_error_block = VITTE_IR_INVALID_ID;
+    context->last_error_function = VITTE_IR_INVALID_ID;
+    context->last_error_opcode = VITTE_IR_OP_INVALID;
+    context->last_error_value = VITTE_IR_INVALID_ID;
+    context->last_error_type = VITTE_IR_INVALID_ID;
+    context->validation_active = true;
+    memset(&context->validation_span, 0, sizeof(context->validation_span));
+    context->validation_instruction = VITTE_IR_INVALID_ID;
+    context->validation_block = VITTE_IR_INVALID_ID;
+    context->validation_function = VITTE_IR_INVALID_ID;
+    context->validation_opcode = VITTE_IR_OP_INVALID;
+    context->validation_value = VITTE_IR_INVALID_ID;
+    context->validation_type = VITTE_IR_INVALID_ID;
 
     context->stats.validation_runs =
         vitte_ir_u64_add_sat(
@@ -3395,6 +3553,13 @@ vitte_ir_validate(vitte_ir_context_t *context)
             UINT64_C(1));
 
     for (index = 0u; index < context->type_count; ++index) {
+        context->validation_type = context->types[index].id;
+        context->validation_value = VITTE_IR_INVALID_ID;
+        context->validation_span = (vitte_ir_span_t){0};
+        context->validation_instruction = VITTE_IR_INVALID_ID;
+        context->validation_block = VITTE_IR_INVALID_ID;
+        context->validation_function = VITTE_IR_INVALID_ID;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
         if (context->types[index].id !=
                 (vitte_ir_type_id_t)(index + 1u) ||
             !vitte_ir_validate_type(
@@ -3405,6 +3570,13 @@ vitte_ir_validate(vitte_ir_context_t *context)
     }
 
     for (index = 0u; index < context->value_count; ++index) {
+        context->validation_type = VITTE_IR_INVALID_ID;
+        context->validation_value = context->values[index].id;
+        context->validation_span = context->values[index].span;
+        context->validation_instruction = context->values[index].instruction;
+        context->validation_block = VITTE_IR_INVALID_ID;
+        context->validation_function = context->values[index].function;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
         if (context->values[index].id !=
                 (vitte_ir_value_id_t)(index + 1u) ||
             !vitte_ir_validate_value(
@@ -3417,6 +3589,18 @@ vitte_ir_validate(vitte_ir_context_t *context)
     for (index = 0u;
          index < context->instruction_count;
          ++index) {
+        context->validation_type = VITTE_IR_INVALID_ID;
+        context->validation_value = VITTE_IR_INVALID_ID;
+        context->validation_span = context->instructions[index].span;
+        context->validation_instruction = context->instructions[index].id;
+        context->validation_block = context->instructions[index].block;
+        context->validation_opcode = context->instructions[index].opcode;
+        context->validation_function = VITTE_IR_INVALID_ID;
+        if (vitte_ir_block_id_exists(
+                context, context->validation_block)) {
+            context->validation_function = context->blocks[
+                (size_t)(context->validation_block - UINT64_C(1))].function;
+        }
         if (context->instructions[index].id !=
                 (vitte_ir_instruction_id_t)(index + 1u) ||
             !vitte_ir_validate_instruction(
@@ -3427,6 +3611,13 @@ vitte_ir_validate(vitte_ir_context_t *context)
     }
 
     for (index = 0u; index < context->block_count; ++index) {
+        context->validation_type = VITTE_IR_INVALID_ID;
+        context->validation_value = VITTE_IR_INVALID_ID;
+        context->validation_span = context->blocks[index].span;
+        context->validation_instruction = VITTE_IR_INVALID_ID;
+        context->validation_block = context->blocks[index].id;
+        context->validation_function = context->blocks[index].function;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
         if (context->blocks[index].id !=
                 (vitte_ir_block_id_t)(index + 1u) ||
             !vitte_ir_validate_block(
@@ -3437,6 +3628,14 @@ vitte_ir_validate(vitte_ir_context_t *context)
     }
 
     for (index = 0u; index < context->function_count; ++index) {
+        context->validation_type = VITTE_IR_INVALID_ID;
+        context->validation_value = VITTE_IR_INVALID_ID;
+        context->validation_span = context->functions[index].span;
+        context->validation_instruction = VITTE_IR_INVALID_ID;
+        context->validation_block = VITTE_IR_INVALID_ID;
+        context->validation_function = context->functions[index].id;
+        context->validation_opcode = VITTE_IR_OP_INVALID;
+        context->validation_type = context->functions[index].type;
         if (context->functions[index].id !=
                 (vitte_ir_function_id_t)(index + 1u) ||
             !vitte_ir_validate_function(
@@ -3447,9 +3646,20 @@ vitte_ir_validate(vitte_ir_context_t *context)
     }
 
     context->last_error = VITTE_IR_ERROR_NONE;
+    context->last_error_invariant = VITTE_IR_INVARIANT_NONE;
+    memset(&context->last_error_span, 0, sizeof(context->last_error_span));
+    context->last_error_instruction = VITTE_IR_INVALID_ID;
+    context->last_error_block = VITTE_IR_INVALID_ID;
+    context->last_error_function = VITTE_IR_INVALID_ID;
+    context->last_error_opcode = VITTE_IR_OP_INVALID;
+    context->last_error_value = VITTE_IR_INVALID_ID;
+    context->last_error_type = VITTE_IR_INVALID_ID;
+    context->validation_active = false;
     return true;
 
 failure:
+
+    context->validation_active = false;
 
     context->stats.validation_failures =
         vitte_ir_u64_add_sat(
@@ -3890,6 +4100,22 @@ vitte_ir_init(vitte_ir_context_t *context)
     context->magic = VITTE_IR_MAGIC;
     context->state = VITTE_IR_STATE_BUILDING;
     context->last_error = VITTE_IR_ERROR_NONE;
+    context->last_error_invariant = VITTE_IR_INVARIANT_NONE;
+    memset(&context->last_error_span, 0, sizeof(context->last_error_span));
+    context->last_error_instruction = VITTE_IR_INVALID_ID;
+    context->last_error_block = VITTE_IR_INVALID_ID;
+    context->last_error_function = VITTE_IR_INVALID_ID;
+    context->last_error_opcode = VITTE_IR_OP_INVALID;
+    context->last_error_value = VITTE_IR_INVALID_ID;
+    context->last_error_type = VITTE_IR_INVALID_ID;
+    context->validation_active = false;
+    memset(&context->validation_span, 0, sizeof(context->validation_span));
+    context->validation_instruction = VITTE_IR_INVALID_ID;
+    context->validation_block = VITTE_IR_INVALID_ID;
+    context->validation_function = VITTE_IR_INVALID_ID;
+    context->validation_opcode = VITTE_IR_OP_INVALID;
+    context->validation_value = VITTE_IR_INVALID_ID;
+    context->validation_type = VITTE_IR_INVALID_ID;
 
     context->max_types = VITTE_IR_DEFAULT_MAX_TYPES;
     context->max_values = VITTE_IR_DEFAULT_MAX_VALUES;
@@ -3933,6 +4159,22 @@ vitte_ir_reset(vitte_ir_context_t *context)
 
     context->state = VITTE_IR_STATE_BUILDING;
     context->last_error = VITTE_IR_ERROR_NONE;
+    context->last_error_invariant = VITTE_IR_INVARIANT_NONE;
+    memset(&context->last_error_span, 0, sizeof(context->last_error_span));
+    context->last_error_instruction = VITTE_IR_INVALID_ID;
+    context->last_error_block = VITTE_IR_INVALID_ID;
+    context->last_error_function = VITTE_IR_INVALID_ID;
+    context->last_error_opcode = VITTE_IR_OP_INVALID;
+    context->last_error_value = VITTE_IR_INVALID_ID;
+    context->last_error_type = VITTE_IR_INVALID_ID;
+    context->validation_active = false;
+    memset(&context->validation_span, 0, sizeof(context->validation_span));
+    context->validation_instruction = VITTE_IR_INVALID_ID;
+    context->validation_block = VITTE_IR_INVALID_ID;
+    context->validation_function = VITTE_IR_INVALID_ID;
+    context->validation_opcode = VITTE_IR_OP_INVALID;
+    context->validation_value = VITTE_IR_INVALID_ID;
+    context->validation_type = VITTE_IR_INVALID_ID;
 
     context->max_types = max_types;
     context->max_values = max_values;

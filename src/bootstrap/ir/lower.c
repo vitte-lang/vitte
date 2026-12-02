@@ -1,5 +1,7 @@
 #include "lower.h"
 
+#include "../constant_fold/constant.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,6 +25,13 @@ typedef struct vitte_ir_lower_loop {
     vitte_ir_block_id_t continue_target;
 } vitte_ir_lower_loop_t;
 
+typedef struct vitte_ir_lower_constant {
+    vitte_hir_symbol_id_t symbol;
+    vitte_hir_node_id_t initializer;
+    vitte_ir_value_id_t value;
+    unsigned char state;
+} vitte_ir_lower_constant_t;
+
 typedef struct vitte_ir_lower_context {
     vitte_ir_context_t *ir;
     const vitte_hir_t *hir;
@@ -36,6 +45,9 @@ typedef struct vitte_ir_lower_context {
     vitte_ir_lower_loop_t *loops;
     size_t loop_count;
     size_t loop_capacity;
+    vitte_ir_lower_constant_t *constants;
+    size_t constant_count;
+    size_t constant_depth;
     size_t expression_depth;
     vitte_ir_block_id_t active_block;
 } vitte_ir_lower_context_t;
@@ -52,6 +64,16 @@ vitte_ir_lower_span(const vitte_hir_span_t *span)
         result.valid = span->valid;
     }
     return result;
+}
+
+static void
+vitte_ir_lower_set_error_span(vitte_ir_lower_context_t *context,
+                              const vitte_hir_span_t *span)
+{
+    if (context != NULL && context->ir != NULL && span != NULL &&
+        span->valid && !context->ir->last_error_span.valid) {
+        context->ir->last_error_span = vitte_ir_lower_span(span);
+    }
 }
 
 static vitte_ir_type_id_t
@@ -613,46 +635,623 @@ vitte_ir_lower_expr_as(vitte_ir_lower_context_t *context,
 }
 
 static vitte_ir_value_id_t
-vitte_ir_lower_constant_value(vitte_ir_lower_context_t *context,
-                              vitte_hir_node_id_t id)
+vitte_ir_lower_resolve_constant(vitte_ir_lower_context_t *context,
+                                vitte_hir_symbol_id_t symbol);
+
+static vitte_constant_kind_t
+vitte_ir_lower_constant_kind_from_hir(vitte_hir_type_kind_t kind)
+{
+    switch (kind) {
+        case VITTE_HIR_TYPE_BOOL: return VITTE_CONSTANT_KIND_BOOL;
+        case VITTE_HIR_TYPE_I8: return VITTE_CONSTANT_KIND_I8;
+        case VITTE_HIR_TYPE_I16: return VITTE_CONSTANT_KIND_I16;
+        case VITTE_HIR_TYPE_I32: return VITTE_CONSTANT_KIND_I32;
+        case VITTE_HIR_TYPE_I64: return VITTE_CONSTANT_KIND_I64;
+        case VITTE_HIR_TYPE_U8: return VITTE_CONSTANT_KIND_U8;
+        case VITTE_HIR_TYPE_U16: return VITTE_CONSTANT_KIND_U16;
+        case VITTE_HIR_TYPE_U32: return VITTE_CONSTANT_KIND_U32;
+        case VITTE_HIR_TYPE_U64: return VITTE_CONSTANT_KIND_U64;
+        case VITTE_HIR_TYPE_F32: return VITTE_CONSTANT_KIND_F32;
+        case VITTE_HIR_TYPE_F64: return VITTE_CONSTANT_KIND_F64;
+        case VITTE_HIR_TYPE_CHAR: return VITTE_CONSTANT_KIND_CHAR;
+        case VITTE_HIR_TYPE_STRING: return VITTE_CONSTANT_KIND_STRING;
+        case VITTE_HIR_TYPE_POINTER:
+        case VITTE_HIR_TYPE_REFERENCE:
+            return VITTE_CONSTANT_KIND_NULL;
+        default: return VITTE_CONSTANT_KIND_INVALID;
+    }
+}
+
+static vitte_constant_kind_t
+vitte_ir_lower_constant_kind_from_ir(vitte_ir_type_kind_t kind)
+{
+    switch (kind) {
+        case VITTE_IR_TYPE_BOOL: return VITTE_CONSTANT_KIND_BOOL;
+        case VITTE_IR_TYPE_I8: return VITTE_CONSTANT_KIND_I8;
+        case VITTE_IR_TYPE_I16: return VITTE_CONSTANT_KIND_I16;
+        case VITTE_IR_TYPE_I32: return VITTE_CONSTANT_KIND_I32;
+        case VITTE_IR_TYPE_I64: return VITTE_CONSTANT_KIND_I64;
+        case VITTE_IR_TYPE_U8: return VITTE_CONSTANT_KIND_U8;
+        case VITTE_IR_TYPE_U16: return VITTE_CONSTANT_KIND_U16;
+        case VITTE_IR_TYPE_U32: return VITTE_CONSTANT_KIND_U32;
+        case VITTE_IR_TYPE_U64: return VITTE_CONSTANT_KIND_U64;
+        case VITTE_IR_TYPE_F32: return VITTE_CONSTANT_KIND_F32;
+        case VITTE_IR_TYPE_F64: return VITTE_CONSTANT_KIND_F64;
+        case VITTE_IR_TYPE_CHAR: return VITTE_CONSTANT_KIND_CHAR;
+        case VITTE_IR_TYPE_POINTER: return VITTE_CONSTANT_KIND_NULL;
+        default: return VITTE_CONSTANT_KIND_INVALID;
+    }
+}
+
+static int64_t
+vitte_ir_lower_signed_constant(uint64_t bits, size_t width)
+{
+    const uint64_t mask = width == 64u
+        ? UINT64_MAX : (UINT64_C(1) << width) - 1u;
+    const uint64_t sign_bit = UINT64_C(1) << (width - 1u);
+    uint64_t magnitude;
+
+    bits &= mask;
+    if ((bits & sign_bit) == 0u) return (int64_t)bits;
+    magnitude = ((~bits) & mask) + 1u;
+    if (width == 64u && magnitude == (UINT64_C(1) << 63u)) {
+        return INT64_MIN;
+    }
+    return -(int64_t)magnitude;
+}
+
+static bool
+vitte_ir_lower_constant_from_ir(vitte_ir_lower_context_t *context,
+                                vitte_ir_value_id_t id,
+                                vitte_constant_t *constant)
+{
+    const vitte_ir_value_t *value = vitte_ir_get_value(context->ir, id);
+    const vitte_ir_type_t *type = value == NULL
+        ? NULL : vitte_ir_get_type(context->ir, value->type);
+    vitte_constant_kind_t kind;
+    size_t width;
+
+    if (value == NULL || type == NULL || constant == NULL) return false;
+    memset(constant, 0, sizeof(*constant));
+    kind = vitte_ir_lower_constant_kind_from_ir(type->kind);
+    if (value->kind == VITTE_IR_VALUE_NULL) {
+        if (type->kind != VITTE_IR_TYPE_POINTER) return false;
+        constant->kind = VITTE_CONSTANT_KIND_NULL;
+        return true;
+    }
+    if (value->kind == VITTE_IR_VALUE_CONSTANT_BOOL &&
+        kind == VITTE_CONSTANT_KIND_BOOL) {
+        constant->kind = kind;
+        constant->as.boolean = value->bool_value;
+        return true;
+    }
+    if (value->kind == VITTE_IR_VALUE_CONSTANT_INTEGER &&
+        kind != VITTE_CONSTANT_KIND_INVALID) {
+        constant->kind = kind;
+        if (kind == VITTE_CONSTANT_KIND_CHAR) {
+            constant->as.character = (uint32_t)value->integer_value;
+            return true;
+        }
+        width = vitte_ir_lower_integer_width(type->kind);
+        if (width == 0u) return false;
+        if (vitte_ir_type_kind_is_signed_integer(type->kind)) {
+            const int64_t signed_value = vitte_ir_lower_signed_constant(
+                value->integer_value, width);
+            switch (kind) {
+                case VITTE_CONSTANT_KIND_I8: constant->as.i8 = (int8_t)signed_value; break;
+                case VITTE_CONSTANT_KIND_I16: constant->as.i16 = (int16_t)signed_value; break;
+                case VITTE_CONSTANT_KIND_I32: constant->as.i32 = (int32_t)signed_value; break;
+                case VITTE_CONSTANT_KIND_I64: constant->as.i64 = signed_value; break;
+                default: return false;
+            }
+        } else {
+            const uint64_t unsigned_value = width == 64u
+                ? value->integer_value
+                : value->integer_value & ((UINT64_C(1) << width) - 1u);
+            switch (kind) {
+                case VITTE_CONSTANT_KIND_U8: constant->as.u8 = (uint8_t)unsigned_value; break;
+                case VITTE_CONSTANT_KIND_U16: constant->as.u16 = (uint16_t)unsigned_value; break;
+                case VITTE_CONSTANT_KIND_U32: constant->as.u32 = (uint32_t)unsigned_value; break;
+                case VITTE_CONSTANT_KIND_U64: constant->as.u64 = unsigned_value; break;
+                default: return false;
+            }
+        }
+        return true;
+    }
+    if (value->kind == VITTE_IR_VALUE_CONSTANT_FLOAT &&
+        (kind == VITTE_CONSTANT_KIND_F32 || kind == VITTE_CONSTANT_KIND_F64)) {
+        constant->kind = kind;
+        if (kind == VITTE_CONSTANT_KIND_F32) {
+            constant->as.f32 = (float)value->float_value;
+        } else {
+            constant->as.f64 = value->float_value;
+        }
+        return true;
+    }
+    if (value->kind == VITTE_IR_VALUE_CONSTANT_STRING) {
+        const vitte_ir_string_t *string = vitte_ir_get_string(
+            context->ir, value->string_value);
+        if (string == NULL || type->kind != VITTE_IR_TYPE_POINTER) return false;
+        constant->kind = VITTE_CONSTANT_KIND_STRING;
+        constant->as.string.data = string->data;
+        constant->as.string.length = string->length;
+        return true;
+    }
+    return false;
+}
+
+static vitte_constant_binary_operator_t
+vitte_ir_lower_constant_binary(vitte_hir_binary_operator_t op)
+{
+    switch (op) {
+        case VITTE_HIR_BINARY_ADD: return VITTE_CONSTANT_BINARY_ADD;
+        case VITTE_HIR_BINARY_SUBTRACT: return VITTE_CONSTANT_BINARY_SUBTRACT;
+        case VITTE_HIR_BINARY_MULTIPLY: return VITTE_CONSTANT_BINARY_MULTIPLY;
+        case VITTE_HIR_BINARY_DIVIDE: return VITTE_CONSTANT_BINARY_DIVIDE;
+        case VITTE_HIR_BINARY_REMAINDER: return VITTE_CONSTANT_BINARY_REMAINDER;
+        case VITTE_HIR_BINARY_BIT_AND: return VITTE_CONSTANT_BINARY_BIT_AND;
+        case VITTE_HIR_BINARY_BIT_OR: return VITTE_CONSTANT_BINARY_BIT_OR;
+        case VITTE_HIR_BINARY_BIT_XOR: return VITTE_CONSTANT_BINARY_BIT_XOR;
+        case VITTE_HIR_BINARY_SHIFT_LEFT: return VITTE_CONSTANT_BINARY_SHIFT_LEFT;
+        case VITTE_HIR_BINARY_SHIFT_RIGHT: return VITTE_CONSTANT_BINARY_SHIFT_RIGHT;
+        case VITTE_HIR_BINARY_EQUAL: return VITTE_CONSTANT_BINARY_EQUAL;
+        case VITTE_HIR_BINARY_NOT_EQUAL: return VITTE_CONSTANT_BINARY_NOT_EQUAL;
+        case VITTE_HIR_BINARY_LESS: return VITTE_CONSTANT_BINARY_LESS;
+        case VITTE_HIR_BINARY_LESS_EQUAL: return VITTE_CONSTANT_BINARY_LESS_EQUAL;
+        case VITTE_HIR_BINARY_GREATER: return VITTE_CONSTANT_BINARY_GREATER;
+        case VITTE_HIR_BINARY_GREATER_EQUAL: return VITTE_CONSTANT_BINARY_GREATER_EQUAL;
+        case VITTE_HIR_BINARY_AND: return VITTE_CONSTANT_BINARY_LOGICAL_AND;
+        case VITTE_HIR_BINARY_OR: return VITTE_CONSTANT_BINARY_LOGICAL_OR;
+        default: return VITTE_CONSTANT_BINARY_INVALID;
+    }
+}
+
+static bool
+vitte_ir_lower_constant_eval(vitte_ir_lower_context_t *context,
+                             vitte_hir_node_id_t id,
+                             vitte_hir_type_id_t expected_type,
+                             size_t depth,
+                             vitte_constant_t *result)
 {
     const vitte_hir_node_t *node = vitte_hir_get_node(context->hir, id);
-    vitte_ir_type_id_t type;
-    const vitte_hir_string_t *string;
-    vitte_ir_string_id_t ir_string;
-    if (node == NULL || node->kind != VITTE_HIR_NODE_LITERAL) {
+    const vitte_hir_type_t *expected_hir_type;
+    vitte_constant_kind_t expected_kind;
+
+    if (node == NULL || result == NULL) {
+        context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+        return false;
+    }
+    if (depth >= VITTE_HIR_MAX_RECURSION_DEPTH) {
+        context->ir->last_error = VITTE_IR_ERROR_RECURSION_LIMIT;
+        return false;
+    }
+    if (expected_type == VITTE_HIR_INVALID_ID) expected_type = node->type;
+    expected_hir_type = vitte_hir_get_type(context->hir, expected_type);
+    expected_kind = expected_hir_type == NULL
+        ? VITTE_CONSTANT_KIND_INVALID
+        : vitte_ir_lower_constant_kind_from_hir(expected_hir_type->kind);
+    if (expected_kind == VITTE_CONSTANT_KIND_INVALID) {
         context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+        return false;
+    }
+
+    if (node->kind == VITTE_HIR_NODE_LITERAL) {
+        vitte_constant_t literal;
+        vitte_constant_result_t conversion;
+        memset(&literal, 0, sizeof(literal));
+        switch (node->as.literal.value.kind) {
+            case VITTE_HIR_LITERAL_BOOL:
+                literal.kind = VITTE_CONSTANT_KIND_BOOL;
+                literal.as.boolean = node->as.literal.value.as.boolean;
+                break;
+            case VITTE_HIR_LITERAL_SIGNED_INTEGER:
+            case VITTE_HIR_LITERAL_UNSIGNED_INTEGER:
+                if (expected_hir_type->kind == VITTE_HIR_TYPE_CHAR) {
+                    int64_t character_value;
+                    if (node->as.literal.value.kind ==
+                        VITTE_HIR_LITERAL_UNSIGNED_INTEGER) {
+                        if (node->as.literal.value.as.unsigned_integer > 0x7fu) {
+                            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+                            return false;
+                        }
+                        character_value = (int64_t)
+                            node->as.literal.value.as.unsigned_integer;
+                    } else {
+                        character_value = node->as.literal.value.as.signed_integer;
+                    }
+                    if (character_value < 0 || character_value > 0x7f) {
+                        context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+                        return false;
+                    }
+                    literal.kind = VITTE_CONSTANT_KIND_CHAR;
+                    literal.as.character = (uint32_t)character_value;
+                } else {
+                    const vitte_hir_type_t *source_type = vitte_hir_get_type(
+                        context->hir, node->type);
+                    const vitte_constant_kind_t source_kind = source_type == NULL
+                        ? VITTE_CONSTANT_KIND_INVALID
+                        : vitte_ir_lower_constant_kind_from_hir(source_type->kind);
+                    literal.kind = source_kind;
+                    if (literal.kind >= VITTE_CONSTANT_KIND_I8 &&
+                        literal.kind <= VITTE_CONSTANT_KIND_I64) {
+                        switch (literal.kind) {
+                            case VITTE_CONSTANT_KIND_I8: literal.as.i8 = (int8_t)node->as.literal.value.as.signed_integer; break;
+                            case VITTE_CONSTANT_KIND_I16: literal.as.i16 = (int16_t)node->as.literal.value.as.signed_integer; break;
+                            case VITTE_CONSTANT_KIND_I32: literal.as.i32 = (int32_t)node->as.literal.value.as.signed_integer; break;
+                            case VITTE_CONSTANT_KIND_I64: literal.as.i64 = node->as.literal.value.as.signed_integer; break;
+                            default: break;
+                        }
+                    } else if (literal.kind >= VITTE_CONSTANT_KIND_U8 &&
+                               literal.kind <= VITTE_CONSTANT_KIND_U64) {
+                        const uint64_t unsigned_value =
+                            node->as.literal.value.kind ==
+                                VITTE_HIR_LITERAL_SIGNED_INTEGER
+                            ? (uint64_t)node->as.literal.value.as.signed_integer
+                            : node->as.literal.value.as.unsigned_integer;
+                        switch (literal.kind) {
+                            case VITTE_CONSTANT_KIND_U8: literal.as.u8 = (uint8_t)unsigned_value; break;
+                            case VITTE_CONSTANT_KIND_U16: literal.as.u16 = (uint16_t)unsigned_value; break;
+                            case VITTE_CONSTANT_KIND_U32: literal.as.u32 = (uint32_t)unsigned_value; break;
+                            case VITTE_CONSTANT_KIND_U64: literal.as.u64 = unsigned_value; break;
+                            default: break;
+                        }
+                    } else {
+                        context->ir->last_error = VITTE_IR_ERROR_INVALID_TYPE;
+                        return false;
+                    }
+                }
+                break;
+            case VITTE_HIR_LITERAL_F32:
+            case VITTE_HIR_LITERAL_F64:
+                literal.kind = node->as.literal.value.kind == VITTE_HIR_LITERAL_F32
+                    ? VITTE_CONSTANT_KIND_F32 : VITTE_CONSTANT_KIND_F64;
+                if (literal.kind == VITTE_CONSTANT_KIND_F32) {
+                    literal.as.f32 = (float)node->as.literal.value.as.f64;
+                } else {
+                    literal.as.f64 = node->as.literal.value.as.f64;
+                }
+                break;
+            case VITTE_HIR_LITERAL_CHAR:
+                literal.kind = VITTE_CONSTANT_KIND_CHAR;
+                literal.as.character = node->as.literal.value.as.character;
+                break;
+            case VITTE_HIR_LITERAL_STRING: {
+                const vitte_hir_string_t *string = vitte_hir_get_string(
+                    context->hir, node->as.literal.value.as.string);
+                if (string == NULL) {
+                    context->ir->last_error = VITTE_IR_ERROR_INVALID_STRING;
+                    return false;
+                }
+                literal.kind = VITTE_CONSTANT_KIND_STRING;
+                literal.as.string.data = string->data;
+                literal.as.string.length = string->length;
+                break;
+            }
+            case VITTE_HIR_LITERAL_NULL:
+                literal.kind = VITTE_CONSTANT_KIND_NULL;
+                break;
+            default:
+                context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+                return false;
+        }
+        if (literal.kind == expected_kind) {
+            *result = literal;
+            return true;
+        }
+        conversion = vitte_constant_cast(&literal, expected_kind);
+        if (conversion.status != VITTE_CONSTANT_FOLD_SUCCESS) {
+            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+            return false;
+        }
+        *result = conversion.value;
+        return true;
+    }
+
+    if (node->kind == VITTE_HIR_NODE_SYMBOL) {
+        const vitte_hir_symbol_t *symbol = vitte_hir_get_symbol(
+            context->hir, node->as.symbol_ref.symbol);
+        vitte_ir_value_id_t value;
+        if (symbol == NULL || symbol->kind != VITTE_HIR_SYMBOL_CONST) {
+            context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+            return false;
+        }
+        value = vitte_ir_lower_resolve_constant(
+            context, node->as.symbol_ref.symbol);
+        if (value == VITTE_IR_INVALID_ID &&
+            context->ir->last_error == VITTE_IR_ERROR_CONSTANT_CYCLE) {
+            vitte_ir_lower_set_error_span(context, &node->span);
+        }
+        if (value == VITTE_IR_INVALID_ID ||
+            !vitte_ir_lower_constant_from_ir(context, value, result)) {
+            if (context->ir->last_error == VITTE_IR_ERROR_NONE) {
+                context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+            }
+            return false;
+        }
+        if (result->kind != expected_kind) {
+            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+            return false;
+        }
+        return true;
+    }
+
+    if (node->kind == VITTE_HIR_NODE_UNARY) {
+        const vitte_hir_node_t *operand_node = vitte_hir_get_node(
+            context->hir, node->as.unary.operand);
+        vitte_constant_t operand;
+        vitte_constant_result_t folded;
+        vitte_constant_unary_operator_t op;
+        if (operand_node == NULL || !vitte_ir_lower_constant_eval(
+                context, node->as.unary.operand, operand_node->type,
+                depth + 1u, &operand)) return false;
+        switch (node->as.unary.op) {
+            case VITTE_HIR_UNARY_PLUS: op = VITTE_CONSTANT_UNARY_PLUS; break;
+            case VITTE_HIR_UNARY_NEGATE: op = VITTE_CONSTANT_UNARY_NEGATE; break;
+            case VITTE_HIR_UNARY_NOT: op = VITTE_CONSTANT_UNARY_LOGICAL_NOT; break;
+            case VITTE_HIR_UNARY_BIT_NOT: op = VITTE_CONSTANT_UNARY_BITWISE_NOT; break;
+            default:
+                context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+                return false;
+        }
+        folded = vitte_constant_fold_unary(op, &operand);
+        if (folded.status != VITTE_CONSTANT_FOLD_SUCCESS) {
+            context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+            return false;
+        }
+        if (folded.value.kind != expected_kind) {
+            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+            return false;
+        }
+        *result = folded.value;
+        return true;
+    }
+
+    if (node->kind == VITTE_HIR_NODE_BINARY) {
+        const vitte_hir_node_t *left_node = vitte_hir_get_node(
+            context->hir, node->as.binary.left);
+        const vitte_hir_node_t *right_node = vitte_hir_get_node(
+            context->hir, node->as.binary.right);
+        vitte_hir_type_id_t operand_type;
+        vitte_constant_t left;
+        vitte_constant_t right;
+        vitte_constant_result_t folded;
+        vitte_constant_binary_operator_t op =
+            vitte_ir_lower_constant_binary(node->as.binary.op);
+        bool is_and = node->as.binary.op == VITTE_HIR_BINARY_AND;
+        bool is_or = node->as.binary.op == VITTE_HIR_BINARY_OR;
+
+        if (left_node == NULL || right_node == NULL ||
+            op == VITTE_CONSTANT_BINARY_INVALID) {
+            context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+            return false;
+        }
+        if (is_and || is_or) {
+            operand_type = node->type;
+        } else if (vitte_ir_lower_is_contextual_literal(left_node) &&
+                   !vitte_ir_lower_is_contextual_literal(right_node)) {
+            operand_type = right_node->type;
+        } else if (vitte_ir_lower_is_contextual_literal(right_node)) {
+            operand_type = left_node->type;
+        } else {
+            operand_type = left_node->type;
+        }
+        if (!vitte_ir_lower_constant_eval(
+                context, node->as.binary.left, operand_type,
+                depth + 1u, &left)) return false;
+        if (is_and || is_or) {
+            if (left.kind != VITTE_CONSTANT_KIND_BOOL) {
+                context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+                return false;
+            }
+            if ((is_and && !left.as.boolean) || (is_or && left.as.boolean)) {
+                *result = left;
+                return true;
+            }
+        }
+        if (!vitte_ir_lower_constant_eval(
+                context, node->as.binary.right, operand_type,
+                depth + 1u, &right)) return false;
+        if (op == VITTE_CONSTANT_BINARY_ADD &&
+            left.kind == VITTE_CONSTANT_KIND_STRING &&
+            right.kind == VITTE_CONSTANT_KIND_STRING) {
+            char *joined;
+            size_t length;
+            vitte_ir_string_id_t joined_id;
+            const vitte_ir_string_t *joined_string;
+            if (right.as.string.length > SIZE_MAX - left.as.string.length) {
+                context->ir->last_error = VITTE_IR_ERROR_OVERFLOW;
+                return false;
+            }
+            length = left.as.string.length + right.as.string.length;
+            joined = (char *)malloc(length == 0u ? 1u : length);
+            if (joined == NULL) {
+                context->ir->last_error = VITTE_IR_ERROR_OUT_OF_MEMORY;
+                return false;
+            }
+            if (left.as.string.length != 0u) {
+                memcpy(joined, left.as.string.data,
+                    left.as.string.length);
+            }
+            if (right.as.string.length != 0u) {
+                memcpy(joined + left.as.string.length,
+                    right.as.string.data, right.as.string.length);
+            }
+            joined_id = vitte_ir_intern_string(context->ir, joined, length);
+            free(joined);
+            joined_string = vitte_ir_get_string(context->ir, joined_id);
+            if (joined_id == VITTE_IR_INVALID_ID || joined_string == NULL) {
+                return false;
+            }
+            result->kind = VITTE_CONSTANT_KIND_STRING;
+            result->as.string.data = joined_string->data;
+            result->as.string.length = joined_string->length;
+            return true;
+        }
+        folded = vitte_constant_fold_binary(op, &left, &right);
+        if (folded.status != VITTE_CONSTANT_FOLD_SUCCESS) {
+            context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+            return false;
+        }
+        if (folded.value.kind != expected_kind) {
+            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+            return false;
+        }
+        *result = folded.value;
+        return true;
+    }
+
+    if (node->kind == VITTE_HIR_NODE_CAST) {
+        const vitte_hir_node_t *operand_node = vitte_hir_get_node(
+            context->hir, node->as.cast.expression);
+        const vitte_hir_type_t *destination = vitte_hir_get_type(
+            context->hir, node->as.cast.destination_type);
+        vitte_constant_t operand;
+        vitte_constant_result_t converted;
+        const vitte_constant_kind_t destination_kind = destination == NULL
+            ? VITTE_CONSTANT_KIND_INVALID
+            : vitte_ir_lower_constant_kind_from_hir(destination->kind);
+        if (operand_node == NULL || destination_kind == VITTE_CONSTANT_KIND_INVALID ||
+            !vitte_ir_lower_constant_eval(
+                context, node->as.cast.expression, operand_node->type,
+                depth + 1u, &operand)) return false;
+        converted = vitte_constant_cast(&operand, destination_kind);
+        if (converted.status != VITTE_CONSTANT_FOLD_SUCCESS ||
+            converted.value.kind != expected_kind) {
+            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+            return false;
+        }
+        *result = converted.value;
+        return true;
+    }
+
+    context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
+    return false;
+}
+
+static vitte_ir_value_id_t
+vitte_ir_lower_constant_value(vitte_ir_lower_context_t *context,
+                              vitte_hir_node_id_t id,
+                              vitte_ir_type_id_t expected_type)
+{
+    const vitte_hir_node_t *node = vitte_hir_get_node(context->hir, id);
+    vitte_constant_t folded;
+    vitte_ir_type_id_t type = expected_type;
+    vitte_ir_value_id_t value = VITTE_IR_INVALID_ID;
+    const vitte_hir_type_t *hir_type;
+    const vitte_ir_type_t *ir_type;
+    vitte_constant_kind_t target_kind;
+
+    if (node == NULL) {
+        context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
         return VITTE_IR_INVALID_ID;
     }
-    type = vitte_ir_lower_type(context, node->type);
-    if (type == VITTE_IR_INVALID_ID) return VITTE_IR_INVALID_ID;
-    switch (node->as.literal.value.kind) {
-        case VITTE_HIR_LITERAL_BOOL:
-            return vitte_ir_const_bool(context->ir, type, node->as.literal.value.as.boolean);
-        case VITTE_HIR_LITERAL_F32:
-        case VITTE_HIR_LITERAL_F64:
-            return vitte_ir_const_float(context->ir, type, node->as.literal.value.as.f64);
-        case VITTE_HIR_LITERAL_SIGNED_INTEGER:
-            return vitte_ir_const_integer(context->ir, type,
-                (uint64_t)node->as.literal.value.as.signed_integer);
-        case VITTE_HIR_LITERAL_UNSIGNED_INTEGER:
-            return vitte_ir_const_integer(context->ir, type,
-                node->as.literal.value.as.unsigned_integer);
-        case VITTE_HIR_LITERAL_CHAR:
-            return vitte_ir_const_integer(context->ir, type,
-                node->as.literal.value.as.character);
-        case VITTE_HIR_LITERAL_STRING:
-            string = vitte_hir_get_string(context->hir, node->as.literal.value.as.string);
-            if (string == NULL) return VITTE_IR_INVALID_ID;
-            ir_string = vitte_ir_intern_string(context->ir, string->data, string->length);
-            return ir_string == VITTE_IR_INVALID_ID
-                ? VITTE_IR_INVALID_ID : vitte_ir_const_string(context->ir, type, ir_string);
-        case VITTE_HIR_LITERAL_NULL:
-            return vitte_ir_null(context->ir, type);
+    if (type == VITTE_IR_INVALID_ID ||
+        !vitte_ir_lower_constant_eval(
+            context, id, VITTE_HIR_INVALID_ID, 0u, &folded)) {
+        return VITTE_IR_INVALID_ID;
+    }
+    ir_type = vitte_ir_get_type(context->ir, type);
+    hir_type = vitte_hir_get_type(context->hir, node->type);
+    target_kind = hir_type == NULL
+        ? VITTE_CONSTANT_KIND_INVALID
+        : vitte_ir_lower_constant_kind_from_hir(hir_type->kind);
+    if (ir_type == NULL || target_kind == VITTE_CONSTANT_KIND_INVALID ||
+        folded.kind != target_kind) {
+        context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+        return VITTE_IR_INVALID_ID;
+    }
+    switch (folded.kind) {
+        case VITTE_CONSTANT_KIND_BOOL:
+            value = vitte_ir_const_bool(
+                context->ir, type, folded.as.boolean);
+            break;
+        case VITTE_CONSTANT_KIND_I8: value = vitte_ir_const_integer(context->ir, type, (uint64_t)(int64_t)folded.as.i8); break;
+        case VITTE_CONSTANT_KIND_I16: value = vitte_ir_const_integer(context->ir, type, (uint64_t)(int64_t)folded.as.i16); break;
+        case VITTE_CONSTANT_KIND_I32: value = vitte_ir_const_integer(context->ir, type, (uint64_t)(int64_t)folded.as.i32); break;
+        case VITTE_CONSTANT_KIND_I64: value = vitte_ir_const_integer(context->ir, type, (uint64_t)folded.as.i64); break;
+        case VITTE_CONSTANT_KIND_U8: value = vitte_ir_const_integer(context->ir, type, folded.as.u8); break;
+        case VITTE_CONSTANT_KIND_U16: value = vitte_ir_const_integer(context->ir, type, folded.as.u16); break;
+        case VITTE_CONSTANT_KIND_U32: value = vitte_ir_const_integer(context->ir, type, folded.as.u32); break;
+        case VITTE_CONSTANT_KIND_U64: value = vitte_ir_const_integer(context->ir, type, folded.as.u64); break;
+        case VITTE_CONSTANT_KIND_F32: value = vitte_ir_const_float(context->ir, type, folded.as.f32); break;
+        case VITTE_CONSTANT_KIND_F64: value = vitte_ir_const_float(context->ir, type, folded.as.f64); break;
+        case VITTE_CONSTANT_KIND_CHAR: value = vitte_ir_const_integer(context->ir, type, folded.as.character); break;
+        case VITTE_CONSTANT_KIND_STRING: {
+            const vitte_ir_string_id_t string = vitte_ir_intern_string(
+                context->ir, folded.as.string.data, folded.as.string.length);
+            value = string == VITTE_IR_INVALID_ID
+                ? VITTE_IR_INVALID_ID
+                : vitte_ir_const_string(context->ir, type, string);
+            break;
+        }
+        case VITTE_CONSTANT_KIND_NULL:
+            value = vitte_ir_null(context->ir, type);
+            break;
         default:
             context->ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
             return VITTE_IR_INVALID_ID;
     }
+    if (value != VITTE_IR_INVALID_ID && value <= context->ir->value_count) {
+        context->ir->values[(size_t)(value - UINT64_C(1))].span =
+            vitte_ir_lower_span(&node->span);
+    }
+    return value;
+}
+
+static vitte_ir_value_id_t
+vitte_ir_lower_resolve_constant(vitte_ir_lower_context_t *context,
+                                vitte_hir_symbol_id_t symbol)
+{
+    size_t index;
+    const vitte_hir_symbol_t *hir_symbol;
+    vitte_ir_type_id_t expected_type;
+    vitte_ir_value_id_t value;
+
+    for (index = 0u; index < context->constant_count; ++index) {
+        vitte_ir_lower_constant_t *constant = &context->constants[index];
+        if (constant->symbol != symbol) continue;
+        if (constant->state == 2u) return constant->value;
+        if (constant->state == 1u) {
+            const vitte_hir_node_t *initializer = vitte_hir_get_node(
+                context->hir, constant->initializer);
+            context->ir->last_error = VITTE_IR_ERROR_CONSTANT_CYCLE;
+            if (initializer != NULL) {
+                vitte_ir_lower_set_error_span(context, &initializer->span);
+            }
+            return VITTE_IR_INVALID_ID;
+        }
+        if (context->constant_depth >= VITTE_HIR_MAX_RECURSION_DEPTH) {
+            context->ir->last_error = VITTE_IR_ERROR_RECURSION_LIMIT;
+            return VITTE_IR_INVALID_ID;
+        }
+        hir_symbol = vitte_hir_get_symbol(context->hir, symbol);
+        if (hir_symbol == NULL || hir_symbol->kind != VITTE_HIR_SYMBOL_CONST) {
+            context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+            return VITTE_IR_INVALID_ID;
+        }
+        expected_type = vitte_ir_lower_type(context, hir_symbol->type);
+        if (expected_type == VITTE_IR_INVALID_ID) return expected_type;
+        constant->state = 1u;
+        ++context->constant_depth;
+        value = vitte_ir_lower_constant_value(
+            context, constant->initializer, expected_type);
+        --context->constant_depth;
+        if (value == VITTE_IR_INVALID_ID ||
+            vitte_ir_get_value(context->ir, value) == NULL ||
+            vitte_ir_get_value(context->ir, value)->type != expected_type ||
+            !vitte_ir_lower_bind_value(context, symbol, value)) {
+            constant->state = 0u;
+            if (context->ir->last_error == VITTE_IR_ERROR_NONE) {
+                context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+            }
+            return VITTE_IR_INVALID_ID;
+        }
+        constant->value = value;
+        constant->state = 2u;
+        return value;
+    }
+    context->ir->last_error = VITTE_IR_ERROR_INVALID_VALUE;
+    return VITTE_IR_INVALID_ID;
 }
 
 static bool
@@ -1146,7 +1745,10 @@ vitte_ir_lower_expr_impl(vitte_ir_lower_context_t *context,
                 return VITTE_IR_INVALID_ID;
             }
             operands = (vitte_ir_value_id_t *)calloc(node->as.call.arguments.count + 1u, sizeof(*operands));
-            if (operands == NULL) return VITTE_IR_INVALID_ID;
+            if (operands == NULL) {
+                context->ir->last_error = VITTE_IR_ERROR_OUT_OF_MEMORY;
+                return VITTE_IR_INVALID_ID;
+            }
             operands[0] = callee;
             for (index = 0u; index < node->as.call.arguments.count; ++index) {
                 if (callee_signature != NULL &&
@@ -2014,10 +2616,21 @@ vitte_ir_lower_hir(vitte_ir_context_t *ir, const vitte_hir_t *hir)
         ir->state != VITTE_IR_STATE_BUILDING || hir->roots.count == 0u) {
         if (ir != NULL && vitte_ir_is_valid(ir)) {
             ir->last_error = VITTE_IR_ERROR_INVALID_ARGUMENT;
+            if (ir->state == VITTE_IR_STATE_BUILDING) {
+                ir->state = VITTE_IR_STATE_FAILED;
+            }
         }
         return false;
     }
     ir->last_error = VITTE_IR_ERROR_NONE;
+    ir->last_error_invariant = VITTE_IR_INVARIANT_NONE;
+    memset(&ir->last_error_span, 0, sizeof(ir->last_error_span));
+    ir->last_error_instruction = VITTE_IR_INVALID_ID;
+    ir->last_error_block = VITTE_IR_INVALID_ID;
+    ir->last_error_function = VITTE_IR_INVALID_ID;
+    ir->last_error_opcode = VITTE_IR_OP_INVALID;
+    ir->last_error_value = VITTE_IR_INVALID_ID;
+    ir->last_error_type = VITTE_IR_INVALID_ID;
     memset(&context, 0, sizeof(context)); context.ir = ir; context.hir = hir;
     if (hir->type_count > SIZE_MAX / sizeof(*context.types)) {
         ir->last_error = VITTE_IR_ERROR_OVERFLOW;
@@ -2030,32 +2643,56 @@ vitte_ir_lower_hir(vitte_ir_context_t *ir, const vitte_hir_t *hir)
     for (index = 0u; index < module->as.module.items.count; ++index) {
         const vitte_hir_node_t *item = vitte_hir_get_node(
             hir, module->as.module.items.items[index]);
-        vitte_hir_symbol_id_t symbol = VITTE_HIR_INVALID_ID;
-        vitte_hir_node_id_t value_node = VITTE_HIR_INVALID_ID;
-        vitte_ir_value_id_t value;
-        const vitte_hir_symbol_t *hir_symbol;
-        const vitte_ir_value_t *ir_value;
-        vitte_ir_type_id_t expected_type;
-        if (item == NULL) continue;
+        if (item == NULL) {
+            ir->last_error = VITTE_IR_ERROR_CORRUPTION;
+            goto failure;
+        }
         if (item->kind == VITTE_HIR_NODE_CONST_DECL) {
-            symbol = item->as.constant.symbol;
-            value_node = item->as.constant.value;
+            ++context.constant_count;
         } else if (item->kind == VITTE_HIR_NODE_STATIC_DECL) {
             ir->last_error = VITTE_IR_ERROR_UNSUPPORTED;
             goto failure;
-        } else {
-            continue;
         }
-        value = vitte_ir_lower_constant_value(&context, value_node);
-        hir_symbol = vitte_hir_get_symbol(hir, symbol);
-        expected_type = hir_symbol == NULL
-            ? VITTE_IR_INVALID_ID
-            : vitte_ir_lower_type(&context, hir_symbol->type);
-        ir_value = vitte_ir_get_value(ir, value);
-        if (symbol == VITTE_HIR_INVALID_ID || value == VITTE_IR_INVALID_ID ||
-            expected_type == VITTE_IR_INVALID_ID || ir_value == NULL ||
-            ir_value->type != expected_type ||
-            !vitte_ir_lower_bind_value(&context, symbol, value)) goto failure;
+    }
+    if (context.constant_count >
+        SIZE_MAX / sizeof(*context.constants)) {
+        ir->last_error = VITTE_IR_ERROR_OVERFLOW;
+        goto failure;
+    }
+    context.constants = (vitte_ir_lower_constant_t *)calloc(
+        context.constant_count, sizeof(*context.constants));
+    if (context.constant_count != 0u && context.constants == NULL) goto failure;
+    for (index = 0u; index < module->as.module.items.count; ++index) {
+        const vitte_hir_node_t *item = vitte_hir_get_node(
+            hir, module->as.module.items.items[index]);
+        if (item->kind == VITTE_HIR_NODE_CONST_DECL) {
+            size_t constant_index = 0u;
+            vitte_ir_lower_constant_t *constant;
+            while (constant_index < context.constant_count &&
+                   context.constants[constant_index].symbol !=
+                       VITTE_HIR_INVALID_ID) {
+                ++constant_index;
+            }
+            if (constant_index >= context.constant_count) {
+                ir->last_error = VITTE_IR_ERROR_CORRUPTION;
+                goto failure;
+            }
+            constant = &context.constants[constant_index];
+            constant->symbol = item->as.constant.symbol;
+            constant->initializer = item->as.constant.value;
+            if (constant->symbol == VITTE_HIR_INVALID_ID ||
+                constant->initializer == VITTE_HIR_INVALID_ID) {
+                ir->last_error = VITTE_IR_ERROR_CORRUPTION;
+                goto failure;
+            }
+        }
+    }
+    for (index = 0u; index < context.constant_count; ++index) {
+        if (vitte_ir_lower_resolve_constant(
+                &context, context.constants[index].symbol) ==
+            VITTE_IR_INVALID_ID) {
+            goto failure;
+        }
     }
     for (index = 0u; index < module->as.module.items.count; ++index) {
         const vitte_hir_node_t *item = vitte_hir_get_node(hir, module->as.module.items.items[index]);
@@ -2214,12 +2851,13 @@ vitte_ir_lower_hir(vitte_ir_context_t *ir, const vitte_hir_t *hir)
             }
         }
     }
-    free(context.types); free(context.functions); free(context.values); free(context.loops);
+    free(context.types); free(context.functions); free(context.values); free(context.loops); free(context.constants);
     return vitte_ir_seal(ir);
 failure:
-    free(context.types); free(context.functions); free(context.values); free(context.loops);
+    free(context.types); free(context.functions); free(context.values); free(context.loops); free(context.constants);
     if (ir->last_error == VITTE_IR_ERROR_NONE) {
         ir->last_error = VITTE_IR_ERROR_INVALID_INSTRUCTION;
     }
+    ir->state = VITTE_IR_STATE_FAILED;
     return false;
 }

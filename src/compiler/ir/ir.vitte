@@ -62,6 +62,24 @@ export pick IRError {
     Corruption,
     Unsupported,
     Internal,
+    ConstantCycle,
+    Count
+}
+
+export pick IRInvariant {
+    None,
+    TypeShape,
+    ValueKind,
+    ValueOwnership,
+    InstructionShape,
+    CastTypes,
+    CallSignature,
+    PhiPredecessors,
+    BlockTerminator,
+    BranchTargetOwnership,
+    CfgEdges,
+    FunctionShape,
+    StorageCoherence,
     Count
 }
 
@@ -229,6 +247,7 @@ export form IRTypeDesc {
     kind: IRTypeKind,
     element_type: IRTypeId,
     array_length: usize,
+    pick_payload_count: usize,
     parameter_types: *IRTypeId,
     parameter_count: usize,
     field_types: *IRTypeId,
@@ -243,6 +262,7 @@ export form IRType {
     kind: IRTypeKind,
     element_type: IRTypeId,
     array_length: usize,
+    pick_payload_count: usize,
     parameter_types: *mut IRTypeId,
     parameter_count: usize,
     field_types: *mut IRTypeId,
@@ -400,6 +420,22 @@ export form IRContext {
     magic: u64,
     state: IRState,
     last_error: IRError,
+    last_error_invariant: IRInvariant,
+    last_error_span: IRSpan,
+    last_error_instruction: IRInstructionId,
+    last_error_block: IRBlockId,
+    last_error_function: IRFunctionId,
+    last_error_opcode: IROpcode,
+    last_error_value: IRValueId,
+    last_error_type: IRTypeId,
+    validation_active: bool,
+    validation_span: IRSpan,
+    validation_instruction: IRInstructionId,
+    validation_block: IRBlockId,
+    validation_function: IRFunctionId,
+    validation_opcode: IROpcode,
+    validation_value: IRValueId,
+    validation_type: IRTypeId,
     strings: *mut IRString,
     string_count: usize,
     string_capacity: usize,
@@ -439,6 +475,13 @@ form IRLowerSymbolValue {
     is_address: bool
 }
 
+form IRLowerConstant {
+    symbol: HIRSymbolId,
+    initializer: HIRNodeId,
+    value: IRValueId,
+    state: u8
+}
+
 form IRLowerFunction {
     symbol: HIRSymbolId,
     node: HIRNodeId,
@@ -465,6 +508,8 @@ form IRLowerContext {
     symbols: *mut IRLowerSymbolValue,
     symbol_count: usize,
     symbol_capacity: usize,
+    constants: *mut IRLowerConstant,
+    constant_count: usize,
     functions: *mut IRLowerFunction,
     function_count: usize,
     function_capacity: usize,
@@ -497,9 +542,65 @@ proc ir_add_stat(value: *mut u64, increment: u64) {
     else { set *value += increment; }
 }
 
+proc ir_invariant_for_error(context: *IRContext, error: IRError) -> IRInvariant {
+    if context == null { return IRInvariant::None; }
+    if (error == IRError::InvalidType or error == IRError::TypeMismatch) and (*context).validation_opcode == IROpcode::Call { return IRInvariant::CallSignature; }
+    if (error == IRError::InvalidType or error == IRError::TypeMismatch) and
+       ((*context).validation_opcode >= IROpcode::Trunc and (*context).validation_opcode <= IROpcode::Bitcast) { return IRInvariant::CastTypes; }
+    match error {
+        case IRError::InvalidType => return IRInvariant::TypeShape,
+        case IRError::TypeMismatch => return if (*context).validation_function != 0 { IRInvariant::FunctionShape } elif (*context).validation_instruction != 0 { IRInvariant::InstructionShape } else { IRInvariant::TypeShape },
+        case IRError::InvalidValue => return IRInvariant::ValueOwnership,
+        case IRError::InvalidInstruction => return if (*context).validation_opcode == IROpcode::Call { IRInvariant::CallSignature } else { IRInvariant::InstructionShape },
+        case IRError::Unsupported => return if (*context).validation_value != 0 and (*context).validation_opcode == IROpcode::Invalid { IRInvariant::ValueKind } else { IRInvariant::InstructionShape },
+        case IRError::InvalidBlock | IRError::MissingTerminator | IRError::TerminatedBlock => return IRInvariant::BlockTerminator,
+        case IRError::InvalidCfg => return if (*context).validation_opcode == IROpcode::Br or (*context).validation_opcode == IROpcode::CondBr or (*context).validation_opcode == IROpcode::Switch { IRInvariant::BranchTargetOwnership } else { IRInvariant::CfgEdges },
+        case IRError::InvalidPhi => return IRInvariant::PhiPredecessors,
+        case IRError::InvalidFunction => return IRInvariant::FunctionShape,
+        case IRError::Corruption => return IRInvariant::StorageCoherence,
+        case IRError::InvalidString | IRError::Validation => return IRInvariant::StorageCoherence,
+        case IRError::Duplicate => return if (*context).validation_opcode == IROpcode::Phi { IRInvariant::PhiPredecessors } else { IRInvariant::StorageCoherence },
+        case _ => return IRInvariant::None
+    }
+}
+
+export proc vitte_ir_invariant_name(invariant: IRInvariant) -> string {
+    match invariant {
+        case IRInvariant::None => return "none",
+        case IRInvariant::TypeShape => return "type-shape",
+        case IRInvariant::ValueKind => return "backend-supported-value-kind",
+        case IRInvariant::ValueOwnership => return "value-ownership",
+        case IRInvariant::InstructionShape => return "instruction-shape",
+        case IRInvariant::CastTypes => return "cast-source-destination-types",
+        case IRInvariant::CallSignature => return "call-arity-and-argument-types",
+        case IRInvariant::PhiPredecessors => return "phi-predecessor-coverage",
+        case IRInvariant::BlockTerminator => return "block-terminator-position",
+        case IRInvariant::BranchTargetOwnership => return "branch-target-function-ownership",
+        case IRInvariant::CfgEdges => return "cfg-edge-reciprocity",
+        case IRInvariant::FunctionShape => return "function-signature-and-block-ownership",
+        case IRInvariant::StorageCoherence => return "id-and-storage-coherence",
+        case IRInvariant::Count => return "count"
+    }
+    return "unknown"
+}
+
 proc ir_fail(context: *mut IRContext, error: IRError) -> bool {
     if context != null and (*context).magic == IR_MAGIC {
         set (*context).last_error = error;
+        if (*context).validation_active {
+            set (*context).last_error_invariant = ir_invariant_for_error(context, error);
+            set (*context).last_error_span = (*context).validation_span;
+            set (*context).last_error_instruction = (*context).validation_instruction;
+            set (*context).last_error_block = (*context).validation_block;
+            set (*context).last_error_function = (*context).validation_function;
+            set (*context).last_error_opcode = (*context).validation_opcode;
+            set (*context).last_error_value = (*context).validation_value;
+            set (*context).last_error_type = (*context).validation_type;
+            if not (*context).last_error_span.valid and (*context).validation_value != 0 {
+                let value = vitte_ir_get_value(context, (*context).validation_value);
+                if value != null { set (*context).last_error_span = (*value).span; }
+            }
+        }
     }
     return false;
 }
@@ -683,6 +784,7 @@ export proc vitte_ir_error_name(error: IRError) -> string {
         case IRError::Corruption => return "corruption";
         case IRError::Unsupported => return "unsupported";
         case IRError::Internal => return "internal";
+        case IRError::ConstantCycle => return "constant_cycle";
         case IRError::Count => return "count";
     }
     return "unknown";
@@ -969,9 +1071,13 @@ export proc vitte_ir_intern_type(context: *mut IRContext, description: *IRTypeDe
     if description == null or (*description).kind <= IRTypeKind::Invalid or (*description).kind >= IRTypeKind::Count {
         return ir_fail_id(context, IRError::InvalidType);
     }
+    if (*description).pick_payload_count > (*context).max_values {
+        return ir_fail_id(context, IRError::Limit);
+    }
     if ((*description).element_type != 0 and vitte_ir_get_type(context, (*description).element_type) == null) or
        ((*description).return_type != 0 and vitte_ir_get_type(context, (*description).return_type) == null) or
        ((*description).name != 0 and vitte_ir_get_string(context, (*description).name) == null) or
+       ((*description).pick_payload_count != 0 and (*description).kind != IRTypeKind::Pick) or
        ((*description).parameter_count != 0 and (*description).parameter_types == null) or
        ((*description).field_count != 0 and (*description).field_types == null) {
         return ir_fail_id(context, IRError::InvalidType);
@@ -992,6 +1098,7 @@ export proc vitte_ir_intern_type(context: *mut IRContext, description: *IRTypeDe
         let mut equal = (*existing).kind == (*description).kind and
             (*existing).element_type == (*description).element_type and
             (*existing).array_length == (*description).array_length and
+            (*existing).pick_payload_count == (*description).pick_payload_count and
             (*existing).parameter_count == (*description).parameter_count and
             (*existing).field_count == (*description).field_count and
             (*existing).return_type == (*description).return_type and
@@ -1024,6 +1131,7 @@ export proc vitte_ir_intern_type(context: *mut IRContext, description: *IRTypeDe
         kind: (*description).kind,
         element_type: (*description).element_type,
         array_length: (*description).array_length,
+        pick_payload_count: (*description).pick_payload_count,
         parameter_types: null,
         parameter_count: (*description).parameter_count,
         field_types: null,
@@ -1554,7 +1662,18 @@ export proc vitte_ir_build_unreachable(context: *mut IRContext, block: IRBlockId
 }
 
 proc ir_validate_type(context: *mut IRContext, value: *IRType) -> bool {
+    if context != null and value != null {
+        set (*context).validation_span = IRSpan {};
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = 0 as IRFunctionId;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = (*value).id;
+    }
     if value == null or (*value).kind <= IRTypeKind::Invalid or (*value).kind >= IRTypeKind::Count { return ir_fail(context, IRError::InvalidType); }
+    if (*value).pick_payload_count > (*context).max_values { return ir_fail(context, IRError::Corruption); }
+    if (*value).kind != IRTypeKind::Pick and (*value).pick_payload_count != 0 { return ir_fail(context, IRError::InvalidType); }
     if (*value).element_type != 0 and vitte_ir_get_type(context, (*value).element_type) == null { return ir_fail(context, IRError::InvalidType); }
     if (*value).return_type != 0 and vitte_ir_get_type(context, (*value).return_type) == null { return ir_fail(context, IRError::InvalidType); }
     if (*value).name != 0 and vitte_ir_get_string(context, (*value).name) == null { return ir_fail(context, IRError::InvalidString); }
@@ -1601,11 +1720,18 @@ proc ir_validate_type(context: *mut IRContext, value: *IRType) -> bool {
             if (*value).field_count != 0 { return ir_fail(context, IRError::InvalidType); }
         }
         case IRTypeKind::Pick => {
-            if (*value).element_type != 0 or (*value).array_length != 0 or (*value).parameter_count != 0 or (*value).return_type != 0 or (*value).is_variadic { return ir_fail(context, IRError::InvalidType); }
+            if (*value).element_type != 0 or (*value).array_length != 0 or (*value).parameter_count != 0 or
+               (*value).field_count != 0 or (*value).return_type != 0 or (*value).is_variadic or
+               (*value).pick_payload_count > (*context).max_values { return ir_fail(context, IRError::InvalidType); }
+            let mut payload_bytes: usize = 0;
+            if not ir_size_mul((*value).pick_payload_count, 8, &mut payload_bytes) {
+                return ir_fail(context, IRError::Overflow);
+            }
         }
         case _ => {
             if (*value).element_type != 0 or (*value).array_length != 0 or (*value).parameter_count != 0 or
-               (*value).field_count != 0 or (*value).return_type != 0 or (*value).is_variadic { return ir_fail(context, IRError::InvalidType); }
+               (*value).field_count != 0 or (*value).return_type != 0 or (*value).is_variadic or
+               (*value).pick_payload_count != 0 { return ir_fail(context, IRError::InvalidType); }
         }
     }
     return true;
@@ -1635,6 +1761,26 @@ proc ir_span_is_valid(span: IRSpan) -> bool {
 }
 
 proc ir_validate_value(context: *mut IRContext, value: *IRValue) -> bool {
+    if context != null and value != null {
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = 0 as IRFunctionId;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = (*value).id;
+        set (*context).validation_type = (*value).type_;
+        if (*value).kind == IRValueKind::Instruction {
+            let instruction = vitte_ir_get_instruction(context, (*value).instruction);
+            if instruction != null {
+                set (*context).validation_span = (*instruction).span;
+                set (*context).validation_instruction = (*instruction).id;
+                set (*context).validation_block = (*instruction).block;
+                set (*context).validation_opcode = (*instruction).opcode;
+                let block = vitte_ir_get_block(context, (*instruction).block);
+                if block != null { set (*context).validation_function = (*block).function; }
+            }
+        }
+    }
     if value == null or (*value).kind <= IRValueKind::Invalid or (*value).kind >= IRValueKind::Count or
        vitte_ir_get_type(context, (*value).type_) == null or not ir_span_is_valid((*value).span) { return ir_fail(context, IRError::InvalidValue); }
     if (*value).name != 0 and vitte_ir_get_string(context, (*value).name) == null { return ir_fail(context, IRError::InvalidString); }
@@ -1683,6 +1829,16 @@ proc ir_pick_payload_type_supported(kind: IRTypeKind) -> bool {
 }
 
 proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> bool {
+    if context != null and value != null {
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = (*value).id;
+        set (*context).validation_block = (*value).block;
+        set (*context).validation_opcode = (*value).opcode;
+        set (*context).validation_value = (*value).result;
+        set (*context).validation_type = (*value).result_type;
+        let block = vitte_ir_get_block(context, (*value).block);
+        set (*context).validation_function = if block == null { 0 as IRFunctionId } else { (*block).function };
+    }
     if value == null or (*value).opcode <= IROpcode::Invalid or (*value).opcode >= IROpcode::Count or
        vitte_ir_get_block(context, (*value).block) == null or not ir_span_is_valid((*value).span) { return ir_fail(context, IRError::InvalidInstruction); }
     if (*value).operand_count > (*value).operand_capacity or ((*value).operand_capacity != 0 and (*value).operands == null) or
@@ -1744,7 +1900,7 @@ proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> 
              IROpcode::Gep | IROpcode::ArrayMake | IROpcode::StringConcat | IROpcode::StringSlice | IROpcode::SliceMake | IROpcode::Select | IROpcode::PickPayload =>
             if operands != 2 and (*value).opcode != IROpcode::Gep and (*value).opcode != IROpcode::ArrayMake and (*value).opcode != IROpcode::StringSlice and (*value).opcode != IROpcode::SliceMake and (*value).opcode != IROpcode::Select { return ir_fail(context, IRError::InvalidInstruction); }
         case IROpcode::Call => if operands == 0 { return ir_fail(context, IRError::InvalidInstruction); }
-        case IROpcode::PickMake => if operands < 1 or operands > 17 { return ir_fail(context, IRError::InvalidInstruction); }
+        case IROpcode::PickMake => if operands < 1 { return ir_fail(context, IRError::InvalidInstruction); }
         case IROpcode::Br => if operands != 0 or (*value).target_true == 0 or (*value).target_false != 0 { return ir_fail(context, IRError::InvalidInstruction); }
         case IROpcode::CondBr => if operands != 1 or (*value).target_true == 0 or (*value).target_false == 0 { return ir_fail(context, IRError::InvalidInstruction); }
         case IROpcode::Switch => if operands == 0 or (*value).target_true == 0 or (*value).target_false != 0 { return ir_fail(context, IRError::InvalidInstruction); }
@@ -1953,7 +2109,8 @@ proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> 
         let tag = vitte_ir_get_value(context, (*value).operands[0]);
         let tag_type: *IRType = if tag == null { null } else { vitte_ir_get_type(context, (*tag).type_) };
         if result_type == null or (*result_type).kind != IRTypeKind::Pick or
-           tag_type == null or not ir_is_integer((*tag_type).kind) {
+           tag_type == null or not ir_is_integer((*tag_type).kind) or
+           operands - 1 > (*result_type).pick_payload_count {
             return ir_fail(context, IRError::TypeMismatch);
         }
         let mut payload_index: usize = 1;
@@ -1978,8 +2135,11 @@ proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> 
             let index_type: *IRType = if index_value == null { null } else { vitte_ir_get_type(context, (*index_value).type_) };
             let result_type = vitte_ir_get_type(context, (*value).result_type);
             if index_value == null or (*index_value).kind != IRValueKind::ConstantInteger or index_type == null or
-               not ir_is_integer((*index_type).kind) or (*index_value).integer_value >= 16 or result_type == null or
+               not ir_is_integer((*index_type).kind) or result_type == null or
                not ir_pick_payload_type_supported((*result_type).kind) {
+                return ir_fail(context, IRError::TypeMismatch);
+            }
+            if (*index_value).integer_value >= (*operand_type).pick_payload_count as u64 {
                 return ir_fail(context, IRError::TypeMismatch);
             }
         }
@@ -2051,6 +2211,15 @@ proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> 
 }
 
 proc ir_validate_block(context: *mut IRContext, value: *IRBlock) -> bool {
+    if context != null and value != null {
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = (*value).id;
+        set (*context).validation_function = (*value).function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = 0 as IRTypeId;
+    }
     if value == null or vitte_ir_get_function(context, (*value).function) == null or (*value).instruction_count > (*value).instruction_capacity or
        (*value).predecessor_count > (*value).predecessor_capacity or (*value).successor_count > (*value).successor_capacity or
        ((*value).instruction_count != 0 and (*value).instructions == null) or
@@ -2125,6 +2294,15 @@ proc ir_function_has_block(value: *IRFunction, block: IRBlockId) -> bool {
 }
 
 proc ir_validate_function(context: *mut IRContext, value: *IRFunction) -> bool {
+    if context != null and value != null {
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = (*value).id;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = (*value).type_;
+    }
     if value == null or vitte_ir_get_string(context, (*value).name) == null or vitte_ir_get_type(context, (*value).type_) == null or
        (*value).linkage >= IRLinkage::Count or (*value).calling_convention >= IRCallingConvention::Count or
        (*value).parameter_count > (*value).parameter_capacity or (*value).block_count > (*value).block_capacity or
@@ -2225,6 +2403,13 @@ proc ir_validate_ssa_use(context: *mut IRContext, function: *IRFunction, value_i
 
 proc ir_validate_function_ssa(context: *mut IRContext, function: *IRFunction) -> bool {
     if function == null or (*function).is_declaration { return true; }
+    set (*context).validation_span = (*function).span;
+    set (*context).validation_instruction = 0 as IRInstructionId;
+    set (*context).validation_block = 0 as IRBlockId;
+    set (*context).validation_function = (*function).id;
+    set (*context).validation_opcode = IROpcode::Invalid;
+    set (*context).validation_value = 0 as IRValueId;
+    set (*context).validation_type = (*function).type_;
     let mut bytes: usize = 0;
     if not ir_size_mul((*context).block_count, sizeof(IRBlockId), &mut bytes) { return ir_fail(context, IRError::Overflow); }
     let stack = allocate(bytes) as *mut IRBlockId;
@@ -2233,11 +2418,23 @@ proc ir_validate_function_ssa(context: *mut IRContext, function: *IRFunction) ->
     let mut block_index: usize = 0;
     while block_index < (*function).block_count {
         let block = vitte_ir_get_block(context, (*function).blocks[block_index]);
+        if block == null { deallocate(stack as *mut u8); deallocate(visited as *mut u8); return ir_fail(context, IRError::InvalidBlock); }
+        set (*context).validation_span = (*block).span;
+        set (*context).validation_block = (*block).id;
         let mut instruction_index: usize = 0;
         while instruction_index < (*block).instruction_count {
             let instruction = vitte_ir_get_instruction(context, (*block).instructions[instruction_index]);
+            if instruction == null { deallocate(stack as *mut u8); deallocate(visited as *mut u8); return ir_fail(context, IRError::InvalidInstruction); }
+            set (*context).validation_span = (*instruction).span;
+            set (*context).validation_instruction = (*instruction).id;
+            set (*context).validation_block = (*instruction).block;
+            set (*context).validation_function = (*function).id;
+            set (*context).validation_opcode = (*instruction).opcode;
+            set (*context).validation_value = (*instruction).result;
+            set (*context).validation_type = (*instruction).result_type;
             let mut operand_index: usize = 0;
             while operand_index < (*instruction).operand_count {
+                set (*context).validation_value = (*instruction).operands[operand_index];
                 if not ir_validate_ssa_use(context, function, (*instruction).operands[operand_index], (*block).id,
                                            (*instruction).id, false, visited, stack) {
                     deallocate(stack as *mut u8); deallocate(visited as *mut u8); return false;
@@ -2247,6 +2444,7 @@ proc ir_validate_function_ssa(context: *mut IRContext, function: *IRFunction) ->
             let mut phi_index: usize = 0;
             while phi_index < (*instruction).phi_count {
                 let incoming = &(*instruction).phi_incomings[phi_index];
+                set (*context).validation_value = (*incoming).value;
                 if not ir_validate_ssa_use(context, function, (*incoming).value, (*incoming).block,
                                            (*instruction).id, true, visited, stack) {
                     deallocate(stack as *mut u8); deallocate(visited as *mut u8); return false;
@@ -2276,9 +2474,17 @@ proc ir_validate_instruction_ownership_and_uses(context: *mut IRContext) -> bool
     let mut block_index: usize = 0;
     while block_index < (*context).block_count {
         let block = &(*context).blocks[block_index];
+        set (*context).validation_span = (*block).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = (*block).id;
+        set (*context).validation_function = (*block).function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = 0 as IRTypeId;
         let mut instruction_index: usize = 0;
         while instruction_index < (*block).instruction_count {
             let id: IRInstructionId = (*block).instructions[instruction_index];
+            set (*context).validation_instruction = id;
             if id == 0 or id > (*context).instruction_count as u64 { deallocate(placements as *mut u8); deallocate(uses as *mut u8); return ir_fail(context, IRError::Corruption); }
             set placements[(id - 1) as usize] += 1;
             set instruction_index += 1;
@@ -2288,10 +2494,19 @@ proc ir_validate_instruction_ownership_and_uses(context: *mut IRContext) -> bool
     let mut instruction_index: usize = 0;
     while instruction_index < (*context).instruction_count {
         let instruction = &(*context).instructions[instruction_index];
+        set (*context).validation_span = (*instruction).span;
+        set (*context).validation_instruction = (*instruction).id;
+        set (*context).validation_block = (*instruction).block;
+        set (*context).validation_opcode = (*instruction).opcode;
+        set (*context).validation_value = (*instruction).result;
+        set (*context).validation_type = (*instruction).result_type;
+        let owner = vitte_ir_get_block(context, (*instruction).block);
+        set (*context).validation_function = if owner == null { 0 as IRFunctionId } else { (*owner).function };
         if placements[instruction_index] != 1 { deallocate(placements as *mut u8); deallocate(uses as *mut u8); return ir_fail(context, IRError::Corruption); }
         let mut operand_index: usize = 0;
         while operand_index < (*instruction).operand_count {
             let id: IRValueId = (*instruction).operands[operand_index];
+            set (*context).validation_value = id;
             if id == 0 or id > (*context).value_count as u64 or uses[(id - 1) as usize] == IR_U64_MAX { deallocate(placements as *mut u8); deallocate(uses as *mut u8); return ir_fail(context, IRError::Corruption); }
             set uses[(id - 1) as usize] += 1;
             set operand_index += 1;
@@ -2299,6 +2514,7 @@ proc ir_validate_instruction_ownership_and_uses(context: *mut IRContext) -> bool
         let mut phi_index: usize = 0;
         while phi_index < (*instruction).phi_count {
             let id: IRValueId = (*instruction).phi_incomings[phi_index].value;
+            set (*context).validation_value = id;
             if id == 0 or id > (*context).value_count as u64 or uses[(id - 1) as usize] == IR_U64_MAX { deallocate(placements as *mut u8); deallocate(uses as *mut u8); return ir_fail(context, IRError::Corruption); }
             set uses[(id - 1) as usize] += 1;
             set phi_index += 1;
@@ -2307,6 +2523,13 @@ proc ir_validate_instruction_ownership_and_uses(context: *mut IRContext) -> bool
     }
     let mut value_index: usize = 0;
     while value_index < (*context).value_count {
+        set (*context).validation_span = (*context).values[value_index].span;
+        set (*context).validation_instruction = (*context).values[value_index].instruction;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = (*context).values[value_index].function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = (*context).values[value_index].id;
+        set (*context).validation_type = (*context).values[value_index].type_;
         if (*context).values[value_index].use_count != uses[value_index] {
             deallocate(placements as *mut u8); deallocate(uses as *mut u8); return ir_fail(context, IRError::Corruption);
         }
@@ -2316,9 +2539,16 @@ proc ir_validate_instruction_ownership_and_uses(context: *mut IRContext) -> bool
     return true;
 }
 
-export proc vitte_ir_validate(context: *mut IRContext) -> bool {
+proc ir_validate_impl(context: *mut IRContext) -> bool {
     if not vitte_ir_is_valid(context) { return false; }
     ir_add_stat(&mut (*context).stats.validation_runs, 1);
+    set (*context).validation_span = IRSpan {};
+    set (*context).validation_instruction = 0 as IRInstructionId;
+    set (*context).validation_block = 0 as IRBlockId;
+    set (*context).validation_function = 0 as IRFunctionId;
+    set (*context).validation_opcode = IROpcode::Invalid;
+    set (*context).validation_value = 0 as IRValueId;
+    set (*context).validation_type = 0 as IRTypeId;
     if (*context).string_count > (*context).string_capacity or (*context).type_count > (*context).type_capacity or
        (*context).value_count > (*context).value_capacity or (*context).instruction_count > (*context).instruction_capacity or
        (*context).block_count > (*context).block_capacity or (*context).function_count > (*context).function_capacity or
@@ -2336,6 +2566,13 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
     let mut index: usize = 0;
     while index < (*context).type_count {
         let value = &(*context).types[index];
+        set (*context).validation_span = IRSpan {};
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = 0 as IRFunctionId;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = (*value).id;
         if (*value).parameter_count > (*context).max_types or ((*value).parameter_count != 0 and (*value).parameter_types == null) or
            ((*value).parameter_count == 0 and (*value).parameter_types != null) or (*value).field_count > (*context).max_types or
            ((*value).field_count != 0 and (*value).field_types == null) or ((*value).field_count == 0 and (*value).field_types != null) {
@@ -2346,6 +2583,13 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
     set index = 0;
     while index < (*context).function_count {
         let value = &(*context).functions[index];
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = (*value).id;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = (*value).type_;
         if (*value).parameter_count > (*value).parameter_capacity or (*value).block_count > (*value).block_capacity or
            (*value).parameter_count > (*context).max_values or (*value).block_count > (*context).max_blocks or
            ((*value).parameter_capacity != 0 and (*value).parameters == null) or ((*value).block_capacity != 0 and (*value).blocks == null) {
@@ -2356,6 +2600,13 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
     set index = 0;
     while index < (*context).block_count {
         let value = &(*context).blocks[index];
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = (*value).id;
+        set (*context).validation_function = (*value).function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = 0 as IRTypeId;
         if (*value).instruction_count > (*value).instruction_capacity or (*value).predecessor_count > (*value).predecessor_capacity or
            (*value).successor_count > (*value).successor_capacity or (*value).instruction_count > (*context).max_instructions or
            (*value).predecessor_count > (*context).max_blocks or (*value).successor_count > (*context).max_blocks or
@@ -2368,6 +2619,15 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
     set index = 0;
     while index < (*context).instruction_count {
         let value = &(*context).instructions[index];
+        set (*context).validation_span = (*value).span;
+        set (*context).validation_instruction = (*value).id;
+        set (*context).validation_block = (*value).block;
+        set (*context).validation_function = 0 as IRFunctionId;
+        set (*context).validation_opcode = (*value).opcode;
+        set (*context).validation_value = (*value).result;
+        set (*context).validation_type = (*value).result_type;
+        let owner = vitte_ir_get_block(context, (*value).block);
+        if owner != null { set (*context).validation_function = (*owner).function; }
         if (*value).operand_count > (*value).operand_capacity or (*value).operand_count > (*context).max_values or
            (*value).phi_count > (*value).phi_capacity or (*value).phi_count > (*context).max_instructions or
            ((*value).operand_capacity != 0 and (*value).operands == null) or ((*value).phi_capacity != 0 and (*value).phi_incomings == null) {
@@ -2396,12 +2656,37 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
         return ir_fail(context, IRError::Corruption);
     }
     set index = 0;
-    while index < (*context).type_count { if (*context).types[index].id != index as u64 + 1 or not ir_validate_type(context, &mut (*context).types[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; } set index += 1; }
+    while index < (*context).type_count {
+        set (*context).validation_type = (*context).types[index].id;
+        set (*context).validation_span = IRSpan {};
+        if (*context).types[index].id != index as u64 + 1 {
+            ir_add_stat(&mut (*context).stats.validation_failures, 1);
+            return ir_fail(context, IRError::Corruption);
+        }
+        if not ir_validate_type(context, &mut (*context).types[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; }
+        set index += 1;
+    }
     set index = 0;
-    while index < (*context).value_count { if (*context).values[index].id != index as u64 + 1 or not ir_validate_value(context, &mut (*context).values[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; } set index += 1; }
+    while index < (*context).value_count {
+        set (*context).validation_value = (*context).values[index].id;
+        set (*context).validation_span = (*context).values[index].span;
+        if (*context).values[index].id != index as u64 + 1 {
+            ir_add_stat(&mut (*context).stats.validation_failures, 1);
+            return ir_fail(context, IRError::Corruption);
+        }
+        if not ir_validate_value(context, &mut (*context).values[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; }
+        set index += 1;
+    }
     set index = 0;
     while index < (*context).global_count {
         let global = &(*context).globals[index];
+        set (*context).validation_span = (*global).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = 0 as IRFunctionId;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = (*global).initializer;
+        set (*context).validation_type = (*global).type_;
         let global_type = vitte_ir_get_type(context, (*global).type_);
         let initial = vitte_ir_get_value(context, (*global).initializer);
         if (*global).id != index as u64 + 1 or global_type == null or (*global_type).kind == IRTypeKind::Void or
@@ -2415,14 +2700,64 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
         set index += 1;
     }
     set index = 0;
-    while index < (*context).instruction_count { if (*context).instructions[index].id != index as u64 + 1 or not ir_validate_instruction(context, &mut (*context).instructions[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; } set index += 1; }
+    while index < (*context).instruction_count {
+        set (*context).validation_span = (*context).instructions[index].span;
+        set (*context).validation_instruction = (*context).instructions[index].id;
+        set (*context).validation_block = (*context).instructions[index].block;
+        set (*context).validation_opcode = (*context).instructions[index].opcode;
+        set (*context).validation_value = (*context).instructions[index].result;
+        set (*context).validation_type = (*context).instructions[index].result_type;
+        let block = vitte_ir_get_block(context, (*context).validation_block);
+        set (*context).validation_function = if block == null { 0 as IRFunctionId } else { (*block).function };
+        if (*context).instructions[index].id != index as u64 + 1 {
+            ir_add_stat(&mut (*context).stats.validation_failures, 1);
+            return ir_fail(context, IRError::Corruption);
+        }
+        if not ir_validate_instruction(context, &mut (*context).instructions[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; }
+        set index += 1;
+    }
     set index = 0;
-    while index < (*context).block_count { if (*context).blocks[index].id != index as u64 + 1 or not ir_validate_block(context, &mut (*context).blocks[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; } set index += 1; }
+    while index < (*context).block_count {
+        set (*context).validation_span = (*context).blocks[index].span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = (*context).blocks[index].id;
+        set (*context).validation_function = (*context).blocks[index].function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = 0 as IRTypeId;
+        if (*context).blocks[index].id != index as u64 + 1 {
+            ir_add_stat(&mut (*context).stats.validation_failures, 1);
+            return ir_fail(context, IRError::Corruption);
+        }
+        if not ir_validate_block(context, &mut (*context).blocks[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; }
+        set index += 1;
+    }
     set index = 0;
-    while index < (*context).function_count { if (*context).functions[index].id != index as u64 + 1 or not ir_validate_function(context, &mut (*context).functions[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; } set index += 1; }
+    while index < (*context).function_count {
+        set (*context).validation_span = (*context).functions[index].span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = 0 as IRBlockId;
+        set (*context).validation_function = (*context).functions[index].id;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = (*context).functions[index].type_;
+        if (*context).functions[index].id != index as u64 + 1 {
+            ir_add_stat(&mut (*context).stats.validation_failures, 1);
+            return ir_fail(context, IRError::Corruption);
+        }
+        if not ir_validate_function(context, &mut (*context).functions[index]) { ir_add_stat(&mut (*context).stats.validation_failures, 1); return false; }
+        set index += 1;
+    }
     set index = 0;
     while index < (*context).block_count {
         let block = &(*context).blocks[index];
+        set (*context).validation_span = (*block).span;
+        set (*context).validation_instruction = 0 as IRInstructionId;
+        set (*context).validation_block = (*block).id;
+        set (*context).validation_function = (*block).function;
+        set (*context).validation_opcode = IROpcode::Invalid;
+        set (*context).validation_value = 0 as IRValueId;
+        set (*context).validation_type = 0 as IRTypeId;
         let function = vitte_ir_get_function(context, (*block).function);
         if function == null or not ir_function_has_block(function, (*block).id) {
             ir_add_stat(&mut (*context).stats.validation_failures, 1);
@@ -2444,6 +2779,30 @@ export proc vitte_ir_validate(context: *mut IRContext) -> bool {
     }
     set (*context).last_error = IRError::None;
     return true;
+}
+
+export proc vitte_ir_validate(context: *mut IRContext) -> bool {
+    if not vitte_ir_is_valid(context) { return false; }
+    set (*context).last_error = IRError::None;
+    set (*context).last_error_invariant = IRInvariant::None;
+    set (*context).last_error_span = IRSpan {};
+    set (*context).last_error_instruction = 0 as IRInstructionId;
+    set (*context).last_error_block = 0 as IRBlockId;
+    set (*context).last_error_function = 0 as IRFunctionId;
+    set (*context).last_error_opcode = IROpcode::Invalid;
+    set (*context).last_error_value = 0 as IRValueId;
+    set (*context).last_error_type = 0 as IRTypeId;
+    set (*context).validation_active = true;
+    set (*context).validation_span = IRSpan {};
+    set (*context).validation_instruction = 0 as IRInstructionId;
+    set (*context).validation_block = 0 as IRBlockId;
+    set (*context).validation_function = 0 as IRFunctionId;
+    set (*context).validation_opcode = IROpcode::Invalid;
+    set (*context).validation_value = 0 as IRValueId;
+    set (*context).validation_type = 0 as IRTypeId;
+    let success = ir_validate_impl(context);
+    set (*context).validation_active = false;
+    return success;
 }
 
 export proc vitte_ir_seal(context: *mut IRContext) -> bool {
@@ -2471,6 +2830,7 @@ export proc vitte_ir_fingerprint(context: *mut IRContext) -> u64 {
         let value = &(*context).types[index];
         hash = ir_hash_u64(hash, (*value).kind as u64); hash = ir_hash_u64(hash, (*value).element_type);
         hash = ir_hash_u64(hash, (*value).array_length as u64); hash = ir_hash_u64(hash, (*value).return_type);
+        hash = ir_hash_u64(hash, (*value).pick_payload_count as u64);
         hash = ir_hash_u64(hash, (*value).name); hash = ir_hash_u64(hash, if (*value).is_variadic { 1 as u64 } else { 0 as u64 });
         let mut p: usize = 0; while p < (*value).parameter_count { hash = ir_hash_u64(hash, (*value).parameter_types[p]); set p += 1; }
         hash = ir_hash_u64(hash, (*value).field_count as u64);
@@ -2608,6 +2968,36 @@ proc ir_lower_form_field_types(context: *mut IRLowerContext, form_symbol: HIRSym
     return false;
 }
 
+proc ir_lower_pick_payload_count(context: *mut IRLowerContext, pick_symbol: HIRSymbolId, result: *mut usize) -> bool {
+    if context == null or result == null or (*context).hir == null { return false; }
+    let symbol = ir_lower_symbol(context, pick_symbol);
+    if symbol == null or (*symbol).kind != HIRSymbolKind::Pick { return false; }
+    let mut declaration: *HIRNode = null;
+    let mut declaration_index: usize = 0;
+    while declaration_index < (*context).hir.node_count {
+        let candidate = &(*context).hir.nodes[declaration_index];
+        if (*candidate).kind == HIRNodeKind::PickDecl and (*candidate).payload[0] == pick_symbol {
+            set declaration = candidate as *mut HIRNode;
+            break;
+        }
+        set declaration_index += 1;
+    }
+    if declaration == null { return false; }
+    let variant_count = ir_lower_list_count(declaration, 1);
+    let variants = ir_lower_node_list(declaration, 1);
+    if variant_count != 0 and variants == null { return false; }
+    set *result = 0;
+    let mut index: usize = 0;
+    while index < variant_count {
+        let variant = ir_lower_node(context, variants[index]);
+        if variant == null or (*variant).kind != HIRNodeKind::VariantDecl { return false; }
+        let payload_count = (*variant).payload[3] as usize;
+        if payload_count > *result { set *result = payload_count; }
+        set index += 1;
+    }
+    return true;
+}
+
 proc ir_lower_type(context: *mut IRLowerContext, id: HIRTypeId) -> IRTypeId {
     if context == null or id == 0 or id > (*context).type_count as u64 { return 0; }
     let cache_index = (id - 1) as usize;
@@ -2674,7 +3064,16 @@ proc ir_lower_type(context: *mut IRLowerContext, id: HIRTypeId) -> IRTypeId {
                 let symbol = ir_lower_symbol(context, (*source).symbol);
                 if symbol != null {
                     set description.name = ir_lower_intern_hir_string(context, (*symbol).name);
-                    if (*symbol).kind == HIRSymbolKind::Pick { set description.kind = IRTypeKind::Pick; }
+                    if (*symbol).kind == HIRSymbolKind::Pick {
+                        set description.kind = IRTypeKind::Pick;
+                        if not ir_lower_pick_payload_count(context, (*symbol).id, &mut description.pick_payload_count) {
+                            if (*(*context).ir).last_error == IRError::None { ir_fail((*context).ir, IRError::InvalidType); }
+                            return 0;
+                        }
+                        if description.pick_payload_count > (*(*context).ir).max_values {
+                            return ir_fail_id((*context).ir, IRError::Limit);
+                        }
+                    }
                     elif (*symbol).kind == HIRSymbolKind::Opaque { set description.kind = IRTypeKind::ForwardOpaque; }
                     elif (*symbol).kind == HIRSymbolKind::Form and not ir_lower_form_field_types(context, (*symbol).id, &mut description) {
                         deallocate(description.field_types as *mut u8);
@@ -2766,6 +3165,16 @@ proc ir_lower_find_value(context: *mut IRLowerContext, symbol: HIRSymbolId) -> *
     while index != 0 {
         set index -= 1;
         if (*context).symbols[index].symbol == symbol { return &(*context).symbols[index]; }
+    }
+    return null;
+}
+
+proc ir_lower_find_constant(context: *mut IRLowerContext, symbol: HIRSymbolId) -> *mut IRLowerConstant {
+    if context == null { return null; }
+    let mut index: usize = 0;
+    while index < (*context).constant_count {
+        if (*context).constants[index].symbol == symbol { return &mut (*context).constants[index]; }
+        set index += 1;
     }
     return null;
 }
@@ -3550,7 +3959,7 @@ proc ir_lower_expr(context: *mut IRLowerContext, function: IRFunctionId, block: 
         case HIRNodeKind::PickConstruct => {
             let payload_count = ir_lower_list_count(node, 1);
             let payloads = ir_lower_node_list(node, 1);
-            if payload_count > 16 or (payload_count != 0 and payloads == null) { return ir_fail_id((*context).ir, IRError::Unsupported); }
+            if payload_count != 0 and payloads == null { return ir_fail_id((*context).ir, IRError::InvalidInstruction); }
             let tag_type = ir_lower_primitive(context, IRTypeKind::U64);
             let tag = vitte_ir_const_integer((*context).ir, tag_type, (*node).payload[4]);
             if tag_type == 0 or tag == 0 { return 0; }
@@ -4425,6 +4834,13 @@ proc ir_lower_constant_as(context: *mut IRLowerContext, node_id: HIRNodeId, expe
             let value = vitte_ir_get_value((*context).ir, (*mapped).value);
             if value != null and (expected_type == 0 or (*value).type_ == expected_type) { return (*mapped).value; }
         }
+        let symbol = ir_lower_symbol(context, (*node).payload[0]);
+        if symbol != null and (*symbol).kind == HIRSymbolKind::Const {
+            let value = ir_lower_resolve_constant(context, (*node).payload[0]);
+            let resolved = vitte_ir_get_value((*context).ir, value);
+            if resolved != null and (expected_type == 0 or (*resolved).type_ == expected_type) { return value; }
+            return 0;
+        }
         return 0;
     }
     if (*node).kind != HIRNodeKind::Literal { return 0; }
@@ -4451,14 +4867,40 @@ proc ir_lower_constant(context: *mut IRLowerContext, node_id: HIRNodeId) -> IRVa
     return ir_lower_constant_as(context, node_id, 0);
 }
 
+proc ir_lower_resolve_constant(context: *mut IRLowerContext, symbol_id: HIRSymbolId) -> IRValueId {
+    let constant = ir_lower_find_constant(context, symbol_id);
+    if constant == null { return ir_fail_id((*context).ir, IRError::InvalidValue); }
+    if (*constant).state == 2 { return (*constant).value; }
+    if (*constant).state == 1 {
+        let initializer = ir_lower_node(context, (*constant).initializer);
+        if initializer != null { set (*(*context).ir).last_error_span = ir_lower_span(&(*initializer).span); }
+        return ir_fail_id((*context).ir, IRError::ConstantCycle);
+    }
+    let symbol = ir_lower_symbol(context, symbol_id);
+    if symbol == null or (*symbol).kind != HIRSymbolKind::Const { return ir_fail_id((*context).ir, IRError::InvalidValue); }
+    set (*constant).state = 1;
+    let type_id = ir_lower_type(context, (*symbol).type_);
+    let value = if type_id == 0 { 0 as IRValueId } else { ir_lower_constant_as(context, (*constant).initializer, type_id) };
+    let resolved = vitte_ir_get_value((*context).ir, value);
+    if type_id == 0 or resolved == null or (*resolved).type_ != type_id or
+       not ir_lower_bind_value(context, symbol_id, value, false) {
+        set (*constant).state = 0;
+        if (*(*context).ir).last_error == IRError::None { ir_fail((*context).ir, IRError::Unsupported); }
+        return 0;
+    }
+    set (*constant).value = value;
+    set (*constant).state = 2;
+    return value;
+}
+
 proc ir_lower_cleanup(context: *mut IRLowerContext) {
     if context == null { return; }
     deallocate((*context).types as *mut u8); deallocate((*context).symbols as *mut u8);
-    deallocate((*context).functions as *mut u8); deallocate((*context).loops as *mut u8); deallocate((*context).defers as *mut u8);
-    set (*context).types = null; set (*context).symbols = null; set (*context).functions = null; set (*context).loops = null; set (*context).defers = null;
+    deallocate((*context).constants as *mut u8); deallocate((*context).functions as *mut u8); deallocate((*context).loops as *mut u8); deallocate((*context).defers as *mut u8);
+    set (*context).types = null; set (*context).symbols = null; set (*context).constants = null; set (*context).functions = null; set (*context).loops = null; set (*context).defers = null;
 }
 
-export proc vitte_ir_lower_hir(ir: *mut IRContext, hir: *const HIR) -> bool {
+proc ir_lower_hir_impl(ir: *mut IRContext, hir: *const HIR) -> bool {
     if ir == null or hir == null or not vitte_ir_is_valid(ir) or (*ir).state != IRState::Building or
        not vitte_hir_is_valid(hir as *HIR) or (*hir).state != HIRState::Validated or (*hir).roots.count == 0 or (*hir).roots.items == null {
         return ir_fail(ir, IRError::InvalidArgument);
@@ -4491,8 +4933,32 @@ export proc vitte_ir_lower_hir(ir: *mut IRContext, hir: *const HIR) -> bool {
     let mut index: usize = 0; let mut procedure_count: usize = 0;
     while index < item_count {
         let item = ir_lower_node(&mut context, items[index]);
+        if item != null and (*item).kind == HIRNodeKind::ConstDecl { set context.constant_count += 1; }
         if item != null and ((*item).kind == HIRNodeKind::ProcDecl or (*item).kind == HIRNodeKind::ExternProcDecl) { set procedure_count += 1; }
         set index += 1;
+    }
+    if context.constant_count != 0 {
+        let mut bytes: usize = 0;
+        if not ir_size_mul(context.constant_count, sizeof(IRLowerConstant), &mut bytes) { ir_lower_cleanup(&mut context); return ir_fail(ir, IRError::Overflow); }
+        set context.constants = allocate(bytes) as *mut IRLowerConstant;
+        if context.constants == null { ir_lower_cleanup(&mut context); return ir_fail(ir, IRError::OutOfMemory); }
+        fill(context.constants as *mut u8, 0, bytes);
+        ir_add_stat(&mut (*ir).stats.allocations, 1);
+        let mut constant_index: usize = 0;
+        index = 0;
+        while index < item_count {
+            let item = ir_lower_node(&mut context, items[index]);
+            if item != null and (*item).kind == HIRNodeKind::ConstDecl {
+                set context.constants[constant_index] = IRLowerConstant {
+                    symbol: (*item).payload[0],
+                    initializer: (*item).payload[1],
+                    value: 0 as IRValueId,
+                    state: 0
+                };
+                set constant_index += 1;
+            }
+            set index += 1;
+        }
     }
     if procedure_count != 0 {
         let mut bytes: usize = 0;
@@ -4502,19 +4968,11 @@ export proc vitte_ir_lower_hir(ir: *mut IRContext, hir: *const HIR) -> bool {
         fill(context.functions as *mut u8, 0, bytes); set context.function_capacity = procedure_count;
         ir_add_stat(&mut (*ir).stats.allocations, 1);
     }
-    // Bind all constants first so statics can refer to declarations that appear later.
+    // Resolve every registered constant before statics and procedure bodies.
     index = 0;
-    while index < item_count {
-        let item = ir_lower_node(&mut context, items[index]);
-        if item != null and (*item).kind == HIRNodeKind::ConstDecl {
-            let symbol = ir_lower_symbol(&mut context, (*item).payload[0]);
-            let type_hir: HIRTypeId = if (*item).payload[3] != 0 { (*item).payload[3] as HIRTypeId } elif symbol != null { (*symbol).type_ } else { 0 as HIRTypeId };
-            let type_id = ir_lower_type(&mut context, type_hir);
-            let value = ir_lower_constant_as(&mut context, (*item).payload[1], type_id);
-            if value == 0 or type_id == 0 or not ir_lower_bind_value(&mut context, (*item).payload[0], value, false) {
-                ir_lower_cleanup(&mut context); if (*ir).last_error == IRError::None { ir_fail(ir, IRError::Unsupported); }
-                set (*ir).state = IRState::Failed; return false;
-            }
+    while index < context.constant_count {
+        if ir_lower_resolve_constant(&mut context, context.constants[index].symbol) == 0 {
+            ir_lower_cleanup(&mut context); return false;
         }
         set index += 1;
     }
@@ -4655,6 +5113,15 @@ export proc vitte_ir_lower_hir(ir: *mut IRContext, hir: *const HIR) -> bool {
     }
     ir_lower_cleanup(&mut context);
     return vitte_ir_seal(ir);
+}
+
+export proc vitte_ir_lower_hir(ir: *mut IRContext, hir: *const HIR) -> bool {
+    let success = ir_lower_hir_impl(ir, hir);
+    if not success and vitte_ir_is_valid(ir) and (*ir).state == IRState::Building {
+        if (*ir).last_error == IRError::None { set (*ir).last_error = IRError::Internal; }
+        set (*ir).state = IRState::Failed;
+    }
+    return success;
 }
 
 export proc vitte_ir_translation_unit_anchor() {}

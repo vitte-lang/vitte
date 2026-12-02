@@ -2086,6 +2086,43 @@ vitte_hir_lower_statement(vitte_hir_lower_context_t *context, vitte_ast_node_id_
     }
 }
 
+static bool
+vitte_hir_lower_is_constant_expression(const vitte_hir_t *hir,
+                                      vitte_hir_node_id_t id,
+                                      size_t depth)
+{
+    const vitte_hir_node_t *node;
+    const vitte_hir_symbol_t *symbol;
+
+    if (hir == NULL || id == VITTE_HIR_INVALID_ID ||
+        depth >= VITTE_HIR_MAX_RECURSION_DEPTH) return false;
+    node = vitte_hir_get_node(hir, id);
+    if (node == NULL) return false;
+    switch (node->kind) {
+        case VITTE_HIR_NODE_LITERAL:
+            return true;
+        case VITTE_HIR_NODE_SYMBOL:
+            symbol = vitte_hir_get_symbol(hir, node->as.symbol_ref.symbol);
+            return symbol != NULL && symbol->kind == VITTE_HIR_SYMBOL_CONST;
+        case VITTE_HIR_NODE_UNARY:
+            return node->as.unary.op != VITTE_HIR_UNARY_INVALID &&
+                vitte_hir_lower_is_constant_expression(
+                    hir, node->as.unary.operand, depth + 1u);
+        case VITTE_HIR_NODE_BINARY:
+            return node->as.binary.op != VITTE_HIR_BINARY_INVALID &&
+                vitte_hir_lower_is_constant_expression(
+                    hir, node->as.binary.left, depth + 1u) &&
+                vitte_hir_lower_is_constant_expression(
+                    hir, node->as.binary.right, depth + 1u);
+        case VITTE_HIR_NODE_CAST:
+            return node->as.cast.destination_type != VITTE_HIR_INVALID_ID &&
+                vitte_hir_lower_is_constant_expression(
+                    hir, node->as.cast.expression, depth + 1u);
+        default:
+            return false;
+    }
+}
+
 static vitte_hir_node_id_t
 vitte_hir_lower_declaration(vitte_hir_lower_context_t *context, vitte_ast_node_id_t id)
 {
@@ -2147,11 +2184,27 @@ vitte_hir_lower_declaration(vitte_hir_lower_context_t *context, vitte_ast_node_i
                 declared_type = value->type;
             }
             value = vitte_hir_get_node_mut(context->hir, initializer);
-            if (value == NULL || value->kind != VITTE_HIR_NODE_LITERAL) {
+            if (value == NULL) {
+                context->hir->last_error = VITTE_HIR_ERROR_INVALID_NODE;
+                return VITTE_HIR_INVALID_ID;
+            }
+            if (node->kind == VITTE_AST_NODE_CONST_DECL) {
+                if (!vitte_hir_lower_is_constant_expression(
+                        context->hir, initializer, 0u)) {
+                    context->hir->last_error = VITTE_HIR_ERROR_UNSUPPORTED;
+                    return VITTE_HIR_INVALID_ID;
+                }
+            } else if (value->kind != VITTE_HIR_NODE_LITERAL) {
                 context->hir->last_error = VITTE_HIR_ERROR_UNSUPPORTED;
                 return VITTE_HIR_INVALID_ID;
             }
-            if (value->type != declared_type) {
+            if (value->kind != VITTE_HIR_NODE_LITERAL &&
+                value->type != declared_type) {
+                context->hir->last_error = VITTE_HIR_ERROR_INVALID_TYPE;
+                return VITTE_HIR_INVALID_ID;
+            }
+            if (value->kind == VITTE_HIR_NODE_LITERAL &&
+                value->type != declared_type) {
                 const vitte_hir_type_t *target_type = vitte_hir_get_type(
                     context->hir, declared_type);
                 bool compatible = false;

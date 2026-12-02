@@ -3833,7 +3833,11 @@ proc hir_lower_declaration(context: *mut HIRLowerContext, id: ASTNodeId) -> HIRN
                 set index += 1;
             }
             set (*context).symbol_count = saved_symbol_count;
-            return hir_lower_add_node(context, &mut result);
+            let declaration_id = hir_lower_add_node(context, &mut result);
+            let symbol_value = vitte_hir_get_symbol((*context).hir, symbol);
+            if declaration_id == 0 or symbol_value == null { return 0; }
+            set (*(symbol_value as *mut HIRSymbol)).declaration = declaration_id;
+            return declaration_id;
         }
         case ASTNodeKind::TraitDecl => {
             if (*node).child_count == 0 { return 0; }

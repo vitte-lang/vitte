@@ -6130,6 +6130,9 @@ vitte_main_ir_diagnostic_code(
     if (error == VITTE_IR_ERROR_UNSUPPORTED) {
         return "VITTE_IR_E_UNSUPPORTED";
     }
+    if (error == VITTE_IR_ERROR_CONSTANT_CYCLE) {
+        return "VITTE_IR_E_CONST_CYCLE";
+    }
     if (error == VITTE_IR_ERROR_OUT_OF_MEMORY ||
         error == VITTE_IR_ERROR_OVERFLOW ||
         error == VITTE_IR_ERROR_LIMIT) {
@@ -6163,6 +6166,9 @@ vitte_main_ir_diagnostic_message(
     if (strcmp(code, "VITTE_IR_E_UNSUPPORTED") == 0) {
         return "source construct is not supported by IR lowering";
     }
+    if (error == VITTE_IR_ERROR_CONSTANT_CYCLE) {
+        return "global constant dependency cycle";
+    }
     if (strcmp(code, "VITTE_INFRA_E_RESOURCE") == 0) {
         return "compiler resource failure during IR lowering";
     }
@@ -6175,6 +6181,64 @@ vitte_main_ir_diagnostic_message(
     return "IR lowering failed";
 }
 
+static const vitte_parser_span_t *
+vitte_main_ir_diagnostic_span(const vitte_ir_context_t *ir,
+                              vitte_parser_span_t *span)
+{
+    if (ir == NULL || span == NULL || !ir->last_error_span.valid ||
+        ir->last_error_span.end < ir->last_error_span.begin) {
+        return NULL;
+    }
+    memset(span, 0, sizeof(*span));
+    span->file_id = ir->last_error_span.file_id;
+    span->begin = ir->last_error_span.begin;
+    span->end = ir->last_error_span.end;
+    span->valid = true;
+    return span;
+}
+
+static const char *
+vitte_main_ir_diagnostic_details(const vitte_ir_context_t *ir,
+                                 char *buffer,
+                                 size_t capacity)
+{
+    const char *construct;
+    int written;
+
+    if (ir == NULL || buffer == NULL || capacity == 0u) return NULL;
+    if (ir->last_error_invariant == VITTE_IR_INVARIANT_NONE) {
+        if (ir->last_error == VITTE_IR_ERROR_CONSTANT_CYCLE) {
+            construct = "global constant dependency cycle";
+            written = snprintf(buffer, capacity,
+                "construct=%s; invariant=constant-cycle-free dependency graph",
+                construct);
+            return written >= 0 && (size_t)written < capacity
+                ? buffer : NULL;
+        }
+        return NULL;
+    }
+    construct = ir->last_error_opcode != VITTE_IR_OP_INVALID
+        ? vitte_ir_opcode_name(ir->last_error_opcode)
+        : (ir->last_error_block != VITTE_IR_INVALID_ID
+            ? "basic block"
+            : (ir->last_error_function != VITTE_IR_INVALID_ID
+                ? "function"
+                : (ir->last_error_value != VITTE_IR_INVALID_ID
+                    ? "value"
+                    : (ir->last_error_type != VITTE_IR_INVALID_ID
+                        ? "type" : "IR object"))));
+    written = snprintf(buffer, capacity,
+        "construct=%s; invariant=%s; instruction=%llu; block=%llu; function=%llu; value=%llu; type=%llu",
+        construct,
+        vitte_ir_invariant_name(ir->last_error_invariant),
+        (unsigned long long)ir->last_error_instruction,
+        (unsigned long long)ir->last_error_block,
+        (unsigned long long)ir->last_error_function,
+        (unsigned long long)ir->last_error_value,
+        (unsigned long long)ir->last_error_type);
+    return written >= 0 && (size_t)written < capacity ? buffer : NULL;
+}
+
 static vitte_cli_diagnostic_severity_t
 vitte_main_ir_diagnostic_severity(
     vitte_ir_error_t error,
@@ -6182,6 +6246,7 @@ vitte_main_ir_diagnostic_severity(
 {
     const char *code = vitte_main_ir_diagnostic_code(error, verification);
     return strcmp(code, "VITTE_IR_E_UNSUPPORTED") == 0 ||
+           strcmp(code, "VITTE_IR_E_CONST_CYCLE") == 0 ||
            strcmp(code, "VITTE_IR_E_LOWERING") == 0
         ? VITTE_CLI_DIAGNOSTIC_ERROR
         : VITTE_CLI_DIAGNOSTIC_FATAL;
@@ -6285,26 +6350,39 @@ vitte_main_driver_lower_ir(
     }
     context->ir_initialized = true;
     if (!vitte_ir_lower_hir(&context->ir, &context->hir)) {
+        vitte_parser_span_t ir_span;
+        char diagnostic_details[512];
+        const bool verification =
+            context->ir.last_error_invariant != VITTE_IR_INVARIANT_NONE;
         (void)vitte_main_render_diagnostic(
             context,
-            vitte_main_ir_diagnostic_severity(context->ir.last_error, false),
-            vitte_main_ir_diagnostic_code(context->ir.last_error, false),
-            vitte_main_ir_diagnostic_message(context->ir.last_error, false),
-            vitte_ir_error_name(context->ir.last_error),
+            vitte_main_ir_diagnostic_severity(
+                context->ir.last_error, verification),
+            vitte_main_ir_diagnostic_code(
+                context->ir.last_error, verification),
+            vitte_main_ir_diagnostic_message(
+                context->ir.last_error, verification),
+            vitte_main_ir_diagnostic_details(
+                &context->ir, diagnostic_details,
+                sizeof(diagnostic_details)),
+            vitte_main_ir_diagnostic_span(&context->ir, &ir_span),
             NULL,
-            NULL,
-            "IR lowering");
+            verification ? "IR verification" : "IR lowering");
         return false;
     }
     if (context->ir.state != VITTE_IR_STATE_SEALED) {
         const vitte_ir_error_t error = context->ir.last_error;
+        vitte_parser_span_t ir_span;
+        char diagnostic_details[512];
         (void)vitte_main_render_diagnostic(
             context,
             vitte_main_ir_diagnostic_severity(error, true),
             vitte_main_ir_diagnostic_code(error, true),
             vitte_main_ir_diagnostic_message(error, true),
-            vitte_ir_error_name(error),
-            NULL,
+            vitte_main_ir_diagnostic_details(
+                &context->ir, diagnostic_details,
+                sizeof(diagnostic_details)),
+            vitte_main_ir_diagnostic_span(&context->ir, &ir_span),
             NULL,
             "IR verification");
         return false;
