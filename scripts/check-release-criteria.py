@@ -292,7 +292,7 @@ def check_frontend_paths() -> None:
         fail("native AST compatibility fallback selector is missing")
     fallback_body = fallback_function[1].split("\nproc ", 1)[0]
     for kind, (case_name, source_marker) in fallback_witnesses.items():
-        if f"ASTNodeKind.{kind}" not in fallback_body:
+        if f"ASTNodeKind::{kind}" not in fallback_body:
             fail(f"AST compatibility fallback path is missing: {kind}")
         if case_name not in frontend_test or source_marker not in frontend_test:
             fail(f"AST compatibility fallback path has no checked fixture: {kind} ({case_name})")
