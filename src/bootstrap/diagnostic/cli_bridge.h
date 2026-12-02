@@ -649,6 +649,7 @@ typedef struct vitte_cli_diagnostic_render_options {
     vitte_cli_diagnostic_format_t format;
 
     bool color;
+    bool compact;
 
     bool show_source;
     bool show_source_line;

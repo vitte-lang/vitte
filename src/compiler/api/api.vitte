@@ -166,11 +166,11 @@ extern proc vitte_native_api_allocate(size: usize) -> *mut u8;
 extern proc vitte_native_api_deallocate(pointer: *mut u8);
 extern proc vitte_native_api_bytes_to_string_raw(data: *mut u8, length: usize) -> *mut u8;
 extern proc vitte_native_environment_value_raw(name: string) -> *const u8;
-extern proc vitte_native_write_stdout(data: *const char, length: usize);
-extern proc vitte_native_write_stderr(data: *const char, length: usize);
-extern proc vitte_native_write_stdout_bytes(data: *const u8, length: usize);
-extern proc vitte_native_write_stderr_bytes(data: *const u8, length: usize);
-extern proc vitte_native_render_cli_diagnostics(source_name: *const char, source: *const char, source_length: usize, source_id: u64, diagnostics: *const u8, diagnostic_count: usize, color: bool, format: u32) -> bool;
+extern proc vitte_native_write_stdout(data: *const char, length: usize) -> bool;
+extern proc vitte_native_write_stderr(data: *const char, length: usize) -> bool;
+extern proc vitte_native_write_stdout_bytes(data: *const u8, length: usize) -> bool;
+extern proc vitte_native_write_stderr_bytes(data: *const u8, length: usize) -> bool;
+extern proc vitte_native_render_cli_diagnostics(source_name: *const char, source: *const char, source_length: usize, source_id: u64, diagnostics: *const u8, diagnostic_count: usize, color: bool, compact: bool, format: u32) -> bool;
 
 proc vitte_native_api_bytes_to_string(data: *mut u8, length: usize) -> ?string {
     let result = vitte_native_api_bytes_to_string_raw(data, length);
@@ -1450,19 +1450,64 @@ proc api_cli_write_error(prefix: string, message: string) {
     vitte_native_write_stderr(output.as_ptr() as *const char, output.length);
 }
 
+proc api_cli_failure_exit_status(status: Status) -> i32 {
+    if status == Status::ErrorParse { return 1; }
+    if status == Status::ErrorInvalidArgument or status == Status::ErrorIo or
+       status == Status::ErrorUnsupported { return 2; }
+    return 3;
+}
+
+proc api_cli_lexer_exit_status(error: LexerError) -> i32 {
+    if error == LexerError::OutOfMemory or error == LexerError::Overflow or
+       error == LexerError::Internal or error == LexerError::InvalidContext or
+       error == LexerError::InvalidState { return 3; }
+    return 1;
+}
+
+proc api_cli_parser_exit_status(error: ParserError) -> i32 {
+    if error == ParserError::OutOfMemory or error == ParserError::Overflow or
+       error == ParserError::Internal or error == ParserError::Corruption or
+       error == ParserError::Validation or error == ParserError::InvalidContext or
+       error == ParserError::InvalidState { return 3; }
+    return 1;
+}
+
+proc api_cli_write_diagnostics(result: &ApiResult) -> bool {
+    let diagnostics = api_result_diagnostics(result);
+    if diagnostics == null { return api_result_diagnostics_size(result) == 0; }
+    let bytes = diagnostics?;
+    return vitte_native_write_stderr_bytes(
+        bytes.as_ptr(),
+        api_result_diagnostics_size(result)
+    );
+}
+
+proc api_cli_report_failure(api: &Api, result: &ApiResult) -> bool {
+    if not api_cli_write_diagnostics(result) { return false; }
+    if api_result_succeeded(result) or api_result_diagnostics_size(result) != 0 { return true; }
+    if api.last_error.message.len() != 0 {
+        api_cli_write_error("vitte: ", api.last_error.message);
+    } else {
+        api_cli_write_error("vitte: ", "compiler operation failed without a diagnostic");
+    }
+    return true;
+}
+
 export proc vitte_api_lex_path(path: string) -> i32 {
     let mut api: Api = api_create();
     let source_value = read_file(&mut api, path);
     if source_value == null {
         api_cli_write_error("vitte lex: ", api.last_error.message);
+        let exit_status = api_cli_failure_exit_status(api.last_error.status);
         api_destroy(&mut api);
-        return 1;
+        return exit_status;
     }
 
     let source: string = source_value?;
     let mut lexer: Lexer = Lexer {};
     if not vitte_lexer_init(&mut lexer, source, source.length, 1) or
        not vitte_lexer_run(&mut lexer) {
+        let exit_status = api_cli_lexer_exit_status(lexer.last_error);
         api_cli_write_error(
             "vitte lex: ",
             vitte_lexer_error_name(lexer.last_error)
@@ -1470,7 +1515,7 @@ export proc vitte_api_lex_path(path: string) -> i32 {
         vitte_lexer_destroy(&mut lexer);
         vitte_native_api_deallocate(source.as_ptr() as *mut u8);
         api_destroy(&mut api);
-        return 1;
+        return exit_status;
     }
 
     let mut output: string = "";
@@ -1485,11 +1530,11 @@ export proc vitte_api_lex_path(path: string) -> i32 {
             api_cli_size_to_string(token.column) + "\n";
         set index += 1;
     }
-    vitte_native_write_stdout(output.as_ptr() as *const char, output.length);
+    let output_written = vitte_native_write_stdout(output.as_ptr() as *const char, output.length);
     vitte_lexer_destroy(&mut lexer);
     vitte_native_api_deallocate(source.as_ptr() as *mut u8);
     api_destroy(&mut api);
-    return 0;
+    return if output_written { 0 } else { 2 };
 }
 
 export proc vitte_api_parse_path(path: string) -> i32 {
@@ -1497,14 +1542,16 @@ export proc vitte_api_parse_path(path: string) -> i32 {
     let source_value = read_file(&mut api, path);
     if source_value == null {
         api_cli_write_error("vitte parse: ", api.last_error.message);
+        let exit_status = api_cli_failure_exit_status(api.last_error.status);
         api_destroy(&mut api);
-        return 1;
+        return exit_status;
     }
 
     let source: string = source_value?;
     let mut lexer: Lexer = Lexer {};
     if not vitte_lexer_init(&mut lexer, source, source.length, 1) or
        not vitte_lexer_run(&mut lexer) {
+        let exit_status = api_cli_lexer_exit_status(lexer.last_error);
         api_cli_write_error(
             "vitte parse: ",
             vitte_lexer_error_name(lexer.last_error)
@@ -1512,7 +1559,7 @@ export proc vitte_api_parse_path(path: string) -> i32 {
         vitte_lexer_destroy(&mut lexer);
         vitte_native_api_deallocate(source.as_ptr() as *mut u8);
         api_destroy(&mut api);
-        return 1;
+        return exit_status;
     }
 
     let mut parser_tokens: [ParserToken] = [];
@@ -1536,7 +1583,7 @@ export proc vitte_api_parse_path(path: string) -> i32 {
             vitte_lexer_destroy(&mut lexer);
             vitte_native_api_deallocate(source.as_ptr() as *mut u8);
             api_destroy(&mut api);
-            return 1;
+            return 3;
         }
         set index += 1;
     }
@@ -1544,6 +1591,7 @@ export proc vitte_api_parse_path(path: string) -> i32 {
     let mut parser: Parser = Parser {};
     if not vitte_parser_init(&mut parser, parser_tokens.as_ptr(), parser_tokens.length) or
        not vitte_parser_run(&mut parser) {
+        let exit_status = api_cli_parser_exit_status(parser.last_error);
         api_cli_write_error(
             "vitte parse: ",
             vitte_parser_error_name(parser.last_error)
@@ -1552,7 +1600,7 @@ export proc vitte_api_parse_path(path: string) -> i32 {
         vitte_lexer_destroy(&mut lexer);
         vitte_native_api_deallocate(source.as_ptr() as *mut u8);
         api_destroy(&mut api);
-        return 1;
+        return exit_status;
     }
 
     let root: *const ASTNode = vitte_parser_get_node(&parser, parser.root);
@@ -1562,18 +1610,18 @@ export proc vitte_api_parse_path(path: string) -> i32 {
         vitte_lexer_destroy(&mut lexer);
         vitte_native_api_deallocate(source.as_ptr() as *mut u8);
         api_destroy(&mut api);
-        return 1;
+        return 3;
     }
 
     let output = "AST root kind: " +
         vitte_ast_node_kind_name((*root).kind) +
         "\nnodes: " + api_cli_size_to_string(vitte_parser_node_count(&parser)) + "\n";
-    vitte_native_write_stdout(output.as_ptr() as *const char, output.length);
+    let output_written = vitte_native_write_stdout(output.as_ptr() as *const char, output.length);
     vitte_parser_destroy(&mut parser);
     vitte_lexer_destroy(&mut lexer);
     vitte_native_api_deallocate(source.as_ptr() as *mut u8);
     api_destroy(&mut api);
-    return 0;
+    return if output_written { 0 } else { 2 };
 }
 
 proc read_file(
@@ -1855,6 +1903,36 @@ proc append_pipeline_diagnostic(
     diagnostic_add(bag_value, item);
 }
 
+proc api_json_utf8_sequence_length(bytes: *const u8, offset: usize, length: usize) -> usize {
+    let first = bytes[offset];
+    if first < 0x80 { return 1; }
+    if first >= 0xC2 and first <= 0xDF {
+        if length - offset < 2 { return 0; }
+        let second = bytes[offset + 1];
+        return if second >= 0x80 and second <= 0xBF { 2 } else { 0 };
+    }
+    if first >= 0xE0 and first <= 0xEF {
+        if length - offset < 3 { return 0; }
+        let second = bytes[offset + 1];
+        let third = bytes[offset + 2];
+        if third < 0x80 or third > 0xBF { return 0; }
+        if first == 0xE0 { return if second >= 0xA0 and second <= 0xBF { 3 } else { 0 }; }
+        if first == 0xED { return if second >= 0x80 and second <= 0x9F { 3 } else { 0 }; }
+        return if second >= 0x80 and second <= 0xBF { 3 } else { 0 };
+    }
+    if first >= 0xF0 and first <= 0xF4 {
+        if length - offset < 4 { return 0; }
+        let second = bytes[offset + 1];
+        let third = bytes[offset + 2];
+        let fourth = bytes[offset + 3];
+        if third < 0x80 or third > 0xBF or fourth < 0x80 or fourth > 0xBF { return 0; }
+        if first == 0xF0 { return if second >= 0x90 and second <= 0xBF { 4 } else { 0 }; }
+        if first == 0xF4 { return if second >= 0x80 and second <= 0x8F { 4 } else { 0 }; }
+        return if second >= 0x80 and second <= 0xBF { 4 } else { 0 };
+    }
+    return 0;
+}
+
 proc api_append_json_cstring(buffer: &mut ApiBuffer, text: *const char) -> bool {
     if not buffer_append_byte(buffer, '"' as u8) { return false; }
     if text != null {
@@ -1879,7 +1957,24 @@ proc api_append_json_cstring(buffer: &mut ApiBuffer, text: *const char) -> bool 
                 if not buffer_append_byte(buffer, '\\' as u8) or
                    not buffer_append_byte(buffer, 't' as u8) { return false; }
             } elif byte < 32 {
-                if not buffer_append_byte(buffer, ' ' as u8) { return false; }
+                let hex = "0123456789abcdef";
+                if not api_module_append_text(buffer, "\\u00") or
+                   not buffer_append_byte(buffer, hex.as_bytes()[(byte / 16) as usize]) or
+                   not buffer_append_byte(buffer, hex.as_bytes()[(byte % 16) as usize]) { return false; }
+            } elif byte >= 0x80 {
+                let sequence_length = api_json_utf8_sequence_length(text_bytes, index, length);
+                if sequence_length == 0 {
+                    if not api_module_append_text(buffer, "\\uFFFD") { return false; }
+                    set index += 1;
+                    continue;
+                }
+                let mut sequence_index: usize = 0;
+                while sequence_index < sequence_length {
+                    if not buffer_append_byte(buffer, text_bytes[index + sequence_index]) { return false; }
+                    set sequence_index += 1;
+                }
+                set index += sequence_length;
+                continue;
             } else if not buffer_append_byte(buffer, byte) {
                 return false;
             }
@@ -2150,6 +2245,7 @@ proc api_replace_pipeline_diagnostics_with_format(
                 diagnostics as *const u8,
                 diagnostic_count,
                 diagnostic_color,
+                diagnostic_format == 2,
                 if diagnostic_format == 4 { 2 as u32 } else if diagnostic_format == 5 { 3 as u32 } else { 0 as u32 }
             );
         }
@@ -2574,6 +2670,12 @@ export proc api_create() -> Api {
     return api;
 }
 
+proc api_cli_result_exit_status(result: &ApiResult) -> i32 {
+    if api_result_succeeded(result) { return 0; }
+    if api_result_error_count(result) != 0 { return 1; }
+    return api_cli_failure_exit_status(api_result_status(result));
+}
+
 /// Native CLI check operation implemented in Vitte while other commands are
 /// still served by the compatibility driver.
 export proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32 {
@@ -2585,25 +2687,15 @@ export proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnosti
         diagnostic_format,
         diagnostic_color
     );
-    let diagnostics = api_result_diagnostics(&result);
-    if diagnostics != null {
-        let bytes = diagnostics?;
-        vitte_native_write_stderr_bytes(
-            bytes.as_ptr(),
-            api_result_diagnostics_size(&result)
-        );
-    }
-
-    let succeeded = api_result_succeeded(&result);
+    let diagnostics_written = api_cli_report_failure(&api, &result);
+    let exit_status = api_cli_result_exit_status(&result);
     api_result_destroy(&mut result);
     api_destroy(&mut api);
-    if succeeded {
-        return 0;
-    }
-    return 1;
+    if not diagnostics_written { return 2; }
+    return exit_status;
 }
 
-export proc vitte_api_emit_ir_path(path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32 {
+export proc vitte_api_emit_ir_path(path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32 {
     let mut api: Api = api_create();
     let mut result: ApiResult = api_compile_file_with_action_and_diagnostics(
         &mut api,
@@ -2612,31 +2704,39 @@ export proc vitte_api_emit_ir_path(path: string, diagnostic_format: u32, diagnos
         diagnostic_format,
         diagnostic_color
     );
-    let diagnostics = api_result_diagnostics(&result);
-    if diagnostics != null {
-        let bytes = diagnostics?;
-        vitte_native_write_stderr_bytes(
-            bytes.as_ptr(),
-            api_result_diagnostics_size(&result)
-        );
-    }
-
-    let output = api_result_output(&result);
-    if output != null {
-        let bytes = output?;
-        vitte_native_write_stdout_bytes(
-            bytes.as_ptr(),
-            api_result_output_size(&result)
-        );
-    }
+    let diagnostics_written = api_cli_report_failure(&api, &result);
 
     let succeeded = api_result_succeeded(&result);
+    let mut write_succeeded = succeeded;
+    let output = api_result_output(&result);
+    if succeeded and output == null {
+        api_result_destroy(&mut result);
+        api_destroy(&mut api);
+        return 3;
+    }
+    if succeeded {
+        let bytes = output?;
+        if output_path == "" or output_path == "-" {
+            set write_succeeded = vitte_native_write_stdout_bytes(bytes.as_ptr(), api_result_output_size(&result));
+        } else {
+            set write_succeeded = vitte_filesystem_write_file_atomic(
+                output_path,
+                bytes.as_ptr() as *mut u8,
+                api_result_output_size(&result)
+            ).error == FilesystemError::None;
+        }
+    }
+
+    let exit_status = api_cli_result_exit_status(&result);
     api_result_destroy(&mut result);
     api_destroy(&mut api);
-    if succeeded {
-        return 0;
+    if not diagnostics_written { return 2; }
+    if not write_succeeded and succeeded {
+        let message = "vitte: unable to write emitted IR\n";
+        vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
+        return 2;
     }
-    return 1;
+    return exit_status;
 }
 
 /// Compile one source file through the Vitte API and write generated C17 to
@@ -2654,27 +2754,26 @@ export proc vitte_api_compile_path(source_path: string, output_path: string, dia
     let succeeded = api_result_succeeded(&result);
 
     if not succeeded {
-        let diagnostics = api_result_diagnostics(&result);
-        if diagnostics != null {
-            let bytes = diagnostics?;
-            vitte_native_write_stderr_bytes(
-                bytes.as_ptr(),
-                api_result_diagnostics_size(&result)
-            );
-        }
+        let diagnostics_written = api_cli_report_failure(&api, &result);
+        let exit_status = api_cli_result_exit_status(&result);
         api_result_destroy(&mut result);
         api_destroy(&mut api);
-        return 1;
+        if not diagnostics_written { return 2; }
+        return exit_status;
     }
 
     let output = api_result_output(&result);
     let output_size = api_result_output_size(&result);
     let mut write_succeeded = false;
+    if output == null {
+        api_result_destroy(&mut result);
+        api_destroy(&mut api);
+        return 3;
+    }
     if output != null {
         let bytes = output?;
-        if output_path == "" {
-            vitte_native_write_stdout_bytes(bytes.as_ptr(), output_size);
-            set write_succeeded = true;
+        if output_path == "" or output_path == "-" {
+            set write_succeeded = vitte_native_write_stdout_bytes(bytes.as_ptr(), output_size);
         } else {
             set write_succeeded = vitte_filesystem_write_file_atomic(
                 output_path,
@@ -2689,7 +2788,9 @@ export proc vitte_api_compile_path(source_path: string, output_path: string, dia
     if write_succeeded {
         return 0;
     }
-    return 1;
+    let message = "vitte: unable to write generated C output\n";
+    vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
+    return 2;
 }
 
 /// Build or run one source file with the generated C17 passed to the host
@@ -2699,6 +2800,7 @@ export proc vitte_api_build_path(
     source_path: string,
     output_path: string,
     run_program: bool,
+    quiet: bool,
     diagnostic_format: u32,
     diagnostic_color: bool,
     run_argc: i32,
@@ -2713,24 +2815,19 @@ export proc vitte_api_build_path(
         diagnostic_color
     );
     if not api_result_succeeded(&result) {
-        let diagnostics = api_result_diagnostics(&result);
-        if diagnostics != null {
-            let bytes = diagnostics?;
-            vitte_native_write_stderr_bytes(
-                bytes.as_ptr(),
-                api_result_diagnostics_size(&result)
-            );
-        }
+        let diagnostics_written = api_cli_report_failure(&api, &result);
+        let exit_status = api_cli_result_exit_status(&result);
         api_result_destroy(&mut result);
         api_destroy(&mut api);
-        return 1;
+        if not diagnostics_written { return 2; }
+        return exit_status;
     }
 
     let generated = api_result_output(&result);
     if generated == null {
         api_result_destroy(&mut result);
         api_destroy(&mut api);
-        return 1;
+        return 3;
     }
     let generated_bytes = generated?;
     let mut failed_stage: u32 = 0;
@@ -2755,27 +2852,50 @@ export proc vitte_api_build_path(
     api_result_destroy(&mut result);
     api_destroy(&mut api);
     if host_status == 0 {
-        if not run_program {
-            vitte_native_write_stdout("build succeeded\n".as_ptr() as *const char, 16);
+        if not run_program and not quiet {
+            let message = "build succeeded\n";
+            if not vitte_native_write_stdout(message.as_ptr() as *const char, message.len()) {
+                return 2;
+            }
         }
         return 0;
     }
     if failed_stage == 2 {
-        vitte_native_write_stderr("vitte: generated C compilation failed\n".as_ptr() as *const char, 38);
+        let message = if host_status == 6 {
+            "vitte: unable to start the C compiler selected by CC\n"
+        } else {
+            "vitte: generated C compilation failed\n"
+        };
+        vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
     } else if failed_stage == 3 {
-        vitte_native_write_stderr("vitte: linking generated program failed\n".as_ptr() as *const char, 40);
+        let message = if host_status == 6 {
+            "vitte: unable to start the C compiler for linking\n"
+        } else {
+            "vitte: linking generated program failed\n"
+        };
+        vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
     } else if failed_stage == 4 and diagnostic_format == 3 {
         let diagnostic_text = "{\"diagnostics\":[{\"internal_code\":\"VITTE_BACKEND_E_EXECUTION\",\"phase\":\"runtime\",\"message\":\"generated program returned failure\"}]}\n";
-            vitte_native_write_stderr(
+        let _ = vitte_native_write_stderr(
             diagnostic_text.as_ptr() as *const char,
-            diagnostic_text.length
+            diagnostic_text.len()
         );
     } else if failed_stage == 4 {
-        vitte_native_write_stderr("vitte: generated program returned failure\n".as_ptr() as *const char, 42);
+        let message = "vitte: generated program returned failure\n";
+        let _ = vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
     } else {
-        vitte_native_write_stderr("vitte: host toolchain operation failed\n".as_ptr() as *const char, 39);
+        let message = if host_status == 2 {
+            "vitte: host toolchain could not access its temporary or output files\n"
+        } else if host_status == 5 {
+            "vitte: out of memory while preparing the host toolchain operation\n"
+        } else {
+            "vitte: host toolchain operation failed\n"
+        };
+        let _ = vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
     }
-    return 1;
+    if failed_stage == 4 and host_status == 3 { return 1; }
+    if host_status == 1 or host_status == 2 or host_status == 4 or host_status == 6 { return 2; }
+    return 3;
 }
 
 /// Command entry used by the native executable trampoline. Command dispatch

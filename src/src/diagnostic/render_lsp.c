@@ -3,6 +3,7 @@
 #include "diagnostic.h"
 #include "suggestion.h"
 #include "label.h"
+#include "json_utf8.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -252,6 +253,22 @@ vitte_lsp_json_string(
                         ) < 0) {
 
                         writer->failed = true;
+                    }
+                } else if (character >= 0x80u) {
+                    size_t sequence_length;
+
+                    cursor--;
+                    sequence_length =
+                        vitte_diagnostic_json_utf8_sequence_length(cursor);
+                    if (sequence_length == 0u) {
+                        vitte_lsp_write(writer, "\\uFFFD");
+                        cursor++;
+                    } else {
+                        if (fwrite(cursor, 1u, sequence_length,
+                                   writer->stream) != sequence_length) {
+                            writer->failed = true;
+                        }
+                        cursor += sequence_length;
                     }
                 } else {
                     vitte_lsp_putc(

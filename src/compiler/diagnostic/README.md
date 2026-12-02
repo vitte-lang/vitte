@@ -206,3 +206,7 @@ Formatting options:
 
 Summary:
 - `vitte_diagnostic_format_summary` reports total diagnostics, errors, warnings, and suppressed diagnostics.
+
+Diagnostic wording, actionable help and language-wide coverage follow-up is
+tracked in [issue #42](https://github.com/vitte-lang/vitte/issues/42). This
+document describes the rendering contract and does not repeat that help checklist.

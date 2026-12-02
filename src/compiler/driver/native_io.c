@@ -373,28 +373,34 @@ vitte_native_api_bytes_to_string_raw(
     return text;
 }
 
-void
+bool
 vitte_native_write_stdout(
     const char *data,
     size_t length)
 {
-    if (data == NULL || length == 0u) {
-        return;
+    if (length == 0u) {
+        return true;
     }
-    (void)fwrite(data, 1u, length, stdout);
-    (void)fflush(stdout);
+    if (data == NULL) {
+        return false;
+    }
+    return fwrite(data, 1u, length, stdout) == length &&
+           fflush(stdout) == 0;
 }
 
-void
+bool
 vitte_native_write_stderr(
     const char *data,
     size_t length)
 {
-    if (data == NULL || length == 0u) {
-        return;
+    if (length == 0u) {
+        return true;
     }
-    (void)fwrite(data, 1u, length, stderr);
-    (void)fflush(stderr);
+    if (data == NULL) {
+        return false;
+    }
+    return fwrite(data, 1u, length, stderr) == length &&
+           fflush(stderr) == 0;
 }
 
 bool
@@ -406,9 +412,11 @@ vitte_native_render_cli_diagnostics(
     const uint8_t *diagnostics,
     size_t diagnostic_count,
     bool color,
+    bool compact,
     uint32_t format)
 {
     vitte_source_context_t sources = {0};
+    vitte_cli_diagnostic_render_options_t render_options;
     vitte_source_id_t registered_source_id = VITTE_SOURCE_INVALID_ID;
     bool rendered = false;
 
@@ -426,15 +434,18 @@ vitte_native_render_cli_diagnostics(
         /* The native API owns source IDs across compilations. The temporary C
          * renderer context contains one source, so preserve that API ID. */
         sources.sources[0].id = source_id;
-        rendered = vitte_diagnostic_render_cli_batch(
+        vitte_cli_diagnostic_render_options_init(&render_options);
+        render_options.color = color;
+        render_options.compact = compact;
+        render_options.format = (vitte_cli_diagnostic_format_t)format;
+        rendered = vitte_diagnostic_render_cli_batch_ex(
             stderr,
             &sources,
             source_id,
             source_name,
             (const vitte_cli_diagnostic_t *)(const void *)diagnostics,
             diagnostic_count,
-            color,
-            (vitte_cli_diagnostic_format_t)format);
+            &render_options);
     }
 
     vitte_source_destroy(&sources);
@@ -452,28 +463,34 @@ vitte_native_stderr_is_terminal(void)
 #endif
 }
 
-void
+bool
 vitte_native_write_stdout_bytes(
     const uint8_t *data,
     size_t length)
 {
-    if (data == NULL || length == 0u) {
-        return;
+    if (length == 0u) {
+        return true;
     }
-    (void)fwrite(data, 1u, length, stdout);
-    (void)fflush(stdout);
+    if (data == NULL) {
+        return false;
+    }
+    return fwrite(data, 1u, length, stdout) == length &&
+           fflush(stdout) == 0;
 }
 
-void
+bool
 vitte_native_write_stderr_bytes(
     const uint8_t *data,
     size_t length)
 {
-    if (data == NULL || length == 0u) {
-        return;
+    if (length == 0u) {
+        return true;
     }
-    (void)fwrite(data, 1u, length, stderr);
-    (void)fflush(stderr);
+    if (data == NULL) {
+        return false;
+    }
+    return fwrite(data, 1u, length, stderr) == length &&
+           fflush(stderr) == 0;
 }
 
 int32_t

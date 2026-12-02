@@ -32,6 +32,30 @@ historical C driver.
 IR dump; inspection, diagnostic rendering, and host system calls remain behind
 their respective interfaces.
 
+### Native CLI behavior in 0.1.1
+
+`compile` is an alias for `build`. The native dispatcher accepts one source
+path for `compile`, `build`, `run`, `check`, `lex` and `parse`; compile, build,
+run and check use the same API loader, import expansion and semantic pipeline.
+A second positional source is rejected because this dispatcher compiles one
+root module per invocation. Source `-` (stdin) is rejected explicitly.
+`compile` builds an executable by default. `compile --emit-c` and
+`compile --emit-ir` write to stdout by default and accept `-o <path>` for an
+atomic file replacement; `-o -` keeps textual output on stdout. `build -o`
+selects the executable path. `run -o <path>` atomically installs and then
+executes that named program; without `-o`, the temporary executable is removed
+after the run.
+
+The native dispatcher does not load config files or apply config profiles.
+Options for target triples, sysroot, backend and optimization are rejected by
+commands that cannot apply them. The host C compiler is selected from `CC`,
+then the built-in `cc` default. The `Config` precedence machinery remains part
+of the legacy driver contract and is not active in this native command path.
+CLI usage/configuration and output I/O failures return 2, source or executed
+program failures return 1, and internal/compiler failures return 3. LSP here
+means diagnostic serialization only; there is no native language-server
+session that tracks document versions or publishes incremental updates.
+
 `api_compile_source` is implemented by `compiler/api/api.vitte`; its
 `ApiResult` owns the generated C17 bytes and formatted diagnostics. Object
 generation, linking, and execution are sequenced by the Vitte driver. The
@@ -168,7 +192,8 @@ Clang's `--target` option. A failed or missing toolchain is reported at the
 `LLVMEmit` host-tool stage. Ordinary C17 compilation continues to use `CC`.
 
 For ordinary C17 builds, the native host-tools driver runs `CC` (default
-`cc`) once to compile generated C into an object and again to link that object.
+`cc`) with `-std=c17 -pedantic-errors` to compile generated C into an object
+and again to link that object with `-lm`.
 The diagnostic identifies which phase failed and shows the command shape;
 compiler and linker stdout/stderr remain attached to the invoking terminal.
 `CC` is an executable path, not a shell command with embedded flags. The
@@ -180,6 +205,13 @@ triple/ABI was not probed instead of silently producing a binary for an
 unverified target. Cross-target output requires a backend path that selects or
 forwards the requested triple; setting `CC` alone does not make `--target`
 effective.
+
+Generated C, objects, and executables are staged at unique temporary paths.
+The requested object or executable replaces its destination only after the
+compiler or linker succeeds. A failed phase removes its temporary files and
+leaves any previous destination intact. Writes to temporary generated-C files
+continue until all bytes are written or the file API reports that it cannot
+make progress.
 
 ## Minimal Example
 

@@ -44,6 +44,7 @@ use compiler::unicode::unicode::{
     vitte_unicode_decode_utf8,
     vitte_unicode_encode_utf8,
 };
+use compiler::backend::c17::naming::{naming_is_safe_c_identifier};
 use vitte::core::memory::{allocate, deallocate};
 use vitte::core::pointer;
 
@@ -54,6 +55,7 @@ export form C17AstEmitOptions {
     emit_banner: bool,
     emit_line_directives: bool,
     emit_entry_wrapper: bool,
+    max_output_bytes: usize,
     source_path: ?string,
 }
 
@@ -232,6 +234,7 @@ export proc c17_ast_emit_options_default() -> C17AstEmitOptions {
         emit_banner: true,
         emit_line_directives: false,
         emit_entry_wrapper: true,
+        max_output_bytes: 0,
         source_path: null,
     };
 }
@@ -247,6 +250,14 @@ proc ast_record_source_context(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
     if not emitter.failed and node != null and node?.span.valid {
         set emitter.failure_span = node?.span;
     }
+}
+
+proc ast_record_source_context_id(emitter: &mut C17AstEmitter, node_id: ASTNodeId) {
+    if emitter.failed { return; }
+    let node = ast_node(emitter, node_id);
+    if node == null { return; }
+    let span = node?.span;
+    if span.valid { set emitter.failure_span = span; }
 }
 
 proc ast_failure_result(emitter: &C17AstEmitter) -> C17AstEmitResult {
@@ -368,6 +379,12 @@ proc ast_reject_unsupported_attributes(emitter: &mut C17AstEmitter) {
 
 proc ast_write(emitter: &mut C17AstEmitter, text: string) {
     if emitter.failed or text.len() == 0 { return; }
+    if emitter.options.max_output_bytes != 0 and
+       (emitter.source_length > emitter.options.max_output_bytes or
+        text.len() > emitter.options.max_output_bytes - emitter.source_length) {
+        ast_fail(emitter, "generated C17 source exceeds the configured output limit");
+        return;
+    }
     if emitter.source_length >= usize.MAX - 1 or
        text.len() > usize.MAX - emitter.source_length - 1 {
         ast_fail(emitter, "generated C17 source length overflow");
@@ -539,20 +556,126 @@ proc ast_exported_proc_c_name(name: string, qualified_name: string) -> string {
        (name.len() >= "vitte_diagnostic_cli_".len() and name.slice(0, "vitte_diagnostic_cli_".len()) == "vitte_diagnostic_cli_") {
         return name;
     }
-    let mut result: string = "";
-    let mut index: usize = 0;
-    while index < qualified_name.len() {
-        let byte: u8 = qualified_name[index] as u8;
-        if byte == 58 and index + 1 < qualified_name.len() and
-           (qualified_name[index + 1] as u8) == 58 {
-            set result += "_";
-            set index += 2;
-        } else {
-            set result += string.from_byte(byte);
-            set index += 1;
-        }
+    if qualified_name == name and naming_is_safe_c_identifier(name) {
+        return name;
     }
-    return result;
+    return ast_mangle(qualified_name, "vitte_export_");
+}
+
+proc ast_proc_symbol_c_name(symbol: &C17AstProcSymbol) -> string {
+    if symbol.external { return symbol.name; }
+    if symbol.public { return ast_exported_proc_c_name(symbol.name, symbol.qualified_name); }
+    return ast_mangle(symbol.qualified_name, "vitte_fn_");
+}
+
+proc ast_c17_runtime_function_name(name: string) -> bool {
+    return name == "VitteArray" or name == "vitte_array_clear" or name == "vitte_array_from" or
+        name == "vitte_array_push" or name == "vitte_array_reserve" or
+        name == "vitte_array_try_shrink_to" or name == "vitte_builtin_print" or
+        name == "vitte_pointer_add_bytes_const" or name == "vitte_pointer_add_bytes_mut" or
+        name == "vitte_signed_to_string" or name == "vitte_string_concat" or
+        name == "vitte_string_bytes" or name == "vitte_string_concat_char" or name == "vitte_string_ends_with" or
+        name == "vitte_string_equal" or name == "vitte_string_from_byte" or
+        name == "vitte_string_from_bytes" or name == "vitte_string_is_space" or
+        name == "vitte_string_slice" or name == "vitte_string_starts_with" or
+        name == "vitte_string_trim" or name == "vitte_unsigned_to_string";
+}
+
+proc ast_validate_c_symbol_collisions(emitter: &mut C17AstEmitter) {
+    let mut procedure_index: usize = 0;
+    while procedure_index < emitter.procedure_count and not emitter.failed {
+        let c_name = ast_proc_symbol_c_name(&emitter.procedures[procedure_index]);
+        let node_id = emitter.procedures[procedure_index].node_id;
+        if ast_c17_runtime_function_name(c_name) {
+            ast_record_source_context_id(emitter, node_id);
+            ast_fail(emitter, "procedure name collides with a generated C17 runtime declaration");
+            return;
+        }
+        let mut global_index: usize = 0;
+        while global_index < emitter.global_count {
+            let generated = ast_mangle(emitter.globals[global_index].qualified_name, "vitte_global_");
+            if generated == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated global C identifier");
+                return;
+            }
+            set global_index += 1;
+        }
+        let mut type_index: usize = 0;
+        while type_index < emitter.form_count {
+            if ast_mangle(emitter.forms[type_index].qualified_name, "vitte_type_") == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.opaque_count {
+            if ast_mangle(emitter.opaques[type_index].qualified_name, "vitte_type_") == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.alias_count {
+            if ast_mangle(emitter.aliases[type_index].qualified_name, "vitte_type_") == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.pick_count {
+            if ast_mangle(emitter.picks[type_index].qualified_name, "vitte_type_") == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.generic_form_count {
+            if emitter.generic_forms[type_index].c_name == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated generic type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.generic_pick_count {
+            if emitter.generic_picks[type_index].c_name == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated generic type C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.generic_proc_count {
+            if emitter.generic_procs[type_index].c_name == c_name and
+               emitter.generic_procs[type_index].procedure_index != procedure_index {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated generic function C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        type_index = 0;
+        while type_index < emitter.impl_method_count {
+            if emitter.impl_methods[type_index].c_name == c_name {
+                ast_record_source_context_id(emitter, node_id);
+                ast_fail(emitter, "procedure name collides with a generated implementation C identifier");
+                return;
+            }
+            set type_index += 1;
+        }
+        set procedure_index += 1;
+    }
 }
 
 proc ast_hex_digit(value: u8) -> u8 {
@@ -733,6 +856,21 @@ proc ast_collect_symbols(
                 external: declaration_node.kind == ASTNodeKind::ExternProcDecl,
                 public: (declaration_node.node_flags & PARSER_AST_FLAG_PUBLIC) != 0,
             };
+            let c_name = ast_proc_symbol_c_name(&symbol);
+            if not naming_is_safe_c_identifier(c_name) {
+                ast_record_source_context(emitter, declaration);
+                ast_fail(emitter, "procedure name is not a safe C17 identifier");
+                return;
+            }
+            let mut prior_index: usize = 0;
+            while prior_index < emitter.procedure_count {
+                if ast_proc_symbol_c_name(&emitter.procedures[prior_index]) == c_name {
+                    ast_record_source_context(emitter, declaration);
+                    ast_fail(emitter, "procedure declarations map to the same C identifier");
+                    return;
+                }
+                set prior_index += 1;
+            }
             if not emitter.procedures.push(symbol) {
                 ast_fail(emitter, "unable to grow procedure symbol table");
                 return;
@@ -5009,6 +5147,11 @@ proc ast_emit_string_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
                     ast_fail(emitter, "invalid hexadecimal string escape");
                     return;
                 }
+                if value == 0 {
+                    ast_record_source_context(emitter, node);
+                    ast_fail(emitter, "C17 string values use NUL-terminated strings; embedded NUL is unsupported");
+                    return;
+                }
                 ast_emit_c_octal_byte(emitter, value as u8);
                 set index += 4;
             } elif escape == 117 or escape == 85 {
@@ -5016,6 +5159,11 @@ proc ast_emit_string_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
                 let mut value: u64 = 0;
                 if not ast_parse_hex(token_value.lexeme, index + 2, digits, &mut value) {
                     ast_fail(emitter, "invalid Unicode string escape");
+                    return;
+                }
+                if value == 0 {
+                    ast_record_source_context(emitter, node);
+                    ast_fail(emitter, "C17 string values use NUL-terminated strings; embedded NUL is unsupported");
                     return;
                 }
                 ast_emit_utf8_octal(emitter, value);
@@ -5026,10 +5174,20 @@ proc ast_emit_string_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
                     else if escape == 102 { 12 as u8 } else if escape == 110 { 10 as u8 } else if escape == 114 { 13 as u8 }
                     else if escape == 116 { 9 as u8 } else if escape == 118 { 11 as u8 } else { 255 as u8 };
                 if scalar == 255 { ast_fail(emitter, "unsupported string escape"); return; }
+                if scalar == 0 {
+                    ast_record_source_context(emitter, node);
+                    ast_fail(emitter, "C17 string values use NUL-terminated strings; embedded NUL is unsupported");
+                    return;
+                }
                 ast_emit_c_octal_byte(emitter, scalar);
                 set index += 2;
             }
         } else {
+            if byte == 0 {
+                ast_record_source_context(emitter, node);
+                ast_fail(emitter, "C17 string values use NUL-terminated strings; embedded NUL is unsupported");
+                return;
+            }
             if byte >= 32 and byte <= 126 and byte != 34 {
                 ast_write(emitter, string.from_byte(byte));
             } else {
@@ -7550,10 +7708,6 @@ proc ast_emit_call(emitter: &mut C17AstEmitter, node: &ASTNode, namespace: strin
                 )
             );
         }
-        elif procedure.name.len() >= "vitte_api_".len() and
-             procedure.name.slice(0, "vitte_api_".len()) == "vitte_api_" {
-            ast_write(emitter, procedure.name);
-        }
         else { ast_write(emitter, ast_mangle(procedure.qualified_name, "vitte_fn_")); }
     } else {
         ast_emit_expression(emitter, callee, namespace, depth + 1);
@@ -9180,9 +9334,6 @@ proc ast_emit_function_signature(
         ast_write(emitter, name);
     } elif (function.node_flags & PARSER_AST_FLAG_PUBLIC) != 0 {
         ast_write(emitter, ast_exported_proc_c_name(name, qualified));
-    } elif name.len() >= "vitte_api_".len() and
-           name.slice(0, "vitte_api_".len()) == "vitte_api_" {
-        ast_write(emitter, name);
     } else {
         ast_write(emitter, ast_mangle(qualified, "vitte_fn_"));
     }
@@ -10745,13 +10896,9 @@ proc ast_find_entry(emitter: &C17AstEmitter, root: &ASTNode) -> ?&ASTNode {
 
 proc ast_emit_runtime(emitter: &mut C17AstEmitter) {
     ast_write(emitter,
-        "#if defined(__GNUC__) || defined(__clang__)\n" +
-        "#define VITTE_C17_AST_UNUSED __attribute__((__unused__))\n" +
-        "#define VITTE_C17_AST_COLD __attribute__((__cold__))\n" +
-        "#else\n" +
+        "/* Keep generated runtime declarations strictly within C17. */\n" +
         "#define VITTE_C17_AST_UNUSED\n" +
         "#define VITTE_C17_AST_COLD\n" +
-        "#endif\n" +
         "typedef struct VitteArray { void *data; size_t length; size_t capacity; size_t element_size; } VitteArray;\n" +
         "static inline VITTE_C17_AST_UNUSED uint8_t *vitte_pointer_add_bytes_mut(uint8_t *value, size_t offset) {\n" +
         "    if (value == NULL) return NULL; uintptr_t base = (uintptr_t)value;\n" +
@@ -10950,6 +11097,7 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     ast_collect_nested_generic_proc_instances(&mut emitter);
     ast_collect_impl_methods_in_scope(&mut emitter, root?, "", 0);
     ast_collect_generic_impl_methods_in_scope(&mut emitter, root?, "", 0);
+    ast_validate_c_symbol_collisions(&mut emitter);
     if emitter.failed {
         ast_discard_emission_tables(&mut emitter);
         return ast_failure_result(&emitter);
@@ -10979,6 +11127,21 @@ export proc c17_emit_ast_with_options(parser: &Parser, options: &C17AstEmitOptio
     ast_emit_definitions(&mut emitter, root?, "", 0);
     if not emitter.failed { ast_emit_generic_proc_definitions(&mut emitter); }
     let entry_proc = ast_find_entry(&emitter, root?);
+    if options.emit_entry_wrapper and (entry_proc != null or emitter.test_count != 0) {
+        let mut procedure_index: usize = 0;
+        while procedure_index < emitter.procedure_count and not emitter.failed {
+            let is_external = emitter.procedures[procedure_index].external;
+            let is_main = emitter.procedures[procedure_index].name == "main";
+            let node_id = emitter.procedures[procedure_index].node_id;
+            if is_external and is_main {
+                let context_node = ast_node(&emitter, node_id);
+                let context_span = if context_node != null { context_node?.span } else { ParserSpan { file_id: 0, begin: 0, end: 0, line: 0, column: 0, valid: false } };
+                if context_span.valid { set emitter.failure_span = context_span; }
+                ast_fail(&mut emitter, "generated C entry point collides with an external main declaration");
+            }
+            set procedure_index += 1;
+        }
+    }
     if entry_proc == null and not emitter.failed {
         ast_emit_tests(&mut emitter, root?, "", 0);
     }

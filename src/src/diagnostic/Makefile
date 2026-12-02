@@ -509,6 +509,7 @@ HEADERS := \
 	cascade.h \
 	render_terminal.h \
 	render_json.h \
+	json_utf8.h \
 	render_sarif.h \
 	render_lsp.h \
 	source_map.h \

@@ -640,6 +640,7 @@ vitte_cli_diagnostic_render_options_init(
 
     memset(options, 0, sizeof(*options));
     options->format = VITTE_CLI_DIAGNOSTIC_TERMINAL;
+    options->compact = false;
     options->show_source = true;
     options->show_source_line = true;
     options->show_codes = true;

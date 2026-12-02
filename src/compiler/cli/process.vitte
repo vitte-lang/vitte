@@ -41,30 +41,24 @@ use compiler::cli::cli::{
     VITTE_CLI_SEEN_STOP_AFTER_SEMA,
     VITTE_CLI_SEEN_VERBOSE
 };
-use vitte::core::pointer::{add_bytes_const, read};
 
-extern proc puts(text: string) -> i32;
-extern proc vitte_native_write_stdout(data: *const char, length: usize);
-extern proc vitte_native_write_stderr(data: *const char, length: usize);
+extern proc vitte_native_write_stdout(data: *const char, length: usize) -> bool;
+extern proc vitte_native_write_stderr(data: *const char, length: usize) -> bool;
 extern proc vitte_native_stderr_is_terminal() -> bool;
 extern proc vitte_api_compile_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
-extern proc vitte_api_emit_ir_path(source_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
+extern proc vitte_api_emit_ir_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
 extern proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
-extern proc vitte_api_build_path(source_path: string, output_path: string, run_program: bool, diagnostic_format: u32, diagnostic_color: bool, run_argc: i32, run_argv: *mut *mut u8) -> i32;
+extern proc vitte_api_build_path(source_path: string, output_path: string, run_program: bool, quiet: bool, diagnostic_format: u32, diagnostic_color: bool, run_argc: i32, run_argv: *mut *mut u8) -> i32;
 extern proc vitte_api_lex_path(path: string) -> i32;
 extern proc vitte_api_parse_path(path: string) -> i32;
 
-proc cli_entry_puts(text: string) {
-    let _ = puts(text);
-}
-
 proc cli_entry_unavailable(message: string) -> i32 {
-    cli_entry_puts(message);
+    cli_entry_write_error(message + "\n");
     return 2;
 }
 
-proc cli_entry_write(text: string) {
-    vitte_native_write_stdout(text.as_ptr() as *const char, text.len());
+proc cli_entry_write(text: string) -> bool {
+    return vitte_native_write_stdout(text.as_ptr() as *const char, text.len());
 }
 
 proc cli_entry_write_error(text: string) {
@@ -90,14 +84,20 @@ proc cli_entry_normalize_diagnostic_code(code: string) -> string {
 proc cli_entry_json_string(text: string) -> string {
     let mut output = "\"";
     let mut index: usize = 0;
-    while index < text.len() {
-        let character: char = text[index] as char;
-        if character == '"' { set output += "\\\""; }
-        else if character == '\\' { set output += "\\\\"; }
-        else if character == '\n' { set output += "\\n"; }
-        else if character == '\r' { set output += "\\r"; }
-        else if character == '\t' { set output += "\\t"; }
-        else { set output += text.slice(index, index + 1); }
+    let bytes = text.as_bytes();
+    while index < bytes.len() {
+        let character: u8 = bytes[index];
+        if character == '"' as u8 { set output += "\\\""; }
+        else if character == '\\' as u8 { set output += "\\\\"; }
+        else if character == '\n' as u8 { set output += "\\n"; }
+        else if character == '\r' as u8 { set output += "\\r"; }
+        else if character == '\t' as u8 { set output += "\\t"; }
+        else if character < 32 {
+            let hex = "0123456789abcdef";
+            set output += "\\u00";
+            set output += hex.slice((character / 16) as usize, (character / 16) as usize + 1);
+            set output += hex.slice((character % 16) as usize, (character % 16) as usize + 1);
+        } else { set output += string.from_bytes((&bytes[index]) as *mut u8, 1); }
         set index += 1;
     }
     set output += "\"";
@@ -139,24 +139,24 @@ proc cli_entry_explain(registry_value: *const DiagnosticRegistryEntry, json: boo
     return output;
 }
 
-proc cli_entry_argument(argv: *const string, index: usize) -> string {
-    let slot = add_bytes_const(
-        argv as *const u8,
-        index * sizeof(string)
-    ) as *const string;
-    return read(slot);
-}
-
-proc cli_entry_print_help() {
-    cli_entry_puts("Vitte compiler");
-    cli_entry_puts("Usage: vitte <command> [options] <input>");
-    cli_entry_puts("Commands: compile, build, run, check, install, lex, parse, explain, completion, version, help");
-    cli_entry_puts("Install: vitte install <package> [--version X.Y.Z] [--global]");
+proc cli_entry_print_help() -> bool {
+    return cli_entry_write(
+        "Vitte compiler\n" +
+        "Usage: vitte <command> [options] <input>\n" +
+        "Commands: compile/build, run, check, install, lex, parse, explain, completion, version, help\n" +
+        "compile is a build alias and creates an executable by default; --emit-c/--emit-ir emit text.\n" +
+        "Emitted text goes to stdout unless -o <path> is set; build/run -o selects an executable path.\n" +
+        "Use -o - to write emitted C or IR to stdout. Source input '-' (stdin) is not supported.\n" +
+        "Diagnostics: --diagnostics terminal|short|json|sarif|lsp; --color auto|always|never.\n" +
+        "Exit status: 0 success, 1 source/program failure, 2 usage/configuration/I/O failure, 3 internal failure.\n" +
+        "Install: vitte install <package> [--version X.Y.Z] [--global]\n" +
+        "test and fmt/format are recognized but not available in the native 0.1.1 driver.\n"
+    );
 }
 
 proc cli_entry_completion(shell: string) -> ?string {
     let commands = "compile build run check install lex parse explain completion help version";
-    let options = "-h --help -V --version -q --quiet -v --verbose --color --no-color --diagnostics --diagnostic --diagnostic-format --backend --opt --target -j --jobs --max-errors -o --output --manifest-path -p --package --filter --release --debug --debug-info --emit-c --source-map --no-source-map --emit-comments --no-runtime-checks --no-bounds-checks --no-null-checks --no-overflow-checks -Werror --warnings-as-errors --deterministic --no-deterministic --incremental --no-incremental --offline --locked --frozen --force --global --check --write";
+    let options = "-h --help -V --version -q --quiet --color --no-color --diagnostics --diagnostic --diagnostic-format -o --output --emit-c --emit-ir --stop-after-sema --global";
     if shell == "bash" {
         return "_vitte() {\n  local current=\"${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=( $(compgen -W \"" + commands + " " + options + "\" -- \"$current\") )\n}\ncomplete -F _vitte vitte\n";
     }
@@ -172,8 +172,8 @@ proc cli_entry_completion(shell: string) -> ?string {
 proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
     let mut cli: Cli;
     if not vitte_cli_init(&mut cli) {
-        cli_entry_puts("vitte: unable to initialize command-line parser");
-        return 2;
+        cli_entry_write_error("vitte: unable to initialize command-line parser\n");
+        return 3;
     }
 
     if not vitte_cli_parse(&mut cli, argc, argv) {
@@ -183,53 +183,54 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             return cli_entry_unavailable("vitte: command is not available in the native driver");
         }
 
-        cli_entry_puts("vitte: command-line error:");
-        cli_entry_puts(vitte_cli_error_name(error));
+        let mut error_text = "vitte: command-line error: " + vitte_cli_error_name(error) + "\n";
         let message = vitte_cli_message(&cli);
         if message != null {
             if (*message).argument != null {
-                cli_entry_puts((*message).argument?);
+                set error_text += (*message).argument? + "\n";
             }
             if (*message).detail != null {
-                cli_entry_puts((*message).detail?);
+                set error_text += (*message).detail? + "\n";
             }
         }
+        cli_entry_write_error(error_text);
         let status = vitte_cli_suggested_exit_status(&cli);
         vitte_cli_destroy(&mut cli);
         return status;
     }
 
     if vitte_cli_wants_version(&cli) {
-        let version_line: string = "vitte " + version_string();
-        cli_entry_puts(version_line);
-        cli_entry_puts("Vitte compiler");
-        cli_entry_puts("language: Vitte");
-        cli_entry_puts("frontend: Vitte command dispatcher");
+        let version_text = "vitte " + version_string() +
+            "\nVitte compiler\nlanguage: Vitte\nfrontend: Vitte command dispatcher\n";
+        let written = cli_entry_write(version_text);
         vitte_cli_destroy(&mut cli);
-        return 0;
+        return if written { 0 } else { 2 };
     }
 
     if vitte_cli_wants_help(&cli) {
-        cli_entry_print_help();
+        let written = cli_entry_print_help();
         vitte_cli_destroy(&mut cli);
-        return 0;
+        return if written { 0 } else { 2 };
     }
 
     let command = vitte_cli_selected_command(&cli);
-    if command == CliCommand::Build and argc > 1 and
-       cli_entry_argument(argv, 1) == "compile" {
+    if command == CliCommand::Build and cli.config.compile_alias {
         let compile_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_EMIT_C |
             VITTE_CLI_SEEN_OUTPUT | VITTE_CLI_SEEN_QUIET |
-            VITTE_CLI_SEEN_VERBOSE | VITTE_CLI_SEEN_DIAGNOSTICS |
+            VITTE_CLI_SEEN_DIAGNOSTICS |
             VITTE_CLI_SEEN_EMIT_IR | VITTE_CLI_SEEN_STOP_AFTER_SEMA;
         if (vitte_cli_seen_options(&cli) & ~compile_options) != 0 {
             vitte_cli_destroy(&mut cli);
             return cli_entry_unavailable("vitte compile: one or more options are not available in the native driver");
         }
         let input = vitte_cli_input_at(&cli, 0);
-        if input == null {
-            cli_entry_puts("vitte compile: expected a source file");
-            cli_entry_puts("Usage: vitte compile <source.vit> [--emit-c] [-o output.c]");
+        if vitte_cli_input_count(&cli) != 1 or input == null {
+            cli_entry_write_error("vitte compile: expected exactly one source file\nUsage: vitte compile <source.vit> [-o output] [--emit-c|--emit-ir]\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
+        if input? == "-" {
+            cli_entry_write_error("vitte compile: stdin source input is not supported by this native frontend\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
@@ -241,7 +242,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         let status = if (seen_options & VITTE_CLI_SEEN_STOP_AFTER_SEMA) != 0 {
             vitte_api_check_path(input?, diagnostic_format, diagnostic_color)
         } else if (seen_options & VITTE_CLI_SEEN_EMIT_IR) != 0 {
-            vitte_api_emit_ir_path(input?, diagnostic_format, diagnostic_color)
+            vitte_api_emit_ir_path(input?, output_path, diagnostic_format, diagnostic_color)
         } else if (seen_options & VITTE_CLI_SEEN_EMIT_C) != 0 {
             vitte_api_compile_path(input?, output_path, diagnostic_format, diagnostic_color)
         } else {
@@ -249,6 +250,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
                 input?,
                 output_path,
                 false,
+                cli.config.quiet,
                 diagnostic_format,
                 diagnostic_color,
                 0,
@@ -260,31 +262,51 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
     }
 
     if command == CliCommand::Check {
+        let check_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_DIAGNOSTICS |
+            VITTE_CLI_SEEN_QUIET;
+        if (vitte_cli_seen_options(&cli) & ~check_options) != 0 {
+            vitte_cli_destroy(&mut cli);
+            return cli_entry_unavailable("vitte check: one or more options are not supported by the native checker");
+        }
         let diagnostic_format = vitte_cli_selected_diagnostic_format(&cli) as u32;
         let diagnostic_color = cli_entry_diagnostic_color(&cli);
         let input = vitte_cli_input_at(&cli, 0);
-        if input == null {
-            cli_entry_puts("vitte check: expected a source file");
-            cli_entry_puts("Usage: vitte check <source.vit>");
+        if vitte_cli_input_count(&cli) != 1 or input == null {
+            cli_entry_write_error("vitte check: expected exactly one source file\nUsage: vitte check <source.vit>\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
+        if input? == "-" {
+            cli_entry_write_error("vitte check: stdin source input is not supported by this native frontend\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
         let status = vitte_api_check_path(input?, diagnostic_format, diagnostic_color);
-        if status == 0 {
-            cli_entry_puts("check succeeded");
+        if status == 0 and not cli.config.quiet {
+            if not cli_entry_write("check succeeded\n") { set status = 2; }
         }
         vitte_cli_destroy(&mut cli);
         return status;
     }
 
     if command == CliCommand::Lex or command == CliCommand::Parse {
+        if vitte_cli_seen_options(&cli) != 0 {
+            vitte_cli_destroy(&mut cli);
+            return cli_entry_unavailable("vitte lex/parse: options are not supported by the native inspection commands");
+        }
         let input = vitte_cli_input_at(&cli, 0);
-        if input == null {
-            cli_entry_puts(if command == CliCommand::Lex {
+        if vitte_cli_input_count(&cli) != 1 or input == null {
+            let message = if command == CliCommand::Lex {
                 "vitte lex: expected a source file"
             } else {
                 "vitte parse: expected a source file"
-            });
+            };
+            cli_entry_write_error(message + "\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
+        if input? == "-" {
+            cli_entry_write_error("vitte: stdin source input is not supported by the native lexer/parser\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
@@ -298,24 +320,34 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
     }
 
     if command == CliCommand::Completion {
+        if vitte_cli_seen_options(&cli) != 0 or vitte_cli_input_count(&cli) != 1 {
+            cli_entry_write_error("vitte completion: expected one shell name and no options\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
         let input = vitte_cli_input_at(&cli, 0);
         if input == null {
-            cli_entry_puts("vitte completion: expected bash, zsh or fish");
+            cli_entry_write_error("vitte completion: expected bash, zsh or fish\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
         let output = cli_entry_completion(input?);
         if output == null {
-            cli_entry_puts("vitte completion: shell must be bash, zsh or fish");
+            cli_entry_write_error("vitte completion: shell must be bash, zsh or fish\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
-        cli_entry_write(output?);
+        let written = cli_entry_write(output?);
         vitte_cli_destroy(&mut cli);
-        return 0;
+        return if written { 0 } else { 2 };
     }
 
     if command == CliCommand::Explain {
+        if (vitte_cli_seen_options(&cli) & ~VITTE_CLI_SEEN_DIAGNOSTICS) != 0 {
+            cli_entry_write_error("vitte explain: only --diagnostics is supported\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
         if vitte_cli_input_count(&cli) != 1 {
             cli_entry_write_error("vitte explain: expected one diagnostic code\n");
             vitte_cli_destroy(&mut cli);
@@ -348,14 +380,13 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             vitte_cli_destroy(&mut cli);
             return 1;
         }
-        cli_entry_write(output);
+        let written = cli_entry_write(output);
         vitte_cli_destroy(&mut cli);
-        return 0;
+        return if written { 0 } else { 2 };
     }
 
     if command == CliCommand::Install {
-        let install_options = VITTE_CLI_SEEN_PACKAGE_VERSION | VITTE_CLI_SEEN_GLOBAL |
-            VITTE_CLI_SEEN_QUIET | VITTE_CLI_SEEN_VERBOSE;
+        let install_options = VITTE_CLI_SEEN_PACKAGE_VERSION | VITTE_CLI_SEEN_GLOBAL;
         if (vitte_cli_seen_options(&cli) & ~install_options) != 0 {
             vitte_cli_destroy(&mut cli);
             return cli_entry_unavailable("vitte install: one or more options are not available in the native installer");
@@ -379,28 +410,29 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             cli.config.global_install
         );
         vitte_cli_destroy(&mut cli);
-        return status;
+        return if status == 1 { 2 } else { status };
     }
 
     if command == CliCommand::Build or command == CliCommand::Run {
         let allowed_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_OUTPUT |
-            VITTE_CLI_SEEN_QUIET | VITTE_CLI_SEEN_VERBOSE |
+            VITTE_CLI_SEEN_QUIET |
             VITTE_CLI_SEEN_DIAGNOSTICS;
         if (vitte_cli_seen_options(&cli) & ~allowed_options) != 0 {
             vitte_cli_destroy(&mut cli);
             return cli_entry_unavailable("vitte: one or more options are not available in the native driver");
         }
         let input = vitte_cli_input_at(&cli, 0);
-        if input == null {
-            cli_entry_puts("vitte: expected a source file");
+        if vitte_cli_input_count(&cli) != 1 or input == null {
+            cli_entry_write_error("vitte: expected exactly one source file\n");
+            vitte_cli_destroy(&mut cli);
+            return 2;
+        }
+        if input? == "-" {
+            cli_entry_write_error("vitte: stdin source input is not supported by this native frontend\n");
             vitte_cli_destroy(&mut cli);
             return 2;
         }
         let selected_output = vitte_cli_selected_output(&cli);
-        if command == CliCommand::Run and selected_output != null {
-            vitte_cli_destroy(&mut cli);
-            return cli_entry_unavailable("vitte run: selecting an output path is not supported");
-        }
         let output_path: string = if selected_output == null { "" } else { selected_output? };
 
         let mut run_arguments: [*mut u8] = [];
@@ -422,6 +454,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             input?,
             output_path,
             command == CliCommand::Run,
+            cli.config.quiet,
             vitte_cli_selected_diagnostic_format(&cli) as u32,
             cli_entry_diagnostic_color(&cli),
             run_argument_count as i32,

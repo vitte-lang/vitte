@@ -8,7 +8,7 @@ const CLI_MAGIC: u64 = 0x5649545445434C49;
 const CLI_DEAD_MAGIC: u64 = 0x44454144434C4921;
 const CLI_FNV_OFFSET: u64 = 14695981039346656037;
 const CLI_FNV_PRIME: u64 = 1099511628211;
-const CLI_FINGERPRINT_VERSION: u64 = 3;
+const CLI_FINGERPRINT_VERSION: u64 = 4;
 const CLI_DEFAULT_MAX_INPUTS: usize = 65536;
 const CLI_DEFAULT_MAX_FORWARD_ARGS: usize = 65536;
 const CLI_DEFAULT_MAX_ERRORS: usize = 100;
@@ -172,6 +172,7 @@ export form CliStats {
 /// destroyed.
 export form CliConfig {
     command: CliCommand,
+    compile_alias: bool,
     backend: CliBackend,
     optimization: CliOptimization,
     diagnostic_format: CliDiagnosticFormat,
@@ -401,7 +402,7 @@ proc cli_hash_string(hash: u64, value: ?string) -> u64 {
 
 export proc vitte_cli_config_default() -> CliConfig {
     return CliConfig {
-        command: CliCommand::None, backend: CliBackend::Default, optimization: CliOptimization::Default,
+        command: CliCommand::None, compile_alias: false, backend: CliBackend::Default, optimization: CliOptimization::Default,
         diagnostic_format: CliDiagnosticFormat::Default, color: CliColorMode::Auto,
         target: null, output: null, manifest_path: null, package: null,
         package_version: null, test_filter: null,
@@ -717,8 +718,15 @@ proc cli_validate_command_options(cli: *mut Cli) -> bool {
 proc cli_finalize(cli: *mut Cli) -> bool {
     let seen = (*cli).seen_options;
     if (*cli).config.command == CliCommand::None {
-        set (*cli).config.command = CliCommand::Help;
-        set (*cli).config.show_help = true;
+        if (*cli).config.show_version {
+            set (*cli).config.command = CliCommand::Version;
+        } else {
+            set (*cli).config.command = CliCommand::Help;
+            set (*cli).config.show_help = true;
+        }
+    }
+    if (*cli).config.show_help and (*cli).config.show_version {
+        return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--help and --version cannot be combined");
     }
     if (seen & VITTE_CLI_SEEN_RELEASE) != 0 and (seen & VITTE_CLI_SEEN_DEBUG) != 0 {
         return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--release and --debug cannot be used together");
@@ -731,6 +739,14 @@ proc cli_finalize(cli: *mut Cli) -> bool {
     }
     if (seen & VITTE_CLI_SEEN_EMIT_C) != 0 and (seen & VITTE_CLI_SEEN_EMIT_IR) != 0 {
         return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--emit-c and --emit-ir cannot be used together");
+    }
+    if (seen & VITTE_CLI_SEEN_STOP_AFTER_SEMA) != 0 and
+       (seen & (VITTE_CLI_SEEN_EMIT_C | VITTE_CLI_SEEN_EMIT_IR)) != 0 {
+        return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--stop-after-sema cannot be combined with an emit option");
+    }
+    if (seen & VITTE_CLI_SEEN_STOP_AFTER_SEMA) != 0 and
+       (seen & VITTE_CLI_SEEN_OUTPUT) != 0 {
+        return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--output has no artifact with --stop-after-sema");
     }
     if (seen & VITTE_CLI_SEEN_RELEASE) != 0 {
         if (seen & VITTE_CLI_SEEN_OPTIMIZATION) != 0 and (*cli).config.optimization == CliOptimization::Debug {
@@ -750,7 +766,7 @@ proc cli_finalize(cli: *mut Cli) -> bool {
     if (command == CliCommand::Build or command == CliCommand::Run or command == CliCommand::Check or
         command == CliCommand::Lex or command == CliCommand::Parse or command == CliCommand::Completion or
         command == CliCommand::Explain or command == CliCommand::Install) and
-       not cli_has_project_target(cli) and not (*cli).config.show_help {
+       not cli_has_project_target(cli) and not (*cli).config.show_help and not (*cli).config.show_version {
         return cli_fail(cli, CliError::MissingInput, -1, null, "command requires an input, package, or manifest");
     }
     if command == CliCommand::Uninstall and (*cli).input_count == 0 and (*cli).config.package == null and not (*cli).config.show_help {
@@ -777,6 +793,7 @@ export proc vitte_cli_fingerprint(cli: *Cli) -> u64 {
     let config = (*cli).config;
     let mut hash = cli_hash_u64(CLI_FNV_OFFSET, CLI_FINGERPRINT_VERSION);
     set hash = cli_hash_u64(hash, config.command as u64);
+    set hash = cli_hash_bool(hash, config.compile_alias);
     set hash = cli_hash_u64(hash, config.backend as u64);
     set hash = cli_hash_u64(hash, config.optimization as u64);
     set hash = cli_hash_u64(hash, config.diagnostic_format as u64);
@@ -822,7 +839,12 @@ export proc vitte_cli_fingerprint(cli: *Cli) -> u64 {
 }
 
 export proc vitte_cli_suggested_exit_status(cli: *Cli) -> i32 {
-    if cli == null or (*cli).magic != CLI_MAGIC or (*cli).state == CliState::Failed { return 2; }
+    if cli == null or (*cli).magic != CLI_MAGIC { return 3; }
+    if (*cli).state == CliState::Failed {
+        if (*cli).last_error == CliError::OutOfMemory or (*cli).last_error == CliError::InvalidState or
+           (*cli).last_error == CliError::InvalidCli { return 3; }
+        return 2;
+    }
     return 0;
 }
 
@@ -857,6 +879,7 @@ export proc vitte_cli_parse_slice(cli: *mut Cli, argv: [string]) -> bool {
             let mut parsed_command: CliCommand = CliCommand::None;
             if cli_parse_command(argument, &mut parsed_command) {
                 set (*cli).config.command = parsed_command;
+                set (*cli).config.compile_alias = argument == "compile";
                 set command_seen = true;
                 if (*cli).config.command == CliCommand::Help { set (*cli).config.show_help = true; }
                 if (*cli).config.command == CliCommand::Version { set (*cli).config.show_version = true; }

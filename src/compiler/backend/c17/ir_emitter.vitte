@@ -6,9 +6,13 @@ const C17_IR_U64_MAX: u64 = 18446744073709551615;
 use compiler::ir::ir::{
     IRBlock, IRCallingConvention, IRContext, IRFunction, IRInstruction,
     IRLinkage, IROpcode, IRState, IRString, IRType, IRTypeKind, IRValue,
-    IRValueKind, vitte_ir_validate,
+    IRSpan, IRValueKind, vitte_ir_validate,
 };
-use compiler::backend::c17::naming::{naming_is_c_identifier, naming_is_keyword};
+use compiler::backend::c17::naming::{
+    naming_is_c_identifier,
+    naming_is_keyword,
+    naming_is_reserved_identifier,
+};
 
 export form C17IREmitOptions {
     emit_banner: bool,
@@ -17,6 +21,7 @@ export form C17IREmitOptions {
     emit_debug_info: bool,
     emit_entry_wrapper: bool,
     strict: bool,
+    max_output_bytes: usize,
     source_path: ?string,
 }
 
@@ -43,6 +48,40 @@ proc ir_type_is_c_complete_value(context: &IRContext, id: u64) -> bool {
         ty?.kind != IRTypeKind::Invalid and ty?.kind != IRTypeKind::Count;
 }
 
+proc ir_integer_width(context: &IRContext, type_id: u64) -> usize {
+    let ty = ir_type(context, type_id);
+    if ty == null { return 0; }
+    match ty?.kind {
+        case IRTypeKind::I8 | IRTypeKind::U8 => return 8;
+        case IRTypeKind::I16 | IRTypeKind::U16 => return 16;
+        case IRTypeKind::I32 | IRTypeKind::U32 | IRTypeKind::Char => return 32;
+        case IRTypeKind::I64 | IRTypeKind::U64 => return 64;
+        else => return 0;
+    }
+}
+
+proc ir_type_is_signed_integer(context: &IRContext, type_id: u64) -> bool {
+    let ty = ir_type(context, type_id);
+    if ty == null { return false; }
+    return ty?.kind == IRTypeKind::I8 or ty?.kind == IRTypeKind::I16 or
+        ty?.kind == IRTypeKind::I32 or ty?.kind == IRTypeKind::I64;
+}
+
+proc ir_is_runtime_helper_name(name: string) -> bool {
+    return name == "vitte_ir_width_mask" or name == "vitte_ir_signed_min" or
+        name == "vitte_ir_signed_max" or name == "vitte_ir_bits_to_signed" or
+        name == "vitte_ir_signed_add" or name == "vitte_ir_signed_sub" or
+        name == "vitte_ir_signed_mul" or name == "vitte_ir_unsigned_add" or
+        name == "vitte_ir_unsigned_sub" or name == "vitte_ir_unsigned_mul" or
+        name == "vitte_ir_signed_neg" or name == "vitte_ir_unsigned_neg" or
+        name == "vitte_ir_signed_div" or name == "vitte_ir_signed_rem" or
+        name == "vitte_ir_unsigned_div" or name == "vitte_ir_unsigned_rem" or
+        name == "vitte_ir_unsigned_shift_left" or
+        name == "vitte_ir_signed_shift_left" or name == "vitte_ir_shift_right_logical" or
+        name == "vitte_ir_shift_right_arithmetic" or name == "vitte_ir_signed_upper" or
+        name == "vitte_ir_fp_to_signed" or name == "vitte_ir_fp_to_unsigned";
+}
+
 proc ir_value(context: &IRContext, id: u64) -> ?&IRValue {
     if id == 0 or id > context.value_count as u64 { return null; }
     return &context.values[id as usize - 1];
@@ -67,6 +106,17 @@ proc ir_pick_payload_bytes(context: &IRContext, type_id: u64) -> usize {
     if ty == null { return 1; }
     if ty?.pick_payload_count == 0 { return 1; }
     return ty?.pick_payload_count * 8;
+}
+
+proc ir_is_supported_pick_payload(context: &IRContext, type_id: u64) -> bool {
+    let ty = ir_type(context, type_id);
+    if ty == null { return false; }
+    match ty?.kind {
+        case IRTypeKind::Bool | IRTypeKind::I8 | IRTypeKind::I16 | IRTypeKind::I32 | IRTypeKind::I64 |
+             IRTypeKind::U8 | IRTypeKind::U16 | IRTypeKind::U32 | IRTypeKind::U64 |
+             IRTypeKind::F32 | IRTypeKind::F64 | IRTypeKind::Char | IRTypeKind::Pointer => return true;
+        case _ => return false;
+    }
 }
 
 proc ir_block(context: &IRContext, id: u64) -> ?&IRBlock {
@@ -215,32 +265,38 @@ proc ir_type_symbol(context: &IRContext, ty: &IRType, prefix: string) -> ?string
 proc ir_string_literal(context: &IRContext, id: u64) -> ?string {
     let value = ir_string(context, id);
     if value == null { return null; }
-    let bytes = value?.as_bytes();
-    let mut output: string = "(uint8_t *)\"";
+    return "(uint8_t *)vitte_ir_string_" + ir_u64(id);
+}
+
+proc ir_string_constant_previously_emitted(
+    context: &IRContext,
+    before: usize,
+    string_id: u64
+) -> bool {
     let mut index: usize = 0;
-    while index < bytes.len() {
-        let byte: u8 = bytes[index];
-        match byte {
-            case 7 => set output += "\\a"
-            case 8 => set output += "\\b"
-            case 12 => set output += "\\f"
-            case 10 => set output += "\\n"
-            case 13 => set output += "\\r"
-            case 9 => set output += "\\t"
-            case 11 => set output += "\\v"
-            case 34 => set output += "\\\""
-            case 92 => set output += "\\\\"
-            case _ => {
-                if byte < 32 or byte >= 127 {
-                    set output += "\\" + ir_octal_byte(byte);
-                } else {
-                    set output += string.from_byte(byte);
-                }
-            }
+    while index < before {
+        let value = &context.values[index];
+        if value.kind == IRValueKind::ConstantString and value.string_value == string_id {
+            return true;
         }
         set index += 1;
     }
-    set output += "\"";
+    return false;
+}
+
+proc ir_emit_string_constant(context: &IRContext, string_id: u64) -> ?string {
+    let value = ir_string(context, string_id);
+    if value == null { return null; }
+    let bytes = value?.as_bytes();
+    let mut output: string = "static uint8_t vitte_ir_string_" + ir_u64(string_id) + "[] = { ";
+    let mut index: usize = 0;
+    while index < bytes.len() {
+        if index != 0 { set output += ", "; }
+        set output += bytes[index].to_string();
+        set index += 1;
+    }
+    if bytes.len() != 0 { set output += ", "; }
+    set output += "0 };\n";
     return output;
 }
 
@@ -639,6 +695,21 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
     if opcode == IROpcode::Neg or opcode == IROpcode::Fneg or opcode == IROpcode::Not {
         if instruction.operand_count == 0 { return null; }
         let operand = ir_value_text(context, instruction.operands[0]); if operand == null { return null; }
+        if opcode == IROpcode::Neg and ir_type_is_signed_integer(context, instruction.result_type) {
+            let width = ir_integer_width(context, instruction.result_type);
+            let result_type = ir_type_text(context, instruction.result_type, 0);
+            if result_type == null { return null; }
+            return name? + " = (" + result_type? +
+                ")vitte_ir_signed_neg((int64_t)(" + operand? + "), " +
+                ir_u64(width as u64) + "u);";
+        }
+        if opcode == IROpcode::Neg and ir_integer_width(context, instruction.result_type) != 0 {
+            let width = ir_integer_width(context, instruction.result_type);
+            let result_type = ir_type_text(context, instruction.result_type, 0);
+            if result_type == null { return null; }
+            return name? + " = (" + result_type? + ")vitte_ir_unsigned_neg((uint64_t)(" +
+                operand? + "), " + ir_u64(width as u64) + "u);";
+        }
         let operator: string = if opcode == IROpcode::Not { "!" } else { "-" };
         return name? + " = " + operator + "(" + operand? + ");";
     }
@@ -664,6 +735,94 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
         set text += "memcpy(&(" + name? + "), &" + temporary + ", sizeof(" + name? + ")); }";
         return text;
     }
+    if opcode == IROpcode::Sdiv or opcode == IROpcode::Srem or
+       opcode == IROpcode::Udiv or opcode == IROpcode::Urem {
+        if instruction.operand_count != 2 { return null; }
+        let left = ir_value_text(context, instruction.operands[0]);
+        let right = ir_value_text(context, instruction.operands[1]);
+        let type_name = ir_type_text(context, instruction.result_type, 0);
+        if left == null or right == null or type_name == null { return null; }
+        if opcode == IROpcode::Sdiv or opcode == IROpcode::Srem {
+            let helper: string = if opcode == IROpcode::Sdiv { "vitte_ir_signed_div" } else { "vitte_ir_signed_rem" };
+            return name? + " = (" + type_name? + ")" + helper +
+                "((int64_t)(" + left? + "), (int64_t)(" + right? + "), " +
+                ir_u64(ir_integer_width(context, instruction.result_type) as u64) + "u);";
+        }
+        let helper: string = if opcode == IROpcode::Udiv { "vitte_ir_unsigned_div" } else { "vitte_ir_unsigned_rem" };
+        return name? + " = (" + type_name? + ")" + helper +
+            "((uint64_t)(" + left? + "), (uint64_t)(" + right? + "));";
+    }
+    if opcode == IROpcode::Shl or opcode == IROpcode::Lshr or opcode == IROpcode::Ashr {
+        if instruction.operand_count != 2 { return null; }
+        let left = ir_value_text(context, instruction.operands[0]);
+        let right = ir_value_text(context, instruction.operands[1]);
+        let type_name = ir_type_text(context, instruction.result_type, 0);
+        if left == null or right == null or type_name == null { return null; }
+        let width = ir_integer_width(context, instruction.result_type);
+        let helper: string = if opcode == IROpcode::Shl {
+            if ir_type_is_signed_integer(context, instruction.result_type) { "vitte_ir_signed_shift_left" }
+            else { "vitte_ir_unsigned_shift_left" }
+        } elif opcode == IROpcode::Lshr { "vitte_ir_shift_right_logical" } else { "vitte_ir_shift_right_arithmetic" };
+        let bits = if opcode == IROpcode::Shl and ir_type_is_signed_integer(context, instruction.result_type) {
+            helper + "((int64_t)(" + left? + "), (uint64_t)(" + right? + "), " + ir_u64(width as u64) + "u)"
+        } else {
+            helper + "((uint64_t)(" + left? + "), (uint64_t)(" + right? + "), " + ir_u64(width as u64) + "u)"
+        };
+        if ir_type_is_signed_integer(context, instruction.result_type) {
+            if opcode == IROpcode::Shl { return name? + " = (" + type_name? + ")(" + bits + ");"; }
+            return name? + " = (" + type_name? + ")vitte_ir_bits_to_signed(" + bits + ", " + ir_u64(width as u64) + "u);";
+        }
+        return name? + " = (" + type_name? + ")(" + bits + ");";
+    }
+    if opcode == IROpcode::Add or opcode == IROpcode::Sub or opcode == IROpcode::Mul {
+        if instruction.operand_count != 2 { return null; }
+        let left = ir_value_text(context, instruction.operands[0]);
+        let right = ir_value_text(context, instruction.operands[1]);
+        let type_name = ir_type_text(context, instruction.result_type, 0);
+        if left == null or right == null or type_name == null { return null; }
+        let width = ir_integer_width(context, instruction.result_type);
+        if width != 0 and ir_type_is_signed_integer(context, instruction.result_type) {
+            let helper: string = if opcode == IROpcode::Add { "vitte_ir_signed_add" } elif opcode == IROpcode::Sub { "vitte_ir_signed_sub" } else { "vitte_ir_signed_mul" };
+            return name? + " = (" + type_name? + ")" + helper +
+                "((int64_t)(" + left? + "), (int64_t)(" + right? + "), " +
+                ir_u64(width as u64) + "u);";
+        }
+        if width != 0 {
+            let helper: string = if opcode == IROpcode::Add { "vitte_ir_unsigned_add" } elif opcode == IROpcode::Sub { "vitte_ir_unsigned_sub" } else { "vitte_ir_unsigned_mul" };
+            return name? + " = (" + type_name? + ")" + helper +
+                "((uint64_t)(" + left? + "), (uint64_t)(" + right? + "), " +
+                ir_u64(width as u64) + "u);";
+        }
+    }
+    if opcode == IROpcode::And or opcode == IROpcode::Or or opcode == IROpcode::Xor {
+        if instruction.operand_count != 2 { return null; }
+        let left = ir_value_text(context, instruction.operands[0]);
+        let right = ir_value_text(context, instruction.operands[1]);
+        let type_name = ir_type_text(context, instruction.result_type, 0);
+        if left == null or right == null or type_name == null { return null; }
+        let width = ir_integer_width(context, instruction.result_type);
+        if width != 0 {
+            let operator: string = if opcode == IROpcode::And { "&" } elif opcode == IROpcode::Or { "|" } else { "^" };
+            let mask = "vitte_ir_width_mask(" + ir_u64(width as u64) + "u)";
+            let bits = "((uint64_t)(" + left? + ") & " + mask + ") " + operator +
+                " ((uint64_t)(" + right? + ") & " + mask + ")";
+            if ir_type_is_signed_integer(context, instruction.result_type) {
+                return name? + " = (" + type_name? + ")vitte_ir_bits_to_signed(" + bits + ", " + ir_u64(width as u64) + "u);";
+            }
+            return name? + " = (" + type_name? + ")(" + bits + ");";
+        }
+    }
+    if opcode == IROpcode::IcmpEq or opcode == IROpcode::IcmpNe {
+        let left_value = ir_value(context, instruction.operands[0]);
+        let left_type = if left_value == null { null } else { ir_type(context, left_value?.type_) };
+        if left_type != null and left_type?.kind == IRTypeKind::Pick {
+            let left = ir_value_text(context, instruction.operands[0]);
+            let right = ir_value_text(context, instruction.operands[1]);
+            if left == null or right == null { return null; }
+            let operator: string = if opcode == IROpcode::IcmpEq { "==" } else { "!=" };
+            return name? + " = ((" + left? + ").tag " + operator + " (" + right? + ").tag);";
+        }
+    }
     let operator = ir_binary_operator(opcode);
     if operator.len() != 0 {
         if instruction.operand_count < 2 { return null; }
@@ -678,7 +837,32 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
         if instruction.operand_count == 0 { return null; }
         let cast_type = ir_type_text(context, instruction.result_type, 0); let operand = ir_value_text(context, instruction.operands[0]);
         if cast_type == null or operand == null { return null; }
-        return name? + " = (" + cast_type? + ")(" + operand? + ");";
+        if opcode == IROpcode::Trunc {
+            let target_width = ir_integer_width(context, instruction.result_type);
+            if target_width == 0 { return null; }
+            if ir_type_is_signed_integer(context, instruction.result_type) {
+                return name? + " = (" + cast_type? + ")vitte_ir_bits_to_signed((uint64_t)(" + operand? + "), " + ir_u64(target_width as u64) + "u);";
+            }
+            return name? + " = (" + cast_type? + ")((uint64_t)(" + operand? + "));";
+        }
+        if opcode == IROpcode::Zext or opcode == IROpcode::Sext {
+            let source_value = ir_value(context, instruction.operands[0]);
+            if source_value == null { return null; }
+            let source_width = ir_integer_width(context, source_value?.type_);
+            if source_width == 0 { return null; }
+            if opcode == IROpcode::Zext {
+                return name? + " = (" + cast_type? + ")((uint64_t)(" + operand? + ") & vitte_ir_width_mask(" + ir_u64(source_width as u64) + "u));";
+            }
+            return name? + " = (" + cast_type? + ")vitte_ir_bits_to_signed((uint64_t)(" + operand? + "), " + ir_u64(source_width as u64) + "u);";
+        }
+        if opcode == IROpcode::FpToSi or opcode == IROpcode::FpToUi {
+            let width = ir_integer_width(context, instruction.result_type);
+            if width == 0 { return null; }
+            let helper: string = if opcode == IROpcode::FpToSi { "vitte_ir_fp_to_signed" } else { "vitte_ir_fp_to_unsigned" };
+            return name? + " = (" + cast_type? + ")" + helper +
+                "((double)(" + operand? + "), " + ir_u64(width as u64) + "u);";
+        }
+        return name? + " = (" + cast_type? + ")( " + operand? + ");";
     }
     return null;
 }
@@ -686,12 +870,79 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
 proc ir_emit_function_name(context: &IRContext, function: &IRFunction) -> ?string {
     if function.linkage == IRLinkage::External {
         let name = ir_string(context, function.name);
-        if name == null or not naming_is_c_identifier(name?) or naming_is_keyword(name?) {
+        if name == null or not naming_is_c_identifier(name?) or
+           naming_is_keyword(name?) or naming_is_reserved_identifier(name?) {
             return null;
         }
         return name?;
     }
-    return ir_symbol(context, function.name, "vitte_fn_");
+    let name = ir_symbol(context, function.name, "vitte_fn_");
+    if name == null { return null; }
+    return name? + "_" + ir_u64(function.id);
+}
+
+proc ir_declaration_name_conflicts(
+    context: &IRContext,
+    name: string,
+    excluded_function: u64,
+    excluded_type: u64
+) -> bool {
+    if ir_is_runtime_helper_name(name) { return true; }
+    let mut index: usize = 0;
+    while index < context.function_count {
+        let function = &context.functions[index];
+        if function.id != excluded_function {
+            let function_name = ir_emit_function_name(context, function);
+            if function_name != null and function_name? == name { return true; }
+        }
+        set index += 1;
+    }
+    index = 0;
+    while index < context.global_count {
+        if "vitte_global_" + ir_u64(context.globals[index].id) == name { return true; }
+        set index += 1;
+    }
+    index = 0;
+    while index < context.type_count {
+        let ty = &context.types[index];
+        if ty.kind == IRTypeKind::Function and ty.id != excluded_type {
+            let type_name = ir_type_symbol(context, ty, "vitte_fn_type_");
+            if type_name != null and type_name? == name { return true; }
+        }
+        set index += 1;
+    }
+    index = 0;
+    while index < context.value_count {
+        let value = &context.values[index];
+        if value.kind == IRValueKind::ConstantString {
+            let generated_name = "vitte_ir_string_" + ir_u64(value.string_value);
+            if generated_name == name { return true; }
+        }
+        set index += 1;
+    }
+    if name == "vitte_ir_string_slice" and ir_has_opcode(context, IROpcode::StringSlice) {
+        return true;
+    }
+    if name == "vitte_ir_string_concat" and ir_has_opcode(context, IROpcode::StringConcat) {
+        return true;
+    }
+    return false;
+}
+
+proc ir_span_description(span: IRSpan) -> string {
+    if not span.valid { return ""; }
+    return " (source file " + span.file_id.to_string() + ", bytes " +
+        span.begin.to_string() + ".." + span.end.to_string() + ")";
+}
+
+proc ir_append_source(source: &mut string, text: string, maximum: usize) -> bool {
+    if source.length > usize.MAX - text.length { return false; }
+    if maximum != 0 and
+       (source.length > maximum or text.length > maximum - source.length) {
+        return false;
+    }
+    set *source += text;
+    return true;
 }
 
 proc ir_comment_safe(text: string) -> string {
@@ -735,8 +986,9 @@ proc ir_emit_signature(context: &IRContext, function: &IRFunction) -> ?string {
     return output;
 }
 
-proc ir_emit_function(context: &IRContext, function: &IRFunction) -> ?string {
+proc ir_emit_function(context: &IRContext, function: &IRFunction, maximum: usize) -> ?string {
     let signature = ir_emit_signature(context, function); if signature == null { return null; }
+    if maximum != 0 and signature?.length > maximum { return null; }
     let mut output: string = signature?;
     if function.is_declaration { set output += ";\n"; return output; }
     set output += " {\n";
@@ -777,24 +1029,29 @@ proc ir_emit_function(context: &IRContext, function: &IRFunction) -> ?string {
                 }
             }
             set declare_instruction += 1;
+            if maximum != 0 and output.length > maximum { return null; }
         }
         set declare_block += 1;
     }
     set output += "    goto vitte_block_" + ir_u64(function.entry_block) + ";\n";
+    if maximum != 0 and output.length > maximum { return null; }
     let mut block_index: usize = 0;
     while block_index < function.block_count {
         let block = ir_block(context, function.blocks[block_index]); if block == null { return null; }
         set output += "vitte_block_" + ir_u64(block?.id) + ": ;\n";
+        if maximum != 0 and output.length > maximum { return null; }
         let mut instruction_index: usize = 0;
         while instruction_index < block?.instruction_count {
             let instruction = ir_instruction(context, block?.instructions[instruction_index]); if instruction == null { return null; }
             let text: ?string = ir_instruction_text(context, instruction?); if text == null { return null; }
             if text?.len() != 0 { set output += "    " + text? + "\n"; }
+            if maximum != 0 and output.length > maximum { return null; }
             set instruction_index += 1;
         }
         set block_index += 1;
     }
     set output += "}\n";
+    if maximum != 0 and output.length > maximum { return null; }
     return output;
 }
 
@@ -835,8 +1092,125 @@ proc ir_string_concat_helper() -> string {
     return output;
 }
 
+proc ir_integer_safety_helpers() -> string {
+    return "static inline uint64_t vitte_ir_width_mask(unsigned bits) {\n" +
+        "    if (bits == 0u || bits > 64u) abort();\n" +
+        "    return bits == 64u ? UINT64_MAX : (UINT64_C(1) << bits) - UINT64_C(1);\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_min(unsigned bits) {\n" +
+        "    if (bits == 64u) return INT64_MIN;\n" +
+        "    if (bits == 0u || bits > 63u) abort();\n" +
+        "    return -(int64_t)(UINT64_C(1) << (bits - 1u));\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_max(unsigned bits) {\n" +
+        "    if (bits == 64u) return INT64_MAX;\n" +
+        "    if (bits == 0u || bits > 63u) abort();\n" +
+        "    return (int64_t)((UINT64_C(1) << (bits - 1u)) - UINT64_C(1));\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_bits_to_signed(uint64_t bits, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width);\n" +
+        "    uint64_t sign = UINT64_C(1) << (width - 1u);\n" +
+        "    bits &= mask;\n" +
+        "    if ((bits & sign) == 0u) return (int64_t)bits;\n" +
+        "    return -INT64_C(1) - (int64_t)(mask ^ bits);\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_add(int64_t a, int64_t b, unsigned width) {\n" +
+        "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
+        "    if ((b > 0 && a > max - b) || (b < 0 && a < min - b)) abort();\n" +
+        "    return a + b;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_sub(int64_t a, int64_t b, unsigned width) {\n" +
+        "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
+        "    if ((b < 0 && a > max + b) || (b > 0 && a < min + b)) abort();\n" +
+        "    return a - b;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_mul(int64_t a, int64_t b, unsigned width) {\n" +
+        "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
+        "    if (a > 0) { if ((b > 0 && a > max / b) || (b < 0 && b < min / a)) abort(); }\n" +
+        "    else if (a < 0) { if ((b > 0 && a < min / b) || (b < 0 && a < max / b)) abort(); }\n" +
+        "    return a * b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_add(uint64_t a, uint64_t b, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
+        "    if (b > mask - a) abort(); return a + b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_sub(uint64_t a, uint64_t b, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
+        "    if (a < b) abort(); return a - b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_mul(uint64_t a, uint64_t b, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
+        "    if (a != 0u && b > mask / a) abort(); return a * b;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_neg(int64_t a, unsigned width) {\n" +
+        "    if (a == vitte_ir_signed_min(width)) abort();\n" +
+        "    return -a;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_neg(uint64_t a, unsigned width) {\n" +
+        "    if ((a & vitte_ir_width_mask(width)) != 0u) abort(); return 0u;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_div(int64_t a, int64_t b, unsigned width) {\n" +
+        "    if (b == 0 || (a == vitte_ir_signed_min(width) && b == -1)) abort();\n" +
+        "    return a / b;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_rem(int64_t a, int64_t b, unsigned width) {\n" +
+        "    if (b == 0) abort();\n" +
+        "    if (a == vitte_ir_signed_min(width) && b == -1) abort();\n" +
+        "    return a % b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_div(uint64_t a, uint64_t b) {\n" +
+        "    if (b == 0u) abort(); return a / b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_rem(uint64_t a, uint64_t b) {\n" +
+        "    if (b == 0u) abort(); return a % b;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_unsigned_shift_left(uint64_t value, uint64_t count, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width); value &= mask;\n" +
+        "    if (count >= width) abort();\n" +
+        "    if (count != 0u && value > (mask >> (unsigned)count)) abort();\n" +
+        "    return value << (unsigned)count;\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_signed_shift_left(int64_t value, uint64_t count, unsigned width) {\n" +
+        "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
+        "    if (count >= width) abort();\n" +
+        "    if (count == 0u) return value;\n" +
+        "    if (count == 63u) { if (width == 64u && value == -1) return INT64_MIN; if (value == 0) return 0; abort(); }\n" +
+        "    { int64_t factor = (int64_t)(UINT64_C(1) << (unsigned)count);\n" +
+        "      if (value > max / factor || value < min / factor) abort();\n" +
+        "      return value * factor; }\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_shift_right_logical(uint64_t value, uint64_t count, unsigned width) {\n" +
+        "    if (count >= width) abort();\n" +
+        "    return (value & vitte_ir_width_mask(width)) >> (unsigned)count;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_shift_right_arithmetic(uint64_t value, uint64_t count, unsigned width) {\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width);\n" +
+        "    uint64_t sign = UINT64_C(1) << (width - 1u);\n" +
+        "    bool negative;\n" +
+        "    if (count >= width) abort(); value &= mask; negative = (value & sign) != 0u;\n" +
+        "    if (count == 0u) return value;\n" +
+        "    value >>= (unsigned)count;\n" +
+        "    if (negative) value |= UINT64_MAX << (width - (unsigned)count);\n" +
+        "    return value & mask;\n" +
+        "}\n" +
+        "static inline double vitte_ir_signed_upper(unsigned width) {\n" +
+        "    switch (width) { case 8u: return 128.0; case 16u: return 32768.0; case 32u: return 2147483648.0; case 64u: return 9223372036854775808.0; default: abort(); }\n" +
+        "}\n" +
+        "static inline int64_t vitte_ir_fp_to_signed(double value, unsigned width) {\n" +
+        "    double upper = vitte_ir_signed_upper(width), lower = -upper;\n" +
+    "    if (!isfinite(value) || (width == 64u ? value < lower : value <= lower - 1.0) || value >= upper) abort();\n" +
+        "    return (int64_t)value;\n" +
+        "}\n" +
+        "static inline uint64_t vitte_ir_fp_to_unsigned(double value, unsigned width) {\n" +
+        "    double upper;\n" +
+        "    switch (width) { case 8u: upper = 256.0; break; case 16u: upper = 65536.0; break; case 32u: upper = 4294967296.0; break; case 64u: upper = 18446744073709551616.0; break; default: abort(); }\n" +
+        "    if (!isfinite(value) || value <= -1.0 || value >= upper) abort();\n" +
+        "    return (uint64_t)value;\n" +
+        "}\n\n";
+}
+
 export proc c17_ir_emit_options_default() -> C17IREmitOptions {
-    return C17IREmitOptions { emit_banner: true, emit_debug_comments: false, emit_line_directives: false, emit_debug_info: false, emit_entry_wrapper: true, strict: true, source_path: null };
+    return C17IREmitOptions { emit_banner: true, emit_debug_comments: false, emit_line_directives: false, emit_debug_info: false, emit_entry_wrapper: true, strict: true, max_output_bytes: 0, source_path: null };
 }
 
 export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOptions) -> C17IRResult {
@@ -845,24 +1219,34 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
         return C17IRResult { success: false, source: "", error: "IR verification failed before C17 emission" };
     }
     if ir_has_opcode(context, IROpcode::Switch) {
-        return C17IRResult { success: false, source: "", error: "C17 switch emission requires case-table metadata in the IR" };
+        let mut switch_index: usize = 0;
+        while switch_index < context.instruction_count {
+            let instruction = &context.instructions[switch_index];
+            if instruction.opcode == IROpcode::Switch {
+                return C17IRResult { success: false, source: "", error: "C17 switch emission requires case-table metadata in the IR" + ir_span_description(instruction.span) };
+            }
+            set switch_index += 1;
+        }
     }
     let mut index: usize = 0;
     while index < context.function_count {
         let function: &IRFunction = &context.functions[index];
         if function.calling_convention != IRCallingConvention::Default and
            function.calling_convention != IRCallingConvention::C {
-            return C17IRResult { success: false, source: "", error: "C17 backend does not support the requested non-C calling convention" };
+            return C17IRResult { success: false, source: "", error: "C17 backend does not support the requested non-C calling convention" + ir_span_description(function.span) };
         }
         if function.linkage == IRLinkage::Weak {
-            return C17IRResult { success: false, source: "", error: "weak function linkage is not expressible in portable C17" };
+            return C17IRResult { success: false, source: "", error: "weak function linkage is not expressible in portable C17" + ir_span_description(function.span) };
         }
         if function.is_variadic and function.parameter_count == 0 {
-            return C17IRResult { success: false, source: "", error: "C17 variadic functions require at least one named parameter" };
+            return C17IRResult { success: false, source: "", error: "C17 variadic functions require at least one named parameter" + ir_span_description(function.span) };
         }
         let function_name = ir_emit_function_name(context, function);
         if function_name == null {
-            return C17IRResult { success: false, source: "", error: "external IR function name is not a valid C identifier" };
+            return C17IRResult { success: false, source: "", error: "IR function name cannot be represented as a safe C17 identifier" + ir_span_description(function.span) };
+        }
+        if ir_declaration_name_conflicts(context, function_name?, function.id, 0) {
+            return C17IRResult { success: false, source: "", error: "C17 function name collides with another generated declaration" + ir_span_description(function.span) };
         }
         set index += 1;
     }
@@ -873,6 +1257,10 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
             return C17IRResult { success: false, source: "", error: "C17 variadic function types require at least one named parameter" };
         }
         if ty.kind == IRTypeKind::Function {
+            let type_name = ir_type_symbol(context, ty, "vitte_fn_type_");
+            if type_name == null or ir_declaration_name_conflicts(context, type_name?, 0, ty.id) {
+                return C17IRResult { success: false, source: "", error: "C17 function type name collides with another generated declaration" };
+            }
             let return_type = ir_type(context, ty.return_type);
             if return_type == null or (return_type?.kind != IRTypeKind::Void and
                not ir_type_is_c_complete_value(context, ty.return_type)) {
@@ -886,6 +1274,9 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
                 set parameter_index += 1;
             }
         }
+        if ty.kind == IRTypeKind::Pick and ty.pick_payload_count > usize.MAX / 8 {
+            return C17IRResult { success: false, source: "", error: "C17 pick payload layout size overflows the target size range" };
+        }
         if ty.kind == IRTypeKind::Struct {
             let mut field_index: usize = 0;
             while field_index < ty.field_count {
@@ -893,6 +1284,25 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
                     return C17IRResult { success: false, source: "", error: "C17 struct field has an incomplete by-value type" };
                 }
                 set field_index += 1;
+            }
+        }
+        set index += 1;
+    }
+    index = 0;
+    while index < context.value_count {
+        let value = &context.values[index];
+        if value.kind == IRValueKind::ConstantString {
+            let text = ir_string(context, value.string_value);
+            if text == null {
+                return C17IRResult { success: false, source: "", error: "C17 string constant refers to a missing IR string" + ir_span_description(value.span) };
+            }
+            let bytes = text?.as_bytes();
+            let mut byte_index: usize = 0;
+            while byte_index < bytes.len() {
+                if bytes[byte_index] == 0 {
+                    return C17IRResult { success: false, source: "", error: "C17 string values use NUL-terminated byte strings; embedded NUL is unsupported" + ir_span_description(value.span) };
+                }
+                set byte_index += 1;
             }
         }
         set index += 1;
@@ -916,6 +1326,26 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
                 return C17IRResult { success: false, source: "", error: "C17 instruction produces an incomplete value type" };
             }
         }
+        if instruction.opcode == IROpcode::Trunc or instruction.opcode == IROpcode::Zext or
+           instruction.opcode == IROpcode::Sext {
+            let source_value = if instruction.operand_count == 0 { null } else { ir_value(context, instruction.operands[0]) };
+            let source_width = if source_value == null { 0 as usize } else { ir_integer_width(context, source_value?.type_) };
+            let target_width = ir_integer_width(context, instruction.result_type);
+            let valid_widths = if instruction.opcode == IROpcode::Trunc {
+                source_width > target_width and target_width != 0
+            } else {
+                source_width != 0 and source_width < target_width
+            };
+            if source_value == null or not valid_widths {
+                return C17IRResult { success: false, source: "", error: "C17 integer cast opcode does not match its source and destination widths" + ir_span_description(instruction.span) };
+            }
+        }
+        if instruction.opcode == IROpcode::Not {
+            let result_type = ir_type(context, instruction.result_type);
+            if result_type == null or result_type?.kind != IRTypeKind::Bool {
+                return C17IRResult { success: false, source: "", error: "C17 logical not requires a bool IR value" + ir_span_description(instruction.span) };
+            }
+        }
         if instruction.opcode == IROpcode::Alloca {
             let pointer_type = ir_type(context, instruction.result_type);
             if pointer_type == null or pointer_type?.kind != IRTypeKind::Pointer or
@@ -937,13 +1367,40 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
                 return C17IRResult { success: false, source: "", error: "C17 slice construction requires a complete element type" };
             }
         }
+        if instruction.opcode == IROpcode::Lshr and
+           ir_type_is_signed_integer(context, instruction.result_type) {
+            return C17IRResult { success: false, source: "", error: "logical right shift requires an unsigned IR value" + ir_span_description(instruction.span) };
+        }
+        if instruction.opcode == IROpcode::Ashr and
+           not ir_type_is_signed_integer(context, instruction.result_type) {
+            return C17IRResult { success: false, source: "", error: "arithmetic right shift requires a signed IR value" + ir_span_description(instruction.span) };
+        }
+        if instruction.opcode == IROpcode::PickMake {
+            let mut payload_index: usize = 1;
+            while payload_index < instruction.operand_count {
+                let payload = ir_value(context, instruction.operands[payload_index]);
+                if payload == null or not ir_is_supported_pick_payload(context, payload?.type_) {
+                    return C17IRResult { success: false, source: "", error: "C17 pick payloads support only bool, integer types up to 64 bits, f32, f64, char, and pointers" + ir_span_description(instruction.span) };
+                }
+                set payload_index += 1;
+            }
+        }
+        if instruction.opcode == IROpcode::PickPayload {
+            if not ir_is_supported_pick_payload(context, instruction.result_type) {
+                return C17IRResult { success: false, source: "", error: "C17 pick payload extraction supports only bool, integer types up to 64 bits, f32, f64, char, and pointers" + ir_span_description(instruction.span) };
+            }
+        }
         set index += 1;
     }
     let mut source: string = "";
-    if options.emit_banner { set source += "/* Generated by the native Vitte C17 backend. */\n"; }
+    if options.emit_banner and not ir_append_source(&mut source, "/* Generated by the native Vitte C17 backend. */\n", options.max_output_bytes) {
+        return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+    }
     if options.emit_debug_comments and options.source_path != null {
         let comment_path = ir_comment_safe(options.source_path?);
-        set source += "/* source: " + comment_path + " */\n";
+        if not ir_append_source(&mut source, "/* source: " + comment_path + " */\n", options.max_output_bytes) {
+            return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+        }
     }
     if options.emit_line_directives {
         let path: string = if options.source_path != null { options.source_path? } else { "<vitte>" };
@@ -961,11 +1418,38 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
             }
             set path_index += 1;
         }
-        set source += "#line 1 \"" + escaped_path + "\"\n";
+        if not ir_append_source(&mut source, "#line 1 \"" + escaped_path + "\"\n", options.max_output_bytes) {
+            return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+        }
     }
-    set source += "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <math.h>\n#include <stdlib.h>\n#include <string.h>\n\n";
-    if ir_has_opcode(context, IROpcode::StringSlice) { set source += ir_string_slice_helper(); }
-    if ir_has_opcode(context, IROpcode::StringConcat) { set source += ir_string_concat_helper(); }
+    if not ir_append_source(&mut source, "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <math.h>\n#include <stdlib.h>\n#include <string.h>\n\n", options.max_output_bytes) or
+       not ir_append_source(&mut source, ir_integer_safety_helpers(), options.max_output_bytes) {
+        return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+    }
+    index = 0;
+    while index < context.value_count {
+        let value = &context.values[index];
+        if value.kind == IRValueKind::ConstantString and
+           not ir_string_constant_previously_emitted(context, index, value.string_value) {
+            let definition = ir_emit_string_constant(context, value.string_value);
+            if definition == null {
+                return C17IRResult { success: false, source: "", error: "invalid C17 string constant" + ir_span_description(value.span) };
+            }
+            if not ir_append_source(&mut source, definition?, options.max_output_bytes) {
+                return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" + ir_span_description(value.span) };
+            }
+        }
+        set index += 1;
+    }
+    if context.value_count != 0 and not ir_append_source(&mut source, "\n", options.max_output_bytes) {
+        return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+    }
+    if ir_has_opcode(context, IROpcode::StringSlice) and not ir_append_source(&mut source, ir_string_slice_helper(), options.max_output_bytes) {
+        return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+    }
+    if ir_has_opcode(context, IROpcode::StringConcat) and not ir_append_source(&mut source, ir_string_concat_helper(), options.max_output_bytes) {
+        return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
+    }
     index = 0;
     while index < context.type_count {
         let ty = &context.types[index];
@@ -975,98 +1459,103 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
             let prefix: string = if ty.kind == IRTypeKind::Slice { "vitte_slice_" } else { "vitte_type_" };
             let name = ir_type_symbol(context, ty, prefix);
             if name == null { return C17IRResult { success: false, source: "", error: "invalid named IR type" }; }
-            set source += "struct " + name? + ";\n";
+            if not ir_append_source(&mut source, "struct " + name? + ";\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         set index += 1;
     }
-    set source += "\n";
+    if not ir_append_source(&mut source, "\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
     index = 0;
     while index < context.type_count {
         let ty = &context.types[index];
         if ty.kind == IRTypeKind::Struct or ty.kind == IRTypeKind::Opaque {
             let name = ir_type_symbol(context, ty, "vitte_type_");
             if name == null { return C17IRResult { success: false, source: "", error: "invalid named IR type" }; }
-            set source += "struct " + name? + " { ";
+            if not ir_append_source(&mut source, "struct " + name? + " { ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
             if ty.field_count != 0 {
                 let mut field_index: usize = 0;
                 while field_index < ty.field_count {
                     let field_type = ir_type_text(context, ty.field_types[field_index], 0);
                     if field_type == null { return C17IRResult { success: false, source: "", error: "invalid aggregate field type" }; }
-                    set source += field_type? + " vitte_field_" + ir_u64(field_index as u64) + "; ";
+                    if not ir_append_source(&mut source, field_type? + " vitte_field_" + ir_u64(field_index as u64) + "; ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
                     set field_index += 1;
                 }
             } else {
-                set source += "unsigned char _vitte_placeholder; ";
+                if not ir_append_source(&mut source, "unsigned char _vitte_placeholder; ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
             }
-            set source += "};\n";
+            if not ir_append_source(&mut source, "};\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         if ty.kind == IRTypeKind::ForwardOpaque {
             let name = ir_type_symbol(context, ty, "vitte_type_");
             if name == null { return C17IRResult { success: false, source: "", error: "invalid named opaque IR type" }; }
-            set source += "struct " + name? + ";\n";
+            if not ir_append_source(&mut source, "struct " + name? + ";\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         if ty.kind == IRTypeKind::Pick {
             let name = ir_type_symbol(context, ty, "vitte_type_");
             if name == null { return C17IRResult { success: false, source: "", error: "invalid named pick IR type" }; }
-            set source += "struct " + name? + " { uint64_t tag; unsigned char payload[" + ir_u64(ir_pick_payload_bytes(context, ty.id) as u64) + "]; };\n";
+            if not ir_append_source(&mut source, "struct " + name? + " { uint64_t tag; unsigned char payload[" + ir_u64(ir_pick_payload_bytes(context, ty.id) as u64) + "]; };\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         if ty.kind == IRTypeKind::Slice {
             let name = ir_type_symbol(context, ty, "vitte_slice_");
             let element = ir_type_text(context, ty.element_type, 0);
             if name == null or element == null { return C17IRResult { success: false, source: "", error: "invalid slice IR type" }; }
-            set source += "struct " + name? + " { " + element? + " *data; uint64_t length; };\n";
+            if not ir_append_source(&mut source, "struct " + name? + " { " + element? + " *data; uint64_t length; };\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         if ty.kind == IRTypeKind::Function {
             let name = ir_type_symbol(context, ty, "vitte_fn_type_");
             let function_return_text = ir_type_text(context, ty.return_type, 0);
             if name == null or function_return_text == null { return C17IRResult { success: false, source: "", error: "invalid function IR type" }; }
-            set source += "typedef " + function_return_text? + " (*" + name? + ")( ";
+            if not ir_append_source(&mut source, "typedef " + function_return_text? + " (*" + name? + ")( ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
             if ty.parameter_count == 0 {
-                set source += "void";
+                if not ir_append_source(&mut source, "void", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
             } else {
                 let mut parameter_index: usize = 0;
                 while parameter_index < ty.parameter_count {
                     let parameter_type: ?string = ir_type_text(context, ty.parameter_types[parameter_index], 0);
                     if parameter_type == null { return C17IRResult { success: false, source: "", error: "invalid function parameter IR type" }; }
-                    if parameter_index != 0 { set source += ", "; }
-                    set source += parameter_type?;
+                    if parameter_index != 0 and not ir_append_source(&mut source, ", ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
+                    if not ir_append_source(&mut source, parameter_type?, options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
                     set parameter_index += 1;
                 }
             }
             if ty.is_variadic {
-                if ty.parameter_count != 0 { set source += ", "; }
-                set source += "...";
+                if ty.parameter_count != 0 and not ir_append_source(&mut source, ", ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
+                if not ir_append_source(&mut source, "...", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
             }
-            set source += ");\n";
+            if not ir_append_source(&mut source, ");\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         }
         set index += 1;
     }
-    set source += "\n";
+    if not ir_append_source(&mut source, "\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
     index = 0;
     while index < context.global_count {
         let global = &context.globals[index];
         let type_name = ir_type_text(context, global.type_, 0);
         let initial_value = ir_value_text(context, global.initializer);
         if type_name == null or initial_value == null { return C17IRResult { success: false, source: "", error: "invalid IR global" }; }
-        set source += "static ";
-        if not global.mutable { set source += "const "; }
-        set source += type_name? + " vitte_global_" + ir_u64(global.id) + " = " + initial_value? + ";\n";
+        if not ir_append_source(&mut source, "static ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
+        if not global.mutable and not ir_append_source(&mut source, "const ", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
+        if not ir_append_source(&mut source, type_name? + " vitte_global_" + ir_u64(global.id) + " = " + initial_value? + ";\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
         set index += 1;
     }
-    set source += "\n";
+    if not ir_append_source(&mut source, "\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
     index = 0;
     while index < context.function_count {
         let function: &IRFunction = &context.functions[index];
         let declaration = ir_emit_signature(context, function);
-        if declaration == null { return C17IRResult { success: false, source: "", error: "unsupported IR function signature" }; }
-        set source += declaration? + ";\n";
+        if declaration == null { return C17IRResult { success: false, source: "", error: "unsupported IR function signature" + ir_span_description(function.span) }; }
+        if not ir_append_source(&mut source, declaration? + ";\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" + ir_span_description(function.span) }; }
         set index += 1;
     }
-    set source += "\n";
+    if not ir_append_source(&mut source, "\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" }; }
     index = 0;
     while index < context.function_count {
         let function: &IRFunction = &context.functions[index];
-        if not function.is_declaration { let definition = ir_emit_function(context, function); if definition == null { return C17IRResult { success: false, source: "", error: "unsupported IR instruction or invalid function" }; } set source += definition?; }
+        if not function.is_declaration {
+            let remaining = if options.max_output_bytes == 0 { 0 as usize } else { options.max_output_bytes - source.length };
+            let definition = ir_emit_function(context, function, remaining);
+            if definition == null { return C17IRResult { success: false, source: "", error: "unsupported IR function or generated C17 source exceeds the configured output limit" + ir_span_description(function.span) }; }
+            if not ir_append_source(&mut source, definition?, options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" + ir_span_description(function.span) }; }
+        }
         set index += 1;
     }
     if options.emit_entry_wrapper {
@@ -1075,12 +1564,21 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
             let function: &IRFunction = &context.functions[index];
             let source_name = ir_string(context, function.name);
             if source_name != null and source_name? == "main" and function.linkage != IRLinkage::External {
+                let mut other_index: usize = 0;
+                while other_index < context.function_count {
+                    let other = &context.functions[other_index];
+                    let other_name = ir_string(context, other.name);
+                    if other.linkage == IRLinkage::External and other_name != null and other_name? == "main" {
+                        return C17IRResult { success: false, source: "", error: "C17 entry wrapper collides with an external main declaration" };
+                    }
+                    set other_index += 1;
+                }
                 let function_type = ir_type(context, function.type_);
                 if function_type == null or function_type?.kind != IRTypeKind::Function or function_type?.parameter_count != 0 {
                     return C17IRResult { success: false, source: "", error: "entry function must have no parameters" };
                 }
                 let return_type = ir_type(context, function_type?.return_type);
-                let generated_name = ir_symbol(context, function.name, "vitte_fn_");
+                let generated_name = ir_emit_function_name(context, function);
                 let integer_return = return_type != null and (
                     return_type?.kind == IRTypeKind::Bool or return_type?.kind == IRTypeKind::I8 or
                     return_type?.kind == IRTypeKind::I16 or return_type?.kind == IRTypeKind::I32 or
@@ -1095,9 +1593,9 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
                     return C17IRResult { success: false, source: "", error: "entry function must return void or an integer type" };
                 }
                 if return_type?.kind == IRTypeKind::Void {
-                    set source += "int main(void) { " + generated_name? + "(); return 0; }\n";
+                    if not ir_append_source(&mut source, "int main(void) { " + generated_name? + "(); return 0; }\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" + ir_span_description(function.span) }; }
                 } else {
-                    set source += "int main(void) { return (int)" + generated_name? + "(); }\n";
+                    if not ir_append_source(&mut source, "int main(void) { return (int)" + generated_name? + "(); }\n", options.max_output_bytes) { return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" + ir_span_description(function.span) }; }
                 }
                 break;
             }

@@ -36,8 +36,15 @@ use compiler::codegen::codegen::{
     vitte_codegen_init,
     vitte_codegen_set_backend
 };
-use compiler::backend::c17::ast_emitter::{C17AstEmitResult, c17_emit_ast};
-use compiler::backend::c17::ir_emitter::{c17_emit_ir};
+use compiler::backend::c17::ast_emitter::{
+    C17AstEmitResult,
+    c17_ast_emit_options_default,
+    c17_emit_ast_with_options,
+};
+use compiler::backend::c17::ir_emitter::{
+    c17_emit_ir_with_options,
+    c17_ir_emit_options_default,
+};
 use compiler::hir::hir::{
     HIRError,
     HIR,
@@ -3573,14 +3580,18 @@ export proc native_pipeline_emit_c17_unit(
         valid: false
     };
     if (*input).ast_fallback {
-        let emitted: C17AstEmitResult = c17_emit_ast(&*((*input).parser));
+        let mut emit_options = c17_ast_emit_options_default();
+        set emit_options.max_output_bytes = (*codegen).config.max_output_bytes;
+        let emitted: C17AstEmitResult = c17_emit_ast_with_options(&*((*input).parser), &emit_options);
         set emitted_success = emitted.success;
         set emitted_source = emitted.source;
         set emitted_error = emitted.error;
         set emitted_has_span = emitted.has_span;
         set emitted_span = emitted.span;
     } else {
-        let emitted = c17_emit_ir(&*((*input).ir));
+        let mut emit_options = c17_ir_emit_options_default();
+        set emit_options.max_output_bytes = (*codegen).config.max_output_bytes;
+        let emitted = c17_emit_ir_with_options(&*((*input).ir), &emit_options);
         set emitted_success = emitted.success;
         set emitted_source = emitted.source;
         set emitted_error = emitted.error;

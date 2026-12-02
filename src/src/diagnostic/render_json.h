@@ -403,10 +403,12 @@ vitte_diagnostic_render_json_bag_debug(
  * String encoding
  * ---------------
  *
- * Diagnostic strings are expected to contain UTF-8.
+ * Valid UTF-8 is preserved. Malformed UTF-8 bytes are replaced with U+FFFD so
+ * the emitted JSON remains valid Unicode text.
  *
  * JSON control characters, quotes and backslashes are escaped by the
- * renderer. UTF-8 bytes outside the ASCII control range are preserved.
+ * renderer. UTF-8 bytes outside the ASCII control range are preserved when
+ * they form valid sequences.
  *
  *
  * Nullability

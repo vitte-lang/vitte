@@ -4158,6 +4158,7 @@ vitte_diagnostic_render_cli_batch_ex(
     } else {
         vitte_diagnostic_terminal_options_init(&terminal_options);
         terminal_options.color = color;
+        terminal_options.compact = effective_options.compact;
         terminal_options.sources = sources;
 
         for (index = 0u; index < bag.count; ++index) {
