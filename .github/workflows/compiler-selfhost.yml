@@ -25,7 +25,7 @@ jobs:
           - os: windows
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
         if: matrix.os != 'windows'
         uses: actions/setup-python@v6
         with:
-          python-version: '3.x'
+          python-version: '3.11'
 
       - name: Install Linux compiler dependencies
         if: matrix.os == 'linux'
@@ -67,16 +67,20 @@ jobs:
             perl
 
       - name: Validate C bootstrap seed
-        run: make MODE=release bootstrap-check
+        run: |
+          make toolchain-info
+          make MODE=release bootstrap-check
 
       - name: Build stages 0 through 3 and validate self-hosting
         shell: bash
         run: |
           ulimit -s unlimited || true
+          make MODE=release test
           make MODE=release test-runtime
           make MODE=release test-core
           make MODE=release test-core-native
-          make MODE=release test-native-bootstrap-parity test-corpus
+          make MODE=release test-build-invalidation test-build-recovery \
+            test-packaging-matrix compiler-release-criteria
           make MODE=release bootstrap-selfhost
 
       - name: Preserve self-host evidence

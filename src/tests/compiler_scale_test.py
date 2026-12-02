@@ -9,6 +9,11 @@ import time
 import unittest
 from typing import Final, Sequence
 
+try:
+    import resource
+except ImportError:  # Windows still has fixed file sizes and process timeouts.
+    resource = None  # type: ignore[assignment]
+
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[2]
 COMPILER: Final[Path] = Path(
@@ -27,7 +32,26 @@ LARGE_DECLARATION_COUNT: Final[int] = int(
     os.environ.get("VITTE_SCALE_DECLARATIONS", "10000")
 )
 
+MAX_COMPILER_MEMORY_MIB: Final[int] = int(
+    os.environ.get("VITTE_SCALE_MEMORY_MIB", "4096")
+)
+
 MIB: Final[int] = 1024 * 1024
+
+
+def child_resource_limits():
+    if resource is None or not hasattr(resource, "RLIMIT_AS"):
+        return None
+    memory_bytes = MAX_COMPILER_MEMORY_MIB * MIB
+
+    def apply() -> None:
+        _, hard_limit = resource.getrlimit(resource.RLIMIT_AS)
+        limit = memory_bytes if hard_limit == resource.RLIM_INFINITY else min(memory_bytes, hard_limit)
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        if hasattr(resource, "RLIMIT_CORE"):
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+    return apply
 
 
 class CompilerScaleTests(unittest.TestCase):
@@ -67,6 +91,11 @@ class CompilerScaleTests(unittest.TestCase):
                 "VITTE_SCALE_DECLARATIONS must be greater than zero"
             )
 
+        if MAX_COMPILER_MEMORY_MIB < 64:
+            raise ValueError(
+                "VITTE_SCALE_MEMORY_MIB must be at least 64"
+            )
+
     def run_compiler(
         self,
         *args: str,
@@ -86,6 +115,7 @@ class CompilerScaleTests(unittest.TestCase):
                 errors="replace",
                 timeout=timeout,
                 check=False,
+                preexec_fn=child_resource_limits(),
             )
         except subprocess.TimeoutExpired as error:
             stdout = (
@@ -734,6 +764,46 @@ class CompilerScaleTests(unittest.TestCase):
                     f"{depth} nested blocks"
                 ),
             )
+
+    @staticmethod
+    def write_nested_expression_source(source: Path, depth: int) -> None:
+        with source.open("w", encoding="utf-8", newline="\n") as output:
+            output.write(
+                "space scale::deep_expression;\n"
+                "export proc main() -> int { return "
+            )
+            output.write("(" * depth)
+            output.write("42")
+            output.write(")" * depth)
+            output.write("; }\n")
+
+    def test_deep_expression_within_documented_limit(self) -> None:
+        depth = int(os.environ.get("VITTE_SCALE_VALID_EXPRESSION_DEPTH", "256"))
+        with tempfile.TemporaryDirectory(prefix="vitte-scale-deep-valid-") as directory:
+            source = Path(directory) / "deep_valid.vit"
+            self.write_nested_expression_source(source, depth)
+            result = self.run_compiler(
+                "check", str(source), "--quiet", "--no-color"
+            )
+            self.assert_compiler_success(result, f"valid expression nesting depth {depth}")
+
+    def test_expression_over_recursion_limit_fails_cleanly(self) -> None:
+        depth = int(os.environ.get("VITTE_SCALE_INVALID_EXPRESSION_DEPTH", "1100"))
+        with tempfile.TemporaryDirectory(prefix="vitte-scale-deep-invalid-") as directory:
+            source = Path(directory) / "deep_invalid.vit"
+            self.write_nested_expression_source(source, depth)
+            result = self.run_compiler(
+                "check", str(source), "--quiet", "--no-color"
+            )
+            output = result.stdout + result.stderr
+            self.assertGreaterEqual(
+                result.returncode,
+                1,
+                "over-depth source must fail instead of producing an executable",
+            )
+            self.assertLessEqual(result.returncode, 255)
+            self.assertTrue(output.strip(), "over-depth source produced no diagnostic")
+            self.assertIn("E", output, "over-depth source failed without a compiler diagnostic")
 
     def test_large_identifier_table(self) -> None:
         """

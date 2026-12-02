@@ -31,7 +31,7 @@ Source → Lexer → Parser / AST → Analyse sémantique → HIR → IR → C17
 
 ## Démarrage rapide
 
-**Prérequis :** GNU Make et GCC ou Clang compatible C17. Python 3 est requis pour les vérifications. Steel est facultatif et fournit des alias vers les cibles Make.
+**Prérequis :** GNU Make 3.81+, GCC 8+ ou Clang 6+ compatible C17, Python 3.11+ et Git 2+. Ruby 3.x et Clang 6+ sont aussi requis par les gates complets. Steel est facultatif et fournit des alias vers les cibles Make.
 
 Depuis la racine du dépôt :
 
@@ -158,6 +158,14 @@ Les workflows CI tentent ces validations sur leurs runners; les cibles ci-dessou
 - **Les paquets natifs** : jobs de construction, installation et smoke après installation pour les candidats Linux, macOS et Windows.
 - **La portabilité POSIX** : FreeBSD, OpenBSD, NetBSD, Solaris, OmniOS et OpenIndiana.
 - **Les architectures ciblées** : x86 32 bits, ARM, MIPS, PowerPC et RISC-V.
+
+Le gate local de release documenté reconstruit depuis le checkout propre, lance les tests, les analyseurs, les fuzzers bornés, ASan/UBSan et le bootstrap jusqu’au stage 3 :
+
+```sh
+make MODE=release release-gates
+```
+
+Les outils et versions requis, les commandes de packaging et les limites des fuzzers sont décrits dans [les gates de release](docs/development/release-gates.md).
 
 Ces jobs expérimentaux ne sont pas des plateformes officiellement supportées. Les seules cibles natives envisagées pour 0.1.1 sont Linux x86_64, macOS arm64 et Windows x86_64/MSYS2 UCRT64; les trois gates ont encore des échecs et la publication est différée. Les versions exactes des toolchains C ne sont pas épinglées. La matrice de support distingue les cas vérifiés du reste du langage.
 

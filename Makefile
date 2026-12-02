@@ -301,6 +301,20 @@ check-toolchain:
 		exit 127; \
 	fi
 
+.PHONY: toolchain-info
+toolchain-info:
+	@printf 'OS/architecture: %s/%s\n' "$(UNAME_S)" "$(UNAME_M)"
+	@printf 'C compiler: %s\n' "$(CC)"
+	@$(CC) --version 2>&1 | sed -n '1p'
+	@if command -v "$(firstword $(STATIC_ANALYZER))" >/dev/null 2>&1; then \
+		printf 'Static analyzer: %s\n' "$(firstword $(STATIC_ANALYZER))"; \
+		$(STATIC_ANALYZER) --version 2>&1 | sed -n '1p'; \
+	fi
+	@$(MAKE) --version 2>&1 | sed -n '1p'
+	@$(PYTHON) --version 2>&1
+	@if command -v ruby >/dev/null 2>&1; then ruby --version; fi
+	@git --version 2>&1
+
 # The bootstrap binary emits the Vitte API translation unit. The standard
 # executable links that Vitte frontend with native OS/ABI bridges and the
 # remaining bootstrap filesystem ABI object. The historical C compiler stays
@@ -590,6 +604,11 @@ test-cli-driver: $(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN)
 	printf '[CLI] resolve a project-local installed module\n'; \
 	cd "$(TEST_DIR)/project_local_modules" && \
 		"$(abspath $(BOOTSTRAP_TARGET_BIN))" run main.vit --quiet
+
+.PHONY: test-frontend-identity
+test-frontend-identity: $(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN)
+	$(PYTHON) scripts/check-frontend-identity.py \
+		"$(TARGET_BIN)" "$(BOOTSTRAP_TARGET_BIN)" VERSION
 
 .PHONY: emit-c
 emit-c: $(TARGET_BIN)
@@ -955,12 +974,19 @@ test-diagnostic-formats: $(BOOTSTRAP_TARGET_BIN)
 # Source map / generated C
 # -----------------------------------------------------------------------------
 
-SOURCE_MAP_INPUT ?= $(TEST_DIR)/assignment_ok.vit
-SOURCE_MAP_C     := $(BUILD)/source-map.c
+SOURCE_MAP_TEST_BIN := $(BIN_DIR)/source_map_test
+
+$(SOURCE_MAP_TEST_BIN): $(TEST_DIR)/source_map_test.c $(LIB_OBJECTS) $(BUILD_CONFIG_STAMP) Makefile
+	@mkdir -p $(BIN_DIR)
+	@printf '[TEST-CC] source_map_test\n'
+	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
+	$(CC) $(CPPFLAGS) $(TEST_CFLAGS) \
+		$(TEST_DIR)/source_map_test.c $(LIB_OBJECTS) \
+		$(LDFLAGS) $(LDLIBS) -o "$$tmp" && mv -f "$$tmp" "$@"
 
 .PHONY: test-source-map
-test-source-map: $(TARGET_BIN)
-	@printf '[SKIP] source-map generation requires the disconnected code-generation pipeline\n'
+test-source-map: $(SOURCE_MAP_TEST_BIN)
+	$(SOURCE_MAP_TEST_BIN)
 
 # -----------------------------------------------------------------------------
 # Corpus
@@ -1118,12 +1144,15 @@ test-robustness: $(ROBUSTNESS_TEST_BIN)
 	$(ROBUSTNESS_TEST_BIN)
 
 FUZZ_SECONDS ?= 60
+FUZZ_MEMORY_MIB ?= 512
 .PHONY: fuzz-continuous
-fuzz-continuous: $(FRONTEND_FUZZ_TEST_BIN) $(BIN_DIR)/import_fuzz_test $(CONFIG_FUZZ_TEST_BIN)
+fuzz-continuous: $(FRONTEND_FUZZ_TEST_BIN) $(BIN_DIR)/import_fuzz_test $(CONFIG_FUZZ_TEST_BIN) $(DIAGNOSTIC_FUZZ_TEST_BIN) $(SOURCE_MAP_TEST_BIN)
 	$(PYTHON) scripts/run-bootstrap-fuzz.py \
 		--seconds "$(FUZZ_SECONDS)" \
+		--memory-mib "$(FUZZ_MEMORY_MIB)" \
 		--iterations "$${VITTE_FUZZ_ITERATIONS:-1000}" \
-		$(FRONTEND_FUZZ_TEST_BIN) $(IMPORT_FUZZ_TEST_BIN) $(CONFIG_FUZZ_TEST_BIN)
+		$(FRONTEND_FUZZ_TEST_BIN) $(IMPORT_FUZZ_TEST_BIN) $(CONFIG_FUZZ_TEST_BIN) \
+		$(DIAGNOSTIC_FUZZ_TEST_BIN) $(SOURCE_MAP_TEST_BIN)
 
 .PHONY: check-ebnf-frontend-sync
 check-ebnf-frontend-sync:
@@ -1499,6 +1528,7 @@ test-integration: test-compiler-integration
 
 .PHONY: test-regressions
 test-regressions: test-compiler-regressions test-bootstrap-regressions test-bootstrap-semantics test-diagnostic-golden test-diagnostic-parity test-diagnostic-recovery
+	$(PYTHON) scripts/check-defect-regression-map.py
 
 # The standalone bootstrap and native codegen copies must agree on target ABI
 # enum ordinals, host defaults, and architecture/OS compatibility checks.
@@ -1561,6 +1591,15 @@ test-packaging-matrix:
 .PHONY: compiler-release-criteria
 compiler-release-criteria: compiler-binary-ownership
 	$(PYTHON) scripts/check-release-criteria.py
+	$(PYTHON) scripts/check-defect-regression-map.py
+
+.PHONY: test-doc-examples
+test-doc-examples:
+	@if ! command -v ruby >/dev/null 2>&1; then \
+		printf 'error: Ruby is required for documented example verification.\n' >&2; \
+		exit 127; \
+	fi
+	ruby scripts/check-doc-examples.rb
 
 .PHONY: compiler-binary-ownership
 compiler-binary-ownership: $(TARGET_BIN)
@@ -1620,9 +1659,20 @@ compiler-gate: compiler-release-criteria
 	$(MAKE) test-build-invalidation test-packaging-matrix
 	$(MAKE) verify
 	$(MAKE) test-runtime
+	$(MAKE) test-doc-examples
+	$(MAKE) analyze
 	$(MAKE) FUZZ_SECONDS=60 fuzz-continuous
 	$(MAKE) test-sanitizers
 	@printf '\nFull local compiler gate passed.\n'
+
+.PHONY: release-gates
+release-gates:
+	$(MAKE) MODE=release toolchain-info
+	$(MAKE) MODE=release -j2
+	$(MAKE) MODE=release test-frontend-identity
+	$(MAKE) MODE=release compiler-gate
+	$(MAKE) MODE=release bootstrap-selfhost
+	@printf '\nFull release gates passed through stage 3.\n'
 
 # Each verified stamp records a completed stage. A failed stage gets no stamp,
 # so rerunning its target resumes there while preserving successful earlier
@@ -1817,6 +1867,7 @@ test: \
 	test-core \
 	test-core-native \
 	test-cli-driver \
+	test-frontend-identity \
 	test-source \
 	test-diagnostic \
 	test-diagnostic-fuzz \

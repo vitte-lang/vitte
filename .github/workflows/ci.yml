@@ -26,14 +26,23 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.x'
+          python-version: '3.11'
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
 
       - name: Install compiler dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             build-essential \
+            clang \
             gdb
+
+      - name: Record gate tool versions
+        run: make toolchain-info
 
       - name: Build compiler
         shell: bash
@@ -96,11 +105,17 @@ jobs:
       - name: Enforce release ownership and path witnesses
         run: make compiler-release-criteria
 
+      - name: Run static analysis
+        run: make analyze
+
       - name: Check incremental invalidation
         run: make test-build-invalidation
 
       - name: Check package target inventory
         run: make test-packaging-matrix
+
+      - name: Run bounded compiler fuzzers
+        run: make FUZZ_SECONDS=60 FUZZ_MEMORY_MIB=512 fuzz-continuous
 
   compiler-selfhost:
     name: Cross-platform compiler self-host
@@ -146,7 +161,7 @@ jobs:
         if: matrix.os != 'windows'
         uses: actions/setup-python@v6
         with:
-          python-version: '3.x'
+          python-version: '3.11'
 
       - name: Set up Windows build tools
         if: matrix.os == 'windows'
@@ -173,6 +188,9 @@ jobs:
       - name: Install macOS package tools
         if: matrix.os == 'macos'
         run: xcode-select -p
+
+      - name: Record gate tool versions
+        run: make toolchain-info
 
       - name: Build compiler
         run: make MODE=release -j2
@@ -224,7 +242,7 @@ jobs:
           version="$(tr -d ' \t\r\n' < VERSION)"
           mkdir -p "$package_dir"
           VERSION="$version" ARCH=arm64 STRICT_DMG=1 OUT_DIR="$package_dir" \
-            VITTE_BIN="$PWD/target/macos-arm64/vitte" scripts/build-macos-installers.sh
+            VITTE_BIN="$PWD/build/bin/vitte" scripts/build-macos-installers.sh
           VERSION="$version" OUT_DIR="$package_dir" scripts/verify-installers.sh
           package="$package_dir/vitte-$version-macos-arm64.pkg"
           dmg="$package_dir/vitte-$version-macos-arm64.dmg"

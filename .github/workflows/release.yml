@@ -28,6 +28,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
       - name: Install package tools
         run: |
           sudo apt-get update
@@ -35,6 +40,9 @@ jobs:
             build-essential \
             file \
             libarchive-tools
+
+      - name: Record gate tool versions
+        run: make toolchain-info
 
       - name: Build compiler
         run: make MODE=release -j2
@@ -87,6 +95,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Record gate tool versions
+        run: make toolchain-info
+
       - name: Build compiler
         run: make MODE=release -j2
 
@@ -104,7 +120,7 @@ jobs:
             echo "VERSION is $version but release requested $requested" >&2
             exit 1
           }
-          actual_version="$("$PWD/target/macos-arm64/vitte" --version | sed -n '1p')"
+          actual_version="$("$PWD/build/bin/vitte" --version | sed -n '1p')"
           [[ "$actual_version" == "vitte $version" ]] || {
             echo "Built compiler reports '$actual_version', expected 'vitte $version'" >&2
             exit 1
@@ -112,7 +128,7 @@ jobs:
           out="$RUNNER_TEMP/vitte-packages"
           mkdir -p "$out"
           VERSION="$version" ARCH=arm64 STRICT_DMG=1 OUT_DIR="$out" \
-            VITTE_BIN="$PWD/target/macos-arm64/vitte" \
+            VITTE_BIN="$PWD/build/bin/vitte" \
             scripts/build-macos-installers.sh
           VERSION="$version" OUT_DIR="$out" \
             scripts/verify-installers.sh
@@ -154,6 +170,9 @@ jobs:
             gzip
             curl
             git
+
+      - name: Record gate tool versions
+        run: make toolchain-info
 
       - name: Build compiler
         run: make MODE=release -j2
