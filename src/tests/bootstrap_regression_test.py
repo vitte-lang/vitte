@@ -67,19 +67,19 @@ def test_transitive_import_loaded_once(root: Path) -> None:
         "space transitive::root;\n"
         "use transitive::left;\n"
         "use transitive::right;\n"
-        "proc main() -> int { return left::value() + right::value(); }\n",
+        "proc main() -> i64 { return left::value() + right::value(); }\n",
         encoding="utf-8",
     )
     (package / "left.vit").write_text(
         "space transitive::left;\n"
         "use transitive::common;\n"
-        "export proc value() -> int { return common::VALUE; }\n",
+        "export proc value() -> i64 { return common::VALUE; }\n",
         encoding="utf-8",
     )
     (package / "right.vit").write_text(
         "space transitive::right;\n"
         "use transitive::common;\n"
-        "export proc value() -> int { return common::VALUE; }\n",
+        "export proc value() -> i64 { return common::VALUE; }\n",
         encoding="utf-8",
     )
     (package / "common.vit").write_text(
