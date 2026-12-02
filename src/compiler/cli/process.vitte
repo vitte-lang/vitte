@@ -84,20 +84,22 @@ proc cli_entry_normalize_diagnostic_code(code: string) -> string {
 proc cli_entry_json_string(text: string) -> string {
     let mut output = "\"";
     let mut index: usize = 0;
-    let bytes = text.as_bytes();
-    while index < bytes.len() {
-        let character: u8 = bytes[index];
-        if character == '"' as u8 { set output += "\\\""; }
-        else if character == '\\' as u8 { set output += "\\\\"; }
-        else if character == '\n' as u8 { set output += "\\n"; }
-        else if character == '\r' as u8 { set output += "\\r"; }
-        else if character == '\t' as u8 { set output += "\\t"; }
-        else if character < 32 {
+    while index < text.len() {
+        let character: char = text[index] as char;
+        if character == '"' { set output += "\\\""; }
+        else if character == '\\' { set output += "\\\\"; }
+        else if character == '\n' { set output += "\\n"; }
+        else if character == '\r' { set output += "\\r"; }
+        else if character == '\t' { set output += "\\t"; }
+        else if (character as u8) < 32 {
+            let control = character as u8;
             let hex = "0123456789abcdef";
             set output += "\\u00";
-            set output += hex.slice((character / 16) as usize, (character / 16) as usize + 1);
-            set output += hex.slice((character % 16) as usize, (character % 16) as usize + 1);
-        } else { set output += string.from_bytes((&bytes[index]) as *mut u8, 1); }
+            set output += hex.slice((control / 16) as usize, (control / 16) as usize + 1);
+            set output += hex.slice((control % 16) as usize, (control % 16) as usize + 1);
+        } else {
+            set output += text.slice(index, index + 1);
+        }
         set index += 1;
     }
     set output += "\"";
@@ -204,13 +206,13 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             "\nVitte compiler\nlanguage: Vitte\nfrontend: Vitte command dispatcher\n";
         let written = cli_entry_write(version_text);
         vitte_cli_destroy(&mut cli);
-        return if written { 0 } else { 2 };
+        return if written { 0 as i32 } else { 2 as i32 };
     }
 
     if vitte_cli_wants_help(&cli) {
         let written = cli_entry_print_help();
         vitte_cli_destroy(&mut cli);
-        return if written { 0 } else { 2 };
+        return if written { 0 as i32 } else { 2 as i32 };
     }
 
     let command = vitte_cli_selected_command(&cli);
@@ -281,7 +283,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             vitte_cli_destroy(&mut cli);
             return 2;
         }
-        let status = vitte_api_check_path(input?, diagnostic_format, diagnostic_color);
+        let mut status = vitte_api_check_path(input?, diagnostic_format, diagnostic_color);
         if status == 0 and not cli.config.quiet {
             if not cli_entry_write("check succeeded\n") { set status = 2; }
         }
@@ -296,12 +298,11 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         }
         let input = vitte_cli_input_at(&cli, 0);
         if vitte_cli_input_count(&cli) != 1 or input == null {
-            let message = if command == CliCommand::Lex {
-                "vitte lex: expected a source file"
+            if command == CliCommand::Lex {
+                cli_entry_write_error("vitte lex: expected a source file\n");
             } else {
-                "vitte parse: expected a source file"
-            };
-            cli_entry_write_error(message + "\n");
+                cli_entry_write_error("vitte parse: expected a source file\n");
+            }
             vitte_cli_destroy(&mut cli);
             return 2;
         }
@@ -339,7 +340,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         }
         let written = cli_entry_write(output?);
         vitte_cli_destroy(&mut cli);
-        return if written { 0 } else { 2 };
+        return if written { 0 as i32 } else { 2 as i32 };
     }
 
     if command == CliCommand::Explain {
@@ -382,7 +383,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         }
         let written = cli_entry_write(output);
         vitte_cli_destroy(&mut cli);
-        return if written { 0 } else { 2 };
+        return if written { 0 as i32 } else { 2 as i32 };
     }
 
     if command == CliCommand::Install {
@@ -410,7 +411,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             cli.config.global_install
         );
         vitte_cli_destroy(&mut cli);
-        return if status == 1 { 2 } else { status };
+        return if status == 1 { 2 as i32 } else { status };
     }
 
     if command == CliCommand::Build or command == CliCommand::Run {

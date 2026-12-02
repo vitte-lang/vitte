@@ -640,6 +640,7 @@ proc native_pipeline_ir_error_description(error: IRError) -> string {
         case IRError::Corruption => return "an IR storage or ownership invariant is inconsistent";
         case IRError::Unsupported => return "this source construct has no implementation in native IR lowering";
         case IRError::Internal => return "an internal IR operation failed";
+        case IRError::ConstantCycle => return "a global constant depends on itself through its initializer graph";
         case IRError::None => return "no IR error was recorded";
         case IRError::Count => return "the IR error value is outside the supported range";
     }
@@ -724,16 +725,19 @@ proc native_pipeline_ir_failure(error: IRError, verification: bool, ir: ?&IRCont
             CodegenError::Backend
         );
         set result.diagnostic_details = "construct=global constant dependency; invariant=constant-cycle-free dependency graph";
-        if ir != null and (*ir).last_error_span.valid {
-            set result.has_source_span = true;
-            set result.source_span = ParserSpan {
-                file_id: (*ir).last_error_span.file_id,
-                begin: (*ir).last_error_span.begin,
-                end: (*ir).last_error_span.end,
-                line: 0,
-                column: 0,
-                valid: true
-            };
+        if ir != null {
+            let ir_value = ir?;
+            if (*ir_value).last_error_span.valid {
+                set result.has_source_span = true;
+                set result.source_span = ParserSpan {
+                    file_id: (*ir_value).last_error_span.file_id,
+                    begin: (*ir_value).last_error_span.begin,
+                    end: (*ir_value).last_error_span.end,
+                    line: 0,
+                    column: 0,
+                    valid: true
+                };
+            }
         }
         return result;
     }
@@ -774,35 +778,38 @@ proc native_pipeline_ir_failure(error: IRError, verification: bool, ir: ?&IRCont
             CodegenError::Corruption
         );
         set result.help = native_pipeline_ir_error_help(effective_error, true);
-        if ir != null and (*ir).last_error_invariant != IRInvariant::None {
-            let construct: string = if (*ir).last_error_opcode != IROpcode::Invalid {
-                vitte_ir_opcode_name((*ir).last_error_opcode)
-            } elif (*ir).last_error_block != 0 {
+        if ir != null {
+            let ir_value = ir?;
+            if (*ir_value).last_error_invariant != IRInvariant::None {
+            let construct: string = if (*ir_value).last_error_opcode != IROpcode::Invalid {
+                vitte_ir_opcode_name((*ir_value).last_error_opcode)
+            } elif (*ir_value).last_error_block != 0 {
                 "basic block"
-            } elif (*ir).last_error_function != 0 {
+            } elif (*ir_value).last_error_function != 0 {
                 "function"
-            } elif (*ir).last_error_value != 0 {
+            } elif (*ir_value).last_error_value != 0 {
                 "value"
-            } elif (*ir).last_error_type != 0 {
+            } elif (*ir_value).last_error_type != 0 {
                 "type"
             } else {
                 "IR object"
             };
             set result.diagnostic_details = "construct=" + construct + "; invariant=" +
-                vitte_ir_invariant_name((*ir).last_error_invariant) +
-                "; instruction=" + native_pipeline_u64_to_string((*ir).last_error_instruction) +
-                "; block=" + native_pipeline_u64_to_string((*ir).last_error_block) +
-                "; function=" + native_pipeline_u64_to_string((*ir).last_error_function);
-            if (*ir).last_error_span.valid {
+                vitte_ir_invariant_name((*ir_value).last_error_invariant) +
+                "; instruction=" + native_pipeline_u64_to_string((*ir_value).last_error_instruction) +
+                "; block=" + native_pipeline_u64_to_string((*ir_value).last_error_block) +
+                "; function=" + native_pipeline_u64_to_string((*ir_value).last_error_function);
+            if (*ir_value).last_error_span.valid {
                 set result.has_source_span = true;
                 set result.source_span = ParserSpan {
-                    file_id: (*ir).last_error_span.file_id,
-                    begin: (*ir).last_error_span.begin,
-                    end: (*ir).last_error_span.end,
+                    file_id: (*ir_value).last_error_span.file_id,
+                    begin: (*ir_value).last_error_span.begin,
+                    end: (*ir_value).last_error_span.end,
                     line: 0,
                     column: 0,
                     valid: true
                 };
+            }
             }
         }
         return result;

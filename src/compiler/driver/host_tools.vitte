@@ -3,6 +3,7 @@
 space compiler::driver::host_tools;
 
 use vitte::core::memory::{allocate, deallocate, cstring_length};
+use vitte::core::pointer::{add_bytes};
 
 export pick DriverHostToolStage {
     None,
@@ -51,6 +52,8 @@ extern proc vitte_native_fs_remove(path: *const u8) -> i32;
 extern proc vitte_native_fs_rename_replace(source: *const u8, destination: *const u8) -> i32;
 
 const HOST_TEMP_PATH_CAPACITY: usize = 4096;
+const HOST_PROCESS_EXIT_BASE: i32 = 256;
+const HOST_TOOL_RUNTIME_EXIT_BASE: u32 = 32;
 
 proc host_tools_cleanup(
     source_buffer: *mut u8,
@@ -81,7 +84,7 @@ proc host_tools_write_source(
     while written < source_length {
         let remaining = source_length - written;
         let count = vitte_native_fs_file_write(
-            &data[written] as *const u8,
+            add_bytes(data, written) as *const u8,
             remaining,
             file
         );
@@ -437,6 +440,9 @@ proc host_tools_run_toolchain(
                 DriverHostToolStatus::OutOfMemory as u32
             } else if execute_status < 0 {
                 DriverHostToolStatus::InvocationFailure as u32
+            } else if execute_status >= HOST_PROCESS_EXIT_BASE {
+                HOST_TOOL_RUNTIME_EXIT_BASE +
+                    (execute_status - HOST_PROCESS_EXIT_BASE) as u32
             } else {
                 DriverHostToolStatus::ProcessFailure as u32
             };

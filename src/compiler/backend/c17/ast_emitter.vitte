@@ -3470,15 +3470,21 @@ proc ast_add_local(
     type_text: string,
     is_reference: bool
 ) {
-    if not emitter.locals.push(C17AstLocal {
+    // local_count is a lexical stack pointer.  Keep the backing vector at its
+    // high-water mark and overwrite slots when a block or function scope is
+    // popped; appending here leaves the active prefix full of stale bindings.
+    while emitter.locals.len() <= emitter.local_count {
+        if not emitter.locals.push(C17AstLocal {}) {
+            ast_fail(emitter, "out of memory while recording a C17 local variable");
+            return;
+        }
+    }
+    set emitter.locals[emitter.local_count] = C17AstLocal {
         name: name,
         type_id: type_id,
         type_text: type_text,
         is_reference: is_reference,
-    }) {
-        ast_fail(emitter, "out of memory while recording a C17 local variable");
-        return;
-    }
+    };
     set emitter.local_count += 1;
 }
 
@@ -5047,6 +5053,33 @@ proc ast_emit_integer_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
             set number += string.from_byte(byte);
         }
         set index += 1;
+    }
+    if number.len() >= 2 and
+       (number.slice(0, 2) == "0b" or number.slice(0, 2) == "0B") {
+        /* Binary literals are part of Vitte's lexical grammar, but C17 only
+         * standardizes decimal, octal, and hexadecimal integer constants. */
+        let mut binary_end: usize = number.len();
+        let mut hexadecimal: string = "";
+        while binary_end > 2 {
+            let mut chunk_start: usize = 2;
+            if binary_end > 5 { set chunk_start = binary_end - 4; }
+            let mut nibble: usize = 0;
+            let mut binary_index = chunk_start;
+            while binary_index < binary_end {
+                let bit: usize = if number[binary_index] == '1' {
+                    1 as usize
+                } else {
+                    0 as usize
+                };
+                set nibble = nibble * 2 + bit;
+                set binary_index += 1;
+            }
+            let mut hex_digit: u8 = (48 + nibble) as u8;
+            if nibble > 9 { set hex_digit = (55 + nibble) as u8; }
+            set hexadecimal = string.from_byte(hex_digit) + hexadecimal;
+            set binary_end = chunk_start;
+        }
+        set number = "0x" + hexadecimal;
     }
     ast_write(emitter, number);
     if suffix == "u64" or suffix == "usize" { ast_write(emitter, "ULL"); }

@@ -140,7 +140,10 @@ vitte_platform_run_windows(
     if (result == -1) {
         return -1;
     }
-    return result == 0 ? 0 : 1;
+    if (result > INT_MAX) {
+        return INT_MAX;
+    }
+    return (int)result;
 }
 #endif
 
@@ -273,7 +276,13 @@ vitte_platform_run_status(
         if (waited != process) {
             return -1;
         }
-        return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+        if (WIFEXITED(status)) {
+            return WEXITSTATUS(status);
+        }
+        if (WIFSIGNALED(status)) {
+            return 128 + WTERMSIG(status);
+        }
+        return -1;
     }
 #endif
 }

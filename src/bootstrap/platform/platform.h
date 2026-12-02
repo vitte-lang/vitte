@@ -29,8 +29,8 @@ vitte_platform_run(
     const char *const arguments[],
     bool inherit_environment);
 
-/* Return 0 on success, 1 when the child returns unsuccessfully, and -1 when
- * the process could not be started or waited for. */
+/* Return 0 for a successful child, its nonzero exit status (or 128 plus the
+ * terminating signal on POSIX), and -1 when launch or wait failed. */
 int
 vitte_platform_run_status(
     const char *const arguments[],

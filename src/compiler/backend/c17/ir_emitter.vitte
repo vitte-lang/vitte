@@ -292,7 +292,7 @@ proc ir_emit_string_constant(context: &IRContext, string_id: u64) -> ?string {
     let mut index: usize = 0;
     while index < bytes.len() {
         if index != 0 { set output += ", "; }
-        set output += bytes[index].to_string();
+        set output += ir_u64(bytes[index] as u64);
         set index += 1;
     }
     if bytes.len() != 0 { set output += ", "; }
@@ -697,17 +697,17 @@ proc ir_instruction_text(context: &IRContext, instruction: &IRInstruction) -> ?s
         let operand = ir_value_text(context, instruction.operands[0]); if operand == null { return null; }
         if opcode == IROpcode::Neg and ir_type_is_signed_integer(context, instruction.result_type) {
             let width = ir_integer_width(context, instruction.result_type);
-            let result_type = ir_type_text(context, instruction.result_type, 0);
-            if result_type == null { return null; }
-            return name? + " = (" + result_type? +
+            let signed_result_type = ir_type_text(context, instruction.result_type, 0);
+            if signed_result_type == null { return null; }
+            return name? + " = (" + signed_result_type? +
                 ")vitte_ir_signed_neg((int64_t)(" + operand? + "), " +
                 ir_u64(width as u64) + "u);";
         }
         if opcode == IROpcode::Neg and ir_integer_width(context, instruction.result_type) != 0 {
             let width = ir_integer_width(context, instruction.result_type);
-            let result_type = ir_type_text(context, instruction.result_type, 0);
-            if result_type == null { return null; }
-            return name? + " = (" + result_type? + ")vitte_ir_unsigned_neg((uint64_t)(" +
+            let unsigned_result_type = ir_type_text(context, instruction.result_type, 0);
+            if unsigned_result_type == null { return null; }
+            return name? + " = (" + unsigned_result_type? + ")vitte_ir_unsigned_neg((uint64_t)(" +
                 operand? + "), " + ir_u64(width as u64) + "u);";
         }
         let operator: string = if opcode == IROpcode::Not { "!" } else { "-" };
@@ -1331,11 +1331,10 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
             let source_value = if instruction.operand_count == 0 { null } else { ir_value(context, instruction.operands[0]) };
             let source_width = if source_value == null { 0 as usize } else { ir_integer_width(context, source_value?.type_) };
             let target_width = ir_integer_width(context, instruction.result_type);
-            let valid_widths = if instruction.opcode == IROpcode::Trunc {
-                source_width > target_width and target_width != 0
-            } else {
-                source_width != 0 and source_width < target_width
-            };
+            let mut valid_widths = source_width != 0 and source_width < target_width;
+            if instruction.opcode == IROpcode::Trunc {
+                set valid_widths = source_width > target_width and target_width != 0;
+            }
             if source_value == null or not valid_widths {
                 return C17IRResult { success: false, source: "", error: "C17 integer cast opcode does not match its source and destination widths" + ir_span_description(instruction.span) };
             }

@@ -200,6 +200,8 @@ export pick ApiState {
     Destroyed,
 }
 
+const API_HOST_TOOL_RUNTIME_EXIT_BASE: u32 = 32;
+
 
 /// =========================================================================
 /// Internal byte buffer
@@ -792,6 +794,11 @@ proc api_module_use_name(source: str, start: usize, end: usize) -> ?string {
           bytes[cursor] != 32 and bytes[cursor] != 9 and bytes[cursor] != 10 {
         set cursor += 1;
     }
+    /* A glob import names a module, while its trailing `::*` is import
+     * selection syntax. Resolve the module file without the glob suffix. */
+    if cursor > name_start and bytes[cursor - 1] == 42 {
+        set cursor -= 1;
+    }
     while cursor > name_start and bytes[cursor - 1] == 58 {
         set cursor -= 1;
     }
@@ -985,6 +992,30 @@ proc api_module_path_index(paths: [string], path: str) -> usize {
     return API_SIZE_MAX_VALUE;
 }
 
+proc api_module_record_not_found(
+    api: &mut Api,
+    importer: str,
+    module_name: str,
+    source: str,
+    import_offset: usize
+) {
+    let bytes = source.as_bytes();
+    let mut line: usize = 1;
+    let mut index: usize = 0;
+    while index < import_offset and index < bytes.len() {
+        if bytes[index] == 10 { set line += 1; }
+        set index += 1;
+    }
+    error_set(
+        &mut api.last_error,
+        Status::ErrorParse,
+        "VITTE_IMPORT_E_MODULE_NOT_FOUND",
+        "E0301: module `" + module_name + "` imported from `" + importer +
+            "` at line " + api_cli_size_to_string(line) +
+            " was not found. Check the module path and VITTE_MODULE_PATH roots."
+    );
+}
+
 proc api_module_expansion_destroy(expansion: &mut ApiModuleExpansion) {
     let mut index: usize = 0;
     while index < expansion.active_paths.len() {
@@ -1076,6 +1107,13 @@ proc api_module_expand_source(
             }
             let imported_path = api_module_resolve_path(path, import_name_value);
             if imported_path == null {
+                api_module_record_not_found(
+                    api,
+                    path,
+                    import_name_value,
+                    source,
+                    offset
+                );
                 vitte_native_api_deallocate(import_name_value.as_ptr() as *mut u8);
                 vitte_native_api_deallocate(source.as_ptr() as *mut u8);
                 return false;
@@ -1457,6 +1495,55 @@ proc api_cli_failure_exit_status(status: Status) -> i32 {
     return 3;
 }
 
+proc api_write_runtime_failure(
+    source_path: string,
+    diagnostic_format: u32,
+    host_status: u32,
+    has_exit_status: bool
+) -> bool {
+    let mut message = "runtime launch failed after compilation; check executable permissions and host process support";
+    if has_exit_status {
+        set message = "program exited with status " +
+            api_cli_size_to_string((host_status - API_HOST_TOOL_RUNTIME_EXIT_BASE) as usize) +
+            " after compilation; inspect its panic output or explicit exit path";
+    }
+    if diagnostic_format != 3 {
+        let output = "vitte: " + message + " (source `" + source_path + "`)\n";
+        return vitte_native_write_stderr(
+            output.as_ptr() as *const char,
+            output.length
+        );
+    }
+
+    let mut buffer: ApiBuffer = ApiBuffer {
+        data: [],
+        length: 0,
+        capacity: 0,
+    };
+    buffer_init(&mut buffer);
+    if not api_module_append_text(
+        &mut buffer,
+        "{\"diagnostics\":[{\"code\":\"E0908\",\"severity\":\"error\",\"internal_code\":\"VITTE_BACKEND_E_EXECUTION\",\"phase\":\"runtime\",\"message\":"
+    ) or not api_append_json_cstring(&mut buffer, message.as_ptr() as *const char) or
+       not api_module_append_text(&mut buffer, ",\"source\":") or
+       not api_append_json_cstring(&mut buffer, source_path.as_ptr() as *const char) or
+       (has_exit_status and not api_module_append_text(
+           &mut buffer,
+           ",\"exit_status\":" + api_cli_size_to_string(
+               (host_status - API_HOST_TOOL_RUNTIME_EXIT_BASE) as usize
+           )
+       )) or not api_module_append_text(&mut buffer, "}]}\n") {
+        buffer_destroy(&mut buffer);
+        return false;
+    }
+    let written = vitte_native_write_stderr(
+        buffer.data.as_ptr() as *const char,
+        buffer.length
+    );
+    buffer_destroy(&mut buffer);
+    return written;
+}
+
 proc api_cli_lexer_exit_status(error: LexerError) -> i32 {
     if error == LexerError::OutOfMemory or error == LexerError::Overflow or
        error == LexerError::Internal or error == LexerError::InvalidContext or
@@ -1534,7 +1621,7 @@ export proc vitte_api_lex_path(path: string) -> i32 {
     vitte_lexer_destroy(&mut lexer);
     vitte_native_api_deallocate(source.as_ptr() as *mut u8);
     api_destroy(&mut api);
-    return if output_written { 0 } else { 2 };
+    return if output_written { 0 as i32 } else { 2 as i32 };
 }
 
 export proc vitte_api_parse_path(path: string) -> i32 {
@@ -1621,7 +1708,7 @@ export proc vitte_api_parse_path(path: string) -> i32 {
     vitte_lexer_destroy(&mut lexer);
     vitte_native_api_deallocate(source.as_ptr() as *mut u8);
     api_destroy(&mut api);
-    return if output_written { 0 } else { 2 };
+    return if output_written { 0 as i32 } else { 2 as i32 };
 }
 
 proc read_file(
@@ -1909,16 +1996,16 @@ proc api_json_utf8_sequence_length(bytes: *const u8, offset: usize, length: usiz
     if first >= 0xC2 and first <= 0xDF {
         if length - offset < 2 { return 0; }
         let second = bytes[offset + 1];
-        return if second >= 0x80 and second <= 0xBF { 2 } else { 0 };
+        return if second >= 0x80 and second <= 0xBF { 2 as usize } else { 0 as usize };
     }
     if first >= 0xE0 and first <= 0xEF {
         if length - offset < 3 { return 0; }
         let second = bytes[offset + 1];
         let third = bytes[offset + 2];
         if third < 0x80 or third > 0xBF { return 0; }
-        if first == 0xE0 { return if second >= 0xA0 and second <= 0xBF { 3 } else { 0 }; }
-        if first == 0xED { return if second >= 0x80 and second <= 0x9F { 3 } else { 0 }; }
-        return if second >= 0x80 and second <= 0xBF { 3 } else { 0 };
+        if first == 0xE0 { return if second >= 0xA0 and second <= 0xBF { 3 as usize } else { 0 as usize }; }
+        if first == 0xED { return if second >= 0x80 and second <= 0x9F { 3 as usize } else { 0 as usize }; }
+        return if second >= 0x80 and second <= 0xBF { 3 as usize } else { 0 as usize };
     }
     if first >= 0xF0 and first <= 0xF4 {
         if length - offset < 4 { return 0; }
@@ -1926,9 +2013,9 @@ proc api_json_utf8_sequence_length(bytes: *const u8, offset: usize, length: usiz
         let third = bytes[offset + 2];
         let fourth = bytes[offset + 3];
         if third < 0x80 or third > 0xBF or fourth < 0x80 or fourth > 0xBF { return 0; }
-        if first == 0xF0 { return if second >= 0x90 and second <= 0xBF { 4 } else { 0 }; }
-        if first == 0xF4 { return if second >= 0x80 and second <= 0x8F { 4 } else { 0 }; }
-        return if second >= 0x80 and second <= 0xBF { 4 } else { 0 };
+        if first == 0xF0 { return if second >= 0x90 and second <= 0xBF { 4 as usize } else { 0 as usize }; }
+        if first == 0xF4 { return if second >= 0x80 and second <= 0x8F { 4 as usize } else { 0 as usize }; }
+        return if second >= 0x80 and second <= 0xBF { 4 as usize } else { 0 as usize };
     }
     return 0;
 }
@@ -2861,37 +2948,36 @@ export proc vitte_api_build_path(
         return 0;
     }
     if failed_stage == 2 {
-        let message = if host_status == 6 {
-            "vitte: unable to start the C compiler selected by CC\n"
-        } else {
-            "vitte: generated C compilation failed\n"
-        };
+        let mut message = "vitte: generated C compilation failed\n";
+        if host_status == 6 {
+            set message = "vitte: unable to start the C compiler selected by CC\n";
+        }
         vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
     } else if failed_stage == 3 {
-        let message = if host_status == 6 {
-            "vitte: unable to start the C compiler for linking\n"
-        } else {
-            "vitte: linking generated program failed\n"
-        };
+        let mut message = "vitte: linking generated program failed\n";
+        if host_status == 6 {
+            set message = "vitte: unable to start the C compiler for linking\n";
+        }
         vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
-    } else if failed_stage == 4 and diagnostic_format == 3 {
-        let diagnostic_text = "{\"diagnostics\":[{\"internal_code\":\"VITTE_BACKEND_E_EXECUTION\",\"phase\":\"runtime\",\"message\":\"generated program returned failure\"}]}\n";
-        let _ = vitte_native_write_stderr(
-            diagnostic_text.as_ptr() as *const char,
-            diagnostic_text.len()
-        );
     } else if failed_stage == 4 {
-        let message = "vitte: generated program returned failure\n";
-        let _ = vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
+        let has_exit_status = host_status >= API_HOST_TOOL_RUNTIME_EXIT_BASE;
+        let _ = api_write_runtime_failure(
+            source_path,
+            diagnostic_format,
+            host_status,
+            has_exit_status
+        );
     } else {
-        let message = if host_status == 2 {
-            "vitte: host toolchain could not access its temporary or output files\n"
-        } else if host_status == 5 {
-            "vitte: out of memory while preparing the host toolchain operation\n"
-        } else {
-            "vitte: host toolchain operation failed\n"
-        };
+        let mut message = "vitte: host toolchain operation failed\n";
+        if host_status == 2 {
+            set message = "vitte: host toolchain could not access its temporary or output files\n";
+        } elif host_status == 5 {
+            set message = "vitte: out of memory while preparing the host toolchain operation\n";
+        }
         let _ = vitte_native_write_stderr(message.as_ptr() as *const char, message.len());
+    }
+    if failed_stage == 4 and host_status >= API_HOST_TOOL_RUNTIME_EXIT_BASE {
+        return (host_status - API_HOST_TOOL_RUNTIME_EXIT_BASE) as i32;
     }
     if failed_stage == 4 and host_status == 3 { return 1; }
     if host_status == 1 or host_status == 2 or host_status == 4 or host_status == 6 { return 2; }

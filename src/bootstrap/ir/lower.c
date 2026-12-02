@@ -822,7 +822,7 @@ vitte_ir_lower_constant_eval(vitte_ir_lower_context_t *context,
         return false;
     }
     if (depth >= VITTE_HIR_MAX_RECURSION_DEPTH) {
-        context->ir->last_error = VITTE_IR_ERROR_RECURSION_LIMIT;
+        context->ir->last_error = VITTE_IR_ERROR_LIMIT;
         return false;
     }
     if (expected_type == VITTE_HIR_INVALID_ID) expected_type = node->type;
@@ -1221,7 +1221,7 @@ vitte_ir_lower_resolve_constant(vitte_ir_lower_context_t *context,
             return VITTE_IR_INVALID_ID;
         }
         if (context->constant_depth >= VITTE_HIR_MAX_RECURSION_DEPTH) {
-            context->ir->last_error = VITTE_IR_ERROR_RECURSION_LIMIT;
+            context->ir->last_error = VITTE_IR_ERROR_LIMIT;
             return VITTE_IR_INVALID_ID;
         }
         hir_symbol = vitte_hir_get_symbol(context->hir, symbol);
@@ -1379,7 +1379,7 @@ vitte_ir_lower_expr(vitte_ir_lower_context_t *context,
     if (context == NULL || context->ir == NULL) return VITTE_IR_INVALID_ID;
     if (context->expression_depth == 0u) context->active_block = block;
     if (context->expression_depth >= VITTE_HIR_MAX_RECURSION_DEPTH) {
-        context->ir->last_error = VITTE_IR_ERROR_RECURSION_LIMIT;
+        context->ir->last_error = VITTE_IR_ERROR_LIMIT;
         return VITTE_IR_INVALID_ID;
     }
     ++context->expression_depth;

@@ -212,7 +212,16 @@ vitte_native_host_process_run(
     if (process_status == 0) {
         return 1;
     }
-    return process_status < 0 ? -1 : 0;
+    if (process_status < 0) {
+        return -1;
+    }
+    /* Reserve 1 for success and negative values for host launch failures.
+     * Child exit statuses travel with this tag so run can return the program's
+     * status instead of collapsing every failure to the CLI's generic 1. */
+    if (process_status > INT32_MAX - 256) {
+        return INT32_MAX;
+    }
+    return 256 + process_status;
 }
 
 #endif

@@ -39,7 +39,11 @@ def main() -> int:
         error_codes in (["E0012"], ["E0908"])
         or (
             not error_codes
-            and "generated program returned failure" in diagnostics
+            and (
+                "generated program returned failure" in diagnostics
+                or "runtime execution failed for" in diagnostics
+                or "program exited with status" in diagnostics
+            )
         )
     )
     if result.returncode == 0 or not terminated_after_build:
