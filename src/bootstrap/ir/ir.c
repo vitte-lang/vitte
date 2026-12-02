@@ -2594,11 +2594,126 @@ vitte_ir_validate_value(
 }
 
 static bool
+vitte_ir_block_list_contains(const vitte_ir_block_id_t *items,
+                             size_t count,
+                             vitte_ir_block_id_t id)
+{
+    size_t index;
+    for (index = 0u; index < count; ++index) {
+        if (items[index] == id) return true;
+    }
+    return false;
+}
+
+static size_t
+vitte_ir_integer_width(vitte_ir_type_kind_t kind)
+{
+    switch (kind) {
+        case VITTE_IR_TYPE_I8:
+        case VITTE_IR_TYPE_U8: return 8u;
+        case VITTE_IR_TYPE_I16:
+        case VITTE_IR_TYPE_U16: return 16u;
+        case VITTE_IR_TYPE_I32:
+        case VITTE_IR_TYPE_U32: return 32u;
+        case VITTE_IR_TYPE_I64:
+        case VITTE_IR_TYPE_U64: return 64u;
+        default: return 0u;
+    }
+}
+
+static bool
+vitte_ir_value_belongs_to_function(const vitte_ir_context_t *context,
+                                  const vitte_ir_value_t *value,
+                                  vitte_ir_function_id_t function)
+{
+    const vitte_ir_instruction_t *producer;
+    const vitte_ir_block_t *block;
+
+    if (value == NULL) return false;
+    if (value->kind == VITTE_IR_VALUE_PARAMETER) {
+        return value->function == function;
+    }
+    if (value->kind != VITTE_IR_VALUE_INSTRUCTION) return true;
+    if (!vitte_ir_instruction_id_exists(context, value->instruction)) return false;
+    producer = &context->instructions[value->instruction - 1u];
+    if (!vitte_ir_block_id_exists(context, producer->block)) return false;
+    block = &context->blocks[producer->block - 1u];
+    return block->function == function;
+}
+
+static bool
+vitte_ir_validate_cast(const vitte_ir_context_t *context,
+                       const vitte_ir_instruction_t *instruction)
+{
+    const vitte_ir_value_t *source_value;
+    const vitte_ir_type_t *source;
+    const vitte_ir_type_t *destination;
+    size_t source_width;
+    size_t destination_width;
+
+    if (instruction->operand_count != 1u ||
+        !vitte_ir_value_id_exists(context, instruction->operands[0])) {
+        return false;
+    }
+    source_value = &context->values[instruction->operands[0] - 1u];
+    source = vitte_ir_get_type(context, source_value->type);
+    destination = vitte_ir_get_type(context, instruction->result_type);
+    if (source == NULL || destination == NULL) return false;
+    source_width = vitte_ir_integer_width(source->kind);
+    destination_width = vitte_ir_integer_width(destination->kind);
+
+    switch (instruction->opcode) {
+        case VITTE_IR_OP_TRUNC:
+            return source_width != 0u && destination_width != 0u &&
+                source_width > destination_width;
+        case VITTE_IR_OP_ZEXT:
+            return vitte_ir_type_kind_is_unsigned_integer(source->kind) &&
+                source_width != 0u && destination_width > source_width;
+        case VITTE_IR_OP_SEXT:
+            return vitte_ir_type_kind_is_signed_integer(source->kind) &&
+                source_width != 0u && destination_width > source_width;
+        case VITTE_IR_OP_FP_TRUNC:
+            return source->kind == VITTE_IR_TYPE_F64 &&
+                destination->kind == VITTE_IR_TYPE_F32;
+        case VITTE_IR_OP_FP_EXT:
+            return source->kind == VITTE_IR_TYPE_F32 &&
+                destination->kind == VITTE_IR_TYPE_F64;
+        case VITTE_IR_OP_SI_TO_FP:
+            return vitte_ir_type_kind_is_signed_integer(source->kind) &&
+                vitte_ir_type_kind_is_float(destination->kind);
+        case VITTE_IR_OP_UI_TO_FP:
+            return vitte_ir_type_kind_is_unsigned_integer(source->kind) &&
+                vitte_ir_type_kind_is_float(destination->kind);
+        case VITTE_IR_OP_FP_TO_SI:
+            return vitte_ir_type_kind_is_float(source->kind) &&
+                vitte_ir_type_kind_is_signed_integer(destination->kind);
+        case VITTE_IR_OP_FP_TO_UI:
+            return vitte_ir_type_kind_is_float(source->kind) &&
+                vitte_ir_type_kind_is_unsigned_integer(destination->kind);
+        case VITTE_IR_OP_PTR_TO_INT:
+            return source->kind == VITTE_IR_TYPE_POINTER &&
+                vitte_ir_type_kind_is_integer(destination->kind);
+        case VITTE_IR_OP_INT_TO_PTR:
+            return vitte_ir_type_kind_is_integer(source->kind) &&
+                destination->kind == VITTE_IR_TYPE_POINTER;
+        case VITTE_IR_OP_BITCAST:
+            return (source->kind == VITTE_IR_TYPE_POINTER &&
+                    destination->kind == VITTE_IR_TYPE_POINTER) ||
+                (source_width != 0u && source_width == destination_width);
+        default:
+            return false;
+    }
+}
+
+static bool
 vitte_ir_validate_instruction(
     vitte_ir_context_t *context,
     const vitte_ir_instruction_t *instruction)
 {
     size_t index;
+    const vitte_ir_block_t *block;
+    const vitte_ir_function_t *function;
+    const vitte_ir_type_t *signature;
 
     if (instruction == NULL ||
         !vitte_ir_opcode_valid(instruction->opcode) ||
@@ -2607,6 +2722,12 @@ vitte_ir_validate_instruction(
             context,
             VITTE_IR_ERROR_INVALID_INSTRUCTION);
     }
+    block = &context->blocks[(size_t)(instruction->block - UINT64_C(1))];
+    if (!vitte_ir_function_id_exists(context, block->function)) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+    }
+    function = &context->functions[(size_t)(block->function - UINT64_C(1))];
+    signature = vitte_ir_get_type(context, function->type);
 
     if (instruction->operand_count > instruction->operand_capacity ||
         (instruction->operand_count != 0u &&
@@ -2615,9 +2736,12 @@ vitte_ir_validate_instruction(
     }
 
     for (index = 0u; index < instruction->operand_count; ++index) {
-        if (!vitte_ir_value_id_exists(
-                context,
-                instruction->operands[index])) {
+        const vitte_ir_value_t *operand;
+        if (!vitte_ir_value_id_exists(context, instruction->operands[index])) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_VALUE);
+        }
+        operand = &context->values[(size_t)(instruction->operands[index] - UINT64_C(1))];
+        if (!vitte_ir_value_belongs_to_function(context, operand, block->function)) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_VALUE);
         }
     }
@@ -2627,8 +2751,312 @@ vitte_ir_validate_instruction(
             !vitte_ir_type_id_exists(context, instruction->result_type)) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_VALUE);
         }
+        {
+            const vitte_ir_value_t *result =
+                &context->values[(size_t)(instruction->result - UINT64_C(1))];
+            if (result->kind != VITTE_IR_VALUE_INSTRUCTION ||
+                result->instruction != instruction->id ||
+                result->type != instruction->result_type) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_VALUE);
+            }
+        }
     } else if (instruction->result != VITTE_IR_INVALID_ID) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+    }
+
+    if (instruction->opcode >= VITTE_IR_OP_TRUNC &&
+        instruction->opcode <= VITTE_IR_OP_BITCAST &&
+        !vitte_ir_validate_cast(context, instruction)) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+    }
+
+    if ((instruction->opcode >= VITTE_IR_OP_ADD &&
+         instruction->opcode <= VITTE_IR_OP_UREM) ||
+        (instruction->opcode >= VITTE_IR_OP_FADD &&
+         instruction->opcode <= VITTE_IR_OP_FREM) ||
+        (instruction->opcode >= VITTE_IR_OP_AND &&
+         instruction->opcode <= VITTE_IR_OP_ASHR)) {
+        const vitte_ir_value_t *left;
+        const vitte_ir_value_t *right;
+        const vitte_ir_type_t *operand_type;
+        if (instruction->operand_count != 2u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        left = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        right = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        operand_type = vitte_ir_get_type(context, left->type);
+        if (left->type != right->type || left->type != instruction->result_type ||
+            operand_type == NULL ||
+            ((instruction->opcode >= VITTE_IR_OP_ADD &&
+              instruction->opcode <= VITTE_IR_OP_UREM) &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind)) ||
+            ((instruction->opcode >= VITTE_IR_OP_FADD &&
+              instruction->opcode <= VITTE_IR_OP_FREM) &&
+             !vitte_ir_type_kind_is_float(operand_type->kind)) ||
+            ((instruction->opcode == VITTE_IR_OP_AND ||
+              instruction->opcode == VITTE_IR_OP_OR ||
+              instruction->opcode == VITTE_IR_OP_XOR) &&
+             operand_type->kind != VITTE_IR_TYPE_BOOL &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind)) ||
+            ((instruction->opcode == VITTE_IR_OP_SHL ||
+              instruction->opcode == VITTE_IR_OP_LSHR ||
+              instruction->opcode == VITTE_IR_OP_ASHR) &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind))) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_NEG ||
+               instruction->opcode == VITTE_IR_OP_FNEG ||
+               instruction->opcode == VITTE_IR_OP_NOT) {
+        const vitte_ir_value_t *operand;
+        const vitte_ir_type_t *operand_type;
+        if (instruction->operand_count != 1u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        operand = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        operand_type = vitte_ir_get_type(context, operand->type);
+        if (operand_type == NULL || operand->type != instruction->result_type ||
+            (instruction->opcode == VITTE_IR_OP_NEG &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind)) ||
+            (instruction->opcode == VITTE_IR_OP_FNEG &&
+             !vitte_ir_type_kind_is_float(operand_type->kind)) ||
+            (instruction->opcode == VITTE_IR_OP_NOT &&
+             operand_type->kind != VITTE_IR_TYPE_BOOL &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind))) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if ((instruction->opcode >= VITTE_IR_OP_ICMP_EQ &&
+                instruction->opcode <= VITTE_IR_OP_ICMP_UGE) ||
+               (instruction->opcode >= VITTE_IR_OP_FCMP_EQ &&
+                instruction->opcode <= VITTE_IR_OP_FCMP_GE)) {
+        const vitte_ir_value_t *left;
+        const vitte_ir_value_t *right;
+        const vitte_ir_type_t *operand_type;
+        const vitte_ir_type_t *result_type;
+        if (instruction->operand_count != 2u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        left = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        right = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        operand_type = vitte_ir_get_type(context, left->type);
+        result_type = vitte_ir_get_type(context, instruction->result_type);
+        if (left->type != right->type || result_type == NULL ||
+            result_type->kind != VITTE_IR_TYPE_BOOL || operand_type == NULL ||
+            ((instruction->opcode >= VITTE_IR_OP_ICMP_EQ &&
+              instruction->opcode <= VITTE_IR_OP_ICMP_UGE) &&
+             !vitte_ir_type_kind_is_integer(operand_type->kind) &&
+             operand_type->kind != VITTE_IR_TYPE_CHAR &&
+             !(operand_type->kind == VITTE_IR_TYPE_BOOL &&
+               instruction->opcode <= VITTE_IR_OP_ICMP_NE)) ||
+            ((instruction->opcode >= VITTE_IR_OP_FCMP_EQ &&
+              instruction->opcode <= VITTE_IR_OP_FCMP_GE) &&
+             !vitte_ir_type_kind_is_float(operand_type->kind))) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_SELECT) {
+        const vitte_ir_value_t *condition;
+        const vitte_ir_value_t *if_true;
+        const vitte_ir_value_t *if_false;
+        if (instruction->operand_count != 3u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        condition = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        if_true = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        if_false = &context->values[(size_t)(instruction->operands[2] - UINT64_C(1))];
+        if (context->types[(size_t)(condition->type - UINT64_C(1))].kind != VITTE_IR_TYPE_BOOL ||
+            if_true->type != instruction->result_type ||
+            if_false->type != instruction->result_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    }
+
+    if (instruction->opcode == VITTE_IR_OP_ALLOCA) {
+        const vitte_ir_type_t *result_type = vitte_ir_get_type(
+            context, instruction->result_type);
+        if (instruction->operand_count != 0u || result_type == NULL ||
+            result_type->kind != VITTE_IR_TYPE_POINTER) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_LOAD) {
+        const vitte_ir_value_t *address;
+        const vitte_ir_type_t *address_type;
+        if (instruction->operand_count != 1u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        address = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        address_type = vitte_ir_get_type(context, address->type);
+        if (address_type == NULL || address_type->kind != VITTE_IR_TYPE_POINTER ||
+            address_type->element_type != instruction->result_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_STORE) {
+        const vitte_ir_value_t *address;
+        const vitte_ir_value_t *stored;
+        const vitte_ir_type_t *address_type;
+        if (instruction->operand_count != 2u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        address = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        stored = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        address_type = vitte_ir_get_type(context, address->type);
+        if (address_type == NULL || address_type->kind != VITTE_IR_TYPE_POINTER ||
+            address_type->element_type != stored->type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_CALL) {
+        const vitte_ir_value_t *callee;
+        const vitte_ir_type_t *callee_type;
+        size_t argument_count;
+        if (instruction->operand_count == 0u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        callee = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        callee_type = vitte_ir_get_type(context, callee->type);
+        argument_count = instruction->operand_count - 1u;
+        if (callee_type == NULL || callee_type->kind != VITTE_IR_TYPE_FUNCTION ||
+            (callee_type->is_variadic
+                ? argument_count < callee_type->parameter_count
+                : argument_count != callee_type->parameter_count) ||
+            instruction->result_type != callee_type->return_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+        for (index = 0u; index < callee_type->parameter_count; ++index) {
+            const vitte_ir_value_t *argument = &context->values[
+                (size_t)(instruction->operands[index + 1u] - UINT64_C(1))];
+            if (argument->type != callee_type->parameter_types[index]) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+            }
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_GEP) {
+        const vitte_ir_value_t *base;
+        const vitte_ir_value_t *offset;
+        const vitte_ir_type_t *base_type;
+        const vitte_ir_type_t *result_type;
+        vitte_ir_type_id_t expected_element;
+        if (instruction->operand_count != 2u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        base = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        offset = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        base_type = vitte_ir_get_type(context, base->type);
+        result_type = vitte_ir_get_type(context, instruction->result_type);
+        if (base_type == NULL || result_type == NULL ||
+            !vitte_ir_type_kind_is_integer(
+                context->types[(size_t)(offset->type - UINT64_C(1))].kind)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+        if (base_type->kind == VITTE_IR_TYPE_POINTER) {
+            expected_element = base_type->element_type;
+        } else if (base_type->kind == VITTE_IR_TYPE_ARRAY) {
+            expected_element = base_type->element_type;
+        } else {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+        if (result_type->kind != VITTE_IR_TYPE_POINTER ||
+            result_type->element_type != expected_element) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_SLICE_DATA) {
+        const vitte_ir_value_t *slice;
+        const vitte_ir_type_t *slice_type;
+        const vitte_ir_type_t *result_type;
+        if (instruction->operand_count != 1u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        slice = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        slice_type = vitte_ir_get_type(context, slice->type);
+        result_type = vitte_ir_get_type(context, instruction->result_type);
+        if (slice_type == NULL || slice_type->kind != VITTE_IR_TYPE_SLICE ||
+            result_type == NULL || result_type->kind != VITTE_IR_TYPE_POINTER ||
+            result_type->element_type != slice_type->element_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_SLICE_LENGTH) {
+        const vitte_ir_value_t *slice;
+        const vitte_ir_type_t *slice_type;
+        const vitte_ir_type_t *result_type;
+        if (instruction->operand_count != 1u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        slice = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        slice_type = vitte_ir_get_type(context, slice->type);
+        result_type = vitte_ir_get_type(context, instruction->result_type);
+        if (slice_type == NULL || slice_type->kind != VITTE_IR_TYPE_SLICE ||
+            result_type == NULL || !vitte_ir_type_kind_is_integer(result_type->kind)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_SLICE_MAKE) {
+        const vitte_ir_value_t *data;
+        const vitte_ir_value_t *length;
+        const vitte_ir_type_t *data_type;
+        const vitte_ir_type_t *length_type;
+        const vitte_ir_type_t *slice_type;
+        if (instruction->operand_count != 2u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+        data = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        length = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
+        data_type = vitte_ir_get_type(context, data->type);
+        length_type = vitte_ir_get_type(context, length->type);
+        slice_type = vitte_ir_get_type(context, instruction->result_type);
+        if (data_type == NULL || data_type->kind != VITTE_IR_TYPE_POINTER ||
+            length_type == NULL || !vitte_ir_type_kind_is_integer(length_type->kind) ||
+            slice_type == NULL || slice_type->kind != VITTE_IR_TYPE_SLICE ||
+            slice_type->element_type != data_type->element_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    }
+
+    if (instruction->opcode == VITTE_IR_OP_BR) {
+        if (instruction->operand_count != 0u ||
+            instruction->target_true == VITTE_IR_INVALID_ID ||
+            instruction->target_false != VITTE_IR_INVALID_ID ||
+            !vitte_ir_block_id_exists(context, instruction->target_true) ||
+            context->blocks[(size_t)(instruction->target_true - UINT64_C(1))].function != block->function ||
+            !vitte_ir_block_list_contains(
+                block->successors, block->successor_count,
+                instruction->target_true)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_COND_BR) {
+        const vitte_ir_value_t *condition;
+        const vitte_ir_type_t *condition_type;
+        if (instruction->operand_count != 1u ||
+            !vitte_ir_block_id_exists(context, instruction->target_true) ||
+            !vitte_ir_block_id_exists(context, instruction->target_false)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+        condition = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
+        condition_type = vitte_ir_get_type(context, condition->type);
+        if (condition_type == NULL || condition_type->kind != VITTE_IR_TYPE_BOOL ||
+            context->blocks[(size_t)(instruction->target_true - UINT64_C(1))].function != block->function ||
+            context->blocks[(size_t)(instruction->target_false - UINT64_C(1))].function != block->function ||
+            !vitte_ir_block_list_contains(block->successors, block->successor_count,
+                instruction->target_true) ||
+            !vitte_ir_block_list_contains(block->successors, block->successor_count,
+                instruction->target_false)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_RETURN) {
+        if (signature == NULL || signature->kind != VITTE_IR_TYPE_FUNCTION ||
+            (signature->return_type == VITTE_IR_INVALID_ID &&
+             instruction->operand_count != 0u) ||
+            (signature->return_type != VITTE_IR_INVALID_ID &&
+             (context->types[(size_t)(signature->return_type - UINT64_C(1))].kind == VITTE_IR_TYPE_VOID
+                ? instruction->operand_count != 0u
+                : instruction->operand_count != 1u))) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+        if (instruction->operand_count == 1u &&
+            context->values[(size_t)(instruction->operands[0] - UINT64_C(1))].type !=
+                signature->return_type) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_UNREACHABLE) {
+        if (instruction->operand_count != 0u) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
+        }
+    } else if (instruction->opcode == VITTE_IR_OP_SWITCH) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_UNSUPPORTED);
     }
 
     if (instruction->opcode == VITTE_IR_OP_PHI) {
@@ -2638,14 +3066,38 @@ vitte_ir_validate_instruction(
             return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_PHI);
         }
 
+        const vitte_ir_block_t *phi_block = block;
+        if (instruction->phi_count != phi_block->predecessor_count) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_PHI);
+        }
         for (index = 0u; index < instruction->phi_count; ++index) {
+            const vitte_ir_phi_incoming_t *incoming =
+                &instruction->phi_incomings[index];
+            const vitte_ir_value_t *incoming_value;
             if (!vitte_ir_block_id_exists(
                     context,
-                    instruction->phi_incomings[index].block) ||
+                    incoming->block) ||
                 !vitte_ir_value_id_exists(
                     context,
-                    instruction->phi_incomings[index].value)) {
+                    incoming->value)) {
                 return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_PHI);
+            }
+            incoming_value = &context->values[(size_t)(incoming->value - UINT64_C(1))];
+            if (context->blocks[(size_t)(incoming->block - UINT64_C(1))].function != block->function ||
+                !vitte_ir_block_list_contains(phi_block->predecessors,
+                    phi_block->predecessor_count, incoming->block) ||
+                incoming_value->type != instruction->result_type ||
+                !vitte_ir_value_belongs_to_function(
+                    context, incoming_value, block->function)) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_PHI);
+            }
+            {
+                size_t prior;
+                for (prior = 0u; prior < index; ++prior) {
+                    if (instruction->phi_incomings[prior].block == incoming->block) {
+                        return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_PHI);
+                    }
+                }
             }
         }
     }
@@ -2667,8 +3119,14 @@ vitte_ir_validate_block(
 
     if (block->instruction_count > block->instruction_capacity ||
         block->predecessor_count > block->predecessor_capacity ||
-        block->successor_count > block->successor_capacity) {
+        block->successor_count > block->successor_capacity ||
+        (block->instruction_count != 0u && block->instructions == NULL) ||
+        (block->predecessor_count != 0u && block->predecessors == NULL) ||
+        (block->successor_count != 0u && block->successors == NULL)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
+    }
+    if (block->instruction_count == 0u) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_MISSING_TERMINATOR);
     }
 
     for (index = 0u; index < block->instruction_count; ++index) {
@@ -2709,9 +3167,8 @@ vitte_ir_validate_block(
             &context->instructions[
                 (size_t)(last - UINT64_C(1))];
 
-        if (block->terminated !=
-            vitte_ir_opcode_is_terminator_internal(
-                instruction->opcode)) {
+        if (!block->terminated ||
+            !vitte_ir_opcode_is_terminator_internal(instruction->opcode)) {
             return vitte_ir_fail(
                 context,
                 VITTE_IR_ERROR_MISSING_TERMINATOR);
@@ -2720,6 +3177,16 @@ vitte_ir_validate_block(
         if (block->terminated &&
             block->terminator != last) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
+        }
+        if ((instruction->opcode == VITTE_IR_OP_BR &&
+             block->successor_count != 1u) ||
+            (instruction->opcode == VITTE_IR_OP_COND_BR &&
+             block->successor_count !=
+                (instruction->target_true == instruction->target_false ? 1u : 2u)) ||
+            ((instruction->opcode == VITTE_IR_OP_RETURN ||
+              instruction->opcode == VITTE_IR_OP_UNREACHABLE) &&
+             block->successor_count != 0u)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
         }
     }
 
@@ -2758,6 +3225,44 @@ vitte_ir_validate_block(
         if (!found) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
         }
+        {
+            size_t prior;
+            for (prior = 0u; prior < index; ++prior) {
+                if (block->successors[prior] == block->successors[index]) {
+                    return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+                }
+            }
+        }
+    }
+
+    for (index = 0u; index < block->predecessor_count; ++index) {
+        const vitte_ir_block_id_t predecessor_id = block->predecessors[index];
+        const vitte_ir_block_t *predecessor;
+        size_t reverse;
+        size_t prior;
+        bool found = false;
+
+        if (!vitte_ir_block_id_exists(context, predecessor_id)) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+        predecessor = &context->blocks[(size_t)(predecessor_id - UINT64_C(1))];
+        if (predecessor->function != block->function) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+        for (reverse = 0u; reverse < predecessor->successor_count; ++reverse) {
+            if (predecessor->successors[reverse] == block->id) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+        }
+        for (prior = 0u; prior < index; ++prior) {
+            if (block->predecessors[prior] == predecessor_id) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_CFG);
+            }
+        }
     }
 
     return true;
@@ -2769,6 +3274,7 @@ vitte_ir_validate_function(
     const vitte_ir_function_t *function)
 {
     size_t index;
+    const vitte_ir_type_t *signature;
 
     if (function == NULL ||
         !vitte_ir_string_id_exists(context, function->name) ||
@@ -2778,9 +3284,17 @@ vitte_ir_validate_function(
             function->calling_convention)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_FUNCTION);
     }
+    signature = vitte_ir_get_type(context, function->type);
+    if (signature == NULL || signature->kind != VITTE_IR_TYPE_FUNCTION ||
+        signature->parameter_count != function->parameter_count ||
+        signature->is_variadic != function->is_variadic) {
+        return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_FUNCTION);
+    }
 
     if (function->parameter_count > function->parameter_capacity ||
-        function->block_count > function->block_capacity) {
+        function->block_count > function->block_capacity ||
+        (function->parameter_count != 0u && function->parameters == NULL) ||
+        (function->block_count != 0u && function->blocks == NULL)) {
         return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
     }
 
@@ -2801,7 +3315,8 @@ vitte_ir_validate_function(
 
         if (value->kind != VITTE_IR_VALUE_PARAMETER ||
             value->function != function->id ||
-            value->parameter_index != index) {
+            value->parameter_index != index ||
+            value->type != signature->parameter_types[index]) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
         }
     }
@@ -2815,10 +3330,23 @@ vitte_ir_validate_function(
                 context,
                 VITTE_IR_ERROR_INVALID_FUNCTION);
         }
+        {
+            bool entry_found = false;
+            for (index = 0u; index < function->block_count; ++index) {
+                if (function->blocks[index] == function->entry_block) {
+                    entry_found = true;
+                    break;
+                }
+            }
+            if (!entry_found) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_FUNCTION);
+            }
+        }
     }
 
     for (index = 0u; index < function->block_count; ++index) {
         const vitte_ir_block_t *block;
+        size_t prior;
 
         if (!vitte_ir_block_id_exists(
                 context,
@@ -2834,6 +3362,11 @@ vitte_ir_validate_function(
 
         if (block->function != function->id) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
+        }
+        for (prior = 0u; prior < index; ++prior) {
+            if (function->blocks[prior] == function->blocks[index]) {
+                return vitte_ir_fail(context, VITTE_IR_ERROR_CORRUPTION);
+            }
         }
 
         if (!function->is_declaration &&

@@ -13591,6 +13591,7 @@ vitte_ast_node_kind_is_type(
         case VITTE_AST_NODE_POINTER_TYPE:
         case VITTE_AST_NODE_REFERENCE_TYPE:
         case VITTE_AST_NODE_ARRAY_TYPE:
+        case VITTE_AST_NODE_OPTIONAL_TYPE:
             return true;
 
         default:
@@ -13629,14 +13630,22 @@ vitte_ast_node_kind_is_expression(
         case VITTE_AST_NODE_PATH:
         case VITTE_AST_NODE_SELF_EXPR:
         case VITTE_AST_NODE_GROUP_EXPR:
+        case VITTE_AST_NODE_IF_EXPR:
+        case VITTE_AST_NODE_BLOCK_EXPR:
+        case VITTE_AST_NODE_ARRAY_EXPR:
+        case VITTE_AST_NODE_FORM_EXPR:
+        case VITTE_AST_NODE_FIELD_INIT:
         case VITTE_AST_NODE_UNARY_EXPR:
         case VITTE_AST_NODE_BINARY_EXPR:
+        case VITTE_AST_NODE_CAST_EXPR:
         case VITTE_AST_NODE_ASSIGN_EXPR:
         case VITTE_AST_NODE_CALL_EXPR:
         case VITTE_AST_NODE_INDEX_EXPR:
         case VITTE_AST_NODE_MEMBER_EXPR:
         case VITTE_AST_NODE_AWAIT_EXPR:
         case VITTE_AST_NODE_TRY_EXPR:
+        case VITTE_AST_NODE_SIZEOF_EXPR:
+        case VITTE_AST_NODE_ALIGNOF_EXPR:
             return true;
 
         default:
