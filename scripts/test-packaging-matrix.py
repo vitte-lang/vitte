@@ -124,10 +124,12 @@ def test_release_inventory() -> None:
                         "installed_commands": [
                             "vitte",
                             "vittec",
+                            "vitte-bootstrap",
                             "vitte-installer-doctor",
-                        ],
+                        ] + (["vitte-uninstall"] if os_name == "macos" else []),
                         "contents": [
                             "compiler",
+                            "bootstrap-seed",
                             "runtime",
                             "stdlib",
                             "documentation",
