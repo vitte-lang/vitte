@@ -51,10 +51,28 @@ def main() -> int:
 
     commands = manifest.get("installed_commands")
     contents = manifest.get("contents")
-    if not isinstance(commands, list) or "vitte" not in commands:
-        raise SystemExit(f"{manifest_path.name}: vitte command is not declared")
-    if not isinstance(contents, list) or not contents:
-        raise SystemExit(f"{manifest_path.name}: contents list is empty")
+    if not isinstance(commands, list) or not {
+        "vitte",
+        "vitte-bootstrap",
+    }.issubset(commands):
+        raise SystemExit(f"{manifest_path.name}: compiler and bootstrap commands are not declared")
+    if expected_os == "macos" and "vitte-uninstall" not in commands:
+        raise SystemExit(
+            f"{manifest_path.name}: macOS package does not declare vitte-uninstall"
+        )
+    required_contents = {
+        "compiler",
+        "bootstrap-seed",
+        "runtime",
+        "stdlib",
+        "documentation",
+        "license",
+    }
+    if not isinstance(contents, list) or not required_contents.issubset(contents):
+        raise SystemExit(
+            f"{manifest_path.name}: contents must include "
+            + ", ".join(sorted(required_contents))
+        )
 
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     if manifest.get("sha256") != digest:

@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -15,8 +17,10 @@ from verify_release_installer_inventory import (
     METADATA_FILES,
     integration_artifact,
     required_artifacts,
+    source_archive_artifact,
     validate_release_inventory,
 )
+from verify_source_archive import REQUIRED_CONTENTS, REQUIRED_MEMBERS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +67,41 @@ def test_target_guard() -> None:
         raise AssertionError("installer target guard accepted a foreign platform")
 
 
+def test_package_tree_prunes_generated_files() -> None:
+    with tempfile.TemporaryDirectory(prefix="vitte-package-copy-") as temporary:
+        root = Path(temporary)
+        source = root / "source"
+        destination = root / "destination"
+        for relative in (
+            "editors/tree-sitter/.build/out/Parser.bundle",
+            "editors/tree-sitter/target/release/libparser.a",
+            "editors/tree-sitter/build/generated.c",
+            "editors/tree-sitter/node_modules/generated.js",
+            "editors/tree-sitter/.github/workflows/build.yml",
+            "docs/reference/support.html",
+        ):
+            path = source / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture\n", encoding="utf-8")
+        common = ROOT / "scripts" / "common.sh"
+        run(
+            "sh", "-c",
+            '. "$1"; scripts_build_copy_tree "$2" "$3"',
+            "sh", script_path(common), script_path(source), script_path(destination),
+        )
+        for relative in (
+            "editors/tree-sitter/.build",
+            "editors/tree-sitter/target",
+            "editors/tree-sitter/build",
+            "editors/tree-sitter/node_modules",
+            "editors/tree-sitter/.github",
+        ):
+            if (destination / relative).exists():
+                raise AssertionError(f"generated package path was copied: {relative}")
+        if not (destination / "docs/reference/support.html").is_file():
+            raise AssertionError("package copy omitted a source documentation file")
+
+
 def test_release_inventory() -> None:
     version = "0.1.1"
     artifacts = required_artifacts(version)
@@ -91,6 +130,8 @@ def test_release_inventory() -> None:
                             "compiler",
                             "runtime",
                             "stdlib",
+                            "documentation",
+                            "license",
                             "editors",
                             "system-completions",
                         ],
@@ -106,6 +147,36 @@ def test_release_inventory() -> None:
                     "sha256": digest,
                 }
             )
+        source_name = source_archive_artifact(version)
+        source_path = out / source_name
+        prefix = f"vitte-{version}/"
+        with tarfile.open(source_path, "w:gz") as archive:
+            for path in sorted(REQUIRED_MEMBERS):
+                payload = (
+                    f"{version}\n" if path == "VERSION" else f"fixture source: {path}\n"
+                ).encode()
+                member = tarfile.TarInfo(f"{prefix}{path}")
+                member.size = len(payload)
+                member.mode = 0o644
+                archive.addfile(member, io.BytesIO(payload))
+        source_digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        (out / f"{source_name}.sha256").write_text(
+            f"{source_digest}  {source_name}\n", encoding="utf-8"
+        )
+        (out / f"{source_name}.MANIFEST.json").write_text(
+            json.dumps(
+                {
+                    "schema": "org.vitte.source-archive.v1",
+                    "name": source_name,
+                    "version": version,
+                    "os": "source",
+                    "arch": "any",
+                    "sha256": source_digest,
+                    "contents": sorted(REQUIRED_CONTENTS),
+                }
+            ),
+            encoding="utf-8",
+        )
         run(
             sys.executable,
             str(ROOT / "scripts" / "build-release-integrations.py"),
@@ -153,8 +224,33 @@ def test_release_inventory() -> None:
             raise AssertionError("release inventory accepted an old 0.1.0 installer")
 
 
+def test_source_archive_reproducibility() -> None:
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    with tempfile.TemporaryDirectory(prefix="vitte-source-archive-") as first_dir, \
+         tempfile.TemporaryDirectory(prefix="vitte-source-archive-") as second_dir:
+        for out in (Path(first_dir), Path(second_dir)):
+            run(
+                sys.executable,
+                str(ROOT / "scripts" / "build-source-archive.py"),
+                "--out", str(out), "--version", version,
+                "--source-date-epoch", "0",
+            )
+            run(
+                sys.executable,
+                str(ROOT / "scripts" / "verify_source_archive.py"),
+                str(out / source_archive_artifact(version)),
+                version,
+            )
+        first = Path(first_dir) / source_archive_artifact(version)
+        second = Path(second_dir) / source_archive_artifact(version)
+        if first.read_bytes() != second.read_bytes():
+            raise AssertionError("source archive output is not reproducible")
+
+
 def main() -> int:
     test_release_inventory()
+    test_source_archive_reproducibility()
+    test_package_tree_prunes_generated_files()
     test_target_guard()
     matrix_script = script_path(MATRIX)
     builder_script = script_path(BUILDER)

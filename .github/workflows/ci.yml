@@ -195,8 +195,27 @@ jobs:
           deb="$package_dir/vitte_${version}_amd64.deb"
           python3 scripts/verify-package-manifest.py "$deb" "$version" linux amd64
           sudo apt-get install --no-install-recommends -y "$deb"
+          marker=/usr/local/share/vitte/user-owned-ci/preserve.txt
+          sudo mkdir -p "$(dirname "$marker")"
+          printf 'keep across package upgrade and removal\n' | sudo tee "$marker" >/dev/null
+          sudo apt-get install --reinstall --no-install-recommends -y "$deb"
+          sudo test "$(cat "$marker")" = 'keep across package upgrade and removal'
           VITTE_BIN=/usr/local/bin/vitte scripts/ci/real-install-smoke.sh
           VITTE_BIN=/usr/local/bin/vitte scripts/ci/package-install-smoke.sh
+
+      - name: Remove Linux package and preserve user data
+        if: ${{ always() && matrix.os == 'linux' }}
+        run: |
+          marker=/usr/local/share/vitte/user-owned-ci/preserve.txt
+          if dpkg-query -W -f='${Status}' vitte 2>/dev/null | grep -q 'install ok installed'; then
+            sudo apt-get remove -y vitte
+          fi
+          if [ -e "$marker" ]; then
+            sudo test "$(cat "$marker")" = 'keep across package upgrade and removal'
+            sudo test ! -e /usr/local/bin/vitte
+            sudo rm -f "$marker"
+            sudo rmdir /usr/local/share/vitte/user-owned-ci 2>/dev/null || true
+          fi
 
       - name: Build and verify macOS package
         if: matrix.os == 'macos'
@@ -209,11 +228,30 @@ jobs:
           VERSION="$version" OUT_DIR="$package_dir" scripts/verify-installers.sh
           package="$package_dir/vitte-$version-macos-arm64.pkg"
           dmg="$package_dir/vitte-$version-macos-arm64.dmg"
-          python3 scripts/verify-package-manifest.py "$package" "$version" macos arm64 "Mac OS X 11.0"
-          python3 scripts/verify-package-manifest.py "$dmg" "$version" macos arm64 "Mac OS X 11.0"
+          python3 scripts/verify-package-manifest.py "$package" "$version" macos arm64 "Mac OS X 15.0"
+          python3 scripts/verify-package-manifest.py "$dmg" "$version" macos arm64 "Mac OS X 15.0"
           sudo installer -pkg "$package" -target /
+          marker=/usr/local/share/vitte/user-owned-ci/preserve.txt
+          sudo mkdir -p "$(dirname "$marker")"
+          printf 'keep across package upgrade and removal\n' | sudo tee "$marker" >/dev/null
+          sudo installer -pkg "$package" -target /
+          sudo test "$(cat "$marker")" = 'keep across package upgrade and removal'
           VITTE_BIN=/usr/local/bin/vitte scripts/ci/real-install-smoke.sh
           VITTE_BIN=/usr/local/bin/vitte scripts/ci/package-install-smoke.sh
+
+      - name: Remove macOS packages and preserve user data
+        if: ${{ always() && matrix.os == 'macos' }}
+        run: |
+          marker=/usr/local/share/vitte/user-owned-ci/preserve.txt
+          if [ -x /usr/local/bin/vitte-uninstall ]; then
+            sudo /usr/local/bin/vitte-uninstall
+            sudo test ! -e /usr/local/bin/vitte
+          fi
+          if [ -e "$marker" ]; then
+            sudo test "$(cat "$marker")" = 'keep across package upgrade and removal'
+            sudo rm -f "$marker"
+            sudo rmdir /usr/local/share/vitte/user-owned-ci 2>/dev/null || true
+          fi
 
       - name: Build and verify Windows package
         if: matrix.os == 'windows'
@@ -241,10 +279,35 @@ jobs:
           New-Item -ItemType Directory -Force -Path $installDir | Out-Null
           $process = Start-Process -FilePath $package -ArgumentList @('/S', "/D=$installDir") -Verb RunAs -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "NSIS installer failed: $($process.ExitCode)" }
+          $markerDir = Join-Path $installDir 'share/vitte/user-owned-ci'
+          $marker = Join-Path $markerDir 'preserve.txt'
+          New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
+          Set-Content -LiteralPath $marker -Value 'keep across package upgrade and removal' -NoNewline
+          $upgrade = Start-Process -FilePath $package -ArgumentList @('/S', "/D=$installDir") -Verb RunAs -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "NSIS upgrade failed: $($upgrade.ExitCode)" }
+          if ((Get-Content -LiteralPath $marker -Raw) -ne 'keep across package upgrade and removal') { throw 'NSIS upgrade removed user-owned data.' }
           $env:VITTE_BIN = Join-Path $installDir 'bin/vitte.exe'
           $env:CC = 'gcc'
           ./scripts/ci/real-install-smoke.ps1 -VitteBin $env:VITTE_BIN -CCompiler $env:CC
           ./scripts/ci/package-install-smoke.ps1 -VitteBin $env:VITTE_BIN
+
+      - name: Remove Windows package and preserve user data
+        if: ${{ always() && matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'vitte-installed'
+          $marker = Join-Path $installDir 'share/vitte/user-owned-ci/preserve.txt'
+          $uninstaller = Join-Path $installDir 'uninstall.exe'
+          if (Test-Path -LiteralPath $uninstaller) {
+            $process = Start-Process -FilePath $uninstaller -ArgumentList @('/S') -Verb RunAs -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "NSIS uninstaller failed: $($process.ExitCode)" }
+            if (Test-Path -LiteralPath $marker) {
+              if ((Get-Content -LiteralPath $marker -Raw) -ne 'keep across package upgrade and removal') { throw 'NSIS uninstall altered user-owned data.' }
+              Remove-Item -LiteralPath $marker -Force
+              Remove-Item -LiteralPath (Split-Path -Parent $marker) -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath (Join-Path $installDir 'bin/vitte.exe')) { throw 'NSIS uninstall left the managed Vitte executable.' }
+          }
 
   release-readiness:
     name: Release readiness

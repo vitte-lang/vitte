@@ -348,8 +348,9 @@ log_line() {
 prepare_dir() {
   path=$1
   if [ -e "$path" ] && [ ! -d "$path" ]; then
-    rm -f "$path"
-    log_line "[editors preinstall] removed blocking file: $path"
+    log_line "[editors preinstall] refusing to replace a file: $path"
+    printf '[vitte-install][error] a file blocks the editor integration directory: %s\n' "$path" >&2
+    return 1
   fi
   mkdir -p "$path"
 }
@@ -419,17 +420,23 @@ install_geany_for_user() {
     return 0
   }
 
-  cp \
-    "$source_root/filetypes.Vitte.conf" \
-    "$destination_root/filetypes.Vitte.conf" ||
-    log_line "[editors postinstall] could not install Geany filetype for $user_name"
+  if [ ! -e "$destination_root/filetypes.Vitte.conf" ]; then
+    cp \
+      "$source_root/filetypes.Vitte.conf" \
+      "$destination_root/filetypes.Vitte.conf" ||
+      log_line "[editors postinstall] could not install Geany filetype for $user_name"
+  else
+    log_line "[editors postinstall] preserved existing Geany filetype for $user_name"
+  fi
 
-  cp \
-    "$source_root/filetypes.vitte.conf" \
-    "$destination_root/filetypes.vitte.conf" ||
-    log_line "[editors postinstall] could not install lowercase Geany filetype for $user_name"
-
-  chown -R "$user_name" "$destination_root" 2>/dev/null || true
+  if [ ! -e "$destination_root/filetypes.vitte.conf" ]; then
+    cp \
+      "$source_root/filetypes.vitte.conf" \
+      "$destination_root/filetypes.vitte.conf" ||
+      log_line "[editors postinstall] could not install lowercase Geany filetype for $user_name"
+  else
+    log_line "[editors postinstall] preserved existing lowercase Geany filetype for $user_name"
+  fi
 }
 
 if [ -f "$NANO_SYNTAX" ]; then
@@ -524,7 +531,8 @@ EOF
 #!/bin/sh
 set -eu
 chmod 0755 /usr/local/bin/vitte /usr/local/bin/vittec 2>/dev/null || true
-chmod 0755 /usr/local/libexec/vitte/vitte /usr/local/libexec/vitte/vittec 2>/dev/null || true
+chmod 0755 /usr/local/bin/vitte-bootstrap 2>/dev/null || true
+chmod 0755 /usr/local/libexec/vitte/vitte /usr/local/libexec/vitte/vittec /usr/local/libexec/vitte/vitte-bootstrap 2>/dev/null || true
 exit 0
 EOF
 
@@ -554,6 +562,10 @@ build_toolchain_component() {
     macos \
     "$label" \
     unix
+
+  install -m 0755 \
+    "$ROOT_DIR/scripts/uninstall-macos-installation.sh" \
+    "$payload_root/usr/local/bin/vitte-uninstall"
 
   write_toolchain_scripts "$scripts_root"
 
@@ -814,6 +826,96 @@ verify_product_package() {
     -quit)
   [ -n "$installation_manifest" ] ||
     die "missing installation manifest in macOS $label package"
+
+  for required_payload in \
+    '*/Payload/usr/local/share/vitte/VERSION' \
+    '*/Payload/usr/local/share/vitte/README.md' \
+    '*/Payload/usr/local/share/vitte/LICENSE' \
+    '*/Payload/usr/local/share/vitte/docs/reference/support.html' \
+    '*/Payload/usr/local/share/vitte/runtime/runtime.vit' \
+    '*/Payload/usr/local/share/vitte/modules/core/package.toml' \
+    '*/Payload/usr/local/share/vitte/modules/json/package.toml'
+  do
+    find "$expanded" \
+      -path "$required_payload" \
+      -type f \
+      -print \
+      -quit |
+      grep -q . ||
+      die "missing release content $required_payload in macOS $label package"
+  done
+
+  uninstall_command=$(find "$expanded" \
+    -path '*/Payload/usr/local/bin/vitte-uninstall' \
+    -type f \
+    -perm -111 \
+    -print \
+    -quit)
+  [ -n "$uninstall_command" ] ||
+    die "missing executable package uninstaller in macOS $label package"
+
+  bootstrap_command=$(find "$expanded" \
+    -path '*/Payload/usr/local/bin/vitte-bootstrap' \
+    -type f \
+    -perm -111 \
+    -print \
+    -quit)
+  [ -n "$bootstrap_command" ] ||
+    die "missing executable C17 bootstrap seed command in macOS $label package"
+
+  bootstrap_payload=$(find "$expanded" \
+    -path '*/Payload/usr/local/libexec/vitte/vitte-bootstrap' \
+    -type f \
+    -perm -111 \
+    -print \
+    -quit)
+  [ -n "$bootstrap_payload" ] ||
+    die "missing C17 bootstrap seed payload in macOS $label package"
+
+  bootstrap_arches=$(lipo -archs "$bootstrap_payload")
+  case "$label" in
+    universal | universal2)
+      printf '%s\n' "$bootstrap_arches" |
+        tr ' ' '\n' |
+        grep -Fx arm64 >/dev/null ||
+        die "packaged C17 bootstrap seed is missing arm64 for macOS $label"
+      printf '%s\n' "$bootstrap_arches" |
+        tr ' ' '\n' |
+        grep -Fx x86_64 >/dev/null ||
+        die "packaged C17 bootstrap seed is missing x86_64 for macOS $label"
+      ;;
+    *)
+      printf '%s\n' "$bootstrap_arches" |
+        tr ' ' '\n' |
+        grep -Fx "$label" >/dev/null ||
+        die "packaged C17 bootstrap seed has the wrong architecture for macOS $label"
+      ;;
+  esac
+
+  editor_preinstall=$(find "$expanded" \
+    -path '*/vitte-editors.pkg/Scripts/preinstall' \
+    -type f \
+    -print \
+    -quit)
+  editor_postinstall=$(find "$expanded" \
+    -path '*/vitte-editors.pkg/Scripts/postinstall' \
+    -type f \
+    -print \
+    -quit)
+  if [ -n "$editor_preinstall" ]; then
+    grep -F 'refusing to replace a file' "$editor_preinstall" >/dev/null ||
+      die "macOS editor preinstall may replace a user-owned path: $label"
+    if grep -F 'rm -f "$path"' "$editor_preinstall" >/dev/null; then
+      die "macOS editor preinstall removes a blocking user file: $label"
+    fi
+  fi
+  if [ -n "$editor_postinstall" ]; then
+    grep -F 'preserved existing Geany filetype' "$editor_postinstall" >/dev/null ||
+      die "macOS editor postinstall does not preserve existing Geany files: $label"
+    if grep -F 'chown -R' "$editor_postinstall" >/dev/null; then
+      die "macOS editor postinstall recursively changes user file ownership: $label"
+    fi
+  fi
 
   scripts_build_verify_modules \
     "$(dirname "$(dirname "$(dirname "$module_package")")")"
@@ -1389,7 +1491,7 @@ case "$ARCH" in
       arm64 \
       "$ROOT_DIR/target/macos-arm64/vitte" \
       arm64 \
-      11.0
+      15.0
     ;;
 esac
 
@@ -1399,7 +1501,7 @@ case "$ARCH" in
       x86_64 \
       "$ROOT_DIR/target/macos-x86_64/vitte" \
       x86_64 \
-      10.13
+      15.0
     ;;
 esac
 
@@ -1409,7 +1511,7 @@ case "$ARCH" in
       universal \
       "$ROOT_DIR/target/universal/vitte" \
       arm64,x86_64 \
-      11.0
+      15.0
     ;;
 esac
 
@@ -1419,7 +1521,7 @@ case "$ARCH" in
       universal2 \
       "$ROOT_DIR/target/universal/vitte" \
       arm64,x86_64 \
-      11.0
+      15.0
     ;;
 esac
 

@@ -66,9 +66,16 @@ for command in vitte vittec; do
   [ -x "$payload" ] && pass "payload exists: $payload" || fail "missing payload: $payload"
 done
 
+bootstrap_wrapper=$bindir/vitte-bootstrap
+bootstrap_payload=$libexec/vitte-bootstrap
+[ -x "$bootstrap_wrapper" ] && pass "bootstrap wrapper exists: $bootstrap_wrapper" || fail "missing bootstrap wrapper: $bootstrap_wrapper"
+[ -x "$bootstrap_payload" ] && pass "bootstrap payload exists: $bootstrap_payload" || fail "missing bootstrap payload: $bootstrap_payload"
+
 [ -d "$share" ] && pass "share directory exists: $share" || fail "missing share directory: $share"
 [ -s "$share/VERSION" ] && pass "version file exists: $share/VERSION" || fail "missing version file: $share/VERSION"
 [ -s "$share/INSTALLATION.json" ] && pass "installation manifest exists: $share/INSTALLATION.json" || fail "missing installation manifest: $share/INSTALLATION.json"
+[ -s "$share/modules/core/package.toml" ] && pass "core module manifest exists" || fail "missing core module manifest: $share/modules/core/package.toml"
+[ -s "$share/modules/json/package.toml" ] && pass "JSON module manifest exists" || fail "missing JSON module manifest: $share/modules/json/package.toml"
 
 if [ -x "$bindir/vitte" ]; then
   if "$bindir/vitte" --version >/dev/null 2>&1; then
@@ -76,6 +83,12 @@ if [ -x "$bindir/vitte" ]; then
   else
     fail "vitte --version failed"
     line "hint: run $bindir/vitte --version to see the compiler error"
+  fi
+  if [ -x "$bootstrap_wrapper" ] && "$bootstrap_wrapper" --version >/dev/null 2>&1; then
+    pass "vitte-bootstrap --version runs"
+  else
+    fail "vitte-bootstrap --version failed"
+    line "hint: run $bootstrap_wrapper --version to inspect the C17 seed"
   fi
   if "$bindir/vitte" --help >/dev/null 2>&1; then
     pass "vitte --help runs"

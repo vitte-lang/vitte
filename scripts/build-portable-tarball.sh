@@ -189,6 +189,12 @@ verify_staged_payload() {
   [ -x "$root/usr/local/libexec/vitte/vittec" ] ||
     die "native vittec compiler missing from staged payload for $platform/$arch"
 
+  [ -x "$root/usr/local/bin/vitte-bootstrap" ] ||
+    die "bootstrap seed wrapper missing from staged payload for $platform/$arch"
+
+  [ -x "$root/usr/local/libexec/vitte/vitte-bootstrap" ] ||
+    die "C17 bootstrap seed missing from staged payload for $platform/$arch"
+
   verify_directory_not_empty \
     "$root/usr/local/share/vitte" \
     "Vitte shared payload"
@@ -317,8 +323,10 @@ check_directory() {
 
 check_executable "$root/bin/vitte"
 check_executable "$root/bin/vittec"
+check_executable "$root/bin/vitte-bootstrap"
 check_executable "$root/libexec/vitte/vitte"
 check_executable "$root/libexec/vitte/vittec"
+check_executable "$root/libexec/vitte/vitte-bootstrap"
 
 check_directory "$root/share/vitte"
 
@@ -341,6 +349,9 @@ verify_portable_tree() {
   [ -x "$root/bin/vittec" ] ||
     die "portable vittec wrapper is missing"
 
+  [ -x "$root/bin/vitte-bootstrap" ] ||
+    die "portable bootstrap wrapper is missing"
+
   [ -x "$root/bin/vitte-installer-doctor" ] ||
     die "portable installer doctor is missing"
 
@@ -349,6 +360,9 @@ verify_portable_tree() {
 
   [ -x "$root/libexec/vitte/vittec" ] ||
     die "portable native vittec compiler is missing"
+
+  [ -x "$root/libexec/vitte/vitte-bootstrap" ] ||
+    die "portable C17 bootstrap seed is missing"
 
   verify_directory_not_empty \
     "$root/share/vitte" \
@@ -371,6 +385,7 @@ Run Vitte directly from the extracted directory:
 
     ./bin/vitte --version
     ./bin/vitte --help
+    ./bin/vitte-bootstrap --version
 
 Compile a Vitte source file:
 
@@ -393,10 +408,11 @@ DIRECTORY LAYOUT
     bin/
         vitte
         vittec
+        vitte-bootstrap
         vitte-installer-doctor
 
     libexec/vitte/
-        Native Vitte executables
+        Native Vitte frontend and C17 bootstrap seed
 
     share/vitte/
         Runtime
@@ -478,6 +494,10 @@ build_one() {
   write_wrapper \
     "$portable_root/bin/vittec" \
     vittec
+
+  write_wrapper \
+    "$portable_root/bin/vitte-bootstrap" \
+    vitte-bootstrap
 
   write_doctor_wrapper \
     "$portable_root/bin/vitte-installer-doctor"

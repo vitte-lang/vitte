@@ -106,10 +106,8 @@ if value["sha256"] != actual:
         f"{manifest_path.name}: sha256 mismatch"
     )
 
-if "vitte" not in value["installed_commands"]:
-    raise SystemExit(
-        f"{manifest_path.name}: vitte command missing"
-    )
+if not {"vitte", "vitte-bootstrap"}.issubset(value["installed_commands"]):
+    raise SystemExit(f"{manifest_path.name}: compiler or bootstrap command missing")
 PY
   }
 }
@@ -190,7 +188,8 @@ verify_deb() {
 
   for command in \
     vitte \
-    vittec
+    vittec \
+    vitte-bootstrap
   do
     grep -Eq "^(\./)?usr/local/bin/${command}$" \
       "$data_listing" ||
@@ -208,6 +207,23 @@ verify_deb() {
       Debian \
       "$command" \
       "$wrapper_text"
+  done
+
+  grep -Eq '^(\./)?usr/local/libexec/vitte/vitte-bootstrap$' \
+    "$data_listing" ||
+    die "Debian package missing the C17 bootstrap seed payload: $file"
+
+  for required in \
+    usr/local/share/vitte/VERSION \
+    usr/local/share/vitte/README.md \
+    usr/local/share/vitte/LICENSE \
+    usr/local/share/vitte/docs/reference/support.html \
+    usr/local/share/vitte/runtime/runtime.vit \
+    usr/local/share/vitte/modules/core/package.toml \
+    usr/local/share/vitte/modules/json/package.toml
+  do
+    grep -Eq "^(\./)?${required}$" "$data_listing" ||
+      die "Debian package missing release content $required: $file"
   done
 
   grep -Eq '^(\./)?usr/local/bin/vitte-installer-doctor$' \
@@ -340,7 +356,8 @@ verify_bsd_kits() {
 
     for command in \
       vitte \
-      vittec
+      vittec \
+      vitte-bootstrap
     do
       grep -Fx \
         "root/usr/local/bin/$command" \
@@ -366,6 +383,11 @@ verify_bsd_kits() {
       "$listing" >/dev/null ||
       die "BSD installer missing installer doctor: $bsd_kit"
 
+    grep -Fx \
+      'root/usr/local/libexec/vitte/vitte-bootstrap' \
+      "$listing" >/dev/null ||
+      die "BSD installer missing the C17 bootstrap seed: $bsd_kit"
+
     rm -f "$listing"
   done
 }
@@ -390,9 +412,18 @@ verify_portable_kits() {
     for required in \
       "$package_dir/bin/vitte" \
       "$package_dir/bin/vittec" \
+      "$package_dir/bin/vitte-bootstrap" \
       "$package_dir/bin/vitte-installer-doctor" \
       "$package_dir/libexec/vitte/vitte" \
       "$package_dir/libexec/vitte/vittec" \
+      "$package_dir/libexec/vitte/vitte-bootstrap" \
+      "$package_dir/share/vitte/VERSION" \
+      "$package_dir/share/vitte/README.md" \
+      "$package_dir/share/vitte/LICENSE" \
+      "$package_dir/share/vitte/docs/reference/support.html" \
+      "$package_dir/share/vitte/runtime/runtime.vit" \
+      "$package_dir/share/vitte/modules/core/package.toml" \
+      "$package_dir/share/vitte/modules/json/package.toml" \
       "$package_dir/share/vitte/tools/install-unix-integrations.sh" \
       "$package_dir/share/vitte/completions/bash/vitte" \
       "$package_dir/share/vitte/completions/fish/vitte.fish" \
@@ -410,7 +441,8 @@ verify_portable_kits() {
 
     for command in \
       vitte \
-      vittec
+      vittec \
+      vitte-bootstrap
     do
       wrapper_text=$(
         tar -xOzf \
@@ -556,9 +588,21 @@ verify_windows() {
       installer.nsi \
       install.ps1 \
       uninstall.ps1 \
+      check-install-ownership.ps1 \
       BUILD.txt \
       payload/share/vitte/INSTALLATION.json \
+      payload/share/vitte/INSTALLATION.files \
+      payload/share/vitte/INSTALLATION.directories \
       payload/share/vitte/VERSION \
+      payload/share/vitte/README.md \
+      payload/share/vitte/LICENSE \
+      payload/share/vitte/docs/reference/support.html \
+      payload/share/vitte/runtime/runtime.vit \
+      payload/share/vitte/modules/core/package.toml \
+      payload/share/vitte/modules/json/package.toml \
+      payload/bin/vitte-bootstrap.exe \
+      payload/bin/vitte-bootstrap.cmd \
+      payload/bin/vitte-bootstrap.ps1 \
       payload/share/vitte/tools/install-unix-integrations.sh \
       payload/share/vitte/editors/vim/syntax/vitte.vim \
       payload/share/vitte/completions/bash/vitte \
@@ -592,8 +636,17 @@ verify_windows() {
       die "Windows NSIS script missing StrFunc include: $windows_kit"
 
     printf '%s\n' "$nsi" |
-      grep -F 'Windows XP through Windows 11' >/dev/null ||
-      die "Windows NSIS script missing XP through Windows 11 support label: $windows_kit"
+      grep -F 'Windows 11 or later' >/dev/null ||
+      die "Windows NSIS script does not enforce its Windows 11 minimum: $windows_kit"
+    printf '%s\n' "$nsi" |
+      grep -F 'RtlGetVersion' >/dev/null ||
+      die "Windows NSIS installer does not read the actual OS build: $windows_kit"
+    printf '%s\n' "$nsi" |
+      grep -F 'GetFileAttributesW' >/dev/null ||
+      die "Windows NSIS uninstaller does not guard junctions and symlinks: $windows_kit"
+    printf '%s\n' "$nsi" |
+      grep -F 'check-install-ownership.ps1' >/dev/null ||
+      die "Windows NSIS installer does not protect pre-existing user files: $windows_kit"
 
     printf '%s\n' "$nsi" |
       grep -F 'Function un.RemoveFromPath' >/dev/null ||
@@ -612,9 +665,15 @@ verify_windows() {
         >/dev/null ||
       die "Windows NSIS script does not remove VITTE_ROOT: $windows_kit"
 
-    if printf '%s\n' "$nsi" | grep -F 'RMDir /r "$INSTDIR"' >/dev/null; then
-      die "Windows NSIS uninstaller recursively removes the whole prefix: $windows_kit"
+    if printf '%s\n' "$nsi" | grep -F 'RMDir /r' >/dev/null; then
+      die "Windows NSIS uninstaller recursively removes user-owned files: $windows_kit"
     fi
+    printf '%s\n' "$nsi" |
+      grep -F 'INSTALLATION.files' >/dev/null ||
+      die "Windows NSIS uninstaller does not use the installed file manifest: $windows_kit"
+    printf '%s\n' "$nsi" |
+      grep -F 'INSTALLATION.directories' >/dev/null ||
+      die "Windows NSIS uninstaller does not use the installed directory manifest: $windows_kit"
 
     install_ps=$(
       tar -xOzf "$windows_kit" install.ps1
@@ -625,6 +684,16 @@ verify_windows() {
     printf '%s\n' "$install_ps" |
       grep -F 'Rollback was incomplete' >/dev/null ||
       die "Windows PowerShell installer is missing rollback reporting: $windows_kit"
+    printf '%s\n' "$install_ps" |
+      grep -F 'CurrentBuildNumber' >/dev/null ||
+      die "Windows PowerShell installer does not enforce the Windows 11 minimum: $windows_kit"
+    printf '%s\n' "$install_ps" |
+      grep -F 'Windows 11 or later' >/dev/null ||
+      die "Windows PowerShell installer does not describe the Windows 11 minimum: $windows_kit"
+    ownership_ps=$(tar -xOzf "$windows_kit" check-install-ownership.ps1)
+    printf '%s\n' "$ownership_ps" |
+      grep -F 'refusing to replace an existing user-owned file' >/dev/null ||
+      die "Windows installer ownership guard does not protect existing files: $windows_kit"
 
     uninstall_ps=$(
       tar -xOzf "$windows_kit" uninstall.ps1
@@ -632,15 +701,20 @@ verify_windows() {
     printf '%s\n' "$uninstall_ps" |
       grep -F 'installation manifest does not identify a Vitte installation' >/dev/null ||
       die "Windows PowerShell uninstaller does not verify its installation marker: $windows_kit"
-    if printf '%s\n' "$uninstall_ps" |
-       grep -F 'Remove-Item -LiteralPath $Prefix -Recurse -Force' >/dev/null
-    then
-      die "Windows PowerShell uninstaller recursively removes the whole prefix: $windows_kit"
+    printf '%s\n' "$uninstall_ps" |
+      grep -F 'INSTALLATION.files' >/dev/null ||
+      die "Windows PowerShell uninstaller does not use the installed file manifest: $windows_kit"
+    printf '%s\n' "$uninstall_ps" |
+      grep -F 'INSTALLATION.directories' >/dev/null ||
+      die "Windows PowerShell uninstaller does not use the installed directory manifest: $windows_kit"
+    if printf '%s\n' "$uninstall_ps" | grep -F -- '-Recurse' >/dev/null; then
+      die "Windows PowerShell uninstaller recursively removes user-owned files: $windows_kit"
     fi
 
     for command in \
       vitte \
-      vittec
+      vittec \
+      vitte-bootstrap
     do
       for extension in \
         cmd \

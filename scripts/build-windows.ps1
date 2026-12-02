@@ -4,7 +4,7 @@ param(
     [string]$Version = '',
     [string]$OutDir = '',
     [string]$PackageName = 'vitte',
-    [string]$WindowsTargets = 'xp vista 7 8 8.1 10 11',
+    [string]$WindowsTargets = '11',
     [Alias('VitteBin')]
     [string]$VitteExe = '',
     [Alias('WindowsSignCert')]

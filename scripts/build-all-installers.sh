@@ -233,11 +233,25 @@ esac
 
 case "$FAMILY" in
   all | windows)
-    run \
-      windows \
-      'Windows NSIS kits and optional EXE: XP, Vista, 7, 8, 8.1, 10, 11 for i386, amd64, arm64, armv7' \
-      all \
-      "$ROOT_DIR/scripts/build-windows-installer.sh"
+    windows_host=$(uname -s 2>/dev/null || printf '%s' unknown)
+    case "$windows_host" in
+      MSYS_NT* | MINGW* | CYGWIN* | Windows_NT)
+        windows_arch=${ARCH:-amd64}
+        run \
+          windows \
+          'Windows 11 installer candidate: amd64; other architectures require matching host toolchains and seeds' \
+          "$windows_arch" \
+          "$ROOT_DIR/scripts/build-windows-installer.sh"
+        ;;
+      *)
+        if [ "$FAMILY" = windows ]; then
+          scripts_build_die "native Windows installer builds require a Windows/MSYS host"
+        fi
+        printf '%s\n' \
+          '[build-all-installers] Windows installer deferred: requires a Windows/MSYS host' \
+          >&2
+        ;;
+    esac
     ;;
 esac
 

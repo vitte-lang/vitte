@@ -35,6 +35,10 @@ def is_sidecar(name: str) -> bool:
     return name.endswith((".sha256", ".MANIFEST.json", ".sig", ".asc"))
 
 
+def is_source_archive(name: str) -> bool:
+    return name.endswith("-source.tar.gz")
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
@@ -82,6 +86,7 @@ def main() -> int:
         if path.is_file()
         and path.name not in METADATA_NAMES
         and not is_sidecar(path.name)
+        and not is_source_archive(path.name)
     )
     if not primary_paths:
         raise SystemExit(f"no installer artifacts found in {out}")

@@ -587,9 +587,18 @@ scripts_build_copy_tree() {
       -name '.DS_Store' \
       -o -name '._*' \
       -o -name '.vitte-cache' \
+      -o -name '.vitte' \
+      -o -name '.build' \
+      -o -name '.swiftpm' \
+      -o -name '.git' \
+      -o -name '.github' \
       -o -name 'build' \
+      -o -name 'target' \
+      -o -name 'dist' \
+      -o -name 'prebuilds' \
       -o -name '__pycache__' \
       -o -name 'node_modules' \
+      -o -name 'offline-site' \
     \) \
     -prune \
     -exec rm -rf {} \; \
@@ -777,7 +786,7 @@ scripts_build_libc_for_target() {
 
   case "$platform" in
     linux)
-      printf '%s\n' glibc-or-musl
+      printf '%s\n' unknown-libc
       ;;
 
     freebsd | openbsd | netbsd | dragonfly | midnightbsd | ghostbsd | hardenedbsd | nomadbsd | hellosystem)
@@ -807,55 +816,55 @@ scripts_build_minimum_version_for_target() {
 
   case "$platform" in
     linux)
-      printf '%s\n' 'Linux 3.2, glibc 2.17 or musl 1.2'
+      printf '%s\n' 'Minimum runtime version not established; release CI uses Ubuntu 24.04'
       ;;
 
     freebsd)
-      printf '%s\n' 'FreeBSD 13'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     openbsd)
-      printf '%s\n' 'OpenBSD 7.0'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     netbsd)
-      printf '%s\n' 'NetBSD 9'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     dragonfly)
-      printf '%s\n' 'DragonFly BSD 6'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     midnightbsd)
-      printf '%s\n' 'MidnightBSD 3'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     ghostbsd)
-      printf '%s\n' 'GhostBSD 24'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     hardenedbsd)
-      printf '%s\n' 'HardenedBSD 13'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     nomadbsd)
-      printf '%s\n' 'NomadBSD 1.4'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     hellosystem)
-      printf '%s\n' 'helloSystem 0.8'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     solaris)
-      printf '%s\n' 'Solaris 10'
+      printf '%s\n' 'Not established; no 0.1.1 release support matrix'
       ;;
 
     macos)
-      printf '%s\n' 'macOS 10.13'
+      printf '%s\n' 'macOS 15.0'
       ;;
 
     windows)
-      printf '%s\n' 'Windows XP SP3'
+      printf '%s\n' 'Windows 11 installer floor; runtime compatibility not validated'
       ;;
 
     *)
@@ -958,14 +967,17 @@ manifest = {
     "installed_commands": [
         "vitte",
         "vittec",
+        "vitte-bootstrap",
         "vitte-installer-doctor",
     ],
     "contents": [
         "compiler",
+        "bootstrap-seed",
         "runtime",
         "stdlib",
         "sources",
         "documentation",
+        "license",
         "examples",
         "editors",
         "system-completions",
@@ -981,6 +993,8 @@ manifest = {
     "size": file.stat().st_size,
     "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
 }
+if sys.argv[2] == "macos":
+    manifest["installed_commands"].append("vitte-uninstall")
 
 Path(sys.argv[5]).write_text(
     json.dumps(

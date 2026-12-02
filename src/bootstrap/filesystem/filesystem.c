@@ -557,10 +557,13 @@ vitte_windows_closedir(DIR *directory)
 static int
 vitte_windows_mkstemp(char *path)
 {
+    static volatile LONG sequence = 0;
     wchar_t *wide_path;
     char *utf8_path;
     size_t path_length;
+    size_t wide_length;
     size_t capacity;
+    size_t attempt;
     int result;
 
     if (path == NULL) {
@@ -577,28 +580,70 @@ vitte_windows_mkstemp(char *path)
     if (wide_path == NULL) {
         return -1;
     }
-    if (_wmktemp_s(wide_path, wcslen(wide_path) + 1u) != 0) {
+    wide_length = wcslen(wide_path);
+    if (wide_length < 6u ||
+        wide_path[wide_length - 1u] != L'X' ||
+        wide_path[wide_length - 2u] != L'X' ||
+        wide_path[wide_length - 3u] != L'X' ||
+        wide_path[wide_length - 4u] != L'X' ||
+        wide_path[wide_length - 5u] != L'X' ||
+        wide_path[wide_length - 6u] != L'X') {
         free(wide_path);
-        errno = EEXIST;
+        errno = EINVAL;
         return -1;
     }
-    utf8_path = vitte_windows_wide_to_utf8(wide_path);
-    if (utf8_path == NULL || strlen(utf8_path) >= capacity) {
-        free(utf8_path);
-        free(wide_path);
-        errno = ENAMETOOLONG;
-        return -1;
+
+    /*
+     * _wmktemp_s rejects drive-qualified paths emitted by MSYS2 in the
+     * form D:/... even though the wide CRT file APIs accept them. Generate
+     * the six-character suffix ourselves and let _O_EXCL provide the
+     * collision check. Keeping the temporary beside its destination keeps
+     * the subsequent rename atomic on Windows.
+     */
+    for (attempt = 0u; attempt < 128u; ++attempt) {
+        DWORD nonce;
+        int suffix_result;
+
+        nonce = GetTickCount() ^ GetCurrentProcessId() ^
+            (DWORD)InterlockedIncrement(&sequence);
+        suffix_result = swprintf(
+            wide_path + wide_length - 6u,
+            7u,
+            L"%06lX",
+            (unsigned long)(nonce & 0x00FFFFFFu));
+        if (suffix_result != 6) {
+            free(wide_path);
+            errno = EINVAL;
+            return -1;
+        }
+
+        result = _wopen(
+            wide_path,
+            _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY,
+            _S_IREAD | _S_IWRITE);
+        if (result >= 0) {
+            utf8_path = vitte_windows_wide_to_utf8(wide_path);
+            if (utf8_path == NULL || strlen(utf8_path) >= capacity) {
+                (void)_wunlink(wide_path);
+                free(utf8_path);
+                free(wide_path);
+                errno = ENAMETOOLONG;
+                return -1;
+            }
+            (void)memcpy(path, utf8_path, strlen(utf8_path) + 1u);
+            free(utf8_path);
+            free(wide_path);
+            return result;
+        }
+        if (errno != EEXIST) {
+            free(wide_path);
+            return -1;
+        }
     }
-    (void)memcpy(path, utf8_path, strlen(utf8_path) + 1u);
-    free(utf8_path);
-    result = _wopen(wide_path,
-                    _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY,
-                    _S_IREAD | _S_IWRITE);
+
     free(wide_path);
-    if (result < 0) {
-        errno = EIO;
-    }
-    return result;
+    errno = EEXIST;
+    return -1;
 }
 
 #define mkstemp vitte_windows_mkstemp

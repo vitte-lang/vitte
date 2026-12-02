@@ -10,6 +10,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+from verify_source_archive import validate_source_archive
+
 
 METADATA_FILES = {
     "CHECKSUMS.txt",
@@ -36,13 +38,21 @@ def integration_artifact(version: str) -> str:
     return f"vitte-{version}-editors-completions.tar.gz"
 
 
+def source_archive_artifact(version: str) -> str:
+    return f"vitte-{version}-source.tar.gz"
+
+
 def validate_release_inventory(out: Path, version: str) -> None:
     if not out.is_dir():
         raise ValueError(f"installer output directory not found: {out}")
 
     artifacts = required_artifacts(version)
     expected = set(METADATA_FILES)
-    for name in (*artifacts, integration_artifact(version)):
+    for name in (
+        *artifacts,
+        integration_artifact(version),
+        source_archive_artifact(version),
+    ):
         expected.update(
             {
                 name,
@@ -99,11 +109,18 @@ def validate_release_inventory(out: Path, version: str) -> None:
         commands = set(manifest.get("installed_commands", []))
         if not {"vitte", "vittec", "vitte-installer-doctor"}.issubset(commands):
             raise ValueError(f"{manifest_path.name} is missing installed commands")
+        if "vitte-bootstrap" not in commands:
+            raise ValueError(f"{manifest_path.name} is missing the C17 bootstrap seed")
+        if manifest.get("os") == "macos" and "vitte-uninstall" not in commands:
+            raise ValueError(f"{manifest_path.name} is missing the macOS uninstaller")
         contents = set(manifest.get("contents", []))
         if not {
             "compiler",
+            "bootstrap-seed",
             "runtime",
             "stdlib",
+            "documentation",
+            "license",
             "editors",
             "system-completions",
         }.issubset(contents):
@@ -134,6 +151,8 @@ def validate_release_inventory(out: Path, version: str) -> None:
         path.startswith("completions/") for path in members
     ):
         raise ValueError(f"{name} lacks editor or completion files")
+
+    validate_source_archive(out / source_archive_artifact(version), version)
 
 
 

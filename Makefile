@@ -2037,7 +2037,7 @@ macos-arm64-bin:
 	$(MACOS_CC) \
 		$(MACOS_COMMON_FLAGS) \
 		-arch arm64 \
-		-mmacosx-version-min=11.0 \
+		-mmacosx-version-min=15.0 \
 		$(SOURCES) \
 		$(LDLIBS) \
 		-o $(MACOS_ARM64_BIN)
@@ -2052,7 +2052,7 @@ macos-x86_64-bin:
 	$(MACOS_CC) \
 		$(MACOS_COMMON_FLAGS) \
 		-arch x86_64 \
-		-mmacosx-version-min=10.13 \
+		-mmacosx-version-min=15.0 \
 		$(SOURCES) \
 		$(LDLIBS) \
 		-o $(MACOS_X86_64_BIN)

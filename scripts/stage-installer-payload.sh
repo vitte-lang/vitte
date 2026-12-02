@@ -23,7 +23,20 @@ ARCH=${3:?missing architecture}
 LAYOUT=${4:-unix}
 
 VERSION=${VERSION:-$(scripts_build_package_version)}
-VITTE_BIN=${VITTE_BIN:-$ROOT_DIR/build/bin/vitte}
+if [ -n "${VITTE_BIN:-}" ]; then
+  VITTE_BIN=$VITTE_BIN
+elif [ "$LAYOUT" = windows ]; then
+  VITTE_BIN=$ROOT_DIR/build/bin/vitte.exe
+else
+  VITTE_BIN=$ROOT_DIR/build/bin/vitte
+fi
+if [ -n "${VITTE_BOOTSTRAP_BIN:-}" ]; then
+  VITTE_BOOTSTRAP_BIN=$VITTE_BOOTSTRAP_BIN
+elif [ "$LAYOUT" = windows ]; then
+  VITTE_BOOTSTRAP_BIN=$ROOT_DIR/build/bin/vitte-bootstrap.exe
+else
+  VITTE_BOOTSTRAP_BIN=$ROOT_DIR/build/bin/vitte-bootstrap
+fi
 
 #
 # Build tool detection
@@ -84,10 +97,23 @@ if [ ! -x "$VITTE_BIN" ]; then
   "$MAKE_CMD" -C "$ROOT_DIR" all
 fi
 
+if [ ! -x "$VITTE_BOOTSTRAP_BIN" ]; then
+  printf '[stage-installer-payload] building the C17 bootstrap seed with %s\n' "$MAKE_CMD"
+  "$MAKE_CMD" -C "$ROOT_DIR" bootstrap
+fi
+
+[ -x "$VITTE_BOOTSTRAP_BIN" ] ||
+  scripts_build_die "C17 bootstrap seed not found: $VITTE_BOOTSTRAP_BIN"
+
 "$PYTHON" "$ROOT_DIR/scripts/verify-installer-target.py" \
   "$VITTE_BIN" "$PLATFORM" "$ARCH"
 
 verify_vitte "$VITTE_BIN" >/dev/null
+
+"$PYTHON" "$ROOT_DIR/scripts/verify-installer-target.py" \
+  "$VITTE_BOOTSTRAP_BIN" "$PLATFORM" "$ARCH"
+
+verify_vitte "$VITTE_BOOTSTRAP_BIN" >/dev/null
 
 #
 # Installation layout
@@ -125,6 +151,24 @@ case "$LAYOUT" in
     done
 
     install -m 0755 \
+      "$VITTE_BOOTSTRAP_BIN" \
+      "$prefix/libexec/vitte/vitte-bootstrap"
+    {
+      printf '%s\n' '#!/bin/sh'
+      printf '%s\n' 'set -eu'
+      printf '%s\n' 'self=$0'
+      printf '%s\n' 'bindir=${self%/*}'
+      printf '%s\n' \
+        'case "$bindir" in /*) ;; *) bindir=$(CDPATH= cd -- "$bindir" && pwd) ;; esac'
+      printf '%s\n' \
+        'prefix=${VITTE_INSTALL_PREFIX:-${bindir%/bin}}'
+      printf '%s\n' \
+        'export VITTE_ROOT=${VITTE_ROOT:-$prefix/share/vitte}'
+      printf 'exec "$prefix/libexec/vitte/vitte-bootstrap" "$@"\n'
+    } > "$prefix/bin/vitte-bootstrap"
+    chmod 0755 "$prefix/bin/vitte-bootstrap"
+
+    install -m 0755 \
       "$ROOT_DIR/scripts/installer-doctor.sh" \
       "$prefix/bin/vitte-installer-doctor"
     ;;
@@ -143,6 +187,10 @@ case "$LAYOUT" in
     install -m 0755 \
       "$VITTE_BIN" \
       "$prefix/bin/vittec.exe"
+
+    install -m 0755 \
+      "$VITTE_BOOTSTRAP_BIN" \
+      "$prefix/bin/vitte-bootstrap.exe"
     ;;
 
   *)
@@ -257,6 +305,7 @@ manifest = {
     "installed_commands": [
         "vitte",
         "vittec",
+        "vitte-bootstrap",
         "vitte-installer-doctor",
     ],
     "installed_modules": sorted(

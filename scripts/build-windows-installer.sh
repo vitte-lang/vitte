@@ -8,14 +8,14 @@ scripts_build_parse_common_flags "$@"
 VERSION=${VERSION:-$(scripts_build_package_version)}
 OUT_DIR=${OUT_DIR:-$ROOT_DIR/pkgout}
 case "$OUT_DIR" in /*) ;; *) OUT_DIR=$ROOT_DIR/$OUT_DIR ;; esac
-ARCH=${ARCH:-all}
+ARCH=${ARCH:-amd64}
 PACKAGE_NAME=${PACKAGE_NAME:-vitte}
 SIGN=${SIGN:-0}
 REQUIRE_NATIVE=${STRICT_NATIVE:-${RELEASE_INSTALLER_GATE:-0}}
 WINDOWS_SIGNTOOL=${WINDOWS_SIGNTOOL:-signtool}
 WINDOWS_SIGN_CERT=${WINDOWS_SIGN_CERT:-}
 WINDOWS_VITTE_EXE=${WINDOWS_VITTE_EXE:-}
-WINDOWS_TARGETS=${WINDOWS_TARGETS:-xp vista 7 8 8.1 10 11}
+WINDOWS_TARGETS=${WINDOWS_TARGETS:-11}
 WINDOWS_MINIMUM_VERSION=${WINDOWS_MINIMUM_VERSION:-$(scripts_build_minimum_version_for_target windows)}
 scripts_build_maybe_help "usage: build-windows-installer.sh [--dry-run]"
 
@@ -47,6 +47,12 @@ fi
   scripts_build_die 'use build-all-installers.sh --clean to remove installer staging directories'
 
 scripts_build_maybe_dry_run "would build Windows NSIS kits version=$VERSION arch=$ARCH out=$OUT_DIR"
+
+windows_host=$(uname -s 2>/dev/null || printf '%s' unknown)
+case "$windows_host" in
+  MSYS_NT* | MINGW* | CYGWIN* | Windows_NT) ;;
+  *) scripts_build_die "native Windows installer builds require a Windows/MSYS host" ;;
+esac
 
 die() {
   printf '[build-windows-installer][error] %s\n' "$*" >&2
@@ -124,7 +130,7 @@ find_windows_exe() {
 
 write_cmd_shims() {
   payload=$1
-  for command in vitte vittec; do
+  for command in vitte vittec vitte-bootstrap; do
     cat > "$payload/bin/$command.cmd" <<EOF
 @echo off
 setlocal
@@ -166,9 +172,126 @@ if exist "%VITTE_BIN%vitte.exe" (echo OK   compiler exists) else (echo FAIL miss
 if exist "%VITTE_BIN%vittec.exe" (echo OK   vittec exists) else (echo FAIL missing vittec & set "VITTE_STATUS=1")
 if exist "%VITTE_ROOT%\VERSION" (echo OK   version file exists) else (echo FAIL missing version file & set "VITTE_STATUS=1")
 if exist "%VITTE_ROOT%\INSTALLATION.json" (echo OK   installation manifest exists) else (echo FAIL missing installation manifest & set "VITTE_STATUS=1")
+if exist "%VITTE_BIN%vitte-bootstrap.exe" (echo OK   C17 bootstrap seed exists) else (echo FAIL missing C17 bootstrap seed & set "VITTE_STATUS=1")
+if exist "%VITTE_ROOT%\modules\core\package.toml" (echo OK   core module exists) else (echo FAIL missing core module & set "VITTE_STATUS=1")
 if exist "%VITTE_BIN%vitte.exe" "%VITTE_BIN%vitte.exe" --version
 if errorlevel 1 set "VITTE_STATUS=1"
 exit /b %VITTE_STATUS%
+EOF
+}
+
+write_installation_file_lists() {
+  payload=$1
+  share_root=$payload/share/vitte
+  files_manifest=$share_root/INSTALLATION.files
+  directories_manifest=$share_root/INSTALLATION.directories
+  temporary_files_manifest=$2/INSTALLATION.files
+  temporary_directories_manifest=$2/INSTALLATION.directories
+
+  python3 - "$payload" "$temporary_files_manifest" "$temporary_directories_manifest" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+files_output = Path(sys.argv[2])
+directories_output = Path(sys.argv[3])
+files = sorted(
+    path.relative_to(root).as_posix()
+    for path in root.rglob("*")
+    if (path.is_file() or path.is_symlink())
+    and path.name not in {"INSTALLATION.files", "INSTALLATION.directories"}
+)
+directories = sorted(
+    (path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_dir()),
+    key=lambda value: (-len(Path(value).parts), value),
+)
+files_output.write_text("".join(f"{path}\n" for path in files), encoding="utf-8")
+directories_output.write_text(
+    "".join(f"{path}\n" for path in directories), encoding="utf-8"
+)
+PY
+
+  mv "$temporary_files_manifest" "$files_manifest"
+  mv "$temporary_directories_manifest" "$directories_manifest"
+}
+
+write_windows_install_ownership_guard() {
+  stage=$1
+  cat > "$stage/check-install-ownership.ps1" <<'EOF'
+param(
+  [Parameter(Mandatory = $true)][string]$Prefix,
+  [Parameter(Mandatory = $true)][string]$NewFilesPath
+)
+$ErrorActionPreference = "Stop"
+trap { Write-Error $_; exit 1 }
+$Prefix = [IO.Path]::GetFullPath($Prefix).TrimEnd([char[]]@('\', '/'))
+$PrefixWithSeparator = $Prefix + [IO.Path]::DirectorySeparatorChar
+$ShareDir = Join-Path $Prefix "share\vitte"
+$Manifest = Join-Path $ShareDir "INSTALLATION.json"
+$FilesManifest = Join-Path $ShareDir "INSTALLATION.files"
+$DirectoriesManifest = Join-Path $ShareDir "INSTALLATION.directories"
+$OwnedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+
+function Assert-NoReparsePoint([string]$Path) {
+  $current = [IO.Path]::GetFullPath($Path)
+  while (-not [string]::IsNullOrWhiteSpace($current)) {
+    if (Test-Path -LiteralPath $current) {
+      $item = Get-Item -LiteralPath $current -Force
+      if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Refusing to overwrite through a junction or symbolic link: $current"
+      }
+    }
+    if ([string]::Equals(
+      $current.TrimEnd([char[]]@('\', '/')),
+      [IO.Path]::GetPathRoot($current).TrimEnd([char[]]@('\', '/')),
+      [StringComparison]::OrdinalIgnoreCase
+    )) { break }
+    $current = Split-Path -Parent $current
+  }
+}
+
+Assert-NoReparsePoint $Prefix
+$markers = @($Manifest, $FilesManifest, $DirectoriesManifest)
+$presentMarkers = @($markers | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+if ($presentMarkers.Count -gt 0) {
+  if ($presentMarkers.Count -ne $markers.Count) {
+    throw "an incomplete Vitte installation exists at $Prefix; refusing to overwrite files"
+  }
+  foreach ($marker in $markers) { Assert-NoReparsePoint $marker }
+  $installation = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
+  if ($installation.name -ne "vitte") {
+    throw "installation marker does not identify Vitte: $Manifest"
+  }
+  foreach ($relative in Get-Content -LiteralPath $FilesManifest) {
+    if ([string]::IsNullOrWhiteSpace($relative)) { continue }
+    if ([IO.Path]::IsPathRooted($relative) -or
+        $relative -match '(^|[\\/])\.\.([\\/]|$)' -or
+        $relative -match '[:*?]') {
+      throw "unsafe path in existing Vitte file manifest: $relative"
+    }
+    [void]$OwnedFiles.Add($relative)
+  }
+  [void]$OwnedFiles.Add("share/vitte/INSTALLATION.json")
+  [void]$OwnedFiles.Add("share/vitte/INSTALLATION.files")
+  [void]$OwnedFiles.Add("share/vitte/INSTALLATION.directories")
+}
+
+foreach ($relative in Get-Content -LiteralPath $NewFilesPath) {
+  if ([string]::IsNullOrWhiteSpace($relative)) { continue }
+  if ([IO.Path]::IsPathRooted($relative) -or
+      $relative -match '(^|[\\/])\.\.([\\/]|$)' -or
+      $relative -match '[:*?]') {
+    throw "unsafe path in new Vitte file manifest: $relative"
+  }
+  $destination = [IO.Path]::GetFullPath((Join-Path $Prefix $relative))
+  if (-not $destination.StartsWith($PrefixWithSeparator, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "new payload path escaped the installation prefix: $relative"
+  }
+  Assert-NoReparsePoint $destination
+  if ((Test-Path -LiteralPath $destination) -and -not $OwnedFiles.Contains($relative)) {
+    throw "refusing to replace an existing user-owned file: $destination"
+  }
+}
 EOF
 }
 
@@ -198,6 +321,12 @@ $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $Principal = New-Object Security.Principal.WindowsPrincipal($Identity)
 if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   throw "Vitte installation requires an elevated PowerShell session."
+}
+$WindowsBuild = [int](Get-ItemPropertyValue `
+  -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' `
+  -Name CurrentBuildNumber)
+if ($WindowsBuild -lt 22000) {
+  throw "Vitte requires Windows 11 or later (build 22000 or newer)."
 }
 
 $PrefixRoot = $Prefix + [IO.Path]::DirectorySeparatorChar
@@ -250,6 +379,34 @@ Assert-NoReparsePoint -Path $Prefix
 
 try {
   New-Item -ItemType Directory -Force -Path $BackupRoot | Out-Null
+  $FilesManifest = Join-Path $ShareDir "INSTALLATION.files"
+  $DirectoriesManifest = Join-Path $ShareDir "INSTALLATION.directories"
+  $InstallationManifest = Join-Path $ShareDir "INSTALLATION.json"
+  $ManagedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  $markers = @($FilesManifest, $DirectoriesManifest, $InstallationManifest)
+  $presentMarkers = @($markers | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+  if ($presentMarkers.Count -gt 0) {
+    if ($presentMarkers.Count -ne $markers.Count) {
+      throw "an incomplete Vitte installation exists at $Prefix; refusing to overwrite files"
+    }
+    foreach ($marker in $markers) { Assert-NoReparsePoint -Path $marker }
+    $installation = Get-Content -LiteralPath $InstallationManifest -Raw | ConvertFrom-Json
+    if ($installation.name -ne "vitte") {
+      throw "installation marker does not identify Vitte: $InstallationManifest"
+    }
+    foreach ($relative in Get-Content -LiteralPath $FilesManifest) {
+      if ([string]::IsNullOrWhiteSpace($relative)) { continue }
+      if ([IO.Path]::IsPathRooted($relative) -or
+          $relative -match '(^|[\\/])\.\.([\\/]|$)' -or
+          $relative -match '[:*?]') {
+        throw "unsafe path in existing Vitte file manifest: $relative"
+      }
+      [void]$ManagedFiles.Add($relative)
+    }
+    [void]$ManagedFiles.Add("share/vitte/INSTALLATION.json")
+    [void]$ManagedFiles.Add("share/vitte/INSTALLATION.files")
+    [void]$ManagedFiles.Add("share/vitte/INSTALLATION.directories")
+  }
   $PayloadFiles = Get-ChildItem -LiteralPath $Payload.TrimEnd([char[]]@('\', '/')) -Recurse -File
   foreach ($File in $PayloadFiles) {
     $RelativePath = $File.FullName.Substring($Payload.Length).TrimStart('\', '/')
@@ -261,6 +418,10 @@ try {
     $Parent = Split-Path -Parent $FullDestination
     Assert-NoReparsePoint -Path $Parent
     if (Test-Path -LiteralPath $FullDestination) {
+      $ManifestRelativePath = $RelativePath.Replace('\', '/')
+      if (-not $ManagedFiles.Contains($ManifestRelativePath)) {
+        throw "refusing to replace an existing user-owned file: $FullDestination"
+      }
       $DestinationItem = Get-Item -LiteralPath $FullDestination -Force
       if ($DestinationItem.PSIsContainer) {
         throw "refusing to replace a directory with a payload file: $FullDestination"
@@ -299,7 +460,7 @@ try {
   $EnvironmentTouched = $true
   [Environment]::SetEnvironmentVariable("VITTE_ROOT", $ShareDir, "Machine")
   Write-Host "Vitte installed to $Prefix"
-  Write-Host "Supported Windows: XP, Vista, 7, 8, 8.1, 10, 11"
+  Write-Host "Install target: Windows 11 or later"
 }
 catch {
   $InstallFailure = $_
@@ -383,9 +544,15 @@ foreach ($RelativePath in @("", "bin", "share", "libexec", "share\vitte", "libex
 }
 $ShareDir = Join-Path $Prefix "share\vitte"
 $Manifest = Join-Path $ShareDir "INSTALLATION.json"
+$FilesManifest = Join-Path $ShareDir "INSTALLATION.files"
+$DirectoriesManifest = Join-Path $ShareDir "INSTALLATION.directories"
 Assert-NoReparsePoint -Path $Manifest
+Assert-NoReparsePoint -Path $FilesManifest
+Assert-NoReparsePoint -Path $DirectoriesManifest
 Assert-NoReparsePoint -Path (Join-Path $Prefix "bin\vitte.exe")
 if (-not (Test-Path -LiteralPath $Manifest -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $FilesManifest -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $DirectoriesManifest -PathType Leaf) -or
     -not (Test-Path -LiteralPath (Join-Path $Prefix "bin\vitte.exe") -PathType Leaf)) {
   throw "Vitte installation markers were not found below $Prefix; nothing was removed."
 }
@@ -417,38 +584,44 @@ foreach ($RelativePath in $ManagedDirectories) {
     }
   }
 }
-$ManagedFiles = @(
-  "bin\vitte.exe", "bin\vittec.exe",
-  "bin\vitte.cmd", "bin\vittec.cmd",
-  "bin\vitte.ps1", "bin\vittec.ps1",
-  "bin\vitte-installer-doctor.cmd"
-)
+$PrefixWithSeparator = $Prefix + [IO.Path]::DirectorySeparatorChar
+$ManagedFiles = Get-Content -LiteralPath $FilesManifest
 foreach ($RelativePath in $ManagedFiles) {
-  $ManagedPath = Join-Path $Prefix $RelativePath
-  if (Test-Path -LiteralPath $ManagedPath -PathType Leaf) {
-    $Item = Get-Item -LiteralPath $ManagedPath -Force
-    if (($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-      throw "Refusing to remove a symbolic link: $ManagedPath"
-    }
+  if ([string]::IsNullOrWhiteSpace($RelativePath)) { continue }
+  if ([IO.Path]::IsPathRooted($RelativePath) -or
+      $RelativePath -match '(^|[\\/])\.\.([\\/]|$)' -or
+      $RelativePath -match '[:*?]') {
+    throw "Refusing unsafe managed path in $FilesManifest`: $RelativePath"
   }
-}
-
-foreach ($RelativePath in $ManagedFiles) {
-  $ManagedPath = Join-Path $Prefix $RelativePath
+  $ManagedPath = [IO.Path]::GetFullPath((Join-Path $Prefix $RelativePath))
+  if (-not $ManagedPath.StartsWith($PrefixWithSeparator, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing managed path outside the installation prefix: $ManagedPath"
+  }
+  Assert-NoReparsePoint -Path $ManagedPath
   if (Test-Path -LiteralPath $ManagedPath -PathType Leaf) {
     Remove-Item -LiteralPath $ManagedPath -Force
   }
 }
-foreach ($RelativePath in @("libexec\vitte", "share\vitte")) {
-  $ManagedPath = Join-Path $Prefix $RelativePath
-  if (Test-Path -LiteralPath $ManagedPath) {
-    $Item = Get-Item -LiteralPath $ManagedPath -Force
-    if (($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-      throw "Refusing to recursively remove a junction or symbolic link: $ManagedPath"
-    }
-    Remove-Item -LiteralPath $ManagedPath -Recurse -Force
+$ManagedDirectories = Get-Content -LiteralPath $DirectoriesManifest
+foreach ($RelativePath in $ManagedDirectories) {
+  if ([string]::IsNullOrWhiteSpace($RelativePath)) { continue }
+  if ([IO.Path]::IsPathRooted($RelativePath) -or
+      $RelativePath -match '(^|[\\/])\.\.([\\/]|$)' -or
+      $RelativePath -match '[:*?]') {
+    throw "Refusing unsafe managed directory in $DirectoriesManifest`: $RelativePath"
+  }
+  $ManagedPath = [IO.Path]::GetFullPath((Join-Path $Prefix $RelativePath))
+  if (-not $ManagedPath.StartsWith($PrefixWithSeparator, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing managed directory outside the installation prefix: $ManagedPath"
+  }
+  Assert-NoReparsePoint -Path $ManagedPath
+  if (Test-Path -LiteralPath $ManagedPath -PathType Container) {
+    Remove-Item -LiteralPath $ManagedPath -Force -ErrorAction SilentlyContinue
   }
 }
+Remove-Item -LiteralPath $FilesManifest -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $DirectoriesManifest -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $Prefix "uninstall.exe") -Force -ErrorAction SilentlyContinue
 $MachinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
 if (-not [string]::IsNullOrWhiteSpace($MachinePath)) {
   $PathEntries = @()
@@ -492,7 +665,7 @@ ${UnStrRep}
   !define ARCH "amd64"
 !endif
 !ifndef WINDOWS_TARGETS
-  !define WINDOWS_TARGETS "xp vista 7 8 8.1 10 11"
+  !define WINDOWS_TARGETS "11"
 !endif
 
 Name "Vitte ${VERSION} (${ARCH})"
@@ -562,18 +735,120 @@ save_path:
   Pop $0
 FunctionEnd
 
-Section "Vitte" SEC_VITTE
-  SectionIn RO
-  ${IfNot} ${AtLeastWinXP}
-    MessageBox MB_ICONSTOP "Vitte requires Windows XP or later."
+Function un.AssertNoReparsePath
+  Exch $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  Push $R6
+  StrCpy $R1 ""
+  StrLen $R2 $INSTDIR
+  StrCpy $R3 0
+un_reparse_prefix_loop:
+  IntCmp $R3 $R2 un_reparse_prefix_leaf_check
+  StrCpy $R4 $INSTDIR 1 $R3
+  StrCpy $R1 "$R1$R4"
+  StrCmp $R4 "\" un_reparse_prefix_check
+  Goto un_reparse_prefix_next
+un_reparse_prefix_check:
+  System::Call 'kernel32::GetFileAttributesW(w "$R1") i .r5'
+  IntCmp $R5 -1 un_reparse_prefix_next
+  IntOp $R6 $R5 & 0x400
+  StrCmp $R6 0 un_reparse_prefix_next
+  Goto un_reparse_refuse
+un_reparse_prefix_next:
+  IntOp $R3 $R3 + 1
+  Goto un_reparse_prefix_loop
+un_reparse_prefix_leaf_check:
+  System::Call 'kernel32::GetFileAttributesW(w "$R1") i .r5'
+  IntCmp $R5 -1 un_reparse_relative_start
+  IntOp $R6 $R5 & 0x400
+  StrCmp $R6 0 un_reparse_relative_start
+  Goto un_reparse_refuse
+un_reparse_relative_start:
+  StrCpy $R1 "$INSTDIR\"
+  StrLen $R2 $R0
+  StrCpy $R3 0
+un_reparse_relative_loop:
+  IntCmp $R3 $R2 un_reparse_leaf_check
+  StrCpy $R4 $R0 1 $R3
+  StrCpy $R1 "$R1$R4"
+  StrCmp $R4 "/" un_reparse_relative_check
+  StrCmp $R4 "\" un_reparse_relative_check
+  Goto un_reparse_relative_next
+un_reparse_relative_check:
+  System::Call 'kernel32::GetFileAttributesW(w "$R1") i .r5'
+  IntCmp $R5 -1 un_reparse_relative_next
+  IntOp $R6 $R5 & 0x400
+  StrCmp $R6 0 un_reparse_relative_next
+  Goto un_reparse_refuse
+un_reparse_relative_next:
+  IntOp $R3 $R3 + 1
+  Goto un_reparse_relative_loop
+un_reparse_leaf_check:
+  System::Call 'kernel32::GetFileAttributesW(w "$R1") i .r5'
+  IntCmp $R5 -1 un_reparse_done
+  IntOp $R6 $R5 & 0x400
+  StrCmp $R6 0 un_reparse_done
+un_reparse_refuse:
+  MessageBox MB_ICONSTOP "Refusing to remove Vitte files through a junction or symbolic link. User files were left in place."
+  SetErrorLevel 1
+  Quit
+un_reparse_done:
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function RequireWindows11
+  System::Alloc 284
+  Pop $0
+  System::Call '*$0(i 284)'
+  System::Call 'ntdll::RtlGetVersion(p r0) i .r1'
+  ${If} $1 != 0
+    System::Free $0
+    MessageBox MB_ICONSTOP "Vitte requires Windows 11 or later."
+    SetErrorLevel 1
     Abort
   ${EndIf}
+  System::Call '*$0(i .r1, i .r2, i .r3, i .r4, i .r5)'
+  System::Free $0
+  ${If} $2 < 10
+    MessageBox MB_ICONSTOP "Vitte requires Windows 11 or later."
+    SetErrorLevel 1
+    Abort
+  ${ElseIf} $2 == 10
+    ${If} $4 < 22000
+      MessageBox MB_ICONSTOP "Vitte requires Windows 11 or later."
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Section "Vitte" SEC_VITTE
+  SectionIn RO
+  Call RequireWindows11
   StrCpy $0 $INSTDIR 3
   StrCmp $INSTDIR $0 invalid_install_path continue_install
 invalid_install_path:
   MessageBox MB_ICONSTOP "Choose a directory below the drive root; Vitte cannot be installed into a drive root."
   Abort
 continue_install:
+  SetOutPath "$PLUGINSDIR"
+  File "payload\share\vitte\INSTALLATION.files"
+  File "check-install-ownership.ps1"
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\check-install-ownership.ps1" -Prefix "$INSTDIR" -NewFilesPath "$PLUGINSDIR\INSTALLATION.files"' $0
+  StrCmp $0 0 ownership_check_complete
+  MessageBox MB_ICONSTOP "Vitte would overwrite a file not owned by an earlier Vitte installation. Choose an empty directory or remove the conflicting file."
+  Abort
+ownership_check_complete:
   SetOutPath "$INSTDIR"
   File /r "payload\*"
   Call AddToPath
@@ -605,9 +880,15 @@ Section /o "Desktop shortcut" SEC_DESKTOP
 SectionEnd
 
 Section "Uninstall"
+  IfFileExists "$INSTDIR\share\vitte\INSTALLATION.files" +2
+  Quit
+  IfFileExists "$INSTDIR\share\vitte\INSTALLATION.directories" +2
+  Quit
   Call un.RemoveFromPath
   Delete "$DESKTOP\Vitte shell.lnk"
-  RMDir /r "$SMPROGRAMS\Vitte"
+  Delete "$SMPROGRAMS\Vitte\Vitte shell.lnk"
+  Delete "$SMPROGRAMS\Vitte\Uninstall Vitte.lnk"
+  RMDir "$SMPROGRAMS\Vitte"
   ReadRegStr $0 HKCR ".vit" ""
   StrCmp $0 "Vitte.Source" 0 association_done
   ReadRegStr $0 HKLM "Software\Vitte" "PreviousVitAssociation"
@@ -620,24 +901,100 @@ association_done:
   DeleteRegKey HKCR "Vitte.Source"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Vitte"
   DeleteRegKey HKLM "Software\Vitte"
-  Delete "$INSTDIR\bin\vitte.exe"
-  Delete "$INSTDIR\bin\vittec.exe"
-  Delete "$INSTDIR\bin\vitte.cmd"
-  Delete "$INSTDIR\bin\vittec.cmd"
-  Delete "$INSTDIR\bin\vitte.ps1"
-  Delete "$INSTDIR\bin\vittec.ps1"
-  Delete "$INSTDIR\bin\vitte-installer-doctor.cmd"
+
+  FileOpen $0 "$INSTDIR\share\vitte\INSTALLATION.files" r
+uninstall_files_next:
+  ClearErrors
+  FileRead $0 $1
+  IfErrors uninstall_files_done
+  StrCmp $1 "" uninstall_files_next
+  StrCpy $2 $1 1
+  StrCmp $2 "\" uninstall_invalid_path
+  StrCmp $2 "/" uninstall_invalid_path
+  ${StrStr} $2 $1 "../"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "..\"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "/.."
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "\.."
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 ":"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "*"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "?"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  Push $1
+  Call un.AssertNoReparsePath
+  Delete "$INSTDIR\$1"
+  Goto uninstall_files_next
+uninstall_files_done:
+  FileClose $0
+
+  FileOpen $0 "$INSTDIR\share\vitte\INSTALLATION.directories" r
+uninstall_directories_next:
+  ClearErrors
+  FileRead $0 $1
+  IfErrors uninstall_directories_done
+  StrCmp $1 "" uninstall_directories_next
+  StrCpy $2 $1 1
+  StrCmp $2 "\" uninstall_invalid_path
+  StrCmp $2 "/" uninstall_invalid_path
+  ${StrStr} $2 $1 "../"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "..\"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "/.."
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "\.."
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 ":"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "*"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  ${StrStr} $2 $1 "?"
+  StrCmp $2 "" +2
+  Goto uninstall_invalid_path
+  Push $1
+  Call un.AssertNoReparsePath
+  RMDir "$INSTDIR\$1"
+  Goto uninstall_directories_next
+uninstall_directories_done:
+  FileClose $0
+
+  Delete "$INSTDIR\share\vitte\INSTALLATION.files"
+  Delete "$INSTDIR\share\vitte\INSTALLATION.directories"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR\bin"
-  RMDir /r "$INSTDIR\libexec\vitte"
+  RMDir "$INSTDIR\libexec\vitte"
   RMDir "$INSTDIR\libexec"
-  RMDir /r "$INSTDIR\share\vitte"
+  RMDir "$INSTDIR\share\vitte"
   RMDir "$INSTDIR\share"
   RMDir "$INSTDIR"
+  Goto uninstall_complete
+uninstall_invalid_path:
+  MessageBox MB_ICONSTOP "The Vitte file manifest contains an unsafe path; user files were left in place."
+  SetErrorLevel 1
+  Quit
+uninstall_complete:
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_VITTE} "Compiler, runtime, standard library, editor integrations, shell completions, and installation doctor."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_VITTE} "Native compiler, C17 bootstrap seed, runtime, standard library, editor integrations, shell completions, and installation doctor."
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "Add a shortcut that opens a Vitte command shell."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -646,7 +1003,7 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "Vitte"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (C) 2026 VitteFoundation"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Vitte ${ARCH} installer for Windows XP through Windows 11"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Vitte ${ARCH} installer for Windows ${WINDOWS_TARGETS}"
 NSI
 }
 
@@ -676,6 +1033,8 @@ build_one() {
 
   write_cmd_shims "$payload"
   write_windows_doctor_shim "$payload"
+  write_installation_file_lists "$payload" "$stage"
+  write_windows_install_ownership_guard "$stage"
   write_powershell_installers "$stage"
   write_nsi "$stage" "$arch"
 
@@ -683,8 +1042,8 @@ build_one() {
 Vitte Windows $arch NSIS build kit
 Version: $VERSION
 Processor: $arch (PE machine $machine)
-Supported Windows: $WINDOWS_TARGETS
-Installer runtime target: Windows XP through Windows 11
+Supported Windows candidate: Windows $WINDOWS_TARGETS
+Installer runtime minimum: Windows 11 or later
 
 To create a native EXE installer:
   1. Put a valid $arch PE compiler at payload/bin/vitte.exe.
@@ -696,7 +1055,7 @@ The canonical generator validates the PE header before invoking NSIS:
 EOF
 
   rm -f "$kit_file" "$kit_file.sha256"
-  scripts_build_tar_gz "$kit_file" "$stage" installer.nsi install.ps1 uninstall.ps1 BUILD.txt LICENSE README.md logo.png payload
+  scripts_build_tar_gz "$kit_file" "$stage" installer.nsi install.ps1 uninstall.ps1 check-install-ownership.ps1 BUILD.txt LICENSE README.md logo.png payload
   scripts_build_sha256_write "$kit_file" "$kit_file.sha256"
   scripts_build_write_artifact_manifest \
     "$kit_file" windows "$arch" "$VERSION" \
@@ -733,7 +1092,7 @@ done
 
 case "$ARCH" in
   all)
-    arches='i386 amd64 arm64 armv7'
+    die "Windows multi-architecture kits require a matching native compiler and bootstrap seed per architecture; build one target at a time"
     ;;
   x86_64 | X86_64 | amd64 | AMD64 | x64)
     arches=amd64

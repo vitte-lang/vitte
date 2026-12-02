@@ -468,9 +468,11 @@ ensure_nano_include() {
 }
 ensure_executable /usr/local/bin/vitte
 ensure_executable /usr/local/bin/vittec
+ensure_executable /usr/local/bin/vitte-bootstrap
 ensure_executable /usr/local/bin/vitte-installer-doctor
 ensure_executable /usr/local/libexec/vitte/vitte
 ensure_executable /usr/local/libexec/vitte/vittec
+ensure_executable /usr/local/libexec/vitte/vitte-bootstrap
 ensure_nano_include \
   /etc/nanorc \
   /usr/share/nano/vitte.nanorc
@@ -556,12 +558,15 @@ verify_debian_package() {
       ;;
   esac
 
-  for command in vitte vittec; do
+  for command in vitte vittec vitte-bootstrap; do
     [ -x "$extract_directory/usr/local/bin/$command" ] ||
       die "missing or non-executable $command command in Debian package"
     [ -x "$extract_directory/usr/local/libexec/vitte/$command" ] ||
       die "missing or non-executable $command payload in Debian package"
   done
+
+  [ -x "$extract_directory/usr/local/bin/vitte-installer-doctor" ] ||
+    die "missing or non-executable installer doctor in Debian package"
 
   verify_directory_not_empty \
     "$extract_directory/usr/local/share/vitte/editors" \

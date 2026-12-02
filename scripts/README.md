@@ -5,7 +5,7 @@ Installer builders for Vitte release artifacts.
 Common options:
 
 - `--dry-run`: print the planned builder action and exit before staging or writing artifacts.
-- `--list-targets`: list supported installer target tuples from `build-all-installers.sh`.
+- `--list-targets`: list tuples the installer generators can build; this is not a product support matrix.
 - `--print-env`: print effective build environment from `build-all-installers.sh`.
 - `--verify-only OUT_DIR`: verify an existing artifact directory.
 - `--clean`: remove `target/installer-*`; requires `CONFIRM_CLEAN=YES`.
@@ -32,10 +32,10 @@ Examples:
 - BSD portable: `FAMILY=bsd BSD_FAMILY=openbsd ARCH=amd64 scripts/build-all-installers.sh`
 - macOS release: `FAMILY=macos STRICT_DMG=1 SIGN=1 NOTARIZE=1 scripts/build-all-installers.sh`
 - macOS preview DMG: `ARCH=arm64 STRICT_DMG=1 scripts/build-macos-installers.sh`
-- Mac OS X 2006 / iMac Intel i386 package: `ARCH=macos2006-i386 scripts/build-macos-installers.sh`
+- Experimental legacy macOS / i386 package: `ARCH=macos2006-i386 scripts/build-macos-installers.sh`
 - Solaris: `FAMILY=solaris ARCH=i386 scripts/build-all-installers.sh`
-- Windows retrocompatibility kits: `FAMILY=windows ARCH=all scripts/build-all-installers.sh`
-- Windows professional matrix: `pwsh scripts/build-windows.ps1 -Arch all -WindowsTargets "xp vista 7 8 8.1 10 11"`
+- Windows installer candidate: `FAMILY=windows scripts/build-all-installers.sh` (Windows 11 / amd64; other architectures require matching native toolchains and seeds)
+- Windows 11 installer candidate: `pwsh scripts/build-windows.ps1 -Arch amd64 -WindowsTargets "11"`
 - Windows wrapper inspection: `pwsh scripts/build-windows.ps1 -DryRun` (also `-ListTargets`, `-PrintEnv`, `-Help`). The wrapper accepts `-Arch`, `-Version`, `-OutDir`, `-PackageName`, `-WindowsTargets`, `-VitteExe` (alias `-VitteBin`), `-Shell`, `-BuilderPath`, `-Sign`, `-SignCert` (alias `-WindowsSignCert`), and `-StrictNative`; it discovers common MSYS2/Git Bash locations, adds the selected shell's tool directories only for the build, converts Windows paths before invoking Bash, and restores the caller's environment afterward.
 
 Raspberry Pi 1 source installation:

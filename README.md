@@ -151,11 +151,11 @@ make test-native-bootstrap-parity
 
 ## La qualité fait partie du build
 
-Les validations couvrent :
+Les workflows CI tentent ces validations sur leurs runners; les cibles ci-dessous ne sont pas toutes confirmées par un run vert :
 
 - **Le compilateur et le runtime** : régressions, corpus du langage et tests de charge.
-- **L’auto-compilation** : parité et stages successifs sur Linux, macOS et Windows.
-- **Les paquets natifs** : construction, installation et vérifications après installation.
+- **L’auto-compilation** : jobs de parité et stages successifs configurés sur Linux, macOS et Windows.
+- **Les paquets natifs** : jobs de construction, installation et smoke après installation pour les candidats Linux, macOS et Windows.
 - **La portabilité POSIX** : FreeBSD, OpenBSD, NetBSD, Solaris, OmniOS et OpenIndiana.
 - **Les architectures ciblées** : x86 32 bits, ARM, MIPS, PowerPC et RISC-V.
 
