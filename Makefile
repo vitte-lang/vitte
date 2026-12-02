@@ -1523,11 +1523,16 @@ test-compiler-regressions: $(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN)
 	VITTE_C17_CC="$(CC)" $(PYTHON) $(TEST_DIR)/compiler_regression_test.py \
 		$(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN)
 
+.PHONY: test-global-constant-cycle
+test-global-constant-cycle: $(TARGET_BIN) $(BOOTSTRAP_TARGET_BIN)
+	$(PYTHON) $(TEST_DIR)/global_constant_cycle_test.py \
+		"$(TARGET_BIN)" "$(BOOTSTRAP_TARGET_BIN)"
+
 .PHONY: test-integration
 test-integration: test-compiler-integration
 
 .PHONY: test-regressions
-test-regressions: test-compiler-regressions test-bootstrap-regressions test-bootstrap-semantics test-diagnostic-golden test-diagnostic-parity test-diagnostic-recovery
+test-regressions: test-compiler-regressions test-global-constant-cycle test-bootstrap-regressions test-bootstrap-semantics test-diagnostic-golden test-diagnostic-parity test-diagnostic-recovery
 	$(PYTHON) scripts/check-defect-regression-map.py
 
 # The standalone bootstrap and native codegen copies must agree on target ABI
@@ -1868,6 +1873,7 @@ test: \
 	test-core-native \
 	test-cli-driver \
 	test-frontend-identity \
+	test-global-constant-cycle \
 	test-source \
 	test-diagnostic \
 	test-diagnostic-fuzz \

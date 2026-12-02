@@ -6131,7 +6131,7 @@ vitte_main_ir_diagnostic_code(
         return "VITTE_IR_E_UNSUPPORTED";
     }
     if (error == VITTE_IR_ERROR_CONSTANT_CYCLE) {
-        return "VITTE_IR_E_CONST_CYCLE";
+        return "VITTE_CONST_E_CYCLE";
     }
     if (error == VITTE_IR_ERROR_OUT_OF_MEMORY ||
         error == VITTE_IR_ERROR_OVERFLOW ||
@@ -6246,7 +6246,7 @@ vitte_main_ir_diagnostic_severity(
 {
     const char *code = vitte_main_ir_diagnostic_code(error, verification);
     return strcmp(code, "VITTE_IR_E_UNSUPPORTED") == 0 ||
-           strcmp(code, "VITTE_IR_E_CONST_CYCLE") == 0 ||
+           strcmp(code, "VITTE_CONST_E_CYCLE") == 0 ||
            strcmp(code, "VITTE_IR_E_LOWERING") == 0
         ? VITTE_CLI_DIAGNOSTIC_ERROR
         : VITTE_CLI_DIAGNOSTIC_FATAL;

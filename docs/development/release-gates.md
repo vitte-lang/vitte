@@ -54,4 +54,4 @@ Une réussite locale sur un seul système ne valide pas les deux autres. La CI r
 
 ## Fixtures et triage des défauts
 
-`src/tests/defect_regressions.json` relie chaque entrée C-01 à C-36 de l’audit à un fichier de fixture, un gate, une priorité et une issue. `make compiler-release-criteria` contrôle cette correspondance. Les entrées P0/P1 encore ouvertes doivent conserver une décision de release et un suivi explicite; elles bloquent la publication tant que leur décision ne change pas.
+`src/tests/defect_regressions.json` relie chaque entrée C-01 à C-37 de l’audit à un fichier de fixture, un gate, une priorité et une issue. `make compiler-release-criteria` contrôle cette correspondance. Les entrées P0/P1 encore ouvertes doivent conserver une décision de release et un suivi explicite; elles bloquent la publication tant que leur décision ne change pas.
