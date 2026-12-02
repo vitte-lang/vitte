@@ -97,8 +97,12 @@ def parse_native_registry() -> dict[str, dict[str, str]]:
                 fail(f"native diagnostic {fields.get('internal_code', '<unknown>')} has empty {name}")
         if not re.fullmatch(r"[EWHN]\d{4}", fields["public_code"]):
             fail(f"invalid public diagnostic code: {fields['public_code']}")
-        severity = re.search(r"default_severity:\s*DiagnosticSeverity\.(\w+)", body)
-        origin = re.search(r"origin:\s*DiagnosticOrigin\.(\w+)", body)
+        severity = re.search(
+            r"default_severity:\s*DiagnosticSeverity(?:::|\.)(\w+)", body
+        )
+        origin = re.search(
+            r"origin:\s*DiagnosticOrigin(?:::|\.)(\w+)", body
+        )
         if not severity or severity.group(1) not in {"Error", "Fatal", "Warning"}:
             fail(f"diagnostic {fields['internal_code']} has no recognized default severity")
         if not origin or origin.group(1) in {"Unknown", "Invalid"}:
