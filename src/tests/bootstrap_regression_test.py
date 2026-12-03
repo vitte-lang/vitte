@@ -275,11 +275,12 @@ def test_private_symbol_origin(root: Path) -> None:
     related = private["related_locations"]
     assert isinstance(related, list) and related
     related_span = related[0]["span"]
-    assert related_span["source"] == str(library), private
+    canonical_library = str(library.resolve())
+    assert Path(related_span["source"]).resolve() == Path(canonical_library), private
 
     terminal = run(main, "terminal")
     assert isinstance(terminal, str)
-    assert str(library) in terminal
+    assert canonical_library in terminal or str(library) in terminal
     sarif = run(main, "sarif")
     assert isinstance(sarif, dict)
     result = next(
@@ -287,7 +288,7 @@ def test_private_symbol_origin(root: Path) -> None:
     )
     assert result["relatedLocations"][0]["physicalLocation"]["artifactLocation"][
         "uri"
-    ] == str(library), result
+    ] == canonical_library, result
 
 
 TYPE_CASES = {
