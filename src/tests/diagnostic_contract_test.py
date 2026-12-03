@@ -45,7 +45,7 @@ CASES = (
      "proc f(x: int) -> int requires old(x) > 0; { return x; }",
      ("E0706",), "contract", "old(x)"),
     ("ensures-local-unavailable", "compile",
-     "proc f() -> int ensures local > 0; { let local = 1; return local; }",
+     "proc f() -> i64 ensures local > 0; { let local = 1; return local; }",
      ("E0401",), "name-resolution", "local"),
     ("multiple-contract-errors", "compile",
      'proc f() -> int requires 1; ensures 2; { return "bad"; }',
@@ -77,25 +77,25 @@ CASES = (
      "proc f(x: bool) -> int { if x { return 1; } }",
      ("E1101",), "type-check", ("}", 1)),
     ("constant-divide-zero", "compile",
-     "proc main() -> int { return 8 / (2 - 2); }",
+     "proc main() -> i64 { return 8 / (2 - 2); }",
      ("E1503",), "constant-eval", "8 / (2 - 2)"),
     ("constant-remainder-zero", "compile",
-     "proc main() -> int { return 8 % 0; }",
+     "proc main() -> i64 { return 8 % 0; }",
      ("E1506",), "constant-eval", "8 % 0"),
     ("constant-overflow", "compile",
-     "proc main() -> int { return 9223372036854775807 + 1; }",
+     "proc main() -> i64 { return 9223372036854775807 + 1; }",
      ("E1502",), "constant-eval", "9223372036854775807 + 1"),
     ("constant-call-unsupported", "compile",
      "proc identity(x: int) -> int { return x; } const VALUE: int = identity(1); proc main() -> int { return VALUE; }",
      ("E1501",), "constant-eval", "identity(1)"),
     ("constant-invalid-shift", "compile",
-     "proc main() -> int { return 1 << 64; }",
+     "proc main() -> i64 { return 1 << 64; }",
      ("E0512",), "type-check", "1 << 64"),
     ("array-index-out-of-bounds", "compile",
-     "proc main() -> int { let a = [1, 2]; return a[2]; }",
+     "proc main() -> i64 { let a = [1, 2]; return a[2]; }",
      ("E1201",), "type-check", "a[2]"),
     ("array-negative-index", "compile",
-     "proc main() -> int { let a = [1, 2]; return a[-1]; }",
+     "proc main() -> i64 { let a = [1, 2]; return a[-1]; }",
      ("E1201",), "type-check", "a[-1]"),
     ("call-precondition", "compile",
      "proc f(x: int) -> int requires x > 0; { return x; } "
@@ -620,10 +620,10 @@ CASES = (
      "proc main() -> int { if 1 && 2 { return 1; } return 0; }",
      ("E0512",), "type-check", "1 && 2"),
     ("not-assignable", "compile",
-     "proc main() -> int { let x = 1; set x = 2; return x; }",
+     "proc main() -> i64 { let x = 1; set x = 2; return x; }",
      ("E0513",), "type-check", ("x", 1)),
     ("invalid-index-type", "compile",
-     'proc main() -> int { let x = [1, 2]; return x["x"]; }',
+     'proc main() -> i64 { let x = [1, 2]; return x["x"]; }',
      ("E0514",), "type-check", '"x"'),
     ("condition-not-bool", "compile",
      "proc main() -> int { if 1 { return 1; } return 0; }",
@@ -1322,7 +1322,7 @@ def check_valid_contracts_and_returns(directory: Path):
         "proc f() -> int { { return 1; } }",
         "proc f(x: bool) -> int { if x { return 1; } return 2; }",
         "extern proc f() -> int;",
-        "proc f() -> int { let result = 1; return result; }",
+        "proc f() -> i64 { let result = 1; return result; }",
         "proc f(mut value: i64) { set value = 1; }",
         "proc f(move value: i64) { }",
         "trait ReadA { proc read() -> i64; } "
@@ -1456,7 +1456,7 @@ def check_private_import(directory: Path):
     assert len(diagnostic["related_locations"]) == 1, diagnostic
     related = diagnostic["related_locations"][0]
     assert related["label"] == "private declaration is here", related
-    assert related["span"]["source"] == str(library), related
+    assert related["span"]["source"] == str(library.resolve()), related
     declaration = "const private_value: i64 = 1;"
     assert (related["span"]["start_byte"], related["span"]["end_byte"]) == (
         len("space sample::lib;\n".encode("utf-8")),
@@ -1544,7 +1544,7 @@ def check_invalid_reexport(directory: Path):
     assert diagnostic["related_locations"], diagnostic
     related = diagnostic["related_locations"][0]
     assert related["label"] == "imported declaration originates here", related
-    assert related["span"]["source"] == str(library), related
+    assert related["span"]["source"] == str(library.resolve()), related
     help_messages = [
         item["message"] for item in diagnostic["annotations"]
         if item["kind"] == "help"
@@ -1714,7 +1714,7 @@ def check_glob_import_ambiguity(directory: Path):
         diagnostic["position"]["source"],
         diagnostic["related_locations"][0]["span"]["source"],
     }
-    assert candidates == {str(first), str(second)}, diagnostic
+    assert candidates == {str(first.resolve()), str(second.resolve())}, diagnostic
     evidence = diagnostic.get("details", "") + " " + " ".join(
         item["message"] for item in diagnostic["annotations"]
     )
@@ -1755,7 +1755,7 @@ def check_group_import_ambiguity(directory: Path):
         diagnostic["position"]["source"],
         diagnostic["related_locations"][0]["span"]["source"],
     }
-    assert candidates == {str(first), str(second)}, diagnostic
+    assert candidates == {str(first.resolve()), str(second.resolve())}, diagnostic
     help_messages = [
         item["message"] for item in diagnostic["annotations"]
         if item["kind"] == "help"
@@ -1855,11 +1855,11 @@ def check_import_cycle(directory: Path):
     assert diagnostic["phase"] == "import" and diagnostic["severity"] == "error", diagnostic
     assert diagnostic["context"]["module"] == "sample::b", diagnostic
     assert diagnostic["context"]["procedure"] == "import graph", diagnostic
-    assert str(first) in diagnostic["details"] and str(second) in diagnostic["details"], diagnostic
+    assert str(first.resolve()) in diagnostic["details"] and str(second.resolve()) in diagnostic["details"], diagnostic
     assert diagnostic["details"].count(" -> ") == 2, diagnostic["details"]
     start = len(first_source[:first_source.index("use sample::b;")].encode("utf-8"))
     end = start + len("use sample::b;".encode("utf-8"))
-    assert diagnostic["position"]["source"] == str(first), diagnostic
+    assert diagnostic["position"]["source"] == str(first.resolve()), diagnostic
     assert (diagnostic["position"]["start_byte"], diagnostic["position"]["end_byte"]) == (
         start,
         end,
@@ -1876,7 +1876,7 @@ def check_import_cycle(directory: Path):
     related = diagnostic["related_locations"]
     assert len(related) == 1, diagnostic
     assert related[0]["label"] == "another import in this cycle is here", related
-    assert related[0]["span"]["source"] == str(second), related
+    assert related[0]["span"]["source"] == str(second.resolve()), related
     other_import_start = len(second_source[:second_source.index("use sample::a;")].encode("utf-8"))
     other_import_end = other_import_start + len("use sample::a;".encode("utf-8"))
     assert (
@@ -1985,7 +1985,7 @@ def check_module_path_mismatch(directory: Path):
     declared = "demo::actual"
     declared_start = len(library_source[:library_source.index(declared)].encode("utf-8"))
     declared_end = declared_start + len(declared.encode("utf-8"))
-    assert diagnostic["position"]["source"] == str(library), diagnostic
+    assert diagnostic["position"]["source"] == str(library.resolve()), diagnostic
     assert (diagnostic["position"]["start_byte"], diagnostic["position"]["end_byte"]) == (
         declared_start, declared_end,
     ), diagnostic
