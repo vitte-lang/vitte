@@ -1,8 +1,8 @@
 #include <stdint.h>
 
 #ifdef VITTE_NATIVE_FRONTEND
-#define SYMBOL_LINK_A tests_symbol_linking_module_a_symbol_link_a
-#define SYMBOL_LINK_B tests_symbol_linking_module_b_symbol_link_b
+#define SYMBOL_LINK_A vitte_export_tests_x3A_x3Asymbol_ulinking_x3A_x3Amodule_ua_x3A_x3Asymbol_ulink_ua
+#define SYMBOL_LINK_B vitte_export_tests_x3A_x3Asymbol_ulinking_x3A_x3Amodule_ub_x3A_x3Asymbol_ulink_ub
 #else
 #define SYMBOL_LINK_A symbol_link_a
 #define SYMBOL_LINK_B symbol_link_b

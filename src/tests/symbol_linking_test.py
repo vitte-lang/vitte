@@ -107,8 +107,8 @@ def verify_compiler(
         link_inputs = [("generated C", generated_c_objects)]
         if supports_object_output:
             link_inputs.append(("compiler object output", emitted_objects))
-        # The native frontend qualifies exported C symbols with the module
-        # path, while the compatibility bootstrap emits the source name.
+        # The native frontend escapes and qualifies exported C symbols with
+        # the module path, while the compatibility bootstrap emits the source name.
         # Both object sets must remain linkable by a matching C consumer.
         harness_flags = [] if supports_object_output else ["-DVITTE_NATIVE_FRONTEND"]
         for label, objects in link_inputs:
