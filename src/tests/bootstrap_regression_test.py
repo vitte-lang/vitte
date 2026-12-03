@@ -133,7 +133,7 @@ def test_cycle_chain(root: Path) -> None:
     assert "two.vit ->" in details
     assert "three.vit ->" in details
     position = cycle["position"]
-    assert position["source"] == str(package / "one.vit"), cycle
+    assert position["source"] == str((package / "one.vit").resolve()), cycle
     assert position["start_line"] == 1, cycle
     assert position["start_column"] == 0, cycle
     assert cycle["context"]["module"] == "cycle::two", cycle
