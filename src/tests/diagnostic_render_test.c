@@ -56,8 +56,8 @@ test_api_contract_diagnostics(void)
         "proc f() -> int ensures false; { return 0; }",
         "proc f() -> int { }",
         "proc f(x: int) -> int requires x > 0; { return x; } proc main() -> int { return f(0); }",
-        "proc f() -> int { return 1 / 0; }",
-        "proc f() -> int { let a = [1]; return a[1]; }",
+        "proc f() -> i64 { return 1 / 0; }",
+        "proc f() -> i64 { let a = [1]; return a[1]; }",
         "proc f(x: bool) -> int { match x { true => 1, } }"
     };
     static const char *const codes[] = {"E0704", "E0702", "E1101", "E0701", "E1503", "E1201", "E1601"};
