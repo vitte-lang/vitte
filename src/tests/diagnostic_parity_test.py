@@ -204,8 +204,8 @@ def check_explain_for_every_public_code():
 
 def check_format_parity():
     source = (
-        "proc add(a: int) -> int { return a; }\n"
-        "proc main() -> int { return add(\"42\"); }\n"
+        "proc add(a: i64) -> i64 { return a; }\n"
+        "proc main() -> i64 { return add(\"42\"); }\n"
     )
 
     with tempfile.TemporaryDirectory(prefix="vitte-diagnostic-parity-") as directory:
@@ -336,8 +336,8 @@ def check_frontend_user_information_parity():
     contract and verify related-location/help content at the terminal boundary.
     """
     source = (
-        "proc add(a: int) -> int { return a; }\n"
-        'proc main() -> int { return add("42"); }\n'
+        "proc add(a: i64) -> i64 { return a; }\n"
+        'proc main() -> i64 { return add("42"); }\n'
     )
     shared_help = "Argument 1 does not match parameter `a` of procedure `add`"
 

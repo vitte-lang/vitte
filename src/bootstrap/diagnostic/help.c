@@ -455,6 +455,10 @@ static const vitte_diagnostic_help_rule_t vitte_help_rules[] = {
         "E0516",
         "Use this name in a type position, or construct a value with the type's supported constructor syntax."
     },
+    {
+        "E0517",
+        "Replace this builtin with one listed as supported by the 0.1.1 backend, or implement the operation as an ordinary procedure."
+    },
 
     {
         "E0601",
@@ -746,7 +750,7 @@ static const vitte_diagnostic_help_rule_t vitte_help_rules[] = {
     },
     {
         "E1403",
-        "Match the foreign variadic signature and apply the ABI-required argument promotions to every trailing argument."
+        "Vitte 0.1.1 has no syntax for declaring a variadic foreign procedure. Add a fixed-arity C wrapper and declare its exact signature in Vitte."
     },
     {
         "E1404",
