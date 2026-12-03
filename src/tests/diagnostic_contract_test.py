@@ -1855,7 +1855,10 @@ def check_import_cycle(directory: Path):
     assert diagnostic["phase"] == "import" and diagnostic["severity"] == "error", diagnostic
     assert diagnostic["context"]["module"] == "sample::b", diagnostic
     assert diagnostic["context"]["procedure"] == "import graph", diagnostic
-    assert str(first.resolve()) in diagnostic["details"] and str(second.resolve()) in diagnostic["details"], diagnostic
+    assert (
+        str(first.resolve()) in diagnostic["details"]
+        and str(second.resolve()) in diagnostic["details"]
+    ), diagnostic
     assert diagnostic["details"].count(" -> ") == 2, diagnostic["details"]
     start = len(first_source[:first_source.index("use sample::b;")].encode("utf-8"))
     end = start + len("use sample::b;".encode("utf-8"))
