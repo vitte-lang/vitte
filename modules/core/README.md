@@ -267,12 +267,18 @@ pour la révision Core actuelle.
 
 Ce résultat valide ce sous-ensemble sur le chemin bootstrap, pas toute la
 bibliothèque ni la compatibilité intégrale du module. `make check-core-sources`
-vérifie les 203 sources individuellement avec le bootstrap et en accepte 200
-à l'analyse sémantique. Les trois rejets documentés et suivis dans la
+vérifie les 203 sources individuellement avec le bootstrap et en accepte 197
+à l'analyse sémantique. Les six rejets documentés et suivis dans la
 [checklist de stabilisation #43](https://github.com/vitte-lang/vitte/issues/43)
-sont : `cell/lazycell.vit` (E0501, substitution de fonction générique),
+comprennent : `cell/lazycell.vit` (E0501, substitution de fonction générique),
 `cell/oncecell.vit` (E0605, conversion d'une référence en valeur nullable)
-et `cell/refcell.vit` (E0513, mutabilité intérieure absente du langage).
+et `cell/refcell.vit` (E0513, mutabilité intérieure absente du langage), ainsi
+que `ops/div.vit`, `ops/mod.vit` et `ops/rem.vit`, qui retournent des valeurs
+scalaires `?T`. Cette construction nullable n'a pas encore de constructeur de
+charge utilisable par le backend C17; employer les résultats concrets de
+`core::num::checked` quand ils couvrent l'opération voulue. Les opérations
+entières étroites convertissent explicitement leurs résultats promus; elles
+restent hors du contrat 0.1.1 lorsque leur type est une extension reportée.
 `src/tests/sema_const_generic_declaration_ok.vit` vérifie seulement que le
 parseur et l'analyse sémantique acceptent une déclaration `const N: usize`;
 l'instanciation avec une valeur et la spécialisation correspondante restent
