@@ -8,7 +8,7 @@ Status means the implementation emits a source diagnostic for the invalid form. 
 
 ## Stable diagnostic identity
 
-The bootstrap C registry and Vitte registry currently have exact parity across **277 public entries**: public code, internal symbolic name, severity, origin, category, title, and explanation. Preserve those identities and metadata when adding an emitter. The runtime format may serialize phase spelling differently (`type-check`/`type_check`); the registry origin remains the canonical phase owner.
+The bootstrap C registry and Vitte registry currently have exact parity across **278 public entries**: public code, internal symbolic name, severity, origin, category, title, and explanation. Preserve those identities and metadata when adding an emitter. The runtime format may serialize phase spelling differently (`type-check`/`type_check`); the registry origin remains the canonical phase owner.
 
 Every registered error, warning or fatal diagnostic has a nonempty explanation distinct from its title and one nonempty contextual-help policy. Both help tables must stay index-aligned with the same public codes. If a known non-internal diagnostic ever misses a policy, its registry explanation remains the help; the generic investigation template is reserved for unknown codes and internal failures.
 

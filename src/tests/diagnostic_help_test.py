@@ -16,7 +16,7 @@ assert subprocess.check_output([binary, "--version"], text=True).splitlines()[0]
 def check_registry_guidance():
     registry = (root / "src" / "bootstrap" / "diagnostic" / "registry.c").read_text()
     codes = list(dict.fromkeys(re.findall(r'"([EWNH][0-9]{4})"', registry)))
-    assert len(codes) == 277, ("public diagnostic inventory changed", len(codes))
+    assert len(codes) == 278, ("public diagnostic inventory changed", len(codes))
     guidance_by_code = {}
     valid_severities = {"error", "fatal", "warning", "note", "help"}
     for code in codes:
@@ -256,7 +256,7 @@ with tempfile.TemporaryDirectory(prefix="vitte-help-") as directory:
          "E0601", "requires 2 argument(s), but 3 were supplied. Remove 1")
     case("proc main() -> int { return len(); }",
          "E0601", "requires 1 argument(s), but 0 were supplied. Add 1")
-    case('proc add(a: int) -> int { return a; }\nproc main() -> int { return add("42"); }',
+    case('proc add(a: i64) -> i64 { return a; }\nproc main() -> i64 { return add("42"); }',
          "E0602", "Argument 1 does not match parameter `a` of procedure `add`.")
     case('proc main() -> int { return "nope"; }',
          "E0605", "Return value in procedure `main` does not match its declared return type")
@@ -542,17 +542,18 @@ with tempfile.TemporaryDirectory(prefix="vitte-help-") as directory:
     assert "private_value" in import_help, import_help
     assert "pub" in import_help and "export" in import_help, import_help
     assert import_diagnostic["related_locations"], import_diagnostic
-    assert import_diagnostic["related_locations"][0]["span"]["source"] == str(library), import_diagnostic
+    canonical_library = str(library.resolve())
+    assert import_diagnostic["related_locations"][0]["span"]["source"] == canonical_library, import_diagnostic
     import_terminal = run(main, "terminal")
     assert import_help in import_terminal, import_terminal
-    assert str(library) in import_terminal, import_terminal
+    assert canonical_library in import_terminal, import_terminal
     import_sarif = run(main, "sarif")
     import_result = next(
         r for r in import_sarif["runs"][0]["results"] if r["ruleId"] == "E0404")
     assert import_result["properties"]["help"] == import_help, import_result
     assert import_result["relatedLocations"], import_result
     assert import_result["relatedLocations"][0]["physicalLocation"][
-        "artifactLocation"]["uri"] == str(library), import_result
+        "artifactLocation"]["uri"] == canonical_library, import_result
 
     collision = module_dir.parent / "collision.vit"
     collision.write_text(
@@ -564,7 +565,7 @@ with tempfile.TemporaryDirectory(prefix="vitte-help-") as directory:
     collision_diagnostic = next(
         d for d in collision_json["diagnostics"] if d["code"] == "E0402")
     assert collision_diagnostic["related_locations"][0]["span"][
-        "source"] == str(library), collision_diagnostic
+        "source"] == canonical_library, collision_diagnostic
     collision_help = next(
         a["message"] for a in collision_diagnostic["annotations"]
         if a["kind"] == "help")
@@ -575,6 +576,6 @@ with tempfile.TemporaryDirectory(prefix="vitte-help-") as directory:
         r for r in collision_sarif["runs"][0]["results"] if r["ruleId"] == "E0402")
     assert collision_result["properties"]["help"] == collision_help, collision_result
     assert collision_result["relatedLocations"][0]["physicalLocation"][
-        "artifactLocation"]["uri"] == str(library), collision_result
+        "artifactLocation"]["uri"] == canonical_library, collision_result
 
 print("Contextual diagnostic help: CLI, JSON, SARIF and version checks passed.")
