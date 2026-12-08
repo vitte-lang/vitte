@@ -339,6 +339,8 @@ bool vitte_main_driver_codegen_ir(vitte_driver_t *driver,
 void vitte_main_driver_context_destroy(vitte_driver_t *driver,
                                        void *user_data);
 vitte_main_exit_code_t vitte_main_driver_compile(
+    const vitte_main_options_t *options);
+vitte_main_exit_code_t vitte_main_driver_compile_with_exit_status(
     const vitte_main_options_t *options,
     int *program_exit_status);
 

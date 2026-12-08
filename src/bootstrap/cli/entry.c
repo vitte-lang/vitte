@@ -4904,7 +4904,7 @@ vitte_main_dispatch(
             break;
     }
 
-    return vitte_main_driver_compile(
+    return vitte_main_driver_compile_with_exit_status(
         options, program_exit_status);
 }
 

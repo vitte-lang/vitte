@@ -14,6 +14,13 @@
 
 vitte_main_exit_code_t
 vitte_main_driver_compile(
+    const vitte_main_options_t *options)
+{
+    return vitte_main_driver_compile_with_exit_status(options, NULL);
+}
+
+vitte_main_exit_code_t
+vitte_main_driver_compile_with_exit_status(
     const vitte_main_options_t *options,
     int *program_exit_status)
 {
@@ -154,7 +161,9 @@ vitte_main_driver_compile(
 
     vitte_driver_destroy(&driver);
 
-    *program_exit_status = context.program_exit_status;
+    if (program_exit_status != NULL) {
+        *program_exit_status = context.program_exit_status;
+    }
     return success
         ? VITTE_MAIN_EXIT_SUCCESS
         : VITTE_MAIN_EXIT_FAILURE;

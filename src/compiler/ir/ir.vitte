@@ -3302,17 +3302,25 @@ proc ir_lower_common_numeric_type(
     if left == null or right == null or
        not ir_lower_numeric_kind((*left).kind) or
        not ir_lower_numeric_kind((*right).kind) { return 0; }
-    if left_id == right_id { return left_id; }
+    let left_kind = (*left).kind;
+    let right_kind = (*right).kind;
     if (*left).kind == IRTypeKind::F64 or (*right).kind == IRTypeKind::F64 {
         return ir_lower_primitive(context, IRTypeKind::F64);
     }
     if (*left).kind == IRTypeKind::F32 or (*right).kind == IRTypeKind::F32 {
         return ir_lower_primitive(context, IRTypeKind::F32);
     }
-    if (*left).kind == IRTypeKind::U64 or (*right).kind == IRTypeKind::U64 {
-        return ir_lower_primitive(context, IRTypeKind::U64);
+    // Keep comparisons at the same rank as the semantic analyzer and C17.
+    let left_width = ir_lower_integer_width(left_kind);
+    let right_width = ir_lower_integer_width(right_kind);
+    let left_signed = left_width < 32 or ir_lower_integer_signed(left_kind);
+    let right_signed = right_width < 32 or ir_lower_integer_signed(right_kind);
+    if left_width == 64 or right_width == 64 {
+        let is_unsigned = (left_width == 64 and not left_signed) or
+            (right_width == 64 and not right_signed);
+        return ir_lower_primitive(context, if is_unsigned { IRTypeKind::U64 } else { IRTypeKind::I64 });
     }
-    return ir_lower_primitive(context, IRTypeKind::I64);
+    return ir_lower_primitive(context, if left_signed and right_signed { IRTypeKind::I32 } else { IRTypeKind::U32 });
 }
 
 proc ir_lower_convert_numeric(
