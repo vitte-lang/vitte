@@ -194,6 +194,14 @@ def verify_lexer_parity(native: Path, bootstrap: Path) -> None:
                 ]
                 assert actual == expected_diagnostics, (compiler, content, actual, diagnostics)
 
+            source.write_bytes(b"// \xf0\x9f\nnext")
+            terminal = run(lex, environment, 1)
+            assert terminal.stderr.startswith("error[E0"), (compiler, terminal.stderr)
+            sarif = run(lex + ["--diagnostic=sarif"], environment, 1)
+            assert json.loads(sarif.stderr)["runs"][0]["results"], (compiler, sarif.stderr)
+            lsp = run(lex + ["--diagnostic=lsp"], environment, 1)
+            assert isinstance(json.loads(lsp.stderr), list), (compiler, lsp.stderr)
+
             program = (
                 b"proc main() -> int { /* \xce\xbb /* nested */ */ "
                 b"let count = 0x2_A + 0B1_01 + 0o0_7 + 0_9; "
