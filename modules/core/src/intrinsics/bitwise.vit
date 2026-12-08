@@ -1,6 +1,8 @@
 /// Opérations binaires indépendantes des traits d'opérateur.
 space core::intrinsics::bitwise;
 
+use core::num::limits::{U32_MAX, U64_MAX};
+
 export proc rotate_left_u8(value: u8, count: u32) -> u8 {
     let shift: u32 = count & 7;
     if shift == 0 { return value; }
@@ -28,25 +30,25 @@ export proc rotate_right_u16(value: u16, count: u32) -> u16 {
 export proc rotate_left_u32(value: u32, count: u32) -> u32 {
     let shift: u32 = count & 31;
     if shift == 0 { return value; }
-    return (value << shift) | (value >> (32 - shift));
+    return ((value & (U32_MAX >> shift)) << shift) | (value >> (32 - shift));
 }
 
 export proc rotate_right_u32(value: u32, count: u32) -> u32 {
     let shift: u32 = count & 31;
     if shift == 0 { return value; }
-    return (value >> shift) | (value << (32 - shift));
+    return rotate_left_u32(value, 32 - shift);
 }
 
 export proc rotate_left_u64(value: u64, count: u32) -> u64 {
     let shift: u32 = count & 63;
     if shift == 0 { return value; }
-    return (value << shift) | (value >> (64 - shift));
+    return ((value & (U64_MAX >> shift)) << shift) | (value >> (64 - shift));
 }
 
 export proc rotate_right_u64(value: u64, count: u32) -> u64 {
     let shift: u32 = count & 63;
     if shift == 0 { return value; }
-    return (value >> shift) | (value << (64 - shift));
+    return rotate_left_u64(value, 64 - shift);
 }
 
 export proc count_ones_u32(value: u32) -> u32 {

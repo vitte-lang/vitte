@@ -95,10 +95,9 @@ expect_lexer_error(
 }
 
 static void
-test_separate_object_emission(void)
+test_separate_object_emission(const char *object_path)
 {
     static const char source[] = "proc main() -> int { return 0; }";
-    static const char object_path[] = "/tmp/vitte-frontend-object-test.o";
     vitte_lexer_t lexer;
     vitte_parser_t parser;
     vitte_c17_compile_options_t options;
@@ -549,9 +548,9 @@ test_adjacent_operators_and_unicode_newlines(void)
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
-    test_separate_object_emission();
+    test_separate_object_emission(argc > 1 ? argv[1] : "vitte-frontend-object-test.o");
     test_pinned_unicode_identifiers();
     test_spans_positions_eof_and_fingerprint();
     test_literals_comments_and_unicode();

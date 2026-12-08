@@ -1131,7 +1131,7 @@ $(ROBUSTNESS_TEST_BIN): $(TEST_DIR)/robustness_test.c $(LIB_OBJECTS) $(BUILD_CON
 
 .PHONY: test-frontend-tokens
 test-frontend-tokens: $(FRONTEND_TOKEN_TEST_BIN)
-	$(FRONTEND_TOKEN_TEST_BIN)
+	$(FRONTEND_TOKEN_TEST_BIN) "$(BIN_DIR)/vitte-frontend-object-test.o"
 
 .PHONY: test-frontend-fuzz
 test-frontend-fuzz: $(FRONTEND_FUZZ_TEST_BIN)

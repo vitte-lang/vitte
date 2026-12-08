@@ -24,6 +24,7 @@
 #include "../../platform/platform.h"
 #include "../../constant_fold/constant.h"
 #include "../../filesystem/filesystem.h"
+#define VITTE_C17_EMIT_INTEGER_ASSIGNMENTS
 #include "integer_runtime.h"
 
 #define VITTE_C17_AST_GENERIC_FORM_ARGUMENT_NAME_MAX 512u
@@ -1584,13 +1585,20 @@ vitte_c17_ast_emit_integer_operation(
         return false;
     }
     switch (node->operator_kind) {
-        case VITTE_TOKEN_PLUS: operation = "add"; break;
+        case VITTE_TOKEN_PLUS:
+        case VITTE_TOKEN_PLUS_EQUAL: operation = "add"; break;
         case VITTE_TOKEN_MINUS: operation = unary ? "neg" : "sub"; break;
-        case VITTE_TOKEN_STAR: operation = "mul"; break;
-        case VITTE_TOKEN_SLASH: operation = "div"; division = true; break;
-        case VITTE_TOKEN_PERCENT: operation = "rem"; division = true; break;
-        case VITTE_TOKEN_SHIFT_LEFT: operation = "shift_left"; shift_left = true; break;
-        case VITTE_TOKEN_SHIFT_RIGHT: operation = "shift_right"; shift_right = true; break;
+        case VITTE_TOKEN_MINUS_EQUAL: operation = "sub"; break;
+        case VITTE_TOKEN_STAR:
+        case VITTE_TOKEN_STAR_EQUAL: operation = "mul"; break;
+        case VITTE_TOKEN_SLASH:
+        case VITTE_TOKEN_SLASH_EQUAL: operation = "div"; division = true; break;
+        case VITTE_TOKEN_PERCENT:
+        case VITTE_TOKEN_PERCENT_EQUAL: operation = "rem"; division = true; break;
+        case VITTE_TOKEN_SHIFT_LEFT:
+        case VITTE_TOKEN_SHIFT_LEFT_EQUAL: operation = "shift_left"; shift_left = true; break;
+        case VITTE_TOKEN_SHIFT_RIGHT:
+        case VITTE_TOKEN_SHIFT_RIGHT_EQUAL: operation = "shift_right"; shift_right = true; break;
         default: return false;
     }
     if (unary && left != NULL && left->kind == VITTE_AST_NODE_INTEGER_LITERAL) {
@@ -1599,6 +1607,16 @@ vitte_c17_ast_emit_integer_operation(
     type = vitte_c17_ast_integer_type(vitte_c17_ast_sema_kind(emitter, node));
     if (type.c_type == NULL) {
         return false;
+    }
+    if (node->kind == VITTE_AST_NODE_ASSIGN_EXPR) {
+        vitte_c17_ast_write(emitter, "vitte_ir_assign(");
+        vitte_c17_ast_emit_expression(emitter, left);
+        vitte_c17_ast_write(emitter, ", ");
+        vitte_c17_ast_emit_expression(emitter, vitte_c17_ast_child(emitter, node, 1u));
+        if (fprintf(emitter->output, ", VITTE_IR_ASSIGN_%s)", operation) < 0) {
+            emitter->failed = true;
+        }
+        return true;
     }
 
     if (fprintf(emitter->output, "((%s)", type.c_type) < 0) {
@@ -9300,8 +9318,7 @@ vitte_c17_ast_emit_expression(
 
         case VITTE_AST_NODE_BINARY_EXPR:
         case VITTE_AST_NODE_ASSIGN_EXPR:
-            if (node->kind == VITTE_AST_NODE_BINARY_EXPR &&
-                vitte_c17_ast_emit_integer_operation(emitter, node)) {
+            if (vitte_c17_ast_emit_integer_operation(emitter, node)) {
                 return;
             }
             left = vitte_c17_ast_child(emitter, node, 0u);
@@ -12361,12 +12378,22 @@ vitte_c17_ast_emit_statement(
                 } else {
                     const vitte_ast_node_t *inferred_ast_type;
                     const char *inferred_type;
+                    vitte_c17_ast_integer_type_t integer_type = {0};
+
+                    if (initializer != NULL &&
+                        (initializer->kind == VITTE_AST_NODE_BINARY_EXPR ||
+                         (initializer->kind == VITTE_AST_NODE_UNARY_EXPR &&
+                          initializer->operator_kind == VITTE_TOKEN_MINUS))) {
+                        integer_type = vitte_c17_ast_integer_type(vitte_c17_ast_sema_kind(emitter, initializer));
+                    }
 
                     inferred_ast_type =
                         vitte_c17_ast_expression_type(
                             emitter,
                             initializer);
-                    if (inferred_ast_type != NULL) {
+                    if (integer_type.c_type != NULL) {
+                        vitte_c17_ast_write(emitter, integer_type.c_type);
+                    } else if (inferred_ast_type != NULL) {
                         vitte_c17_ast_emit_type(
                             emitter,
                             inferred_ast_type);
@@ -16569,6 +16596,9 @@ vitte_c17_emit_ast_with_options(
     }
     for (index = 0u; index < sizeof(vitte_c17_integer_runtime) / sizeof(*vitte_c17_integer_runtime); ++index) {
         vitte_c17_ast_write(&emitter, vitte_c17_integer_runtime[index]);
+    }
+    for (index = 0u; index < sizeof(vitte_c17_integer_assignment_runtime) / sizeof(*vitte_c17_integer_assignment_runtime); ++index) {
+        vitte_c17_ast_write(&emitter, vitte_c17_integer_assignment_runtime[index]);
     }
 
     vitte_c17_ast_write(

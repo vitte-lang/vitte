@@ -2899,13 +2899,17 @@ vitte_ir_validate_instruction(
         const vitte_ir_value_t *left;
         const vitte_ir_value_t *right;
         const vitte_ir_type_t *operand_type;
+        const vitte_ir_type_t *right_type;
+        const bool shift = instruction->opcode == VITTE_IR_OP_SHL ||
+            instruction->opcode == VITTE_IR_OP_LSHR || instruction->opcode == VITTE_IR_OP_ASHR;
         if (instruction->operand_count != 2u) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_INVALID_INSTRUCTION);
         }
         left = &context->values[(size_t)(instruction->operands[0] - UINT64_C(1))];
         right = &context->values[(size_t)(instruction->operands[1] - UINT64_C(1))];
         operand_type = vitte_ir_get_type(context, left->type);
-        if (left->type != right->type || left->type != instruction->result_type ||
+        right_type = vitte_ir_get_type(context, right->type);
+        if ((!shift && left->type != right->type) || left->type != instruction->result_type ||
             operand_type == NULL ||
             ((instruction->opcode >= VITTE_IR_OP_ADD &&
               instruction->opcode <= VITTE_IR_OP_UREM) &&
@@ -2918,10 +2922,8 @@ vitte_ir_validate_instruction(
               instruction->opcode == VITTE_IR_OP_XOR) &&
              operand_type->kind != VITTE_IR_TYPE_BOOL &&
              !vitte_ir_type_kind_is_integer(operand_type->kind)) ||
-            ((instruction->opcode == VITTE_IR_OP_SHL ||
-              instruction->opcode == VITTE_IR_OP_LSHR ||
-              instruction->opcode == VITTE_IR_OP_ASHR) &&
-             !vitte_ir_type_kind_is_integer(operand_type->kind))) {
+            (shift && (!vitte_ir_type_kind_is_integer(operand_type->kind) ||
+                       right_type == NULL || !vitte_ir_type_kind_is_integer(right_type->kind)))) {
             return vitte_ir_fail(context, VITTE_IR_ERROR_TYPE_MISMATCH);
         }
     } else if (instruction->opcode == VITTE_IR_OP_NEG ||

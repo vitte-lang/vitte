@@ -1658,7 +1658,10 @@ vitte_ir_lower_expr_impl(vitte_ir_lower_context_t *context,
             if (result_type != NULL && (vitte_ir_type_kind_is_integer(result_type->kind) ||
                                        vitte_ir_type_kind_is_float(result_type->kind))) {
                 left = vitte_ir_lower_expr_as(context, function, block, node->as.binary.left, type);
-                right = vitte_ir_lower_expr_as(context, function, block, node->as.binary.right, type);
+                right = node->as.binary.op == VITTE_HIR_BINARY_SHIFT_LEFT ||
+                        node->as.binary.op == VITTE_HIR_BINARY_SHIFT_RIGHT
+                    ? vitte_ir_lower_expr(context, function, block, node->as.binary.right)
+                    : vitte_ir_lower_expr_as(context, function, block, node->as.binary.right, type);
             } else if (vitte_ir_lower_is_contextual_literal(left_node) &&
                 !vitte_ir_lower_is_contextual_literal(right_node)) {
                 expected_type = right_node == NULL
@@ -2384,9 +2387,11 @@ vitte_ir_lower_block(vitte_ir_lower_context_t *context,
                                 context->ir, &description);
                             loaded = vitte_ir_instruction_result(
                                 context->ir, load_instruction);
-                            right = vitte_ir_lower_expr_as(
-                                context, function, current,
-                                assigned->as.binary.right, assigned_type);
+                            right = assigned->as.binary.op == VITTE_HIR_BINARY_SHIFT_LEFT ||
+                                    assigned->as.binary.op == VITTE_HIR_BINARY_SHIFT_RIGHT
+                                ? vitte_ir_lower_expr(context, function, current, assigned->as.binary.right)
+                                : vitte_ir_lower_expr_as(context, function, current,
+                                      assigned->as.binary.right, assigned_type);
                             current = context->active_block;
                             if (loaded == VITTE_IR_INVALID_ID ||
                                 right == VITTE_IR_INVALID_ID) return false;
@@ -2447,9 +2452,11 @@ vitte_ir_lower_block(vitte_ir_lower_context_t *context,
                                 context->ir, &description);
                             loaded = vitte_ir_instruction_result(
                                 context->ir, instruction);
-                            right = vitte_ir_lower_expr_as(
-                                context, function, current,
-                                assigned->as.binary.right, element_type);
+                            right = assigned->as.binary.op == VITTE_HIR_BINARY_SHIFT_LEFT ||
+                                    assigned->as.binary.op == VITTE_HIR_BINARY_SHIFT_RIGHT
+                                ? vitte_ir_lower_expr(context, function, current, assigned->as.binary.right)
+                                : vitte_ir_lower_expr_as(context, function, current,
+                                      assigned->as.binary.right, element_type);
                             current = context->active_block;
                             if (loaded == VITTE_IR_INVALID_ID ||
                                 right == VITTE_IR_INVALID_ID) return false;

@@ -43,7 +43,7 @@ INTEGER_TRAPS = (
 
 
 def run(
-    command: list[str], environment: dict[str, str], expected_status: int = 0
+    command: list[str], environment: dict[str, str], expected_status: int | tuple[int, ...] = 0
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         command,
@@ -53,7 +53,8 @@ def run(
         env=environment,
         timeout=120,
     )
-    if result.returncode != expected_status:
+    allowed_statuses = (expected_status,) if isinstance(expected_status, int) else expected_status
+    if result.returncode not in allowed_statuses:
         raise AssertionError(
             f"expected exit {expected_status}, got {result.returncode}: {shlex.join(command)}\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -67,7 +68,7 @@ def verify_fixture(
     c_compiler: list[str],
     c_flags: list[str],
     environment: dict[str, str],
-    expected_status: int = 0,
+    expected_status: int | tuple[int, ...] = 0,
     compile_flags: tuple[str, ...] = (),
 ) -> None:
     if not source.is_file():
@@ -132,7 +133,7 @@ def verify_integer_runtime(
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="vitte-integer-regression-") as directory:
         work = Path(directory)
-        abort_status = 3 if os.name == "nt" else -signal.SIGABRT
+        abort_status = (3, 0xC0000409, -1073740791) if os.name == "nt" else -signal.SIGABRT
         for use_ast in (False, True):
             # A reference parameter selects the native AST compatibility backend.
             marker = "proc read_reference(value: &i64) -> i64 { return *value; }\n" if use_ast else ""
@@ -159,6 +160,22 @@ def verify_integer_runtime(
             source.write_text(
                 marker + "proc narrow(value: f64) -> i8 { return value as i8; }\n"
                 "proc main() -> i64 { let _ = narrow(128.0); return 0; }\n",
+                encoding="utf-8",
+            )
+            verify_fixture(compiler, source, c_compiler, c_flags, environment, abort_status)
+
+            source.write_text(
+                marker + "proc shift(value: i32, count: u64) -> i32 { return value >> count; }\n"
+                "proc main() -> i64 { let _ = shift(1, 4294967297); return 0; }\n",
+                encoding="utf-8",
+            )
+            verify_fixture(compiler, source, c_compiler, c_flags, environment, abort_status)
+
+            source.write_text(
+                marker + "proc increment(value: i64) -> i64 {\n"
+                "    let mut result = value; set result += 1; return result;\n"
+                "}\n"
+                "proc main() -> i64 { let _ = increment(9223372036854775807); return 0; }\n",
                 encoding="utf-8",
             )
             verify_fixture(compiler, source, c_compiler, c_flags, environment, abort_status)

@@ -1946,7 +1946,11 @@ proc ir_validate_instruction(context: *mut IRContext, value: *IRInstruction) -> 
         if operands != 2 { return ir_fail(context, IRError::InvalidInstruction); }
         let left = vitte_ir_get_value(context, (*value).operands[0]); let right = vitte_ir_get_value(context, (*value).operands[1]);
         let kind = vitte_ir_get_type(context, (*value).result_type);
-        if left == null or right == null or kind == null or (*left).type_ != (*value).result_type or (*right).type_ != (*value).result_type or
+        let shift = (*value).opcode == IROpcode::Shl or (*value).opcode == IROpcode::Lshr or (*value).opcode == IROpcode::Ashr;
+        let right_kind: *IRType = if right == null { null } else { vitte_ir_get_type(context, (*right).type_) };
+        if left == null or right == null or kind == null or (*left).type_ != (*value).result_type or
+           (shift and (right_kind == null or not ir_is_integer((*right_kind).kind))) or
+           (not shift and (*right).type_ != (*value).result_type) or
            (not ir_is_integer((*kind).kind) and not ((*kind).kind == IRTypeKind::Bool and
              ((*value).opcode == IROpcode::And or (*value).opcode == IROpcode::Or or (*value).opcode == IROpcode::Xor))) {
             return ir_fail(context, IRError::TypeMismatch);
@@ -4053,7 +4057,9 @@ proc ir_lower_expr(context: *mut IRLowerContext, function: IRFunctionId, block: 
                  ((*right_node).payload[0] as HIRLiteralKind) == HIRLiteralKind::UnsignedInteger or
                  ((*right_node).payload[0] as HIRLiteralKind) == HIRLiteralKind::F32 or
                  ((*right_node).payload[0] as HIRLiteralKind) == HIRLiteralKind::F64);
-            let right = if common_type != 0 { ir_lower_expr_as(context, function, block, (*node).payload[2], operand_type) }
+            let right = if operator == HIRBinaryOperator::ShiftLeft or operator == HIRBinaryOperator::ShiftRight {
+                ir_lower_expr(context, function, block, (*node).payload[2])
+            } elif common_type != 0 { ir_lower_expr_as(context, function, block, (*node).payload[2], operand_type) }
                 elif right_is_literal { ir_lower_expr_as(context, function, block, (*node).payload[2], left_type_id) }
                 else { ir_lower_expr(context, function, block, (*node).payload[2]) };
             if right == 0 { return 0; }
@@ -4741,7 +4747,39 @@ proc ir_lower_statement(context: *mut IRLowerContext, function: IRFunctionId, bl
             let target = ir_lower_node(context, (*node).payload[0]);
             let target_type: IRTypeId = if target == null { 0 as IRTypeId } else { ir_lower_type(context, (*target).type_) };
             if address == 0 or target_type == 0 { return ir_fail((*context).ir, IRError::InvalidValue); }
-            let value = ir_lower_expr_as(context, function, &mut expression_block, (*node).payload[1], target_type); if value == 0 { return false; }
+            let assigned = ir_lower_node(context, (*node).payload[1]);
+            let mut value: IRValueId = 0;
+            if assigned != null and (*assigned).kind == HIRNodeKind::Binary and
+               (*assigned).payload[1] == (*node).payload[0] {
+                // A compound assignment shares its target node with the synthetic
+                // binary expression. Load from the address already computed above.
+                let ir_type_record = vitte_ir_get_type((*context).ir, target_type);
+                if ir_type_record == null { return false; }
+                let kind = (*ir_type_record).kind;
+                let op = (*assigned).payload[0] as HIRBinaryOperator;
+                let opcode = if op == HIRBinaryOperator::Add and ir_lower_node_is_string(context, target) {
+                    IROpcode::StringConcat
+                } else {
+                    ir_lower_binary(op, ir_is_float(kind), not ir_lower_integer_signed(kind))
+                };
+                if opcode == IROpcode::Invalid { return false; }
+                let mut address_operand = address;
+                let loaded = ir_lower_emit_value(context, IROpcode::Load, expression_block,
+                    target_type, &mut address_operand, 1, &(*node).span);
+                let right = if op == HIRBinaryOperator::ShiftLeft or op == HIRBinaryOperator::ShiftRight {
+                    ir_lower_expr(context, function, &mut expression_block, (*assigned).payload[2])
+                } else {
+                    ir_lower_expr_as(context, function, &mut expression_block, (*assigned).payload[2], target_type)
+                };
+                if loaded == 0 or right == 0 { return false; }
+                let mut arithmetic: [IRValueId; 2] = [loaded, right];
+                set value = ir_lower_emit_value(context, opcode, expression_block,
+                    target_type, &mut arithmetic[0], 2, &(*node).span);
+            } else {
+                set value = ir_lower_expr_as(context, function, &mut expression_block,
+                    (*node).payload[1], target_type);
+            }
+            if value == 0 { return false; }
             let mut operands: [IRValueId; 2] = [address, value];
             let stored = ir_lower_emit(context, IROpcode::Store, expression_block, 0, &mut operands[0], 2, &(*node).span) != 0;
             if stored { set *fallthrough = expression_block; }

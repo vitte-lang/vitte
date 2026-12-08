@@ -1,8 +1,9 @@
 #ifndef VITTE_C17_INTEGER_RUNTIME_H
 #define VITTE_C17_INTEGER_RUNTIME_H
 
-/* Keep the seed runtime in sync with ir_integer_safety_helpers in the
- * native C17 emitter. Each string is one line of generated C. */
+/* Keep the seed runtime in sync with the native C17 integer helpers.
+ * Each string is one line of generated C. */
+
 static const char *const vitte_c17_integer_runtime[] = {
     "#ifndef VITTE_C17_CHECK_OVERFLOW\n#define VITTE_C17_CHECK_OVERFLOW 1\n#endif\n",
     "static inline uint64_t vitte_ir_width_mask(unsigned bits) {\n",
@@ -126,5 +127,63 @@ static const char *const vitte_c17_integer_runtime[] = {
     "    return (uint64_t)value;\n",
     "}\n\n",
 };
+
+#ifdef VITTE_C17_EMIT_INTEGER_ASSIGNMENTS
+static const char *const vitte_c17_integer_assignment_runtime[] = {
+    "enum vitte_ir_assignment {\n",
+    "    VITTE_IR_ASSIGN_add, VITTE_IR_ASSIGN_sub, VITTE_IR_ASSIGN_mul, VITTE_IR_ASSIGN_div,\n",
+    "    VITTE_IR_ASSIGN_rem, VITTE_IR_ASSIGN_shift_left, VITTE_IR_ASSIGN_shift_right\n",
+    "};\n",
+    "static inline int64_t vitte_ir_assign_signed(int64_t left, uint64_t right, unsigned width, enum vitte_ir_assignment op) {\n",
+    "    const int64_t value = vitte_ir_bits_to_signed(right, width);\n",
+    "    switch (op) {\n",
+    "        case VITTE_IR_ASSIGN_add: return vitte_ir_signed_add(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_sub: return vitte_ir_signed_sub(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_mul: return vitte_ir_signed_mul(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_div: return vitte_ir_signed_div(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_rem: return vitte_ir_signed_rem(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_shift_left: return vitte_ir_signed_shift_left(left, right, width);\n",
+    "        case VITTE_IR_ASSIGN_shift_right: return vitte_ir_bits_to_signed(vitte_ir_shift_right_arithmetic((uint64_t)left, right, width), width);\n",
+    "    }\n",
+    "    abort();\n",
+    "}\n",
+    "static inline uint64_t vitte_ir_assign_unsigned(uint64_t left, uint64_t right, unsigned width, enum vitte_ir_assignment op) {\n",
+    "    const uint64_t value = right & vitte_ir_width_mask(width);\n",
+    "    switch (op) {\n",
+    "        case VITTE_IR_ASSIGN_add: return vitte_ir_unsigned_add(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_sub: return vitte_ir_unsigned_sub(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_mul: return vitte_ir_unsigned_mul(left, value, width);\n",
+    "        case VITTE_IR_ASSIGN_div: return vitte_ir_unsigned_div(left, value);\n",
+    "        case VITTE_IR_ASSIGN_rem: return vitte_ir_unsigned_rem(left, value);\n",
+    "        case VITTE_IR_ASSIGN_shift_left: return vitte_ir_unsigned_shift_left(left, right, width);\n",
+    "        case VITTE_IR_ASSIGN_shift_right: return vitte_ir_shift_right_logical(left, right, width);\n",
+    "    }\n",
+    "    abort();\n",
+    "}\n",
+    "#define VITTE_IR_ASSIGN_TYPE(type, name, sign) \\\n",
+    "    static inline type vitte_ir_assign_##name(type *place, uint64_t right, enum vitte_ir_assignment op) { \\\n",
+    "        return *place = (type)vitte_ir_assign_##sign(*place, right, (unsigned)(sizeof(type) * 8u), op); \\\n",
+    "    }\n",
+    "VITTE_IR_ASSIGN_TYPE(signed char, schar, signed)\n",
+    "VITTE_IR_ASSIGN_TYPE(unsigned char, uchar, unsigned)\n",
+    "VITTE_IR_ASSIGN_TYPE(short, short, signed)\n",
+    "VITTE_IR_ASSIGN_TYPE(unsigned short, ushort, unsigned)\n",
+    "VITTE_IR_ASSIGN_TYPE(int, int, signed)\n",
+    "VITTE_IR_ASSIGN_TYPE(unsigned int, uint, unsigned)\n",
+    "VITTE_IR_ASSIGN_TYPE(long, long, signed)\n",
+    "VITTE_IR_ASSIGN_TYPE(unsigned long, ulong, unsigned)\n",
+    "VITTE_IR_ASSIGN_TYPE(long long, llong, signed)\n",
+    "VITTE_IR_ASSIGN_TYPE(unsigned long long, ullong, unsigned)\n",
+    "#undef VITTE_IR_ASSIGN_TYPE\n",
+    "#define vitte_ir_assign(place, right, operation) \\\n",
+    "    _Generic(&(place), \\\n",
+    "        signed char *: vitte_ir_assign_schar, unsigned char *: vitte_ir_assign_uchar, \\\n",
+    "        short *: vitte_ir_assign_short, unsigned short *: vitte_ir_assign_ushort, \\\n",
+    "        int *: vitte_ir_assign_int, unsigned int *: vitte_ir_assign_uint, \\\n",
+    "        long *: vitte_ir_assign_long, unsigned long *: vitte_ir_assign_ulong, \\\n",
+    "        long long *: vitte_ir_assign_llong, unsigned long long *: vitte_ir_assign_ullong) \\\n",
+    "        (&(place), (uint64_t)(right), (operation))\n\n",
+};
+#endif
 
 #endif

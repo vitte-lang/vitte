@@ -2,6 +2,7 @@
 space core::hash::siphash;
 
 use core::num::wrapping::{wrapping_u64_add};
+use core::intrinsics::bitwise::{rotate_left_u64};
 
 form SipHashState {
     v0: u64,
@@ -10,25 +11,21 @@ form SipHashState {
     v3: u64,
 }
 
-proc siphash_rotate_left(value: u64, bits: u32) -> u64 {
-    return (value << bits) | (value >> (64 - bits));
-}
-
 proc siphash_round(state: &mut SipHashState) {
     set state.v0 = wrapping_u64_add(state.v0, state.v1);
-    set state.v1 = siphash_rotate_left(state.v1, 13);
+    set state.v1 = rotate_left_u64(state.v1, 13);
     set state.v1 = state.v1 ^ state.v0;
-    set state.v0 = siphash_rotate_left(state.v0, 32);
+    set state.v0 = rotate_left_u64(state.v0, 32);
     set state.v2 = wrapping_u64_add(state.v2, state.v3);
-    set state.v3 = siphash_rotate_left(state.v3, 16);
+    set state.v3 = rotate_left_u64(state.v3, 16);
     set state.v3 = state.v3 ^ state.v2;
     set state.v0 = wrapping_u64_add(state.v0, state.v3);
-    set state.v3 = siphash_rotate_left(state.v3, 21);
+    set state.v3 = rotate_left_u64(state.v3, 21);
     set state.v3 = state.v3 ^ state.v0;
     set state.v2 = wrapping_u64_add(state.v2, state.v1);
-    set state.v1 = siphash_rotate_left(state.v1, 17);
+    set state.v1 = rotate_left_u64(state.v1, 17);
     set state.v1 = state.v1 ^ state.v2;
-    set state.v2 = siphash_rotate_left(state.v2, 32);
+    set state.v2 = rotate_left_u64(state.v2, 32);
 }
 
 proc siphash_compress(state: &mut SipHashState, word: u64) {
