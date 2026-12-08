@@ -2553,38 +2553,44 @@ proc hir_lower_parse_float(token: *const ParserToken) -> f64 {
     let bytes = (*token).lexeme as *const u8;
     let length = (*token).length;
     if bytes == null or length == 0 { return 0.0; }
-    let mut index: usize = 0;
+    let hexadecimal = length >= 2 and bytes[0] == 48 and (bytes[1] == 120 or bytes[1] == 88);
+    let radix: f64 = if hexadecimal { 16.0 } else { 10.0 };
+    let exponent_radix: f64 = if hexadecimal { 2.0 } else { 10.0 };
+    let mut index: usize = if hexadecimal { 2 as usize } else { 0 as usize };
     let mut value: f64 = 0.0;
-    let mut fraction_scale: f64 = 0.1;
+    let mut fraction_scale: f64 = 1.0 / radix;
     let mut after_dot = false;
-    let mut digit_count: usize = 0;
     while index < length {
         let byte: u8 = bytes[index];
         if byte == 95 { set index += 1; continue; }
         if byte == 46 and not after_dot { set after_dot = true; set index += 1; continue; }
-        if (byte == 101 or byte == 69) and digit_count != 0 {
+        if (hexadecimal and (byte == 112 or byte == 80)) or
+           (not hexadecimal and (byte == 101 or byte == 69)) {
             set index += 1;
             let mut exponent_negative = false;
             if index < length and (bytes[index] == 43 or bytes[index] == 45) {
                 set exponent_negative = bytes[index] == 45; set index += 1;
             }
             let mut exponent: u32 = 0;
-            while index < length and bytes[index] >= 48 and bytes[index] <= 57 {
-                if exponent < 1000 { set exponent = exponent * 10 + (bytes[index] - 48) as u32; }
+            while index < length {
+                let exponent_byte = bytes[index];
+                if exponent_byte != 95 {
+                    if exponent_byte < 48 or exponent_byte > 57 { break; }
+                    if exponent < 2048 { set exponent = exponent * 10 + (exponent_byte - 48) as u32; }
+                }
                 set index += 1;
             }
             let mut step: u32 = 0;
-            while step < exponent and step < 400 {
-                if exponent_negative { set value /= 10.0; } else { set value *= 10.0; }
+            while step < exponent and step < 2048 {
+                if exponent_negative { set value /= exponent_radix; } else { set value *= exponent_radix; }
                 set step += 1;
             }
             return value;
         }
-        if byte < 48 or byte > 57 { break; }
-        let digit = (byte - 48) as f64;
-        if after_dot { set value += digit * fraction_scale; set fraction_scale *= 0.1; }
-        else { set value = value * 10.0 + digit; }
-        set digit_count += 1;
+        let digit = hir_lower_digit(byte) as f64;
+        if digit >= radix { break; }
+        if after_dot { set value += digit * fraction_scale; set fraction_scale /= radix; }
+        else { set value = value * radix + digit; }
         set index += 1;
     }
     return value;

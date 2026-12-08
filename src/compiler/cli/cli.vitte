@@ -56,6 +56,8 @@ export const VITTE_CLI_SEEN_EMIT_IR: u64 = (1 as u64) << 37;
 export const VITTE_CLI_SEEN_PACKAGE_VERSION: u64 = (1 as u64) << 38;
 export const VITTE_CLI_SEEN_GLOBAL: u64 = (1 as u64) << 39;
 export const VITTE_CLI_SEEN_STOP_AFTER_SEMA: u64 = (1 as u64) << 40;
+export const VITTE_CLI_SEEN_EMIT_TOKENS: u64 = (1 as u64) << 41;
+export const VITTE_CLI_SEEN_STOP_AFTER_LEXER: u64 = (1 as u64) << 42;
 
 export pick CliError {
     None,
@@ -693,6 +695,10 @@ proc cli_validate_command_options(cli: *mut Cli) -> bool {
     if not vitte_cli_command_is_compilation(command) and (seen & compile_flags) != 0 {
         return cli_fail(cli, CliError::OptionNotAllowed, -1, null, "compilation option used with a non-compilation command");
     }
+    if (seen & (VITTE_CLI_SEEN_EMIT_TOKENS | VITTE_CLI_SEEN_STOP_AFTER_LEXER)) != 0 and
+       command != CliCommand::Lex and not (*cli).config.compile_alias {
+        return cli_fail(cli, CliError::OptionNotAllowed, -1, null, "lexer options are only valid for lex or compile");
+    }
     if (seen & VITTE_CLI_SEEN_TEST_FILTER) != 0 and command != CliCommand::Test {
         return cli_fail(cli, CliError::OptionNotAllowed, -1, null, "--filter is only valid for test");
     }
@@ -747,6 +753,10 @@ proc cli_finalize(cli: *mut Cli) -> bool {
     if (seen & VITTE_CLI_SEEN_STOP_AFTER_SEMA) != 0 and
        (seen & VITTE_CLI_SEEN_OUTPUT) != 0 {
         return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--output has no artifact with --stop-after-sema");
+    }
+    if (seen & VITTE_CLI_SEEN_STOP_AFTER_LEXER) != 0 and
+       (seen & (VITTE_CLI_SEEN_EMIT_C | VITTE_CLI_SEEN_EMIT_IR | VITTE_CLI_SEEN_OUTPUT | VITTE_CLI_SEEN_STOP_AFTER_SEMA)) != 0 {
+        return cli_fail(cli, CliError::ConflictingOptions, -1, null, "--stop-after-lexer cannot be combined with C/IR emission, --output or --stop-after-sema");
     }
     if (seen & VITTE_CLI_SEEN_RELEASE) != 0 {
         if (seen & VITTE_CLI_SEEN_OPTIMIZATION) != 0 and (*cli).config.optimization == CliOptimization::Debug {
@@ -1024,6 +1034,18 @@ export proc vitte_cli_parse_slice(cli: *mut Cli, argv: [string]) -> bool {
         }
         if argument == "--emit-ir" {
             if not cli_mark_seen(cli, VITTE_CLI_SEEN_EMIT_IR, index as i32, argument) { return false; }
+            set (*cli).stats.option_count += 1;
+            set index += 1;
+            continue;
+        }
+        if argument == "--emit-tokens" {
+            if not cli_mark_seen(cli, VITTE_CLI_SEEN_EMIT_TOKENS, index as i32, argument) { return false; }
+            set (*cli).stats.option_count += 1;
+            set index += 1;
+            continue;
+        }
+        if argument == "--stop-after-lexer" {
+            if not cli_mark_seen(cli, VITTE_CLI_SEEN_STOP_AFTER_LEXER, index as i32, argument) { return false; }
             set (*cli).stats.option_count += 1;
             set index += 1;
             continue;

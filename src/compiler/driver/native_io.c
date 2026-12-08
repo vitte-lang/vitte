@@ -434,19 +434,21 @@ vitte_native_render_cli_diagnostics(
         /* The native API owns source IDs across compilations. The temporary C
          * renderer context contains one source, so preserve that API ID. */
         sources.sources[0].id = source_id;
-        vitte_cli_diagnostic_render_options_init(&render_options);
-        render_options.color = color;
-        render_options.compact = compact;
-        render_options.format = (vitte_cli_diagnostic_format_t)format;
-        rendered = vitte_diagnostic_render_cli_batch_ex(
-            stderr,
-            &sources,
-            source_id,
-            source_name,
-            (const vitte_cli_diagnostic_t *)(const void *)diagnostics,
-            diagnostic_count,
-            &render_options);
     }
+
+    /* A rejected source still has the locations recorded by the lexer. */
+    vitte_cli_diagnostic_render_options_init(&render_options);
+    render_options.color = color;
+    render_options.compact = compact;
+    render_options.format = (vitte_cli_diagnostic_format_t)format;
+    rendered = vitte_diagnostic_render_cli_batch_ex(
+        stderr,
+        &sources,
+        source_id,
+        source_name,
+        (const vitte_cli_diagnostic_t *)(const void *)diagnostics,
+        diagnostic_count,
+        &render_options);
 
     vitte_source_destroy(&sources);
     (void)fflush(stderr);

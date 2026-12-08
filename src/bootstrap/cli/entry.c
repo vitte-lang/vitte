@@ -4904,8 +4904,27 @@ vitte_main_dispatch(
             break;
     }
 
-    return vitte_main_driver_compile_with_exit_status(
-        options, program_exit_status);
+    if (options->stop_after_lexer) {
+        return vitte_main_frontend(options);
+    }
+
+    if (options->emit_tokens && strcmp(options->input_path, "-") != 0) {
+        vitte_main_options_t compile_options = *options;
+        vitte_main_exit_code_t lex_status;
+
+        /* Print tokens from the input file before imports change the source. */
+        compile_options.stop_after_lexer = true;
+        lex_status = vitte_main_frontend(&compile_options);
+        if (lex_status != VITTE_MAIN_EXIT_SUCCESS) {
+            return lex_status;
+        }
+        compile_options.stop_after_lexer = false;
+        compile_options.emit_tokens = false;
+        return vitte_main_driver_compile_with_exit_status(
+            &compile_options, program_exit_status);
+    }
+
+    return vitte_main_driver_compile_with_exit_status(options, program_exit_status);
 }
 
 /* ========================================================================= */

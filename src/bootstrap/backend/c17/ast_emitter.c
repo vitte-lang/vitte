@@ -1360,78 +1360,16 @@ vitte_c17_ast_write_token(
 }
 
 static void
-vitte_c17_ast_emit_integer_literal(
+vitte_c17_ast_emit_float_literal(
     vitte_c17_ast_emitter_t *emitter,
     const vitte_ast_node_t *node)
 {
-    static const char signed_max[] = "9223372036854775807";
-    const vitte_token_t *token;
+    const vitte_token_t *token = vitte_c17_ast_token(emitter, node);
     size_t index;
-    size_t significant_digits;
-    size_t first_significant;
-    bool decimal;
-    bool started;
-    bool exceeds_signed_max;
-
-    token = vitte_c17_ast_token(emitter, node);
     if (token == NULL || token->lexeme == NULL || token->length == 0u) {
         emitter->failed = true;
         return;
     }
-
-    decimal = true;
-    started = false;
-    significant_digits = 0u;
-    first_significant = token->length;
-    for (index = 0u; index < token->length; ++index) {
-        unsigned char character = (unsigned char)token->lexeme[index];
-
-        if (character == '_') {
-            continue;
-        }
-        if (character < '0' || character > '9') {
-            decimal = false;
-            break;
-        }
-        if (!started && character == '0') {
-            continue;
-        }
-        if (!started) {
-            started = true;
-            first_significant = index;
-        }
-        ++significant_digits;
-    }
-
-    exceeds_signed_max = false;
-    if (decimal && significant_digits > sizeof(signed_max) - 1u) {
-        exceeds_signed_max = true;
-    } else if (decimal &&
-               significant_digits == sizeof(signed_max) - 1u) {
-        size_t digit_index = 0u;
-
-        for (index = first_significant;
-             index < token->length && digit_index < significant_digits;
-             ++index) {
-            unsigned char character = (unsigned char)token->lexeme[index];
-
-            if (character == '_') {
-                continue;
-            }
-            if (character != (unsigned char)signed_max[digit_index]) {
-                exceeds_signed_max =
-                    character > (unsigned char)signed_max[digit_index];
-                break;
-            }
-            ++digit_index;
-        }
-    }
-
-    if (!decimal) {
-        vitte_c17_ast_write_token(emitter, node);
-        return;
-    }
-
     for (index = 0u; index < token->length; ++index) {
         if (token->lexeme[index] != '_' &&
             fputc((unsigned char)token->lexeme[index], emitter->output) ==
@@ -1439,10 +1377,6 @@ vitte_c17_ast_emit_integer_literal(
             emitter->failed = true;
             return;
         }
-    }
-    if (exceeds_signed_max &&
-        fputs("ULL", emitter->output) == EOF) {
-        emitter->failed = true;
     }
 }
 
@@ -8198,6 +8132,23 @@ vitte_c17_comptime_parse_integer(
     return true;
 }
 
+static void
+vitte_c17_ast_emit_integer_literal(
+    vitte_c17_ast_emitter_t *emitter,
+    const vitte_ast_node_t *node)
+{
+    vitte_constant_t value;
+    if (!vitte_c17_comptime_parse_integer(vitte_c17_ast_token(emitter, node), &value)) {
+        emitter->failed = true;
+        return;
+    }
+    if ((value.kind == VITTE_CONSTANT_KIND_I64
+            ? fprintf(emitter->output, "%lld", (long long)value.as.i64)
+            : fprintf(emitter->output, "%lluULL", (unsigned long long)value.as.u64)) < 0) {
+        emitter->failed = true;
+    }
+}
+
 static vitte_constant_t
 vitte_c17_comptime_eval_expression(
     vitte_c17_comptime_state_t *state,
@@ -9222,6 +9173,9 @@ vitte_c17_ast_emit_expression(
             return;
 
         case VITTE_AST_NODE_FLOAT_LITERAL:
+            vitte_c17_ast_emit_float_literal(emitter, node);
+            return;
+
         case VITTE_AST_NODE_STRING_LITERAL:
         case VITTE_AST_NODE_CHARACTER_LITERAL:
             vitte_c17_ast_write_token(emitter, node);

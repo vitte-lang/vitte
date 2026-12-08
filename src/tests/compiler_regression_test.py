@@ -128,6 +128,84 @@ def verify_readonly_reference(compiler: Path, environment: dict[str, str]) -> No
             raise AssertionError(f"{compiler.name} did not reject a write through a read-only reference: {result.stderr}")
 
 
+def verify_lexer_parity(native: Path, bootstrap: Path) -> None:
+    environment = os.environ.copy()
+
+    def tokens(result: subprocess.CompletedProcess[str]) -> list[list[str]]:
+        return [line.split() for line in result.stdout.splitlines()]
+
+    with tempfile.TemporaryDirectory(prefix="vitte-lexer-regression-") as directory:
+        source = Path(directory) / "lexer.vit"
+        expected = [line.split() for line in (
+            "0 identifier [26, 28) 1:27",
+            "1 integer_literal [30, 32) 2:1",
+            "2 ..= [32, 35) 2:3",
+            "3 integer_literal [35, 37) 2:6",
+            "4 ?? [38, 40) 2:9",
+            "5 string_literal [41, 49) 2:12",
+            "6 eof [49, 49) 2:20",
+        )]
+        for compiler in (native, bootstrap):
+            # This token stream is intentionally not a valid translation unit.
+            source.write_bytes(
+                b'\xef\xbb\xbf\t /* ok /* inner */ */ \xce\xbb\r\n42..=43 ?? "\\u00e9"'
+            )
+            lex = [str(compiler), "lex", str(source), "--no-color"]
+            compile_source = [str(compiler), "compile", str(source), "--no-color"]
+            assert tokens(run(lex, environment)) == expected, compiler
+            assert tokens(run(compile_source + ["--stop-after-lexer", "--emit-tokens"], environment)) == expected, compiler
+            assert not run(compile_source + ["--stop-after-lexer"], environment).stdout, compiler
+            assert tokens(run(compile_source + ["--emit-tokens"], environment, 1)) == expected, compiler
+
+            source.write_bytes(b"use intentionally_missing::module;")
+            assert tokens(run(compile_source + ["--stop-after-lexer", "--emit-tokens"], environment)) == tokens(run(lex, environment)), compiler
+
+            source.write_bytes(b'/* \xf0\x9f\x98\x80 */ "\\uD7FF\\uE000" \'\\U0010FFFF\'')
+            assert [row[1] for row in tokens(run(lex, environment))] == [
+                "string_literal", "character_literal", "eof"
+            ], compiler
+
+            source.write_bytes(b"identifier\n" * 12000)
+            rows = tokens(run(lex, environment))
+            assert len(rows) == 12001 and rows[6000] == [
+                "6000", "identifier", "[66000,", "66010)", "6001:1"
+            ] and rows[-1] == ["12000", "eof", "[132000,", "132000)", "12001:1"], compiler
+
+            for content, expected_diagnostics in (
+                (b'// \xff\n/* /* \xc0\xaf */ */ good',
+                 [("E0006", 3, 4)] if compiler == bootstrap else
+                 [("E0108", 3, 4), ("E0108", 11, 12), ("E0108", 12, 13)]),
+                (b'"\\uD800" \'\\U00110000\' "\\UFFFFFFFF"', [
+                    ("E0103", 1, 7), ("E0103", 10, 20), ("E0103", 23, 33),
+                ]),
+                (b'"\\x1\'" \'\\u12"\' 1__2', [
+                    ("E0103", 1, 5), ("E0103", 8, 13), ("E0112", 15, 19),
+                ]),
+                (b'"\\x\xc3\xa9" 1__2', [("E0103", 1, 5), ("E0112", 7, 11)]),
+            ):
+                source.write_bytes(content)
+                result = run(lex + ["--diagnostic=json"], environment, 1)
+                assert not result.stdout, (compiler, content, result.stdout)
+                diagnostics = json.loads(result.stderr)["diagnostics"]
+                position_key = "position" if compiler == bootstrap else "location"
+                actual = [
+                    (item["code"], item[position_key]["start_byte"], item[position_key]["end_byte"])
+                    for item in diagnostics if item["severity"] == "error"
+                ]
+                assert actual == expected_diagnostics, (compiler, content, actual, diagnostics)
+
+            program = (
+                b"proc main() -> int { /* \xce\xbb /* nested */ */ "
+                b"let count = 0x2_A + 0B1_01 + 0o0_7 + 0_9; "
+                b"let score = 0x1.4p+0_3 + 1.2_5e+0_1; "
+                b"if count == 63 and score == 22.5 { return 0; } return 1; }\r\n"
+            )
+            for prefix in (b"", b"proc read_reference(value: &i64) -> i64 { return *value; }\n"):
+                source.write_bytes(prefix + program)
+                run([str(compiler), "run", str(source), "--quiet", "--no-color"], environment)
+    print("  passed: lexer tokens, lexical diagnostics, and execution on both frontends")
+
+
 def verify_integer_runtime(
     compiler: Path, c_compiler: list[str], c_flags: list[str], environment: dict[str, str]
 ) -> None:
@@ -231,6 +309,7 @@ def main() -> int:
 
     native = Path(sys.argv[1]).resolve()
     bootstrap = Path(sys.argv[2]).resolve()
+    verify_lexer_parity(native, bootstrap)
     print(f"compiler regressions: {native.name}")
     verify_compiler(
         native,

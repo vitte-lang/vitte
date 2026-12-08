@@ -115,6 +115,7 @@ use compiler::driver::pipeline::{
     NativePipelineResult,
     NATIVE_FRONTEND_ACTION_CHECK,
     NATIVE_FRONTEND_ACTION_EMIT_IR,
+    native_pipeline_export_lexer_diagnostic,
     native_pipeline_run_with_config,
     vitte_native_frontend_execute_with_diagnostics,
     vitte_native_frontend_release_output,
@@ -1580,7 +1581,51 @@ proc api_cli_report_failure(api: &Api, result: &ApiResult) -> bool {
     return true;
 }
 
-export proc vitte_api_lex_path(path: string) -> i32 {
+proc api_append_decimal(buffer: &mut ApiBuffer, value: usize) -> bool {
+    if value >= 10 and not api_append_decimal(buffer, value / 10) { return false; }
+    return buffer_append_byte(buffer, (48 + value % 10) as u8);
+}
+
+proc api_cli_write_tokens(lexer: &Lexer) -> bool {
+    let mut buffer: ApiBuffer = ApiBuffer {};
+    let mut index: usize = 0;
+    while index < lexer.token_count {
+        let token = &lexer.tokens[index];
+        if not api_append_decimal(&mut buffer, index) or
+           not api_module_append_text(&mut buffer, "  ") or
+           not api_module_append_text(&mut buffer, vitte_token_kind_name(token.kind)) or
+           not api_module_append_text(&mut buffer, "  [") or
+           not api_append_decimal(&mut buffer, token.span.begin) or
+           not api_module_append_text(&mut buffer, ", ") or
+           not api_append_decimal(&mut buffer, token.span.end) or
+           not api_module_append_text(&mut buffer, ")  ") or
+           not api_append_decimal(&mut buffer, token.line) or
+           not buffer_append_byte(&mut buffer, 58) or
+           not api_append_decimal(&mut buffer, token.column) or
+           not buffer_append_byte(&mut buffer, 10) {
+            buffer_destroy(&mut buffer);
+            return false;
+        }
+        if buffer.length >= API_INITIAL_OUTPUT_CAPACITY or index + 1 == lexer.token_count {
+            if not vitte_native_write_stdout_bytes(buffer.data.as_ptr(), buffer.length) {
+                buffer_destroy(&mut buffer);
+                return false;
+            }
+            buffer.data.clear();
+            set buffer.length = 0;
+        }
+        set index += 1;
+    }
+    buffer_destroy(&mut buffer);
+    return true;
+}
+
+export proc vitte_api_lex_path_with_options(
+    path: string,
+    diagnostic_format: u32,
+    diagnostic_color: bool,
+    print_tokens: bool
+) -> i32 {
     let mut api: Api = api_create();
     let source_value = read_file(&mut api, path);
     if source_value == null {
@@ -1595,33 +1640,34 @@ export proc vitte_api_lex_path(path: string) -> i32 {
     if not vitte_lexer_init(&mut lexer, source, source.length, 1) or
        not vitte_lexer_run(&mut lexer) {
         let exit_status = api_cli_lexer_exit_status(lexer.last_error);
-        api_cli_write_error(
-            "vitte lex: ",
-            vitte_lexer_error_name(lexer.last_error)
-        );
+        let mut diagnostics: *mut u8 = null;
+        let mut diagnostic_count: usize = 0;
+        let mut result = result_create();
+        let reported = native_pipeline_export_lexer_diagnostic(
+            &lexer, 1, path.as_ptr() as *const char, source, &mut diagnostics, &mut diagnostic_count
+        ) and diagnostic_count != 0 and
+            api_render_native_diagnostics(
+                &mut result, path, source, 1, diagnostics, diagnostic_count,
+                diagnostic_format, diagnostic_color
+            ) and api_cli_write_diagnostics(&result);
+        if not reported { api_cli_write_error("vitte lex: ", vitte_lexer_error_name(lexer.last_error)); }
+        if diagnostics != null { vitte_cli_diagnostic_transport_destroy(diagnostics); }
+        result_destroy_internal(&mut result);
         vitte_lexer_destroy(&mut lexer);
         vitte_native_api_deallocate(source.as_ptr() as *mut u8);
         api_destroy(&mut api);
         return exit_status;
     }
 
-    let mut output: string = "";
-    let mut index: usize = 0;
-    while index < lexer.token_count {
-        let token: Token = lexer.tokens[index];
-        set output += api_cli_size_to_string(index) + "  " +
-            vitte_token_kind_name(token.kind) + "  [" +
-            api_cli_size_to_string(token.span.begin) + ", " +
-            api_cli_size_to_string(token.span.end) + ")  " +
-            api_cli_size_to_string(token.line) + ":" +
-            api_cli_size_to_string(token.column) + "\n";
-        set index += 1;
-    }
-    let output_written = vitte_native_write_stdout(output.as_ptr() as *const char, output.length);
+    let output_written = not print_tokens or api_cli_write_tokens(&lexer);
     vitte_lexer_destroy(&mut lexer);
     vitte_native_api_deallocate(source.as_ptr() as *mut u8);
     api_destroy(&mut api);
     return if output_written { 0 as i32 } else { 2 as i32 };
+}
+
+export proc vitte_api_lex_path(path: string) -> i32 {
+    return vitte_api_lex_path_with_options(path, 0, false, true);
 }
 
 export proc vitte_api_parse_path(path: string) -> i32 {
@@ -2165,6 +2211,10 @@ proc api_render_pipeline_diagnostics_json(
         if (*diagnostic_entry).has_span {
             if not api_module_append_text(&mut buffer, ",\"location\":{\"source\":") or
                not api_append_json_cstring(&mut buffer, (*diagnostic_entry).source_name) or
+               not api_module_append_text(&mut buffer, ",\"start_byte\":") or
+               not api_append_decimal(&mut buffer, (*diagnostic_entry).start_offset) or
+               not api_module_append_text(&mut buffer, ",\"end_byte\":") or
+               not api_append_decimal(&mut buffer, (*diagnostic_entry).end_offset) or
                not api_module_append_text(&mut buffer, ",\"start\":{\"line\":") or
                not api_module_append_text(
                    &mut buffer,
@@ -2295,8 +2345,38 @@ proc api_render_pipeline_diagnostics_json(
     return true;
 }
 
+proc api_render_native_diagnostics(
+    result: &mut ApiResult,
+    source_name: string,
+    source: str,
+    source_id: u64,
+    diagnostics: *mut u8,
+    diagnostic_count: usize,
+    diagnostic_format: u32,
+    diagnostic_color: bool
+) -> bool {
+    if diagnostic_format != 3 and vitte_native_render_cli_diagnostics(
+        source_name.as_ptr() as *const char,
+        source.as_ptr() as *const char,
+        source.length,
+        source_id,
+        diagnostics as *const u8,
+        diagnostic_count,
+        diagnostic_color,
+        diagnostic_format == 2,
+        if diagnostic_format == 4 { 2 as u32 } else if diagnostic_format == 5 { 3 as u32 } else { 0 as u32 }
+    ) {
+        if result.diagnostics.capacity != 0 {
+            vitte_native_api_deallocate(result.diagnostics.as_ptr() as *mut u8);
+        }
+        set result.diagnostics = [];
+        set result.diagnostics_size = 0;
+        return true;
+    }
+    return api_render_pipeline_diagnostics_json(result, diagnostics, diagnostic_count);
+}
+
 proc api_replace_pipeline_diagnostics_with_format(
-    api: *mut Api,
     result: &mut ApiResult,
     action: u32,
     source_name: string,
@@ -2323,29 +2403,10 @@ proc api_replace_pipeline_diagnostics_with_format(
         &mut diagnostic_count
     );
     if status == 3 and diagnostic_count != 0 {
-        let mut rendered = false;
-        if diagnostic_format != 3 and api != null {
-            set rendered = vitte_native_render_cli_diagnostics(
-                source_name.as_ptr() as *const char,
-                source.as_ptr() as *const char,
-                source.length,
-                source_id,
-                diagnostics as *const u8,
-                diagnostic_count,
-                diagnostic_color,
-                diagnostic_format == 2,
-                if diagnostic_format == 4 { 2 as u32 } else if diagnostic_format == 5 { 3 as u32 } else { 0 as u32 }
-            );
-        }
-        if rendered {
-            if result.diagnostics.capacity != 0 {
-                vitte_native_api_deallocate(result.diagnostics.as_ptr() as *mut u8);
-            }
-            set result.diagnostics = [];
-            set result.diagnostics_size = 0;
-        } else {
-            let _ = api_render_pipeline_diagnostics_json(result, diagnostics, diagnostic_count);
-        }
+        let _ = api_render_native_diagnostics(
+            result, source_name, source, source_id, diagnostics, diagnostic_count,
+            diagnostic_format, diagnostic_color
+        );
     }
     if generated_source != null { vitte_native_frontend_release_output(generated_source); }
     if diagnostics != null { vitte_cli_diagnostic_transport_destroy(diagnostics); }
@@ -2691,7 +2752,6 @@ proc compile_internal(
 
     if not result.succeeded and source_id != 0 {
         api_replace_pipeline_diagnostics_with_format(
-            api,
             &mut result,
             action,
             result.source_name,

@@ -947,6 +947,34 @@ vitte_lexer_skip_whitespace(vitte_lexer_t *lexer)
 }
 
 static bool
+vitte_lexer_skip_comment_character(vitte_lexer_t *lexer)
+{
+    uint32_t codepoint;
+    size_t width;
+    const size_t begin = lexer->offset;
+    const size_t remaining = lexer->source_length - begin;
+
+    if (vitte_lexer_peek(lexer, 0u) < 0x80u) {
+        vitte_lexer_advance_byte(lexer);
+        return true;
+    }
+
+    if (!vitte_lexer_utf8_decode(
+            lexer->source + begin, remaining, &codepoint, &width)) {
+        const size_t diagnostic_count = lexer->diagnostic_count;
+        width = vitte_lexer_utf8_error_width(lexer->source + begin, remaining);
+        (void)vitte_lexer_fail(
+            lexer, VITTE_LEXER_ERROR_INVALID_UTF8, begin, begin + width);
+        if (lexer->diagnostic_count == diagnostic_count) {
+            return false;
+        }
+    }
+
+    vitte_lexer_advance_n(lexer, width);
+    return true;
+}
+
+static bool
 vitte_lexer_skip_line_comment(vitte_lexer_t *lexer)
 {
     size_t begin;
@@ -962,7 +990,9 @@ vitte_lexer_skip_line_comment(vitte_lexer_t *lexer)
     while (!vitte_lexer_eof(lexer) &&
            vitte_lexer_peek(lexer, 0u) != (unsigned char)'\n' &&
            vitte_lexer_peek(lexer, 0u) != (unsigned char)'\r') {
-        vitte_lexer_advance_byte(lexer);
+        if (!vitte_lexer_skip_comment_character(lexer)) {
+            return false;
+        }
     }
 
     lexer->stats.comments =
@@ -1005,13 +1035,6 @@ vitte_lexer_skip_block_comment(vitte_lexer_t *lexer)
                     lexer->offset);
             }
 
-            if (depth == SIZE_MAX) {
-                return vitte_lexer_fail(
-                    lexer,
-                    VITTE_LEXER_ERROR_OVERFLOW,
-                    begin,
-                    lexer->offset);
-            }
             ++depth;
 
             if (depth > lexer->max_comment_depth && !depth_reported) {
@@ -1053,7 +1076,9 @@ vitte_lexer_skip_block_comment(vitte_lexer_t *lexer)
             continue;
         }
 
-        vitte_lexer_advance_byte(lexer);
+        if (!vitte_lexer_skip_comment_character(lexer)) {
+            return false;
+        }
     }
 
     return vitte_lexer_fail(
@@ -1701,46 +1726,43 @@ vitte_lexer_scan_number(vitte_lexer_t *lexer)
 /* Escape sequences                                                          */
 /* ========================================================================= */
 
-static bool
-vitte_lexer_scan_hex_escape(
-    vitte_lexer_t *lexer,
-    size_t digits)
+static size_t
+vitte_lexer_bad_escape_end(const vitte_lexer_t *lexer, unsigned char quote)
 {
-    size_t i;
-
-    for (i = 0u; i < digits; ++i) {
-        if (vitte_lexer_eof(lexer) ||
-            !vitte_lexer_is_hex_digit(
-                vitte_lexer_peek(lexer, 0u))) {
-            return false;
-        }
-
-        vitte_lexer_advance_byte(lexer);
+    const unsigned char byte = vitte_lexer_peek(lexer, 0u);
+    if (vitte_lexer_eof(lexer) ||
+        byte == quote || byte == (unsigned char)'\n' ||
+        byte == (unsigned char)'\r') {
+        return lexer->offset;
     }
-
-    return true;
+    if (byte >= 0x80u) {
+        const char *data = lexer->source + lexer->offset;
+        const size_t remaining = lexer->source_length - lexer->offset;
+        uint32_t codepoint;
+        size_t width;
+        if (!vitte_lexer_utf8_decode(data, remaining, &codepoint, &width)) {
+            width = vitte_lexer_utf8_error_width(data, remaining);
+        }
+        return lexer->offset + width;
+    }
+    return lexer->offset + 1u;
 }
 
-static bool
-vitte_lexer_scan_escape(vitte_lexer_t *lexer)
+/* Returns zero on success or the end of the invalid escape's byte range. */
+static size_t
+vitte_lexer_scan_escape(vitte_lexer_t *lexer, unsigned char quote)
 {
-    unsigned char c;
-
-    if (vitte_lexer_eof(lexer) ||
-        vitte_lexer_peek(lexer, 0u) !=
-            (unsigned char)'\\') {
-        return false;
-    }
+    size_t digits;
+    size_t index;
+    uint32_t value = 0u;
 
     vitte_lexer_advance_byte(lexer);
 
     if (vitte_lexer_eof(lexer)) {
-        return false;
+        return lexer->offset;
     }
 
-    c = vitte_lexer_peek(lexer, 0u);
-
-    switch (c) {
+    switch (vitte_lexer_peek(lexer, 0u)) {
         case '\\':
         case '\'':
         case '"':
@@ -1753,23 +1775,38 @@ vitte_lexer_scan_escape(vitte_lexer_t *lexer)
         case 't':
         case 'v':
             vitte_lexer_advance_byte(lexer);
-            return true;
+            return 0u;
 
         case 'x':
-            vitte_lexer_advance_byte(lexer);
-            return vitte_lexer_scan_hex_escape(lexer, 2u);
+            digits = 2u;
+            break;
 
         case 'u':
-            vitte_lexer_advance_byte(lexer);
-            return vitte_lexer_scan_hex_escape(lexer, 4u);
+            digits = 4u;
+            break;
 
         case 'U':
-            vitte_lexer_advance_byte(lexer);
-            return vitte_lexer_scan_hex_escape(lexer, 8u);
+            digits = 8u;
+            break;
 
         default:
-            return false;
+            return vitte_lexer_bad_escape_end(lexer, quote);
     }
+
+    vitte_lexer_advance_byte(lexer);
+    for (index = 0u; index < digits; ++index) {
+        const unsigned char hex = vitte_lexer_peek(lexer, 0u);
+        uint32_t digit;
+        if (!vitte_lexer_is_hex_digit(hex)) {
+            return vitte_lexer_bad_escape_end(lexer, quote);
+        }
+        digit = vitte_lexer_is_decimal_digit(hex)
+            ? (uint32_t)(hex - (unsigned char)'0')
+            : (uint32_t)((hex | 0x20u) - 'a') + 10u;
+        value = value * 16u + digit;
+        vitte_lexer_advance_byte(lexer);
+    }
+    return vitte_unicode_is_scalar(value) ? 0u : lexer->offset;
 }
 
 /* ========================================================================= */
@@ -1882,19 +1919,12 @@ vitte_lexer_scan_string(vitte_lexer_t *lexer)
         }
 
         if (c == (unsigned char)'\\') {
-            size_t escape_begin;
+            const size_t escape_begin = lexer->offset;
+            const size_t escape_end = vitte_lexer_scan_escape(
+                lexer, (unsigned char)'"');
 
-            escape_begin = lexer->offset;
-
-            if (!vitte_lexer_scan_escape(lexer)) {
-                size_t escape_end = lexer->offset;
+            if (escape_end != 0u) {
                 const size_t diagnostic_count = lexer->diagnostic_count;
-                if (!vitte_lexer_eof(lexer) &&
-                    vitte_lexer_peek(lexer, 0u) != (unsigned char)'"' &&
-                    vitte_lexer_peek(lexer, 0u) != (unsigned char)'\n' &&
-                    vitte_lexer_peek(lexer, 0u) != (unsigned char)'\r') {
-                    ++escape_end;
-                }
                 (void)vitte_lexer_fail(
                     lexer,
                     VITTE_LEXER_ERROR_INVALID_ESCAPE,
@@ -2031,19 +2061,12 @@ vitte_lexer_scan_character(vitte_lexer_t *lexer)
 
     if (vitte_lexer_peek(lexer, 0u) ==
         (unsigned char)'\\') {
-        size_t escape_begin;
+        const size_t escape_begin = lexer->offset;
+        const size_t escape_end = vitte_lexer_scan_escape(
+            lexer, (unsigned char)'\'');
 
-        escape_begin = lexer->offset;
-
-        if (!vitte_lexer_scan_escape(lexer)) {
-            size_t escape_end = lexer->offset;
+        if (escape_end != 0u) {
             const size_t diagnostic_count = lexer->diagnostic_count;
-            if (!vitte_lexer_eof(lexer) &&
-                vitte_lexer_peek(lexer, 0u) != (unsigned char)'\'' &&
-                vitte_lexer_peek(lexer, 0u) != (unsigned char)'\n' &&
-                vitte_lexer_peek(lexer, 0u) != (unsigned char)'\r') {
-                ++escape_end;
-            }
             (void)vitte_lexer_fail(
                 lexer,
                 VITTE_LEXER_ERROR_INVALID_ESCAPE,

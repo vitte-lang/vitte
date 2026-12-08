@@ -2,7 +2,7 @@
 /// only; this module has no dependency on its symbols.
 space compiler::lexer::lexer;
 
-use compiler::unicode::unicode::{UnicodeError, vitte_unicode_decode_utf8, vitte_unicode_is_identifier_continue, vitte_unicode_is_identifier_start, vitte_unicode_skip_utf8_bom};
+use compiler::unicode::unicode::{UnicodeError, vitte_unicode_decode_utf8, vitte_unicode_is_identifier_continue, vitte_unicode_is_identifier_start, vitte_unicode_is_scalar, vitte_unicode_skip_utf8_bom};
 use vitte::core::memory::{allocate, copy, deallocate};
 use vitte::core::pointer;
 
@@ -434,10 +434,33 @@ proc lexer_skip_whitespace(lexer: &mut Lexer) {
     }
 }
 
+proc lexer_skip_comment_character(lexer: &mut Lexer) -> bool {
+    if lexer_peek(lexer, 0) < 128 {
+        lexer_advance_byte(lexer);
+        return true;
+    }
+
+    let begin = lexer.offset;
+    let decoded = vitte_unicode_decode_utf8(lexer.source, begin, lexer.source_length);
+    if decoded.error == UnicodeError::None {
+        lexer_advance_n(lexer, decoded.length);
+        return true;
+    }
+
+    let end = begin + lexer_utf8_error_width(lexer, begin);
+    let diagnostic_count = lexer.diagnostic_count;
+    let _ = lexer_fail(lexer as ?&mut Lexer, LexerError::InvalidUtf8, begin, end);
+    if lexer.diagnostic_count == diagnostic_count { return false; }
+    lexer_advance_to(lexer, end);
+    return true;
+}
+
 proc lexer_skip_line_comment(lexer: &mut Lexer) -> bool {
     let begin: usize = lexer.offset;
     lexer_advance_n(lexer, 2);
-    while not lexer_eof(lexer)  and  lexer_peek(lexer, 0) != 10  and  lexer_peek(lexer, 0) != 13 { lexer_advance_byte(lexer); }
+    while not lexer_eof(lexer) and lexer_peek(lexer, 0) != 10 and lexer_peek(lexer, 0) != 13 {
+        if not lexer_skip_comment_character(lexer) { return false; }
+    }
     set lexer.stats.comments = lexer_sat_add(lexer.stats.comments, 1);
     set lexer.stats.comment_bytes = lexer_sat_add(lexer.stats.comment_bytes, (lexer.offset - begin) as u64);
     return true;
@@ -466,7 +489,7 @@ proc lexer_skip_block_comment(lexer: &mut Lexer) -> bool {
                 set lexer.stats.comment_bytes = lexer_sat_add(lexer.stats.comment_bytes, (lexer.offset - begin) as u64);
                 return true;
             }
-        } else { lexer_advance_byte(lexer); }
+        } elif not lexer_skip_comment_character(lexer) { return false; }
     }
     return lexer_fail(lexer, LexerError::UnterminatedComment, begin, lexer.offset);
 }
@@ -708,28 +731,44 @@ proc lexer_scan_number(lexer: &mut Lexer) -> bool {
     return true;
 }
 
-proc lexer_scan_hex_escape(lexer: &mut Lexer, count: usize) -> bool {
-    let mut index: usize = 0;
-    while index < count {
-        if lexer_eof(lexer)  or  not lexer_hex_digit(lexer_peek(lexer, 0)) { return false; }
-        lexer_advance_byte(lexer); set index += 1;
+proc lexer_bad_escape_end(lexer: &Lexer, quote: u8) -> usize {
+    let byte = lexer_peek(lexer, 0);
+    if lexer_eof(lexer) or byte == quote or byte == 10 or byte == 13 {
+        return lexer.offset;
     }
-    return true;
+    if byte >= 128 {
+        let decoded = vitte_unicode_decode_utf8(lexer.source, lexer.offset, lexer.source_length);
+        if decoded.error == UnicodeError::None { return lexer.offset + decoded.length; }
+        return lexer.offset + lexer_utf8_error_width(lexer, lexer.offset);
+    }
+    return lexer.offset + 1;
 }
 
-proc lexer_scan_escape(lexer: &mut Lexer) -> bool {
-    if lexer_eof(lexer)  or  lexer_peek(lexer, 0) != 92 { return false; }
+// Returns zero on success or the end of the invalid escape's byte range.
+proc lexer_scan_escape(lexer: &mut Lexer, quote: u8) -> usize {
     lexer_advance_byte(lexer);
-    if lexer_eof(lexer) { return false; }
+    if lexer_eof(lexer) { return lexer.offset; }
     let byte: u8 = lexer_peek(lexer, 0);
     if byte == 92  or  byte == 39  or  byte == 34  or  byte == 48  or  byte == 97  or
        byte == 98  or  byte == 102  or  byte == 110  or  byte == 114  or  byte == 116  or  byte == 118 {
-        lexer_advance_byte(lexer); return true;
+        lexer_advance_byte(lexer);
+        return 0;
     }
-    if byte == 120 { lexer_advance_byte(lexer); return lexer_scan_hex_escape(lexer, 2); }
-    if byte == 117 { lexer_advance_byte(lexer); return lexer_scan_hex_escape(lexer, 4); }
-    if byte == 85 { lexer_advance_byte(lexer); return lexer_scan_hex_escape(lexer, 8); }
-    return false;
+    if byte != 120 and byte != 117 and byte != 85 { return lexer_bad_escape_end(lexer, quote); }
+
+    let digits: usize = (if byte == 120 { 2 } else if byte == 117 { 4 } else { 8 }) as usize;
+    lexer_advance_byte(lexer);
+    let mut value: u64 = 0;
+    let mut index: usize = 0;
+    while index < digits {
+        let hex: u8 = lexer_peek(lexer, 0);
+        if not lexer_hex_digit(hex) { return lexer_bad_escape_end(lexer, quote); }
+        let digit: u64 = if hex <= 57 { (hex - 48) as u64 } else { ((hex | 32) - 87) as u64 };
+        set value = value * 16 + digit;
+        lexer_advance_byte(lexer);
+        set index += 1;
+    }
+    return if vitte_unicode_is_scalar(value) { 0 as usize } else { lexer.offset };
 }
 
 proc lexer_scan_string(lexer: &mut Lexer) -> bool {
@@ -755,12 +794,8 @@ proc lexer_scan_string(lexer: &mut Lexer) -> bool {
         }
         if byte == 92 {
             let escape_begin: usize = lexer.offset;
-            if not lexer_scan_escape(lexer) {
-                let next_byte = lexer_peek(lexer, 0);
-                let escape_end: usize = if lexer_eof(lexer) or next_byte == 34 or
-                    next_byte == 39 or next_byte == 10 or next_byte == 13 {
-                    lexer.offset
-                } else { lexer.offset + 1 };
+            let escape_end = lexer_scan_escape(lexer, 34);
+            if escape_end != 0 {
                 let diagnostic_count: usize = lexer.diagnostic_count;
                 let _ = lexer_fail(lexer as ?&mut Lexer, LexerError::InvalidEscape, escape_begin, escape_end);
                 if lexer.diagnostic_count == diagnostic_count { return false; }
@@ -803,12 +838,8 @@ proc lexer_scan_character(lexer: &mut Lexer) -> bool {
     }
     if lexer_peek(lexer, 0) == 92 {
         let escape_begin: usize = lexer.offset;
-        if not lexer_scan_escape(lexer) {
-            let next_byte = lexer_peek(lexer, 0);
-            let escape_end: usize = if lexer_eof(lexer) or next_byte == 34 or
-                next_byte == 39 or next_byte == 10 or next_byte == 13 {
-                lexer.offset
-            } else { lexer.offset + 1 };
+        let escape_end = lexer_scan_escape(lexer, 39);
+        if escape_end != 0 {
             let diagnostic_count: usize = lexer.diagnostic_count;
             let _ = lexer_fail(lexer as ?&mut Lexer, LexerError::InvalidEscape, escape_begin, escape_end);
             if lexer.diagnostic_count == diagnostic_count { return false; }

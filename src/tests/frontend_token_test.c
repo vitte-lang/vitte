@@ -293,7 +293,11 @@ static void
 test_lexer_error_matrix(void)
 {
     static const char invalid_utf8[] = { (char)0xC0, (char)0xAF };
+    static const char invalid_line_comment_utf8[] = "// \xFF\nalpha";
+    static const char invalid_nested_comment_utf8[] = "/* /* \xC0\xAF */ */ alpha";
     static const char invalid_escape[] = "\"bad\\q\"";
+    static const char invalid_surrogate_escape[] = "\"\\uD800\"";
+    static const char invalid_out_of_range_escape[] = "'\\U00110000'";
     static const char unterminated_string[] = "\"unfinished";
     static const char invalid_character_empty[] = "''";
     static const char invalid_character_many[] = "'ab'";
@@ -307,7 +311,19 @@ test_lexer_error_matrix(void)
 
     expect_lexer_error(invalid_utf8, sizeof(invalid_utf8),
                        VITTE_LEXER_ERROR_INVALID_UTF8);
+    expect_lexer_error(invalid_line_comment_utf8,
+                       sizeof(invalid_line_comment_utf8) - 1u,
+                       VITTE_LEXER_ERROR_INVALID_UTF8);
+    expect_lexer_error(invalid_nested_comment_utf8,
+                       sizeof(invalid_nested_comment_utf8) - 1u,
+                       VITTE_LEXER_ERROR_INVALID_UTF8);
     expect_lexer_error(invalid_escape, sizeof(invalid_escape) - 1u,
+                       VITTE_LEXER_ERROR_INVALID_ESCAPE);
+    expect_lexer_error(invalid_surrogate_escape,
+                       sizeof(invalid_surrogate_escape) - 1u,
+                       VITTE_LEXER_ERROR_INVALID_ESCAPE);
+    expect_lexer_error(invalid_out_of_range_escape,
+                       sizeof(invalid_out_of_range_escape) - 1u,
                        VITTE_LEXER_ERROR_INVALID_ESCAPE);
     expect_lexer_error(unterminated_string,
                        sizeof(unterminated_string) - 1u,

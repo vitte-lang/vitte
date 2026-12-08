@@ -1811,24 +1811,18 @@ vitte_main_parser_diagnostic_severity(
 }
 
 static bool
-vitte_main_render_one_lexer_diagnostic(
+vitte_main_make_lexer_diagnostic(
     const vitte_main_driver_context_t *context,
     vitte_lexer_error_t error,
-    vitte_lexer_span_t lexer_span)
+    vitte_lexer_span_t lexer_span,
+    const char *source_name,
+    vitte_cli_diagnostic_t *diagnostic,
+    vitte_cli_diagnostic_suggestion_t *suggestion)
 {
     vitte_parser_span_t source_span;
-    vitte_cli_diagnostic_t diagnostic;
-    vitte_cli_diagnostic_suggestion_t suggestion;
-    const vitte_source_entry_t *source;
-    const char *source_name;
     size_t display_end;
     const char *code;
     bool has_details;
-
-    if (context == NULL ||
-        !context->lexer_initialized) {
-        return false;
-    }
 
     switch (error) {
         case VITTE_LEXER_ERROR_INVALID_UTF8:
@@ -1946,16 +1940,9 @@ vitte_main_render_one_lexer_diagnostic(
         source_span.valid = true;
     }
 
-    source = vitte_source_get(
-        &context->sources,
-        context->source_id);
-    source_name = source != NULL
-        ? source->name
-        : context->options->input_path;
-
     if (!vitte_main_make_cli_diagnostic(
             context,
-            &diagnostic,
+            diagnostic,
             VITTE_CLI_DIAGNOSTIC_ERROR,
             code,
             NULL,
@@ -1989,14 +1976,13 @@ vitte_main_render_one_lexer_diagnostic(
             error,
             &lexer_span,
             display_end,
-            diagnostic.details_storage,
-            sizeof(diagnostic.details_storage));
+            diagnostic->details_storage,
+            sizeof(diagnostic->details_storage));
     }
-    diagnostic.details = has_details
-        ? diagnostic.details_storage
+    diagnostic->details = has_details
+        ? diagnostic->details_storage
         : NULL;
 
-    memset(&suggestion, 0, sizeof(suggestion));
     if (lexer_span.valid) {
         vitte_main_lexer_add_delimiter_suggestion(
             context,
@@ -2004,58 +1990,67 @@ vitte_main_render_one_lexer_diagnostic(
             &lexer_span,
             display_end,
             source_name,
-            &diagnostic,
-            &suggestion);
+            diagnostic,
+            suggestion);
     }
-    if (suggestion.has_span) {
-        vitte_main_diagnostic_map_span(context, &suggestion.span);
+    if (suggestion->has_span) {
+        vitte_main_diagnostic_map_span(context, &suggestion->span);
     }
 
-    return vitte_diagnostic_render_cli_batch(
-        stderr,
-        &context->sources,
-        context->source_id,
-        source_name,
-        &diagnostic,
-        1u,
-        context->options->color,
-        vitte_main_cli_diagnostic_format(
-            context->options->diagnostic_format));
+    return true;
 }
 
 bool
 vitte_main_render_lexer_diagnostic(
     const vitte_main_driver_context_t *context)
 {
+    const vitte_source_entry_t *source;
+    const char *source_name;
+    vitte_cli_diagnostic_t *diagnostics;
+    vitte_cli_diagnostic_suggestion_t *suggestions;
     size_t diagnostic_count;
+    size_t count;
     size_t index;
+    bool rendered = false;
 
     if (context == NULL || !context->lexer_initialized) {
         return false;
     }
 
+    source = vitte_source_get(&context->sources, context->source_id);
+    source_name = source != NULL ? source->name : context->options->input_path;
     diagnostic_count = vitte_lexer_diagnostic_count(&context->lexer);
-    if (diagnostic_count == 0u) {
-        return vitte_main_render_one_lexer_diagnostic(
-            context,
-            vitte_lexer_last_error(&context->lexer),
-            vitte_lexer_error_span(&context->lexer));
+    count = diagnostic_count == 0u ? 1u : diagnostic_count;
+    diagnostics = calloc(count, sizeof(*diagnostics));
+    suggestions = calloc(count, sizeof(*suggestions));
+    if (diagnostics == NULL || suggestions == NULL) {
+        goto cleanup;
     }
 
-    for (index = 0u; index < diagnostic_count; ++index) {
+    for (index = 0u; index < count; ++index) {
         vitte_lexer_diagnostic_t diagnostic;
-        if (!vitte_lexer_diagnostic_at(
-                &context->lexer,
-                index,
-                &diagnostic) ||
-            !vitte_main_render_one_lexer_diagnostic(
-                context,
-                diagnostic.error,
-                diagnostic.span)) {
-            return false;
+        if (diagnostic_count == 0u) {
+            diagnostic.error = vitte_lexer_last_error(&context->lexer);
+            diagnostic.span = vitte_lexer_error_span(&context->lexer);
+        } else if (!vitte_lexer_diagnostic_at(&context->lexer, index, &diagnostic)) {
+            goto cleanup;
+        }
+        if (!vitte_main_make_lexer_diagnostic(
+                context, diagnostic.error, diagnostic.span, source_name,
+                &diagnostics[index], &suggestions[index])) {
+            goto cleanup;
         }
     }
-    return true;
+
+    rendered = vitte_diagnostic_render_cli_batch(
+        stderr, &context->sources, context->source_id, source_name, diagnostics,
+        count, context->options->color,
+        vitte_main_cli_diagnostic_format(context->options->diagnostic_format));
+
+cleanup:
+    free(suggestions);
+    free(diagnostics);
+    return rendered;
 }
 
 static bool

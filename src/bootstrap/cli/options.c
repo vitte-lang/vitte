@@ -1194,6 +1194,12 @@ vitte_main_parse_options(
 
         return false;
     }
+    if (options->stop_after_lexer &&
+        (options->emit_c || options->output_path != NULL)) {
+        vitte_main_error(
+            "--stop-after-lexer cannot be combined with --emit-c or --output");
+        return false;
+    }
 
     if (options->stop_after_parser &&
         options->stop_after_sema) {

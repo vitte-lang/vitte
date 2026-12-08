@@ -34,11 +34,13 @@ use compiler::cli::cli::{
     VITTE_CLI_SEEN_DIAGNOSTICS,
     VITTE_CLI_SEEN_EMIT_C,
     VITTE_CLI_SEEN_EMIT_IR,
+    VITTE_CLI_SEEN_EMIT_TOKENS,
     VITTE_CLI_SEEN_OUTPUT,
     VITTE_CLI_SEEN_PACKAGE_VERSION,
     VITTE_CLI_SEEN_GLOBAL,
     VITTE_CLI_SEEN_NO_OVERFLOW,
     VITTE_CLI_SEEN_QUIET,
+    VITTE_CLI_SEEN_STOP_AFTER_LEXER,
     VITTE_CLI_SEEN_STOP_AFTER_SEMA,
     VITTE_CLI_SEEN_VERBOSE
 };
@@ -50,7 +52,7 @@ extern proc vitte_api_compile_path_with_overflow_checks(source_path: string, out
 extern proc vitte_api_emit_ir_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
 extern proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
 extern proc vitte_api_build_path_with_overflow_checks(source_path: string, output_path: string, run_program: bool, quiet: bool, diagnostic_format: u32, diagnostic_color: bool, run_argc: i32, run_argv: *mut *mut u8, overflow_checks: bool) -> i32;
-extern proc vitte_api_lex_path(path: string) -> i32;
+extern proc vitte_api_lex_path_with_options(path: string, diagnostic_format: u32, diagnostic_color: bool, print_tokens: bool) -> i32;
 extern proc vitte_api_parse_path(path: string) -> i32;
 
 proc cli_entry_unavailable(message: string) -> i32 {
@@ -148,6 +150,7 @@ proc cli_entry_print_help() -> bool {
         "Usage: vitte <command> [options] <input>\n" +
         "Commands: compile/build, run, check, install, lex, parse, explain, completion, version, help\n" +
         "compile is a build alias and creates an executable by default; --emit-c/--emit-ir emit text.\n" +
+        "lex prints source tokens; compile accepts --emit-tokens and --stop-after-lexer.\n" +
         "Emitted text goes to stdout unless -o <path> is set; build/run -o selects an executable path.\n" +
         "Use -o - to write emitted C or IR to stdout. Source input '-' (stdin) is not supported.\n" +
         "Diagnostics: --diagnostics terminal|short|json|sarif|lsp; --color auto|always|never.\n" +
@@ -159,7 +162,7 @@ proc cli_entry_print_help() -> bool {
 
 proc cli_entry_completion(shell: string) -> ?string {
     let commands = "compile build run check install lex parse explain completion help version";
-    let options = "-h --help -V --version -q --quiet --color --no-color --diagnostics --diagnostic --diagnostic-format -o --output --emit-c --emit-ir --stop-after-sema --global";
+    let options = "-h --help -V --version -q --quiet --color --no-color --diagnostics --diagnostic --diagnostic-format -o --output --emit-c --emit-ir --emit-tokens --stop-after-lexer --stop-after-sema --global";
     if shell == "bash" {
         return "_vitte() {\n  local current=\"${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=( $(compgen -W \"" + commands + " " + options + "\" -- \"$current\") )\n}\ncomplete -F _vitte vitte\n";
     }
@@ -221,7 +224,8 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         let compile_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_EMIT_C |
             VITTE_CLI_SEEN_OUTPUT | VITTE_CLI_SEEN_QUIET |
             VITTE_CLI_SEEN_DIAGNOSTICS | VITTE_CLI_SEEN_NO_OVERFLOW |
-            VITTE_CLI_SEEN_EMIT_IR | VITTE_CLI_SEEN_STOP_AFTER_SEMA;
+            VITTE_CLI_SEEN_EMIT_IR | VITTE_CLI_SEEN_STOP_AFTER_SEMA |
+            VITTE_CLI_SEEN_EMIT_TOKENS | VITTE_CLI_SEEN_STOP_AFTER_LEXER;
         if (vitte_cli_seen_options(&cli) & ~compile_options) != 0 {
             vitte_cli_destroy(&mut cli);
             return cli_entry_unavailable("vitte compile: one or more options are not available in the native driver");
@@ -242,6 +246,15 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         let diagnostic_color = cli_entry_diagnostic_color(&cli);
         let output_path: string = if selected_output == null { "" } else { selected_output? };
         let seen_options = vitte_cli_seen_options(&cli);
+        let print_tokens = (seen_options & VITTE_CLI_SEEN_EMIT_TOKENS) != 0;
+        let stop_after_lexer = (seen_options & VITTE_CLI_SEEN_STOP_AFTER_LEXER) != 0;
+        if print_tokens or stop_after_lexer {
+            let lex_status = vitte_api_lex_path_with_options(input?, diagnostic_format, diagnostic_color, print_tokens);
+            if lex_status != 0 or stop_after_lexer {
+                vitte_cli_destroy(&mut cli);
+                return lex_status;
+            }
+        }
         let status = if (seen_options & VITTE_CLI_SEEN_STOP_AFTER_SEMA) != 0 {
             vitte_api_check_path(input?, diagnostic_format, diagnostic_color)
         } else if (seen_options & VITTE_CLI_SEEN_EMIT_IR) != 0 {
@@ -294,9 +307,13 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
     }
 
     if command == CliCommand::Lex or command == CliCommand::Parse {
-        if vitte_cli_seen_options(&cli) != 0 {
+        let supported_options: u64 = if command == CliCommand::Lex {
+            VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_DIAGNOSTICS | VITTE_CLI_SEEN_QUIET |
+            VITTE_CLI_SEEN_EMIT_TOKENS | VITTE_CLI_SEEN_STOP_AFTER_LEXER
+        } else { 0 as u64 };
+        if (vitte_cli_seen_options(&cli) & ~supported_options) != 0 {
             vitte_cli_destroy(&mut cli);
-            return cli_entry_unavailable("vitte lex/parse: options are not supported by the native inspection commands");
+            return cli_entry_unavailable("vitte lex/parse: one or more options are unavailable for this command");
         }
         let input = vitte_cli_input_at(&cli, 0);
         if vitte_cli_input_count(&cli) != 1 or input == null {
@@ -314,7 +331,9 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             return 2;
         }
         let status = if command == CliCommand::Lex {
-            vitte_api_lex_path(input?)
+            vitte_api_lex_path_with_options(
+                input?, vitte_cli_selected_diagnostic_format(&cli) as u32, cli_entry_diagnostic_color(&cli), true
+            )
         } else {
             vitte_api_parse_path(input?)
         };

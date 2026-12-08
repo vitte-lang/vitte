@@ -5078,8 +5078,11 @@ proc ast_emit_integer_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
         }
         set index += 1;
     }
-    if number.len() >= 2 and
-       (number.slice(0, 2) == "0b" or number.slice(0, 2) == "0B") {
+    let mut prefix: string = "";
+    if number.len() >= 2 { set prefix = number.slice(0, 2); }
+    let decimal = prefix != "0b" and prefix != "0B" and prefix != "0o" and
+                  prefix != "0O" and prefix != "0x" and prefix != "0X";
+    if prefix == "0b" or prefix == "0B" {
         /* Binary literals are part of Vitte's lexical grammar, but C17 only
          * standardizes decimal, octal, and hexadecimal integer constants. */
         let mut binary_end: usize = number.len();
@@ -5104,13 +5107,18 @@ proc ast_emit_integer_literal(emitter: &mut C17AstEmitter, node: ?&ASTNode) {
             set binary_end = chunk_start;
         }
         set number = "0x" + hexadecimal;
+    } elif prefix == "0o" or prefix == "0O" {
+        set number = "0" + number.slice(2, number.len());
+    } elif decimal {
+        let mut first: usize = 0;
+        while first + 1 < number.len() and number[first] == '0' { set first += 1; }
+        if first != 0 { set number = number.slice(first, number.len()); }
     }
     ast_write(emitter, number);
     if suffix == "u64" or suffix == "usize" { ast_write(emitter, "ULL"); }
     elif suffix == "i64" or suffix == "isize" { ast_write(emitter, "LL"); }
     elif suffix == "u32" or suffix == "u16" or suffix == "u8" { ast_write(emitter, "U"); }
-    elif suffix == "" and number.len() >= 20 and
-         not (number.len() >= 2 and number.slice(0, 2) == "0x") {
+    elif suffix == "" and decimal and number.len() >= 20 {
         // Unsuffixed decimal values beyond INT64_MAX are inferred as unsigned
         // by Vitte; give the C literal the matching type explicitly.
         ast_write(emitter, "ULL");
