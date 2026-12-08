@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -40,14 +41,16 @@ MIB: Final[int] = 1024 * 1024
 
 
 def child_resource_limits():
-    if resource is None or not hasattr(resource, "RLIMIT_AS"):
+    if resource is None:
         return None
     memory_bytes = MAX_COMPILER_MEMORY_MIB * MIB
 
     def apply() -> None:
-        _, hard_limit = resource.getrlimit(resource.RLIMIT_AS)
-        limit = memory_bytes if hard_limit == resource.RLIM_INFINITY else min(memory_bytes, hard_limit)
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        # macOS rejects RLIMIT_AS changes. Source sizes and timeouts still bound the tests.
+        if sys.platform != "darwin" and hasattr(resource, "RLIMIT_AS"):
+            _, hard_limit = resource.getrlimit(resource.RLIMIT_AS)
+            limit = memory_bytes if hard_limit == resource.RLIM_INFINITY else min(memory_bytes, hard_limit)
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         if hasattr(resource, "RLIMIT_CORE"):
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 

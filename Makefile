@@ -1049,7 +1049,7 @@ $(NATIVE_GRAMMAR_PARSER_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCE
 	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" \
 		$(NATIVE_FRONTEND_COMPILER) compile "$(VITTE_ROOT)/compiler/parser/parser.vitte" \
-		$(SELFHOST_EMIT_FLAGS) --emit-c --no-color -o "$$tmp" && mv -f "$$tmp" "$@"
+		$(SELFHOST_EMIT_FLAGS) --emit-c --no-color > "$$tmp" && mv -f "$$tmp" "$@"
 
 $(NATIVE_GRAMMAR_PARSER_OBJECT): $(NATIVE_GRAMMAR_PARSER_C) $(BUILD_CONFIG_STAMP) Makefile
 	@printf '[CC] %s\n' "$<"

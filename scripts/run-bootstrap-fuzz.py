@@ -22,7 +22,8 @@ MAX_MEMORY_MIB = 4_096
 
 
 def memory_limit(memory_mib: int):
-    if resource is None or not hasattr(resource, "RLIMIT_AS"):
+    # macOS rejects RLIMIT_AS changes. Harness input caps and timeouts still apply.
+    if resource is None or sys.platform == "darwin" or not hasattr(resource, "RLIMIT_AS"):
         return None
     memory_bytes = memory_mib * 1024 * 1024
 
