@@ -55,7 +55,7 @@ use compiler::hir::hir::{
     vitte_hir_fingerprint,
     vitte_hir_init,
     vitte_hir_is_valid,
-    vitte_hir_lower_ast,
+    vitte_hir_lower_ast_with_sema,
     vitte_hir_stats,
     vitte_hir_validate
 };
@@ -3555,6 +3555,7 @@ form NativePipelineC17Backend {
 
 form NativePipelineC17Input {
     parser: *const Parser,
+    sema: *const Sema,
     ir: *const IRContext,
     ast_fallback: bool
 }
@@ -3589,6 +3590,8 @@ export proc native_pipeline_emit_c17_unit(
     if (*input).ast_fallback {
         let mut emit_options = c17_ast_emit_options_default();
         set emit_options.max_output_bytes = (*codegen).config.max_output_bytes;
+        set emit_options.sema = (*input).sema;
+        set emit_options.overflow_checks = (*codegen).config.overflow_checks;
         let emitted: C17AstEmitResult = c17_emit_ast_with_options(&*((*input).parser), &emit_options);
         set emitted_success = emitted.success;
         set emitted_source = emitted.source;
@@ -3598,6 +3601,7 @@ export proc native_pipeline_emit_c17_unit(
     } else {
         let mut emit_options = c17_ir_emit_options_default();
         set emit_options.max_output_bytes = (*codegen).config.max_output_bytes;
+        set emit_options.overflow_checks = (*codegen).config.overflow_checks;
         let emitted = c17_emit_ir_with_options(&*((*input).ir), &emit_options);
         set emitted_success = emitted.success;
         set emitted_source = emitted.source;
@@ -3644,6 +3648,7 @@ export proc native_pipeline_emit_c17_unit(
 
 proc native_pipeline_emit_c17(
     parser: &Parser,
+    sema: &Sema,
     ir: ?&IRContext,
     ast_fallback: bool,
     config: &CodegenConfig
@@ -3676,6 +3681,7 @@ proc native_pipeline_emit_c17(
     let mut backend: NativePipelineC17Backend = NativePipelineC17Backend { output: failed_output };
     let input: NativePipelineC17Input = NativePipelineC17Input {
         parser: parser as *const Parser,
+        sema: sema as *const Sema,
         ir: if ir == null { null } else { ir? as *const IRContext },
         ast_fallback: ast_fallback
     };
@@ -4229,7 +4235,7 @@ proc native_pipeline_result(
 /// Run the native lexer, parser, semantic analyzer, and C17 AST emitter.
 /// The input must already be registered by the API owner. Generated C is
 /// measured and optionally transferred to the API caller.
-proc native_pipeline_run_with_config(
+export proc native_pipeline_run_with_config(
     source: ?str,
     source_length: usize,
     file_id: u64,
@@ -4685,11 +4691,11 @@ proc native_pipeline_run_with_config(
     );
     if vitte_hir_init(&mut hir) {
         set hir_initialized = true;
-        if not vitte_hir_lower_ast(&mut hir, &parser) {
+        if not vitte_hir_lower_ast_with_sema(&mut hir, &parser, &sema) {
             set hir_error = hir.last_error as u32;
             if action == NATIVE_FRONTEND_ACTION_COMPILE and
                (ast_fallback or generic_proc_c17_fallback) {
-                set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
+                set output = native_pipeline_emit_c17(&parser, &sema, null, true, &native_codegen_config);
             } else {
                 set output = native_pipeline_hir_failure(hir.last_error, false);
             }
@@ -4697,7 +4703,7 @@ proc native_pipeline_run_with_config(
             set hir_error = hir.last_error as u32;
             if action == NATIVE_FRONTEND_ACTION_COMPILE and
                (ast_fallback or generic_proc_c17_fallback) {
-                set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
+                set output = native_pipeline_emit_c17(&parser, &sema, null, true, &native_codegen_config);
             } else {
                 set output = native_pipeline_hir_failure(hir.last_error, true);
             }
@@ -4716,7 +4722,7 @@ proc native_pipeline_run_with_config(
                     set ir_error = ir.last_error as u32;
                     if action == NATIVE_FRONTEND_ACTION_COMPILE and
                        (ast_fallback or generic_proc_c17_fallback) {
-                        set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
+                        set output = native_pipeline_emit_c17(&parser, &sema, null, true, &native_codegen_config);
                     } else {
                         set output = native_pipeline_ir_failure(ir.last_error, false, &ir);
                     }
@@ -4724,7 +4730,7 @@ proc native_pipeline_run_with_config(
                     set ir_error = ir.last_error as u32;
                     if action == NATIVE_FRONTEND_ACTION_COMPILE and
                        (ast_fallback or generic_proc_c17_fallback) {
-                        set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
+                        set output = native_pipeline_emit_c17(&parser, &sema, null, true, &native_codegen_config);
                     } else {
                         set output = native_pipeline_ir_failure(ir.last_error, true, &ir);
                     }
@@ -4747,10 +4753,11 @@ proc native_pipeline_run_with_config(
                             source_span: ParserSpan { file_id: 0, begin: 0, end: 0, line: 0, column: 0, valid: false }
                         };
                     } elif ast_fallback {
-                        set output = native_pipeline_emit_c17(&parser, null, true, &native_codegen_config);
+                        set output = native_pipeline_emit_c17(&parser, &sema, null, true, &native_codegen_config);
                     } else {
                         set output = native_pipeline_emit_c17(
                             &parser,
+                            &sema,
                             &ir,
                             false,
                             &native_codegen_config

@@ -14,7 +14,8 @@
 
 vitte_main_exit_code_t
 vitte_main_driver_compile(
-    const vitte_main_options_t *options)
+    const vitte_main_options_t *options,
+    int *program_exit_status)
 {
     vitte_driver_t driver;
     vitte_driver_config_t config;
@@ -30,6 +31,7 @@ vitte_main_driver_compile(
 
     (void)memset(&context, 0, sizeof(context));
     context.options = options;
+    context.program_exit_status = -1;
     context.source_id = VITTE_SOURCE_INVALID_ID;
     context.root_source_id = VITTE_SOURCE_INVALID_ID;
     context.use_ir_pipeline = options->emit_ir;
@@ -152,6 +154,7 @@ vitte_main_driver_compile(
 
     vitte_driver_destroy(&driver);
 
+    *program_exit_status = context.program_exit_status;
     return success
         ? VITTE_MAIN_EXIT_SUCCESS
         : VITTE_MAIN_EXIT_FAILURE;

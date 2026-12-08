@@ -320,6 +320,8 @@ toolchain-info:
 # remaining bootstrap filesystem ABI object. The historical C compiler stays
 # isolated in the bootstrap target.
 NATIVE_FRONTEND_ENTRY := $(VITTE_ROOT)/compiler/api/api.vitte
+# Compiler fingerprints use modular unsigned arithmetic.
+SELFHOST_EMIT_FLAGS := --no-overflow-checks
 NATIVE_FRONTEND_SOURCES := $(shell find $(VITTE_ROOT)/compiler -type f -name '*.vitte' | LC_ALL=C sort)
 # The manifest defines the package prefix stripped by the source module loader.
 ifeq ($(filter MINGW% MSYS% CYGWIN%,$(BUILD_HOST_OS)),)
@@ -394,7 +396,7 @@ $(NATIVE_FRONTEND_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCES) $(N
 	@mkdir -p $(NATIVE_FRONTEND_DIR)
 	@printf '[VITTE-C] %s\n' "$(NATIVE_FRONTEND_ENTRY)"
 	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
-	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(NATIVE_FRONTEND_COMPILER) compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --verbose --no-color -o "$$tmp" && \
+	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(NATIVE_FRONTEND_COMPILER) compile "$(NATIVE_FRONTEND_ENTRY)" $(SELFHOST_EMIT_FLAGS) --emit-c --no-color -o "$$tmp" && \
 	mv -f "$$tmp" "$@"
 endif
 
@@ -1047,7 +1049,7 @@ $(NATIVE_GRAMMAR_PARSER_C): $(NATIVE_FRONTEND_COMPILER) $(NATIVE_FRONTEND_SOURCE
 	@tmp="$@.tmp.$$$$"; $(CLEANUP_OUTPUT_TRAPS); \
 	VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" \
 		$(NATIVE_FRONTEND_COMPILER) compile "$(VITTE_ROOT)/compiler/parser/parser.vitte" \
-		--emit-c --verbose --no-color -o "$$tmp" && mv -f "$$tmp" "$@"
+		$(SELFHOST_EMIT_FLAGS) --emit-c --no-color -o "$$tmp" && mv -f "$$tmp" "$@"
 
 $(NATIVE_GRAMMAR_PARSER_OBJECT): $(NATIVE_GRAMMAR_PARSER_C) $(BUILD_CONFIG_STAMP) Makefile
 	@printf '[CC] %s\n' "$<"
@@ -1706,7 +1708,7 @@ $(SELFHOST_STAGE1_C): $(SELFHOST_STAGE0_STAMP) $(TARGET_BIN) \
 		--generated "$(SELFHOST_STAGE1_C)" \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage1" -- \
 		VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(TARGET_BIN) \
-		compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --quiet --no-color \
+		compile "$(NATIVE_FRONTEND_ENTRY)" $(SELFHOST_EMIT_FLAGS) --emit-c --quiet --no-color \
 		-o "$@.tmp"
 	$(SELFHOST_STEP_RUNNER) --stage 1 --step "publish stage1 API C" $(call SELFHOST_STEP_EVIDENCE,1) \
 		--compiler "$(TARGET_BIN)" --generated "$@.tmp" \
@@ -1750,7 +1752,7 @@ $(SELFHOST_STAGE2_C): $(SELFHOST_STAGE1_STAMP) $(SELFHOST_STAGE1_BIN) \
 		--generated "$(SELFHOST_STAGE2_C)" \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage2" -- \
 		VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(SELFHOST_STAGE1_BIN) \
-		compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --quiet --no-color \
+		compile "$(NATIVE_FRONTEND_ENTRY)" $(SELFHOST_EMIT_FLAGS) --emit-c --quiet --no-color \
 		-o "$@.tmp"
 	$(SELFHOST_STEP_RUNNER) --stage 2 --step "publish stage2 API C" $(call SELFHOST_STEP_EVIDENCE,2) \
 		--compiler "$(SELFHOST_STAGE1_BIN)" --generated "$@.tmp" \
@@ -1800,7 +1802,7 @@ $(SELFHOST_STAGE3_C): $(SELFHOST_STAGE2_STAMP) $(SELFHOST_STAGE2_BIN) \
 		--generated "$(SELFHOST_STAGE3_C)" \
 		--reproduce "$(MAKE) MODE=$(MODE) bootstrap-stage3" -- \
 		VITTE_MODULE_PATH="$(VITTE_MODULE_PATH)$(PATH_LIST_SEPARATOR)$(VITTE_ROOT)" $(SELFHOST_STAGE2_BIN) \
-		compile "$(NATIVE_FRONTEND_ENTRY)" --emit-c --quiet --no-color \
+		compile "$(NATIVE_FRONTEND_ENTRY)" $(SELFHOST_EMIT_FLAGS) --emit-c --quiet --no-color \
 		-o "$@.tmp"
 	$(SELFHOST_STEP_RUNNER) --stage 3 --step "publish stage3 API C" $(call SELFHOST_STEP_EVIDENCE,3) \
 		--compiler "$(SELFHOST_STAGE2_BIN)" --generated "$@.tmp" \

@@ -2,6 +2,7 @@
 #define VITTE_SRC_BACKEND_C17_AST_EMITTER_H
 
 #include "../../parser/parser.h"
+#include "../../sema/sema.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -23,6 +24,9 @@ typedef struct vitte_c17_compile_options {
     bool emit_line_directives;
     const char *source_path;
     vitte_c17_compile_failure_t *failure;
+    int *program_exit_status;
+    const vitte_sema_t *sema;
+    bool no_overflow_checks;
 } vitte_c17_compile_options_t;
 
 /* Failure phase reported by the AST-to-C17 compile driver. */

@@ -625,13 +625,27 @@ vitte_ir_lower_expr_as(vitte_ir_lower_context_t *context,
     value = vitte_ir_lower_expr(context, function, block, id);
     lowered_value = value == VITTE_IR_INVALID_ID
         ? NULL : vitte_ir_get_value(context->ir, value);
-    if (lowered_value == NULL || lowered_value->type != expected_type) {
-        if (context->ir->last_error == VITTE_IR_ERROR_NONE) {
-            context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+    if (lowered_value != NULL) {
+        if (lowered_value->type == expected_type) {
+            return value;
         }
-        return VITTE_IR_INVALID_ID;
+        /* Lowering the value can grow the type table. */
+        type = vitte_ir_get_type(context->ir, expected_type);
+        const vitte_ir_type_t *source = vitte_ir_get_type(context->ir, lowered_value->type);
+        if (source != NULL && type != NULL &&
+            (vitte_ir_type_kind_is_integer(source->kind) || vitte_ir_type_kind_is_float(source->kind)) &&
+            (vitte_ir_type_kind_is_integer(type->kind) || vitte_ir_type_kind_is_float(type->kind))) {
+            const vitte_ir_opcode_t opcode = vitte_ir_lower_cast_opcode(source, type);
+            const vitte_ir_instruction_id_t instruction = vitte_ir_build_unary(
+                context->ir, opcode, context->active_block, expected_type, value,
+                vitte_ir_lower_span(&node->span));
+            return vitte_ir_instruction_result(context->ir, instruction);
+        }
     }
-    return value;
+    if (context->ir->last_error == VITTE_IR_ERROR_NONE) {
+        context->ir->last_error = VITTE_IR_ERROR_TYPE_MISMATCH;
+    }
+    return VITTE_IR_INVALID_ID;
 }
 
 static vitte_ir_value_id_t
@@ -1454,8 +1468,15 @@ vitte_ir_lower_expr_impl(vitte_ir_lower_context_t *context,
             instruction = vitte_ir_add_instruction(context->ir, &description);
             return vitte_ir_instruction_result(context->ir, instruction);
         }
-        case VITTE_HIR_NODE_UNARY:
-            left = vitte_ir_lower_expr(context, function, block, node->as.unary.operand);
+        case VITTE_HIR_NODE_UNARY: {
+            const vitte_hir_node_t *operand = vitte_hir_get_node(context->hir, node->as.unary.operand);
+            if (node->as.unary.op == VITTE_HIR_UNARY_NEGATE && operand != NULL &&
+                operand->kind == VITTE_HIR_NODE_LITERAL &&
+                (operand->as.literal.value.kind == VITTE_HIR_LITERAL_SIGNED_INTEGER ||
+                 operand->as.literal.value.kind == VITTE_HIR_LITERAL_UNSIGNED_INTEGER)) {
+                return vitte_ir_lower_expr_as(context, function, block, id, type);
+            }
+            left = vitte_ir_lower_expr_as(context, function, block, node->as.unary.operand, type);
             if (left == VITTE_IR_INVALID_ID) return left;
             if (node->as.unary.op == VITTE_HIR_UNARY_PLUS) return left;
             if (node->as.unary.op == VITTE_HIR_UNARY_BIT_NOT) {
@@ -1491,6 +1512,7 @@ vitte_ir_lower_expr_impl(vitte_ir_lower_context_t *context,
                     vitte_ir_lower_span(&node->span));
             }
             return vitte_ir_instruction_result(context->ir, instruction);
+        }
         case VITTE_HIR_NODE_BINARY: {
             const vitte_hir_node_t *left_node = vitte_hir_get_node(
                 context->hir, node->as.binary.left);
@@ -1632,7 +1654,12 @@ vitte_ir_lower_expr_impl(vitte_ir_lower_context_t *context,
                     string_operands, 2u, &node->span);
             }
 
-            if (vitte_ir_lower_is_contextual_literal(left_node) &&
+            const vitte_ir_type_t *result_type = vitte_ir_get_type(context->ir, type);
+            if (result_type != NULL && (vitte_ir_type_kind_is_integer(result_type->kind) ||
+                                       vitte_ir_type_kind_is_float(result_type->kind))) {
+                left = vitte_ir_lower_expr_as(context, function, block, node->as.binary.left, type);
+                right = vitte_ir_lower_expr_as(context, function, block, node->as.binary.right, type);
+            } else if (vitte_ir_lower_is_contextual_literal(left_node) &&
                 !vitte_ir_lower_is_contextual_literal(right_node)) {
                 expected_type = right_node == NULL
                     ? VITTE_IR_INVALID_ID

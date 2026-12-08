@@ -1226,7 +1226,7 @@ def main() -> int:
         )
         null_run = invoke(binary, "run", missing_optional)
         null_diagnostics = diagnostics_for(null_run, "null optional unwrap")
-        if null_run.returncode != 1 or not any(
+        if null_run.returncode == 0 or not any(
             item.get("phase") == "runtime"
             and item.get("internal_code")
             in {"VITTE_BACKEND_E_EXECUTION", "VITTE_BACKEND_E_RUNTIME"}

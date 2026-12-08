@@ -45,6 +45,8 @@ use compiler::unicode::unicode::{
     vitte_unicode_encode_utf8,
 };
 use compiler::backend::c17::naming::{naming_is_safe_c_identifier};
+use compiler::backend::c17::ir_emitter::{ir_integer_safety_helpers};
+use compiler::sema::sema::{Sema, SemaTypeKind, vitte_sema_get_type, vitte_sema_node_type};
 use vitte::core::memory::{allocate, deallocate};
 use vitte::core::pointer;
 
@@ -57,6 +59,8 @@ export form C17AstEmitOptions {
     emit_entry_wrapper: bool,
     max_output_bytes: usize,
     source_path: ?string,
+    sema: *const Sema,
+    overflow_checks: bool,
 }
 
 export form C17AstEmitResult {
@@ -236,6 +240,8 @@ export proc c17_ast_emit_options_default() -> C17AstEmitOptions {
         emit_entry_wrapper: true,
         max_output_bytes: 0,
         source_path: null,
+        sema: null,
+        overflow_checks: true,
     };
 }
 
@@ -3503,6 +3509,10 @@ proc ast_type_text(
         if child_text == null {
             return null;
         }
+        if node.kind == ASTNodeKind::ReferenceType and
+           (node.node_flags & PARSER_AST_FLAG_MUTABLE) == 0 {
+            return child_text? + " const *";
+        }
         return child_text? + " *";
     }
     if node.kind == ASTNodeKind::OptionalType {
@@ -3534,7 +3544,7 @@ proc ast_type_text(
         if child_text == null {
             return null;
         }
-        return child_text? + " *";
+        return child_text? + " const *";
     }
     if node.kind == ASTNodeKind::ArrayType {
         if node.child_count != 1 and node.child_count != 2 {
@@ -4388,6 +4398,9 @@ proc ast_infer_type_text(emitter: &mut C17AstEmitter, node: ?&ASTNode, namespace
                 depth + 1
             );
             if operand_type == null { return null; }
+            if (node.node_flags & PARSER_AST_FLAG_MUTABLE) == 0 {
+                return operand_type? + " const *";
+            }
             return operand_type? + " *";
         }
         if node.operator_kind == TokenKind::Star {
@@ -5632,6 +5645,114 @@ proc ast_expression_is_character(emitter: &C17AstEmitter, node: ?&ASTNode) -> bo
     return false;
 }
 
+form C17AstIntegerType {
+    c_type: string,
+    width: string,
+    is_signed: bool,
+}
+
+proc ast_integer_type(kind: SemaTypeKind) -> C17AstIntegerType {
+    match kind {
+        case SemaTypeKind::I8 => return C17AstIntegerType { c_type: "int8_t", width: "8u", is_signed: true };
+        case SemaTypeKind::I16 => return C17AstIntegerType { c_type: "int16_t", width: "16u", is_signed: true };
+        case SemaTypeKind::Int => return C17AstIntegerType { c_type: "int32_t", width: "32u", is_signed: true };
+        case SemaTypeKind::I64 => return C17AstIntegerType { c_type: "int64_t", width: "64u", is_signed: true };
+        case SemaTypeKind::U8 => return C17AstIntegerType { c_type: "uint8_t", width: "8u", is_signed: false };
+        case SemaTypeKind::U16 => return C17AstIntegerType { c_type: "uint16_t", width: "16u", is_signed: false };
+        case SemaTypeKind::U32 | SemaTypeKind::Char => return C17AstIntegerType { c_type: "uint32_t", width: "32u", is_signed: false };
+        case SemaTypeKind::U64 => return C17AstIntegerType { c_type: "uint64_t", width: "64u", is_signed: false };
+        case _ => return C17AstIntegerType { c_type: "", width: "", is_signed: false };
+    }
+}
+
+proc ast_expression_sema_kind(emitter: &C17AstEmitter, node: ?&ASTNode) -> SemaTypeKind {
+    let sema = emitter.options.sema;
+    if node == null or sema == null { return SemaTypeKind::Invalid; }
+    let type_record = vitte_sema_get_type(sema, vitte_sema_node_type(sema, node?.id));
+    if type_record == null { return SemaTypeKind::Invalid; }
+    return (*type_record).kind;
+}
+
+proc ast_integer_operation_name(node: &ASTNode) -> string {
+    match node.operator_kind {
+        case TokenKind::Plus => return "add";
+        case TokenKind::Minus => return if node.kind == ASTNodeKind::UnaryExpr { "neg" } else { "sub" };
+        case TokenKind::Star => return "mul";
+        case TokenKind::Slash => return "div";
+        case TokenKind::Percent => return "rem";
+        case TokenKind::ShiftLeft => return "shift_left";
+        case TokenKind::ShiftRight => return "shift_right";
+        case _ => return "";
+    }
+}
+
+proc ast_emit_integer_operation(
+    emitter: &mut C17AstEmitter,
+    node: &ASTNode,
+    namespace: string,
+    depth: usize
+) -> bool {
+    if emitter.inline_static_initializer { return false; }
+    let operation: string = ast_integer_operation_name(node);
+    if operation == "" { return false; }
+    let left = ast_child(emitter, node, 0);
+    let result_type = ast_integer_type(ast_expression_sema_kind(emitter, node));
+    if result_type.c_type == "" or
+       (operation == "neg" and left?.kind == ASTNodeKind::IntegerLiteral) { return false; }
+
+    let sign: string = if result_type.is_signed { "signed" } else { "unsigned" };
+    let operand_type: string = if result_type.is_signed { "int64_t" } else { "uint64_t" };
+    ast_write(emitter, "((" + result_type.c_type + ")");
+    if operation == "shift_right" {
+        if result_type.is_signed { ast_write(emitter, "vitte_ir_bits_to_signed("); }
+        ast_write(emitter, "vitte_ir_shift_right_" + (if result_type.is_signed { "arithmetic" } else { "logical" }));
+    } else {
+        ast_write(emitter, "vitte_ir_" + sign + "_" + operation);
+    }
+    let left_type: string = if operation == "shift_right" { "uint64_t" } else { operand_type };
+    ast_write(emitter, "((" + left_type + ")((" + result_type.c_type + ")(");
+    ast_emit_expression(emitter, left, namespace, depth + 1);
+    ast_write(emitter, "))");
+    if node.kind == ASTNodeKind::BinaryExpr {
+        let shift = operation == "shift_left" or operation == "shift_right";
+        let right_type: string = if shift { "uint64_t" } else { result_type.c_type };
+        ast_write(emitter, ", (" + right_type + ")(");
+        ast_emit_expression(emitter, ast_child(emitter, node, 1), namespace, depth + 1);
+        ast_write(emitter, ")");
+    }
+    if result_type.is_signed or (operation != "div" and operation != "rem") {
+        ast_write(emitter, ", " + result_type.width);
+    }
+    ast_write(emitter, ")");
+    if operation == "shift_right" and result_type.is_signed {
+        ast_write(emitter, ", " + result_type.width + ")");
+    }
+    ast_write(emitter, ")");
+    return true;
+}
+
+proc ast_emit_integer_cast(emitter: &mut C17AstEmitter, node: &ASTNode, namespace: string, depth: usize) -> bool {
+    if emitter.inline_static_initializer { return false; }
+    let result_type = ast_integer_type(ast_expression_sema_kind(emitter, node));
+    if result_type.c_type == "" { return false; }
+    let operand = ast_child(emitter, node, 0);
+    let source_kind = ast_expression_sema_kind(emitter, operand);
+    let from_float = source_kind == SemaTypeKind::F32 or source_kind == SemaTypeKind::F64;
+    if not from_float and (not result_type.is_signed or ast_integer_type(source_kind).c_type == "") {
+        return false;
+    }
+    let target_text = ast_type_text(emitter, ast_child(emitter, node, 1), namespace, 0);
+    if target_text == null { return false; }
+    let helper: string = if from_float {
+        if result_type.is_signed { "vitte_ir_fp_to_signed" } else { "vitte_ir_fp_to_unsigned" }
+    } else { "vitte_ir_bits_to_signed" };
+    let input_type: string = if from_float { "double" } else { "uint64_t" };
+    ast_write(emitter, "((" + target_text? + ")" + helper + "((" + input_type + ")(");
+    ast_emit_expression(emitter, operand, namespace, depth + 1);
+    ast_write(emitter, "), (unsigned)(sizeof(" + target_text? + ") * 8u)))");
+    return true;
+}
+
 proc ast_emit_expression(emitter: &mut C17AstEmitter, node: ?&ASTNode, namespace: string, depth: usize) {
     ast_record_source_context(emitter, node);
     if emitter.failed { return; }
@@ -5810,6 +5931,8 @@ proc ast_emit_expression(emitter: &mut C17AstEmitter, node: ?&ASTNode, namespace
             ast_write(emitter, " }");
         },
         case ASTNodeKind::UnaryExpr => {
+            if node.operator_kind == TokenKind::Minus and
+               ast_emit_integer_operation(emitter, node?, namespace, depth) { return; }
             let op = ast_operator_text(node.operator_kind);
             if op == null {
                 ast_fail(emitter, "unsupported unary operator");
@@ -5839,6 +5962,8 @@ proc ast_emit_expression(emitter: &mut C17AstEmitter, node: ?&ASTNode, namespace
             ast_write(emitter, ")");
         },
         case ASTNodeKind::BinaryExpr | ASTNodeKind::AssignExpr => {
+            if node.kind == ASTNodeKind::BinaryExpr and
+               ast_emit_integer_operation(emitter, node?, namespace, depth) { return; }
             let left = ast_child(emitter, node, 0);
             let right = ast_child(emitter, node, 1);
             if node.kind == ASTNodeKind::BinaryExpr and
@@ -6167,6 +6292,7 @@ proc ast_emit_expression(emitter: &mut C17AstEmitter, node: ?&ASTNode, namespace
                 ast_fail(emitter, "cast expression must have a value and a target type");
                 return;
             }
+            if ast_emit_integer_cast(emitter, node?, namespace, depth) { return; }
             let target_type: ?string = ast_type_text(emitter, ast_child(emitter, node, 1), namespace, 0);
             let source_type: ?string = ast_infer_type_text(emitter, ast_child(emitter, node, 0), namespace, 0);
             let source_node_type = ast_expression_type_node(
@@ -10517,22 +10643,17 @@ proc ast_emit_globals(emitter: &mut C17AstEmitter, scope: &ASTNode, namespace: s
                 set index += 1;
                 continue;
             }
-            if declaration.kind == ASTNodeKind::ConstDecl {
-                if type_text? == "const char *" {
-                    ast_write(emitter, "static ");
-                } else {
-                    ast_write(emitter, "static const ");
-                }
-            } else {
-                ast_write(emitter, "static ");
-                if ast_node_has_thread_local_attribute(emitter, declaration?) {
-                    ast_write(emitter, "_Thread_local ");
-                }
-                if (declaration.node_flags & PARSER_AST_FLAG_MUTABLE) == 0 {
-                    ast_write(emitter, "const ");
-                }
+            ast_write(emitter, "static ");
+            if declaration.kind == ASTNodeKind::StaticDecl and
+               ast_node_has_thread_local_attribute(emitter, declaration?) {
+                ast_write(emitter, "_Thread_local ");
             }
-            ast_write(emitter, type_text? + " " + global_name + " VITTE_C17_AST_UNUSED = ");
+            ast_write(emitter, type_text?);
+            if declaration.kind == ASTNodeKind::ConstDecl or
+               (declaration.node_flags & PARSER_AST_FLAG_MUTABLE) == 0 {
+                ast_write(emitter, " const");
+            }
+            ast_write(emitter, " " + global_name + " VITTE_C17_AST_UNUSED = ");
             if initializer?.kind == ASTNodeKind::ArrayExpr and type_node != null and type_node?.kind == ASTNodeKind::ArrayType {
                 ast_emit_array_literal(emitter, initializer?, active_space, 0, type_node);
             } else {
@@ -10928,6 +11049,10 @@ proc ast_find_entry(emitter: &C17AstEmitter, root: &ASTNode) -> ?&ASTNode {
 }
 
 proc ast_emit_runtime(emitter: &mut C17AstEmitter) {
+    if not emitter.options.overflow_checks {
+        ast_write(emitter, "#define VITTE_C17_CHECK_OVERFLOW 0\n");
+    }
+    ast_write(emitter, ir_integer_safety_helpers());
     ast_write(emitter,
         "/* Keep generated runtime declarations strictly within C17. */\n" +
         "#define VITTE_C17_AST_UNUSED\n" +

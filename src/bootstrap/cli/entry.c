@@ -4849,7 +4849,8 @@ cleanup:
 
 static vitte_main_exit_code_t
 vitte_main_dispatch(
-    const vitte_main_options_t *options)
+    const vitte_main_options_t *options,
+    int *program_exit_status)
 {
     if (options == NULL) {
         return VITTE_MAIN_EXIT_INTERNAL;
@@ -4904,7 +4905,7 @@ vitte_main_dispatch(
     }
 
     return vitte_main_driver_compile(
-        options);
+        options, program_exit_status);
 }
 
 /* ========================================================================= */
@@ -4918,6 +4919,7 @@ vitte_main_entry(
 {
     vitte_main_options_t options;
     vitte_main_exit_code_t result;
+    int program_exit_status = -1;
 
     vitte_main_process_diagnostic_emitted = false;
     vitte_main_set_executable_path(argc > 0 ? argv[0] : NULL);
@@ -4939,9 +4941,9 @@ vitte_main_entry(
 
     result =
         vitte_main_dispatch(
-            &options);
+            &options, &program_exit_status);
 
-    if (result ==
+    if (program_exit_status < 0 && result ==
             VITTE_MAIN_EXIT_INTERNAL &&
         !options.quiet) {
         vitte_main_warning(
@@ -4950,5 +4952,5 @@ vitte_main_entry(
     }
 
     vitte_main_options_destroy(&options);
-    return (int)result;
+    return program_exit_status >= 0 ? program_exit_status : (int)result;
 }

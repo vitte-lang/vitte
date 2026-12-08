@@ -232,6 +232,7 @@ typedef struct vitte_main_driver_context {
     bool ir_initialized;
     bool use_ir_pipeline;
     bool native_frontend_completed;
+    int program_exit_status;
     uint8_t *native_output;
     size_t native_output_length;
 } vitte_main_driver_context_t;
@@ -338,7 +339,8 @@ bool vitte_main_driver_codegen_ir(vitte_driver_t *driver,
 void vitte_main_driver_context_destroy(vitte_driver_t *driver,
                                        void *user_data);
 vitte_main_exit_code_t vitte_main_driver_compile(
-    const vitte_main_options_t *options);
+    const vitte_main_options_t *options,
+    int *program_exit_status);
 
 #ifdef __cplusplus
 }

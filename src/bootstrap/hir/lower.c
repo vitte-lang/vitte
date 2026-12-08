@@ -33,6 +33,7 @@ typedef struct vitte_hir_lower_global_type {
 typedef struct vitte_hir_lower_context {
     vitte_hir_t *hir;
     const vitte_parser_t *parser;
+    const vitte_sema_t *sema;
     vitte_hir_type_id_t unit_type;
     vitte_hir_type_id_t never_type;
     vitte_hir_type_id_t bool_type;
@@ -433,7 +434,7 @@ vitte_hir_lower_type(vitte_hir_lower_context_t *context,
         if (name_length == 3u && memcmp(name, "i16", 3u) == 0) {
             return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_I16);
         }
-        if (name_length == 3u && memcmp(name, "i32", 3u) == 0) {
+        if (name_length == 3u && (memcmp(name, "i32", 3u) == 0 || memcmp(name, "int", 3u) == 0)) {
             return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_I32);
         }
         if (name_length == 3u && memcmp(name, "i64", 3u) == 0) return context->i64_type;
@@ -1396,6 +1397,32 @@ vitte_hir_lower_parse_float(const vitte_token_t *token, double *value)
     return true;
 }
 
+static vitte_hir_type_id_t
+vitte_hir_lower_numeric_result(vitte_hir_lower_context_t *context,
+                               vitte_ast_node_id_t id,
+                               vitte_hir_type_id_t fallback)
+{
+    const vitte_sema_type_t *type;
+
+    if (context->sema == NULL) return fallback;
+    type = vitte_sema_get_type(context->sema, vitte_sema_node_type(context->sema, id));
+    if (type == NULL) return fallback;
+    switch (type->kind) {
+        case VITTE_SEMA_TYPE_I8: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_I8);
+        case VITTE_SEMA_TYPE_I16: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_I16);
+        case VITTE_SEMA_TYPE_INT: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_I32);
+        case VITTE_SEMA_TYPE_I64: return context->i64_type;
+        case VITTE_SEMA_TYPE_U8: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_U8);
+        case VITTE_SEMA_TYPE_U16: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_U16);
+        case VITTE_SEMA_TYPE_U32: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_U32);
+        case VITTE_SEMA_TYPE_U64: return context->u64_type;
+        case VITTE_SEMA_TYPE_F32: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_F32);
+        case VITTE_SEMA_TYPE_F64: return context->f64_type;
+        case VITTE_SEMA_TYPE_CHAR: return vitte_hir_lower_primitive(context, VITTE_HIR_TYPE_CHAR);
+        default: return fallback;
+    }
+}
+
 static vitte_hir_node_id_t
 vitte_hir_lower_expr(vitte_hir_lower_context_t *context, vitte_ast_node_id_t id)
 {
@@ -1660,7 +1687,8 @@ parse_character_hex:
                     context->hir, result.as.unary.operand);
                 if (operand == NULL) return VITTE_HIR_INVALID_ID;
                 result.type = result.as.unary.op == VITTE_HIR_UNARY_NOT
-                    ? context->bool_type : operand->type;
+                    ? context->bool_type
+                    : vitte_hir_lower_numeric_result(context, id, operand->type);
             }
             return vitte_hir_lower_add(context, &result);
         case VITTE_AST_NODE_BINARY_EXPR:
@@ -1750,6 +1778,7 @@ parse_character_hex:
                                 !vitte_hir_lower_is_contextual_literal(right)
                                 ? right->type : left->type;
                         }
+                        result.type = vitte_hir_lower_numeric_result(context, id, result.type);
                         break;
                 }
             }
@@ -2362,6 +2391,13 @@ failure:
 bool
 vitte_hir_lower_ast(vitte_hir_t *hir, const vitte_parser_t *parser)
 {
+    return vitte_hir_lower_ast_with_sema(hir, parser, NULL);
+}
+
+bool
+vitte_hir_lower_ast_with_sema(
+    vitte_hir_t *hir, const vitte_parser_t *parser, const vitte_sema_t *sema)
+{
     vitte_hir_lower_context_t context;
     vitte_hir_node_t module;
     vitte_hir_node_id_t root;
@@ -2382,6 +2418,7 @@ vitte_hir_lower_ast(vitte_hir_t *hir, const vitte_parser_t *parser)
     memset(&module, 0, sizeof(module));
     context.hir = hir;
     context.parser = parser;
+    context.sema = sema;
     hir->last_error = VITTE_HIR_ERROR_NONE;
     if (!vitte_hir_lower_validate_ast(&context)) goto failure;
     context.unit_type = vitte_hir_lower_primitive(&context, VITTE_HIR_TYPE_UNIT);

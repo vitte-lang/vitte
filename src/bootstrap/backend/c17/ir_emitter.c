@@ -13,6 +13,7 @@
 #endif
 
 #include "ir_emitter.h"
+#include "integer_runtime.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -769,6 +770,34 @@ vitte_c17_ir_binary_operator(
     }
 }
 
+static unsigned
+vitte_c17_ir_integer_width(const vitte_ir_type_t *type)
+{
+    if (type == NULL) {
+        return 0u;
+    }
+    switch (type->kind) {
+        case VITTE_IR_TYPE_I8:
+        case VITTE_IR_TYPE_U8: return 8u;
+        case VITTE_IR_TYPE_I16:
+        case VITTE_IR_TYPE_U16: return 16u;
+        case VITTE_IR_TYPE_I32:
+        case VITTE_IR_TYPE_U32:
+        case VITTE_IR_TYPE_CHAR: return 32u;
+        case VITTE_IR_TYPE_I64:
+        case VITTE_IR_TYPE_U64: return 64u;
+        default: return 0u;
+    }
+}
+
+static bool
+vitte_c17_ir_integer_signed(const vitte_ir_type_t *type)
+{
+    return type != NULL && (type->kind == VITTE_IR_TYPE_I8 ||
+        type->kind == VITTE_IR_TYPE_I16 || type->kind == VITTE_IR_TYPE_I32 ||
+        type->kind == VITTE_IR_TYPE_I64);
+}
+
 static bool
 vitte_c17_ir_emit_binary(
     vitte_c17_ir_emitter_t *emitter,
@@ -776,6 +805,50 @@ vitte_c17_ir_emit_binary(
 {
     const char *operator_text =
         vitte_c17_ir_binary_operator(instruction->opcode);
+    const vitte_ir_type_t *type = vitte_ir_get_type(emitter->ir, instruction->result_type);
+    const unsigned width = vitte_c17_ir_integer_width(type);
+    const bool is_signed = vitte_c17_ir_integer_signed(type);
+    const char *operation = NULL;
+    bool division = false;
+    bool shift_right = false;
+
+    switch (instruction->opcode) {
+        case VITTE_IR_OP_ADD: operation = "add"; break;
+        case VITTE_IR_OP_SUB: operation = "sub"; break;
+        case VITTE_IR_OP_MUL: operation = "mul"; break;
+        case VITTE_IR_OP_SDIV:
+        case VITTE_IR_OP_UDIV: operation = "div"; division = true; break;
+        case VITTE_IR_OP_SREM:
+        case VITTE_IR_OP_UREM: operation = "rem"; division = true; break;
+        case VITTE_IR_OP_SHL: operation = "shift_left"; break;
+        case VITTE_IR_OP_ASHR:
+        case VITTE_IR_OP_LSHR: shift_right = true; break;
+        default: break;
+    }
+    if (width != 0u && (operation != NULL || shift_right)) {
+        if (instruction->operand_count != 2u ||
+            !vitte_c17_ir_write(emitter, "((") ||
+            !vitte_c17_ir_emit_type(emitter, instruction->result_type) ||
+            !vitte_c17_ir_write(emitter, ")")) {
+            return false;
+        }
+        if (shift_right) {
+            if ((is_signed && !vitte_c17_ir_write(emitter, "vitte_ir_bits_to_signed(")) ||
+                !vitte_c17_ir_write(emitter, instruction->opcode == VITTE_IR_OP_ASHR
+                    ? "vitte_ir_shift_right_arithmetic(" : "vitte_ir_shift_right_logical(")) {
+                return false;
+            }
+        } else if (!vitte_c17_ir_printf(emitter, "vitte_ir_%s_%s(",
+                       is_signed ? "signed" : "unsigned", operation)) {
+            return false;
+        }
+        return vitte_c17_ir_emit_value(emitter, instruction->operands[0]) &&
+               vitte_c17_ir_write(emitter, ", ") &&
+               vitte_c17_ir_emit_value(emitter, instruction->operands[1]) &&
+               ((division && !is_signed) || vitte_c17_ir_printf(emitter, ", %uu", width)) &&
+               (!shift_right || !is_signed || vitte_c17_ir_printf(emitter, "), %uu", width)) &&
+               vitte_c17_ir_write(emitter, "))");
+    }
 
     return operator_text != NULL &&
            instruction->operand_count == 2u &&
@@ -1128,8 +1201,20 @@ vitte_c17_ir_emit_instruction(
     if (instruction->opcode == VITTE_IR_OP_NEG ||
         instruction->opcode == VITTE_IR_OP_FNEG ||
         instruction->opcode == VITTE_IR_OP_NOT) {
+        const vitte_ir_type_t *type = vitte_ir_get_type(emitter->ir, instruction->result_type);
+        const unsigned width = vitte_c17_ir_integer_width(type);
         const char *operator_text =
             instruction->opcode == VITTE_IR_OP_NOT ? "!" : "-";
+        if (instruction->opcode == VITTE_IR_OP_NEG && width != 0u) {
+            return has_result && instruction->operand_count == 1u &&
+                   vitte_c17_ir_indent(emitter) && vitte_c17_ir_write(emitter, result) &&
+                   vitte_c17_ir_write(emitter, " = (") &&
+                   vitte_c17_ir_emit_type(emitter, instruction->result_type) &&
+                   vitte_c17_ir_write(emitter, vitte_c17_ir_integer_signed(type)
+                       ? ")vitte_ir_signed_neg(" : ")vitte_ir_unsigned_neg(") &&
+                   vitte_c17_ir_emit_value(emitter, instruction->operands[0]) &&
+                   vitte_c17_ir_printf(emitter, ", %uu);\n", width);
+        }
         return has_result &&
                instruction->operand_count == 1u &&
                vitte_c17_ir_indent(emitter) &&
@@ -1143,6 +1228,31 @@ vitte_c17_ir_emit_instruction(
     }
     if (instruction->opcode >= VITTE_IR_OP_TRUNC &&
         instruction->opcode <= VITTE_IR_OP_BITCAST) {
+        if (instruction->operand_count == 1u && has_result &&
+            (instruction->opcode == VITTE_IR_OP_TRUNC ||
+             instruction->opcode == VITTE_IR_OP_BITCAST ||
+             instruction->opcode == VITTE_IR_OP_FP_TO_SI ||
+             instruction->opcode == VITTE_IR_OP_FP_TO_UI)) {
+            const vitte_ir_type_t *type = vitte_ir_get_type(emitter->ir, instruction->result_type);
+            const vitte_ir_value_t *operand = vitte_ir_get_value(emitter->ir, instruction->operands[0]);
+            const vitte_ir_type_t *source = operand != NULL
+                ? vitte_ir_get_type(emitter->ir, operand->type) : NULL;
+            const unsigned width = vitte_c17_ir_integer_width(type);
+            const bool from_float = instruction->opcode == VITTE_IR_OP_FP_TO_SI ||
+                                    instruction->opcode == VITTE_IR_OP_FP_TO_UI;
+            if (width != 0u && (from_float || (vitte_c17_ir_integer_signed(type) &&
+                              vitte_c17_ir_integer_width(source) != 0u))) {
+                const char *helper = from_float
+                    ? (vitte_c17_ir_integer_signed(type) ? "vitte_ir_fp_to_signed(" : "vitte_ir_fp_to_unsigned(")
+                    : "vitte_ir_bits_to_signed((uint64_t)";
+                return vitte_c17_ir_indent(emitter) && vitte_c17_ir_write(emitter, result) &&
+                       vitte_c17_ir_write(emitter, " = (") &&
+                       vitte_c17_ir_emit_type(emitter, instruction->result_type) &&
+                       vitte_c17_ir_write(emitter, ")") && vitte_c17_ir_write(emitter, helper) &&
+                       vitte_c17_ir_emit_value(emitter, instruction->operands[0]) &&
+                       vitte_c17_ir_printf(emitter, ", %uu);\n", width);
+            }
+        }
         return has_result &&
                instruction->operand_count == 1u &&
                vitte_c17_ir_indent(emitter) &&
@@ -1414,6 +1524,15 @@ vitte_c17_ir_emit_translation_unit(
             "#include <stdlib.h>\n"
             "#include <string.h>\n\n")) {
         return false;
+    }
+    if (emitter.options.no_overflow_checks &&
+        !vitte_c17_ir_write(&emitter, "#define VITTE_C17_CHECK_OVERFLOW 0\n")) {
+        return false;
+    }
+    for (index = 0u; index < sizeof(vitte_c17_integer_runtime) / sizeof(*vitte_c17_integer_runtime); ++index) {
+        if (!vitte_c17_ir_write(&emitter, vitte_c17_integer_runtime[index])) {
+            return false;
+        }
     }
     if (vitte_c17_ir_has_string_slice(ir) &&
         !vitte_c17_ir_write(
@@ -1754,12 +1873,15 @@ vitte_c17_ir_compile_temp(
             child_argv[index + 1u] = run_argv[index];
         }
         child_argv[(size_t)run_argc + 1u] = NULL;
-        success = vitte_platform_run(
+        int program_status = vitte_platform_run_status(
             (const char *const *)child_argv,
             true);
         free(child_argv);
         (void)unlink(executable_path);
-        result = success
+        if (options != NULL && options->program_exit_status != NULL) {
+            *options->program_exit_status = program_status;
+        }
+        result = program_status == 0
             ? VITTE_C17_IR_COMPILE_SUCCESS
             : VITTE_C17_IR_COMPILE_RUNTIME_FAILED;
         return result;

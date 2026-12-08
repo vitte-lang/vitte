@@ -24,6 +24,7 @@
 #include "../../platform/platform.h"
 #include "../../constant_fold/constant.h"
 #include "../../filesystem/filesystem.h"
+#include "integer_runtime.h"
 
 #define VITTE_C17_AST_GENERIC_FORM_ARGUMENT_NAME_MAX 512u
 #define VITTE_C17_AST_GENERIC_FORM_TYPE_DEPTH_MAX 512u
@@ -124,6 +125,8 @@ typedef struct vitte_c17_ast_local_type {
 typedef struct vitte_c17_ast_emitter {
     FILE *output;
     const vitte_parser_t *parser;
+    const vitte_sema_t *sema;
+    bool no_overflow_checks;
     const vitte_ast_node_t *function;
     const vitte_ast_node_t *deferred_nodes[512];
     size_t deferred_count;
@@ -1526,6 +1529,114 @@ vitte_c17_ast_emit_expression(
     vitte_c17_ast_emitter_t *emitter,
     const vitte_ast_node_t *node);
 
+static vitte_sema_type_kind_t
+vitte_c17_ast_sema_kind(
+    const vitte_c17_ast_emitter_t *emitter,
+    const vitte_ast_node_t *node)
+{
+    const vitte_sema_type_t *type;
+
+    if (emitter->sema == NULL || node == NULL) {
+        return VITTE_SEMA_TYPE_INVALID;
+    }
+    type = vitte_sema_get_type(
+        emitter->sema, vitte_sema_node_type(emitter->sema, node->id));
+    return type == NULL ? VITTE_SEMA_TYPE_INVALID : type->kind;
+}
+
+typedef struct vitte_c17_ast_integer_type {
+    const char *c_type;
+    unsigned width;
+    bool is_signed;
+} vitte_c17_ast_integer_type_t;
+
+static vitte_c17_ast_integer_type_t
+vitte_c17_ast_integer_type(vitte_sema_type_kind_t kind)
+{
+    switch (kind) {
+        case VITTE_SEMA_TYPE_I8: return (vitte_c17_ast_integer_type_t){"int8_t", 8u, true};
+        case VITTE_SEMA_TYPE_I16: return (vitte_c17_ast_integer_type_t){"int16_t", 16u, true};
+        case VITTE_SEMA_TYPE_INT: return (vitte_c17_ast_integer_type_t){"int32_t", 32u, true};
+        case VITTE_SEMA_TYPE_I64: return (vitte_c17_ast_integer_type_t){"int64_t", 64u, true};
+        case VITTE_SEMA_TYPE_U8: return (vitte_c17_ast_integer_type_t){"uint8_t", 8u, false};
+        case VITTE_SEMA_TYPE_U16: return (vitte_c17_ast_integer_type_t){"uint16_t", 16u, false};
+        case VITTE_SEMA_TYPE_CHAR:
+        case VITTE_SEMA_TYPE_U32: return (vitte_c17_ast_integer_type_t){"uint32_t", 32u, false};
+        case VITTE_SEMA_TYPE_U64: return (vitte_c17_ast_integer_type_t){"uint64_t", 64u, false};
+        default: return (vitte_c17_ast_integer_type_t){NULL, 0u, false};
+    }
+}
+
+static bool
+vitte_c17_ast_emit_integer_operation(
+    vitte_c17_ast_emitter_t *emitter,
+    const vitte_ast_node_t *node)
+{
+    const vitte_ast_node_t *left = vitte_c17_ast_child(emitter, node, 0u);
+    const bool unary = node->kind == VITTE_AST_NODE_UNARY_EXPR;
+    const char *operation;
+    bool division = false;
+    bool shift_left = false;
+    bool shift_right = false;
+    vitte_c17_ast_integer_type_t type;
+
+    if (emitter->static_initializer) {
+        return false;
+    }
+    switch (node->operator_kind) {
+        case VITTE_TOKEN_PLUS: operation = "add"; break;
+        case VITTE_TOKEN_MINUS: operation = unary ? "neg" : "sub"; break;
+        case VITTE_TOKEN_STAR: operation = "mul"; break;
+        case VITTE_TOKEN_SLASH: operation = "div"; division = true; break;
+        case VITTE_TOKEN_PERCENT: operation = "rem"; division = true; break;
+        case VITTE_TOKEN_SHIFT_LEFT: operation = "shift_left"; shift_left = true; break;
+        case VITTE_TOKEN_SHIFT_RIGHT: operation = "shift_right"; shift_right = true; break;
+        default: return false;
+    }
+    if (unary && left != NULL && left->kind == VITTE_AST_NODE_INTEGER_LITERAL) {
+        return false;
+    }
+    type = vitte_c17_ast_integer_type(vitte_c17_ast_sema_kind(emitter, node));
+    if (type.c_type == NULL) {
+        return false;
+    }
+
+    if (fprintf(emitter->output, "((%s)", type.c_type) < 0) {
+        emitter->failed = true;
+    }
+    if (shift_right) {
+        vitte_c17_ast_write(emitter, type.is_signed
+            ? "vitte_ir_bits_to_signed(vitte_ir_shift_right_arithmetic"
+            : "vitte_ir_shift_right_logical");
+    } else {
+        vitte_c17_ast_write(emitter, type.is_signed ? "vitte_ir_signed_" : "vitte_ir_unsigned_");
+        vitte_c17_ast_write(emitter, operation);
+    }
+    if (fprintf(emitter->output, "((%s)((%s)(",
+            type.is_signed && !shift_right ? "int64_t" : "uint64_t", type.c_type) < 0) {
+        emitter->failed = true;
+    }
+    vitte_c17_ast_emit_expression(emitter, left);
+    vitte_c17_ast_write(emitter, "))");
+    if (!unary) {
+        if (fprintf(emitter->output, ", (%s)(",
+                shift_left || shift_right ? "uint64_t" : type.c_type) < 0) {
+            emitter->failed = true;
+        }
+        vitte_c17_ast_emit_expression(emitter, vitte_c17_ast_child(emitter, node, 1u));
+        vitte_c17_ast_write(emitter, ")");
+    }
+    if ((type.is_signed || !division) && fprintf(emitter->output, ", %uu", type.width) < 0) {
+        emitter->failed = true;
+    }
+    vitte_c17_ast_write(emitter, ")");
+    if (shift_right && type.is_signed && fprintf(emitter->output, ", %uu)", type.width) < 0) {
+        emitter->failed = true;
+    }
+    vitte_c17_ast_write(emitter, ")");
+    return true;
+}
+
 static void
 vitte_c17_ast_record_source_context(
     vitte_c17_ast_emitter_t *emitter,
@@ -2851,7 +2962,11 @@ vitte_c17_ast_emit_type(
             vitte_c17_ast_emit_type(
                 emitter,
                 vitte_c17_ast_child(emitter, node, 0u));
-            vitte_c17_ast_write(emitter, " *");
+            vitte_c17_ast_write(
+                emitter,
+                node->kind == VITTE_AST_NODE_REFERENCE_TYPE &&
+                    (node->flags & VITTE_AST_FLAG_MUTABLE) == 0u
+                    ? " const *" : " *");
             return;
 
         case VITTE_AST_NODE_OPTIONAL_TYPE:
@@ -2891,7 +3006,7 @@ vitte_c17_ast_emit_type(
             vitte_c17_ast_emit_type(
                 emitter,
                 vitte_c17_ast_child(emitter, node, 0u));
-            vitte_c17_ast_write(emitter, " *");
+            vitte_c17_ast_write(emitter, " const *");
             return;
 
         case VITTE_AST_NODE_TYPE_EXPR:
@@ -8471,6 +8586,38 @@ vitte_c17_ast_emit_comptime_call(
     return VITTE_C17_COMPTIME_FAILURE;
 }
 
+static bool
+vitte_c17_ast_emit_integer_cast(
+    vitte_c17_ast_emitter_t *emitter,
+    const vitte_ast_node_t *node)
+{
+    const vitte_ast_node_t *operand = vitte_c17_ast_child(emitter, node, 0u);
+    const vitte_ast_node_t *target = vitte_c17_ast_child(emitter, node, 1u);
+    const vitte_sema_type_kind_t source = vitte_c17_ast_sema_kind(emitter, operand);
+    const vitte_c17_ast_integer_type_t result =
+        vitte_c17_ast_integer_type(vitte_c17_ast_sema_kind(emitter, node));
+    const bool from_float = source == VITTE_SEMA_TYPE_F32 || source == VITTE_SEMA_TYPE_F64;
+
+    if (emitter->static_initializer || result.c_type == NULL ||
+        (!from_float && (!result.is_signed || vitte_c17_ast_integer_type(source).c_type == NULL))) {
+        return false;
+    }
+    vitte_c17_ast_write(emitter, "((");
+    vitte_c17_ast_emit_type(emitter, target);
+    vitte_c17_ast_write(emitter, ")");
+    if (from_float) {
+        vitte_c17_ast_write(emitter, result.is_signed
+            ? "vitte_ir_fp_to_signed((double)(" : "vitte_ir_fp_to_unsigned((double)(");
+    } else {
+        vitte_c17_ast_write(emitter, "vitte_ir_bits_to_signed((uint64_t)(");
+    }
+    vitte_c17_ast_emit_expression(emitter, operand);
+    vitte_c17_ast_write(emitter, "), (unsigned)(sizeof(");
+    vitte_c17_ast_emit_type(emitter, target);
+    vitte_c17_ast_write(emitter, ") * 8u)))");
+    return true;
+}
+
 static void
 vitte_c17_ast_emit_expression(
     vitte_c17_ast_emitter_t *emitter,
@@ -9110,6 +9257,10 @@ vitte_c17_ast_emit_expression(
                     vitte_c17_ast_child(emitter, node, 0u));
                 return;
             }
+            if (node->operator_kind == VITTE_TOKEN_MINUS &&
+                vitte_c17_ast_emit_integer_operation(emitter, node)) {
+                return;
+            }
             if (node->operator_kind == VITTE_TOKEN_AMP &&
                 vitte_c17_ast_emit_address_of_rvalue(
                     emitter,
@@ -9149,6 +9300,10 @@ vitte_c17_ast_emit_expression(
 
         case VITTE_AST_NODE_BINARY_EXPR:
         case VITTE_AST_NODE_ASSIGN_EXPR:
+            if (node->kind == VITTE_AST_NODE_BINARY_EXPR &&
+                vitte_c17_ast_emit_integer_operation(emitter, node)) {
+                return;
+            }
             left = vitte_c17_ast_child(emitter, node, 0u);
             right = vitte_c17_ast_child(emitter, node, 1u);
             if (node->kind == VITTE_AST_NODE_BINARY_EXPR &&
@@ -9432,6 +9587,9 @@ vitte_c17_ast_emit_expression(
         case VITTE_AST_NODE_CAST_EXPR:
             if (node->child_count != 2u) {
                 emitter->failed = true;
+                return;
+            }
+            if (vitte_c17_ast_emit_integer_cast(emitter, node)) {
                 return;
             }
             vitte_c17_ast_write(emitter, "(");
@@ -12238,7 +12396,10 @@ vitte_c17_ast_emit_statement(
                             return;
                         }
                         vitte_c17_ast_emit_type(emitter, operand_type);
-                        vitte_c17_ast_write(emitter, " *");
+                        vitte_c17_ast_write(
+                            emitter,
+                            (initializer->flags & VITTE_AST_FLAG_MUTABLE) == 0u
+                                ? " const *" : " *");
                     } else if (initializer != NULL &&
                         initializer->kind == VITTE_AST_NODE_UNARY_EXPR &&
                         initializer->operator_kind == VITTE_TOKEN_STAR) {
@@ -15205,35 +15366,17 @@ vitte_c17_ast_emit_constant(
         return !emitter->failed;
     }
 
-    if (node->kind == VITTE_AST_NODE_STATIC_DECL) {
-        vitte_c17_ast_write(emitter, "static ");
-        if (vitte_c17_ast_node_has_thread_local_attribute(
-                emitter,
-                node)) {
-            vitte_c17_ast_write(emitter, "_Thread_local ");
-        }
-        if ((node->flags & VITTE_AST_FLAG_MUTABLE) == 0u) {
-            if (vitte_c17_ast_is_string_type(emitter, type)) {
-                vitte_c17_ast_emit_type(emitter, type);
-                vitte_c17_ast_write(emitter, " const ");
-            } else {
-                vitte_c17_ast_write(emitter, "const ");
-                vitte_c17_ast_emit_type(emitter, type);
-                vitte_c17_ast_write(emitter, " ");
-            }
-        } else {
-            vitte_c17_ast_emit_type(emitter, type);
-            vitte_c17_ast_write(emitter, " ");
-        }
-    } else {
-        vitte_c17_ast_write(
-            emitter,
-            vitte_c17_ast_is_string_type(emitter, type)
-                ? "static "
-                : "static const ");
-        vitte_c17_ast_emit_type(emitter, type);
-        vitte_c17_ast_write(emitter, " ");
+    vitte_c17_ast_write(emitter, "static ");
+    if (node->kind == VITTE_AST_NODE_STATIC_DECL &&
+        vitte_c17_ast_node_has_thread_local_attribute(emitter, node)) {
+        vitte_c17_ast_write(emitter, "_Thread_local ");
     }
+    vitte_c17_ast_emit_type(emitter, type);
+    if (node->kind == VITTE_AST_NODE_CONST_DECL ||
+        (node->flags & VITTE_AST_FLAG_MUTABLE) == 0u) {
+        vitte_c17_ast_write(emitter, " const");
+    }
+    vitte_c17_ast_write(emitter, " ");
     vitte_c17_ast_emit_declaration_name(emitter, node, name);
     if (!(node->kind == VITTE_AST_NODE_STATIC_DECL &&
           (node->flags & VITTE_AST_FLAG_MUTABLE) != 0u)) {
@@ -16292,6 +16435,8 @@ vitte_c17_emit_ast_with_options(
     emitter.debug_runtime = options->debug_runtime;
     emitter.emit_line_directives = options->emit_line_directives;
     emitter.failure = options->failure;
+    emitter.sema = options->sema;
+    emitter.no_overflow_checks = options->no_overflow_checks;
 
     root =
         vitte_parser_get_node(
@@ -16418,6 +16563,13 @@ vitte_c17_emit_ast_with_options(
         "    size_t element_size;\n"
         "} VitteArray;\n"
         "\n");
+
+    if (emitter.no_overflow_checks) {
+        vitte_c17_ast_write(&emitter, "#define VITTE_C17_CHECK_OVERFLOW 0\n");
+    }
+    for (index = 0u; index < sizeof(vitte_c17_integer_runtime) / sizeof(*vitte_c17_integer_runtime); ++index) {
+        vitte_c17_ast_write(&emitter, vitte_c17_integer_runtime[index]);
+    }
 
     vitte_c17_ast_write(
         &emitter,
@@ -17242,12 +17394,15 @@ vitte_c17_compile_ast_result_with_options(
             for (index = 0u; index < argument_count; ++index) {
                 run_arguments[index + 1u] = run_argv[index];
             }
-            success = vitte_platform_run(
+            int program_status = vitte_platform_run_status(
                 (const char *const *)run_arguments,
                 true);
             free(run_arguments);
             (void)unlink(executable_path);
-            return success
+            if (options->program_exit_status != NULL) {
+                *options->program_exit_status = program_status;
+            }
+            return program_status == 0
                 ? VITTE_C17_COMPILE_SUCCESS
                 : VITTE_C17_COMPILE_RUNTIME_FAILED;
         }
@@ -17434,12 +17589,15 @@ vitte_c17_compile_source_result_with_options(
             for (index = 0u; index < argument_count; ++index) {
                 run_arguments[index + 1u] = run_argv[index];
             }
-            succeeded = vitte_platform_run(
+            int program_status = vitte_platform_run_status(
                 (const char *const *)run_arguments,
                 true);
             free(run_arguments);
             (void)unlink(executable_path);
-            return succeeded
+            if (options->program_exit_status != NULL) {
+                *options->program_exit_status = program_status;
+            }
+            return program_status == 0
                 ? VITTE_C17_COMPILE_SUCCESS
                 : VITTE_C17_COMPILE_RUNTIME_FAILED;
         }

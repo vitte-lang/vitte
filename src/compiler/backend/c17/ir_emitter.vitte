@@ -21,6 +21,7 @@ export form C17IREmitOptions {
     emit_debug_info: bool,
     emit_entry_wrapper: bool,
     strict: bool,
+    overflow_checks: bool,
     max_output_bytes: usize,
     source_path: ?string,
 }
@@ -1092,8 +1093,9 @@ proc ir_string_concat_helper() -> string {
     return output;
 }
 
-proc ir_integer_safety_helpers() -> string {
-    return "static inline uint64_t vitte_ir_width_mask(unsigned bits) {\n" +
+export proc ir_integer_safety_helpers() -> string {
+    return "#ifndef VITTE_C17_CHECK_OVERFLOW\n#define VITTE_C17_CHECK_OVERFLOW 1\n#endif\n" +
+        "static inline uint64_t vitte_ir_width_mask(unsigned bits) {\n" +
         "    if (bits == 0u || bits > 64u) abort();\n" +
         "    return bits == 64u ? UINT64_MAX : (UINT64_C(1) << bits) - UINT64_C(1);\n" +
         "}\n" +
@@ -1115,16 +1117,19 @@ proc ir_integer_safety_helpers() -> string {
         "    return -INT64_C(1) - (int64_t)(mask ^ bits);\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_add(int64_t a, int64_t b, unsigned width) {\n" +
+        "    if (!VITTE_C17_CHECK_OVERFLOW) return vitte_ir_bits_to_signed((uint64_t)a + (uint64_t)b, width);\n" +
         "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
         "    if ((b > 0 && a > max - b) || (b < 0 && a < min - b)) abort();\n" +
         "    return a + b;\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_sub(int64_t a, int64_t b, unsigned width) {\n" +
+        "    if (!VITTE_C17_CHECK_OVERFLOW) return vitte_ir_bits_to_signed((uint64_t)a - (uint64_t)b, width);\n" +
         "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
         "    if ((b < 0 && a > max + b) || (b > 0 && a < min + b)) abort();\n" +
         "    return a - b;\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_mul(int64_t a, int64_t b, unsigned width) {\n" +
+        "    if (!VITTE_C17_CHECK_OVERFLOW) return vitte_ir_bits_to_signed((uint64_t)a * (uint64_t)b, width);\n" +
         "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
         "    if (a > 0) { if ((b > 0 && a > max / b) || (b < 0 && b < min / a)) abort(); }\n" +
         "    else if (a < 0) { if ((b > 0 && a < min / b) || (b < 0 && a < max / b)) abort(); }\n" +
@@ -1132,22 +1137,24 @@ proc ir_integer_safety_helpers() -> string {
         "}\n" +
         "static inline uint64_t vitte_ir_unsigned_add(uint64_t a, uint64_t b, unsigned width) {\n" +
         "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
-        "    if (b > mask - a) abort(); return a + b;\n" +
+        "    if (VITTE_C17_CHECK_OVERFLOW && b > mask - a) abort(); return (a + b) & mask;\n" +
         "}\n" +
         "static inline uint64_t vitte_ir_unsigned_sub(uint64_t a, uint64_t b, unsigned width) {\n" +
         "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
-        "    if (a < b) abort(); return a - b;\n" +
+        "    if (VITTE_C17_CHECK_OVERFLOW && a < b) abort(); return (a - b) & mask;\n" +
         "}\n" +
         "static inline uint64_t vitte_ir_unsigned_mul(uint64_t a, uint64_t b, unsigned width) {\n" +
         "    uint64_t mask = vitte_ir_width_mask(width); a &= mask; b &= mask;\n" +
-        "    if (a != 0u && b > mask / a) abort(); return a * b;\n" +
+        "    if (VITTE_C17_CHECK_OVERFLOW && a != 0u && b > mask / a) abort(); return (a * b) & mask;\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_neg(int64_t a, unsigned width) {\n" +
+        "    if (!VITTE_C17_CHECK_OVERFLOW) return vitte_ir_bits_to_signed(UINT64_C(0) - (uint64_t)a, width);\n" +
         "    if (a == vitte_ir_signed_min(width)) abort();\n" +
         "    return -a;\n" +
         "}\n" +
         "static inline uint64_t vitte_ir_unsigned_neg(uint64_t a, unsigned width) {\n" +
-        "    if ((a & vitte_ir_width_mask(width)) != 0u) abort(); return 0u;\n" +
+        "    uint64_t mask = vitte_ir_width_mask(width);\n" +
+        "    if (VITTE_C17_CHECK_OVERFLOW && (a & mask) != 0u) abort(); return (UINT64_C(0) - a) & mask;\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_div(int64_t a, int64_t b, unsigned width) {\n" +
         "    if (b == 0 || (a == vitte_ir_signed_min(width) && b == -1)) abort();\n" +
@@ -1167,12 +1174,13 @@ proc ir_integer_safety_helpers() -> string {
         "static inline uint64_t vitte_ir_unsigned_shift_left(uint64_t value, uint64_t count, unsigned width) {\n" +
         "    uint64_t mask = vitte_ir_width_mask(width); value &= mask;\n" +
         "    if (count >= width) abort();\n" +
-        "    if (count != 0u && value > (mask >> (unsigned)count)) abort();\n" +
-        "    return value << (unsigned)count;\n" +
+        "    if (VITTE_C17_CHECK_OVERFLOW && count != 0u && value > (mask >> (unsigned)count)) abort();\n" +
+        "    return (value << (unsigned)count) & mask;\n" +
         "}\n" +
         "static inline int64_t vitte_ir_signed_shift_left(int64_t value, uint64_t count, unsigned width) {\n" +
         "    int64_t min = vitte_ir_signed_min(width), max = vitte_ir_signed_max(width);\n" +
         "    if (count >= width) abort();\n" +
+        "    if (!VITTE_C17_CHECK_OVERFLOW) return vitte_ir_bits_to_signed((uint64_t)value << (unsigned)count, width);\n" +
         "    if (count == 0u) return value;\n" +
         "    if (count == 63u) { if (width == 64u && value == -1) return INT64_MIN; if (value == 0) return 0; abort(); }\n" +
         "    { int64_t factor = (int64_t)(UINT64_C(1) << (unsigned)count);\n" +
@@ -1210,7 +1218,7 @@ proc ir_integer_safety_helpers() -> string {
 }
 
 export proc c17_ir_emit_options_default() -> C17IREmitOptions {
-    return C17IREmitOptions { emit_banner: true, emit_debug_comments: false, emit_line_directives: false, emit_debug_info: false, emit_entry_wrapper: true, strict: true, max_output_bytes: 0, source_path: null };
+    return C17IREmitOptions { emit_banner: true, emit_debug_comments: false, emit_line_directives: false, emit_debug_info: false, emit_entry_wrapper: true, strict: true, overflow_checks: true, max_output_bytes: 0, source_path: null };
 }
 
 export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOptions) -> C17IRResult {
@@ -1422,6 +1430,7 @@ export proc c17_emit_ir_with_options(context: &IRContext, options: &C17IREmitOpt
         }
     }
     if not ir_append_source(&mut source, "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <math.h>\n#include <stdlib.h>\n#include <string.h>\n\n", options.max_output_bytes) or
+       (not options.overflow_checks and not ir_append_source(&mut source, "#define VITTE_C17_CHECK_OVERFLOW 0\n", options.max_output_bytes)) or
        not ir_append_source(&mut source, ir_integer_safety_helpers(), options.max_output_bytes) {
         return C17IRResult { success: false, source: "", error: "generated C17 source exceeds the configured output limit" };
     }

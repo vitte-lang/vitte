@@ -37,6 +37,7 @@ use compiler::cli::cli::{
     VITTE_CLI_SEEN_OUTPUT,
     VITTE_CLI_SEEN_PACKAGE_VERSION,
     VITTE_CLI_SEEN_GLOBAL,
+    VITTE_CLI_SEEN_NO_OVERFLOW,
     VITTE_CLI_SEEN_QUIET,
     VITTE_CLI_SEEN_STOP_AFTER_SEMA,
     VITTE_CLI_SEEN_VERBOSE
@@ -45,10 +46,10 @@ use compiler::cli::cli::{
 extern proc vitte_native_write_stdout(data: *const char, length: usize) -> bool;
 extern proc vitte_native_write_stderr(data: *const char, length: usize) -> bool;
 extern proc vitte_native_stderr_is_terminal() -> bool;
-extern proc vitte_api_compile_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
+extern proc vitte_api_compile_path_with_overflow_checks(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool, overflow_checks: bool) -> i32;
 extern proc vitte_api_emit_ir_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
 extern proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32;
-extern proc vitte_api_build_path(source_path: string, output_path: string, run_program: bool, quiet: bool, diagnostic_format: u32, diagnostic_color: bool, run_argc: i32, run_argv: *mut *mut u8) -> i32;
+extern proc vitte_api_build_path_with_overflow_checks(source_path: string, output_path: string, run_program: bool, quiet: bool, diagnostic_format: u32, diagnostic_color: bool, run_argc: i32, run_argv: *mut *mut u8, overflow_checks: bool) -> i32;
 extern proc vitte_api_lex_path(path: string) -> i32;
 extern proc vitte_api_parse_path(path: string) -> i32;
 
@@ -219,7 +220,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
     if command == CliCommand::Build and cli.config.compile_alias {
         let compile_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_EMIT_C |
             VITTE_CLI_SEEN_OUTPUT | VITTE_CLI_SEEN_QUIET |
-            VITTE_CLI_SEEN_DIAGNOSTICS |
+            VITTE_CLI_SEEN_DIAGNOSTICS | VITTE_CLI_SEEN_NO_OVERFLOW |
             VITTE_CLI_SEEN_EMIT_IR | VITTE_CLI_SEEN_STOP_AFTER_SEMA;
         if (vitte_cli_seen_options(&cli) & ~compile_options) != 0 {
             vitte_cli_destroy(&mut cli);
@@ -246,9 +247,9 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         } else if (seen_options & VITTE_CLI_SEEN_EMIT_IR) != 0 {
             vitte_api_emit_ir_path(input?, output_path, diagnostic_format, diagnostic_color)
         } else if (seen_options & VITTE_CLI_SEEN_EMIT_C) != 0 {
-            vitte_api_compile_path(input?, output_path, diagnostic_format, diagnostic_color)
+            vitte_api_compile_path_with_overflow_checks(input?, output_path, diagnostic_format, diagnostic_color, cli.config.overflow_checks)
         } else {
-            vitte_api_build_path(
+            vitte_api_build_path_with_overflow_checks(
                 input?,
                 output_path,
                 false,
@@ -256,7 +257,8 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
                 diagnostic_format,
                 diagnostic_color,
                 0,
-                null
+                null,
+                cli.config.overflow_checks
             )
         };
         vitte_cli_destroy(&mut cli);
@@ -416,7 +418,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
 
     if command == CliCommand::Build or command == CliCommand::Run {
         let allowed_options = VITTE_CLI_SEEN_COLOR | VITTE_CLI_SEEN_OUTPUT |
-            VITTE_CLI_SEEN_QUIET |
+            VITTE_CLI_SEEN_QUIET | VITTE_CLI_SEEN_NO_OVERFLOW |
             VITTE_CLI_SEEN_DIAGNOSTICS;
         if (vitte_cli_seen_options(&cli) & ~allowed_options) != 0 {
             vitte_cli_destroy(&mut cli);
@@ -451,7 +453,7 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
         } else {
             run_arguments.as_ptr() as *mut *mut u8
         };
-        let status = vitte_api_build_path(
+        let status = vitte_api_build_path_with_overflow_checks(
             input?,
             output_path,
             command == CliCommand::Run,
@@ -459,7 +461,8 @@ proc cli_entry_run_parsed(argc: i32, argv: *const string) -> i32 {
             vitte_cli_selected_diagnostic_format(&cli) as u32,
             cli_entry_diagnostic_color(&cli),
             run_argument_count as i32,
-            run_pointer
+            run_pointer,
+            cli.config.overflow_checks
         );
         vitte_cli_destroy(&mut cli);
         return status;

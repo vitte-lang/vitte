@@ -1,0 +1,26 @@
+static VALUE: i64 = 42;
+static MISSING: ?i64 = null;
+
+proc optional_value() -> ?i64 {
+    return &VALUE;
+}
+
+proc optional_reference() -> ?&i64 {
+    return &VALUE;
+}
+
+proc main() -> i64 {
+    if optional_value()? != 42 { return 1; }
+    if (optional_value() ?? 0) != 42 { return 2; }
+    if (MISSING ?? 42) != 42 { return 4; }
+
+    let present: ?&i64 = optional_reference();
+    let value: &i64 = present?;
+    if *value != 42 { return 3; }
+
+    let mut counter: i64 = 41;
+    let writable: ?&mut i64 = &mut counter;
+    let reference: &mut i64 = writable?;
+    set *reference += 1;
+    return *reference - 42;
+}

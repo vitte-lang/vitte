@@ -5669,7 +5669,6 @@ vitte_main_driver_compile_ast(
     vitte_main_driver_context_t *context;
     vitte_c17_compile_result_t compile_result;
 
-    (void)driver;
     (void)phase;
 
     context = (vitte_main_driver_context_t *)user_data;
@@ -5756,6 +5755,9 @@ vitte_main_driver_compile_ast(
             context->options->debug_info;
         compile_options.source_path = context->options->input_path;
         compile_options.failure = &compile_failure;
+        compile_options.program_exit_status = &context->program_exit_status;
+        compile_options.sema = context->sema_initialized ? &context->sema : NULL;
+        compile_options.no_overflow_checks = !driver->config.overflow_checks;
 
 #ifdef VITTE_NATIVE_FRONTEND_LINKED
         if (context->native_frontend_completed) {
@@ -6284,7 +6286,8 @@ vitte_main_driver_lower_hir(
         return false;
     }
     context->hir_initialized = true;
-    if (!vitte_hir_lower_ast(&context->hir, &context->parser)) {
+    if (!vitte_hir_lower_ast_with_sema(&context->hir, &context->parser,
+            context->sema_initialized ? &context->sema : NULL)) {
         (void)vitte_main_render_diagnostic(
             context,
             vitte_main_hir_diagnostic_severity(context->hir.last_error, false),
@@ -6401,7 +6404,6 @@ vitte_main_driver_codegen_ir(
     vitte_c17_ir_emit_options_t options;
     vitte_c17_ir_compile_result_t compile_result;
     const char *output_path;
-    (void)driver;
     (void)phase;
     if (context == NULL || context->options == NULL ||
         !context->ir_initialized) return false;
@@ -6410,6 +6412,8 @@ vitte_main_driver_codegen_ir(
     options.emit_line_directives = context->options->debug_info;
     options.emit_debug_info = context->options->debug_info;
     options.source_path = context->options->input_path;
+    options.no_overflow_checks = !driver->config.overflow_checks;
+    options.program_exit_status = &context->program_exit_status;
     output_path = context->options->output_path;
     if (!context->options->emit_c && !context->options->emit_object &&
         output_path == NULL &&

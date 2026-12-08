@@ -3981,8 +3981,19 @@ proc ir_lower_expr(context: *mut IRLowerContext, function: IRFunctionId, block: 
             return result;
         }
         case HIRNodeKind::Unary => {
-            let value = ir_lower_expr(context, function, block, (*node).payload[1]); if value == 0 { return 0; }
             let op = (*node).payload[0] as HIRUnaryOperator;
+            let operand_node = ir_lower_node(context, (*node).payload[1]);
+            if op == HIRUnaryOperator::Negate and operand_node != null and
+               (*operand_node).kind == HIRNodeKind::Literal and
+               ((*operand_node).payload[0] as HIRLiteralKind == HIRLiteralKind::SignedInteger or
+                (*operand_node).payload[0] as HIRLiteralKind == HIRLiteralKind::UnsignedInteger) {
+                // The magnitude of a signed minimum does not fit its signed type.
+                let magnitude = (*operand_node).payload[1];
+                let bits = if magnitude == 0 { 0 as u64 } else { IR_U64_MAX - magnitude + 1 };
+                return vitte_ir_const_integer((*context).ir, type_id, bits);
+            }
+            let value = ir_lower_expr_as(context, function, block, (*node).payload[1], type_id);
+            if value == 0 { return 0; }
             if op == HIRUnaryOperator::Plus { return value; }
             if op == HIRUnaryOperator::BitNot {
                 let mask = vitte_ir_const_integer((*context).ir, type_id, IR_U64_MAX); if mask == 0 { return 0; }

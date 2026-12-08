@@ -26,6 +26,7 @@
 space compiler::api::api;
 
 use compiler::cli::process::{vitte_main_entry_vitte};
+use compiler::config::config::{Config, vitte_config_init, vitte_config_destroy};
 
 use compiler::api::context::{
     Context,
@@ -114,9 +115,7 @@ use compiler::driver::pipeline::{
     NativePipelineResult,
     NATIVE_FRONTEND_ACTION_CHECK,
     NATIVE_FRONTEND_ACTION_EMIT_IR,
-    native_pipeline_run,
-    native_pipeline_check,
-    native_pipeline_emit_ir,
+    native_pipeline_run_with_config,
     vitte_native_frontend_execute_with_diagnostics,
     vitte_native_frontend_release_output,
     vitte_native_driver_run_host_toolchain,
@@ -2304,7 +2303,8 @@ proc api_replace_pipeline_diagnostics_with_format(
     source: str,
     source_id: u64,
     diagnostic_format: u32,
-    diagnostic_color: bool
+    diagnostic_color: bool,
+    config: *const Config
 ) {
     let mut generated_source: *mut u8 = null;
     let mut generated_source_length: usize = 0;
@@ -2316,7 +2316,7 @@ proc api_replace_pipeline_diagnostics_with_format(
         source.length,
         source_id,
         source_name.as_ptr() as *const char,
-        null,
+        config as *const u8,
         &mut generated_source,
         &mut generated_source_length,
         &mut diagnostics,
@@ -2364,6 +2364,7 @@ proc compile_internal(
     action: u32,
     diagnostic_format: u32,
     diagnostic_color: bool,
+    config: *const Config,
     out_result: &mut ApiResult
 ) -> Status {
     if not api_context_is_valid(api) {
@@ -2473,13 +2474,10 @@ proc compile_internal(
     }
 
     if status == Status::Ok {
-        let pipeline: NativePipelineResult = if action == NATIVE_FRONTEND_ACTION_CHECK {
-            native_pipeline_check(source_text, source_length, source_id)
-        } elif action == NATIVE_FRONTEND_ACTION_EMIT_IR {
-            native_pipeline_emit_ir(source_text, source_length, source_id)
-        } else {
-            native_pipeline_run(source_text, source_length, source_id)
-        };
+        let pipeline: NativePipelineResult = native_pipeline_run_with_config(
+            source_text, source_length, source_id, action, config,
+            null, null, null, null, null
+        );
 
         if not pipeline.succeeded {
             let code: string = if pipeline.sema_error_count != 0 or pipeline.sema_error != 0 {
@@ -2700,7 +2698,8 @@ proc compile_internal(
             source_text,
             source_id,
             diagnostic_format,
-            diagnostic_color
+            diagnostic_color,
+            config
         );
     }
 
@@ -2773,7 +2772,8 @@ export proc vitte_api_check_path(path: string, diagnostic_format: u32, diagnosti
         path,
         NATIVE_FRONTEND_ACTION_CHECK,
         diagnostic_format,
-        diagnostic_color
+        diagnostic_color,
+        true
     );
     let diagnostics_written = api_cli_report_failure(&api, &result);
     let exit_status = api_cli_result_exit_status(&result);
@@ -2790,7 +2790,8 @@ export proc vitte_api_emit_ir_path(path: string, output_path: string, diagnostic
         path,
         NATIVE_FRONTEND_ACTION_EMIT_IR,
         diagnostic_format,
-        diagnostic_color
+        diagnostic_color,
+        true
     );
     let diagnostics_written = api_cli_report_failure(&api, &result);
 
@@ -2831,13 +2832,21 @@ export proc vitte_api_emit_ir_path(path: string, output_path: string, diagnostic
 /// stdout or the requested path. Filesystem output stays behind the small
 /// native process boundary.
 export proc vitte_api_compile_path(source_path: string, output_path: string, diagnostic_format: u32, diagnostic_color: bool) -> i32 {
+    return vitte_api_compile_path_with_overflow_checks(source_path, output_path, diagnostic_format, diagnostic_color, true);
+}
+
+export proc vitte_api_compile_path_with_overflow_checks(
+    source_path: string, output_path: string, diagnostic_format: u32,
+    diagnostic_color: bool, overflow_checks: bool
+) -> i32 {
     let mut api: Api = api_create();
     let mut result: ApiResult = api_compile_file_with_action_and_diagnostics(
         &mut api,
         source_path,
         0,
         diagnostic_format,
-        diagnostic_color
+        diagnostic_color,
+        overflow_checks
     );
     let succeeded = api_result_succeeded(&result);
 
@@ -2894,13 +2903,31 @@ export proc vitte_api_build_path(
     run_argc: i32,
     run_argv: *mut *mut u8
 ) -> i32 {
+    return vitte_api_build_path_with_overflow_checks(
+        source_path, output_path, run_program, quiet, diagnostic_format,
+        diagnostic_color, run_argc, run_argv, true
+    );
+}
+
+export proc vitte_api_build_path_with_overflow_checks(
+    source_path: string,
+    output_path: string,
+    run_program: bool,
+    quiet: bool,
+    diagnostic_format: u32,
+    diagnostic_color: bool,
+    run_argc: i32,
+    run_argv: *mut *mut u8,
+    overflow_checks: bool
+) -> i32 {
     let mut api: Api = api_create();
     let mut result: ApiResult = api_compile_file_with_action_and_diagnostics(
         &mut api,
         source_path,
         0,
         diagnostic_format,
-        diagnostic_color
+        diagnostic_color,
+        overflow_checks
     );
     if not api_result_succeeded(&result) {
         let diagnostics_written = api_cli_report_failure(&api, &result);
@@ -3027,7 +3054,8 @@ proc api_compile_source_with_action_and_diagnostics(
     source_length: usize,
     action: u32,
     diagnostic_format: u32,
-    diagnostic_color: bool
+    diagnostic_color: bool,
+    config: *const Config
 ) -> ApiResult {
     let mut result: ApiResult = result_create();
 
@@ -3040,6 +3068,7 @@ proc api_compile_source_with_action_and_diagnostics(
             action,
             diagnostic_format,
             diagnostic_color,
+            config,
             &mut result
         );
     if result.status == Status::Ok and status != Status::Ok {
@@ -3068,7 +3097,8 @@ proc api_compile_source_with_action(
         source_length,
         action,
         3,
-        false
+        false,
+        null
     );
 }
 
@@ -3113,7 +3143,8 @@ proc api_compile_file_with_action_and_diagnostics(
     path: str,
     action: u32,
     diagnostic_format: u32,
-    diagnostic_color: bool
+    diagnostic_color: bool,
+    overflow_checks: bool
 ) -> ApiResult {
     if not api_context_is_valid(api) {
         set_last_error(
@@ -3232,6 +3263,9 @@ proc api_compile_file_with_action_and_diagnostics(
     }
     let source_text: string = source_text_value?;
 
+    let mut config: Config = Config {};
+    let _ = vitte_config_init(&mut config);
+    set config.resolved.overflow_checks = overflow_checks;
     let result: ApiResult = api_compile_source_with_action_and_diagnostics(
         api,
         path,
@@ -3239,8 +3273,10 @@ proc api_compile_file_with_action_and_diagnostics(
         source_text.length,
         action,
         diagnostic_format,
-        diagnostic_color
+        diagnostic_color,
+        &config
     );
+    vitte_config_destroy(&mut config);
     vitte_native_api_deallocate(source_text.as_ptr() as *mut u8);
     return result;
 }
@@ -3255,7 +3291,8 @@ proc api_compile_file_with_action(
         path,
         action,
         3,
-        false
+        false,
+        true
     );
 }
 

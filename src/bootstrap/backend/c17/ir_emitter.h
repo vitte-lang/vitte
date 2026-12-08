@@ -25,6 +25,8 @@ typedef struct vitte_c17_ir_emit_options {
     bool emit_entry_wrapper;
     bool strict;
     const char *source_path;
+    bool no_overflow_checks;
+    int *program_exit_status;
 } vitte_c17_ir_emit_options_t;
 
 typedef enum vitte_c17_ir_compile_result {

@@ -2410,6 +2410,7 @@ static vitte_status_t
 vitte_api_emit_c17_output(
     vitte_api_context_internal_t *api,
     const vitte_parser_t *parser,
+    const vitte_sema_t *sema,
     const char *source_name,
     vitte_api_result_internal_t *result)
 {
@@ -2440,6 +2441,7 @@ vitte_api_emit_c17_output(
 
     memset(&options, 0, sizeof(options));
     options.source_path = source_name;
+    options.sema = sema;
 
     emit_succeeded = vitte_c17_emit_ast_with_options(
         stream,
@@ -2854,6 +2856,7 @@ vitte_api_run_pipeline(
     status = vitte_api_emit_c17_output(
         api,
         &parser,
+        &sema,
         source_name,
         result);
 

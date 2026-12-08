@@ -2,6 +2,7 @@
 space compiler::hir::hir;
 
 use compiler::lexer::lexer::{TokenKind};
+use compiler::sema::sema::{Sema, SemaTypeKind, vitte_sema_get_type, vitte_sema_node_type};
 use compiler::parser::parser::{
     ASTNode,
     ASTNodeId,
@@ -397,6 +398,7 @@ form HIRLowerProcReturn {
 form HIRLowerContext {
     hir: *mut HIR,
     parser: *const Parser,
+    sema: *const Sema,
     unit_type: HIRTypeId,
     never_type: HIRTypeId,
     bool_type: HIRTypeId,
@@ -2188,7 +2190,7 @@ proc hir_lower_type_depth(context: *mut HIRLowerContext, id: ASTNodeId, depth: u
     if hir_lower_name_equal(context, name, "f32") { return hir_lower_primitive(context, HIRTypeKind::F32); }
     if hir_lower_name_equal(context, name, "f64") or hir_lower_name_equal(context, name, "double") { return (*context).f64_type; }
     if hir_lower_name_equal(context, name, "string") or hir_lower_name_equal(context, name, "str") { return (*context).string_type; }
-    if hir_lower_name_equal(context, name, "int") { return (*context).i64_type; }
+    if hir_lower_name_equal(context, name, "int") { return hir_lower_primitive(context, HIRTypeKind::I32); }
     let mut named_symbol = hir_lower_find_symbol(context, name);
     let mut named_record = vitte_hir_get_symbol((*context).hir, named_symbol);
     if named_record != null and (*named_record).kind == HIRSymbolKind::GenericParameter {
@@ -3030,6 +3032,27 @@ proc hir_lower_for_binding(context: *mut HIRLowerContext, id: ASTNodeId, type_: 
     return hir_lower_match_pattern(context, id, type_, false);
 }
 
+proc hir_lower_numeric_result(context: *mut HIRLowerContext, id: ASTNodeId, fallback: HIRTypeId) -> HIRTypeId {
+    let sema = (*context).sema;
+    if sema == null { return fallback; }
+    let type_record = vitte_sema_get_type(sema, vitte_sema_node_type(sema, id));
+    if type_record == null { return fallback; }
+    match (*type_record).kind {
+        case SemaTypeKind::I8 => return hir_lower_primitive(context, HIRTypeKind::I8);
+        case SemaTypeKind::I16 => return hir_lower_primitive(context, HIRTypeKind::I16);
+        case SemaTypeKind::Int => return hir_lower_primitive(context, HIRTypeKind::I32);
+        case SemaTypeKind::I64 => return (*context).i64_type;
+        case SemaTypeKind::U8 => return hir_lower_primitive(context, HIRTypeKind::U8);
+        case SemaTypeKind::U16 => return hir_lower_primitive(context, HIRTypeKind::U16);
+        case SemaTypeKind::U32 => return hir_lower_primitive(context, HIRTypeKind::U32);
+        case SemaTypeKind::U64 => return (*context).u64_type;
+        case SemaTypeKind::F32 => return hir_lower_primitive(context, HIRTypeKind::F32);
+        case SemaTypeKind::F64 => return (*context).f64_type;
+        case SemaTypeKind::Char => return hir_lower_primitive(context, HIRTypeKind::Char);
+        case _ => return fallback;
+    }
+}
+
 proc hir_lower_expr(context: *mut HIRLowerContext, id: ASTNodeId) -> HIRNodeId {
     let node = hir_lower_get_node(context, id);
     if node == null { return 0; }
@@ -3212,6 +3235,7 @@ proc hir_lower_expr(context: *mut HIRLowerContext, id: ASTNodeId) -> HIRNodeId {
             let operand = vitte_hir_get_node((*context).hir, operand_id);
             if operand != null { set result.type_ = (*operand).type_; }
             if op == HIRUnaryOperator::Not { set result.type_ = (*context).bool_type; }
+            else { set result.type_ = hir_lower_numeric_result(context, id, result.type_); }
             return hir_lower_add_node(context, &mut result);
         }
         case ASTNodeKind::BinaryExpr | ASTNodeKind::AssignExpr => {
@@ -3269,6 +3293,7 @@ proc hir_lower_expr(context: *mut HIRLowerContext, id: ASTNodeId) -> HIRNodeId {
                     if right_node != null { set result.type_ = (*right_node).type_; }
                 }
             }
+            set result.type_ = hir_lower_numeric_result(context, id, result.type_);
             return hir_lower_add_node(context, &mut result);
         }
         case ASTNodeKind::CallExpr => {
@@ -4166,10 +4191,14 @@ proc hir_lower_append_declarations(context: *mut HIRLowerContext, module_node: *
 }
 
 export proc vitte_hir_lower_ast(hir: *mut HIR, parser: *const Parser) -> bool {
+    return vitte_hir_lower_ast_with_sema(hir, parser, null);
+}
+
+export proc vitte_hir_lower_ast_with_sema(hir: *mut HIR, parser: *const Parser, sema: *const Sema) -> bool {
     if hir == null or parser == null or not vitte_parser_is_valid(parser) or not vitte_parser_has_root(parser) or
        not vitte_hir_is_valid(hir) or (*hir).state != HIRState::Building { return false; }
     let mut context: HIRLowerContext = HIRLowerContext {};
-    set context.hir = hir; set context.parser = parser;
+    set context.hir = hir; set context.parser = parser; set context.sema = sema;
     set context.unit_type = hir_lower_primitive(&mut context, HIRTypeKind::Unit);
     set context.never_type = hir_lower_primitive(&mut context, HIRTypeKind::Never);
     set context.bool_type = hir_lower_primitive(&mut context, HIRTypeKind::Bool);
