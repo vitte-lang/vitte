@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+driver=$1
+root=${VITTE_ROOT:-$(CDPATH= cd -- "$(dirname -- "$driver")/.." && pwd)}
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-stdlib.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+for module in core io math string array mem fs os time; do
+	source=$root/examples/stdlib/${module}_example.vit
+	case $module in
+	core|math|io) ;;
+	*)
+		"$driver" check "$root/package/$module/$module.vitl"
+		;;
+	esac
+	"$driver" check "$source"
+	"$driver" emit-ir -o "$tmpdir/$module.ssa" "$source"
+	"$driver" build -o "$tmpdir/$module" "$source"
+	set +e
+	if [ "$module" = os ]; then
+		output=$(VITTE_TEST_ENV=present "$tmpdir/$module")
+	else
+		output=$("$tmpdir/$module")
+	fi
+	status=$?
+	set -e
+	if [ "$status" -ne 0 ] || [ "$output" != "$module-ok" ]; then
+		printf 'Standard library example %s failed (status %s, output: %s)\n' \
+			"$module" "$status" "$output" >&2
+		exit 1
+	fi
+done
+
+for package in core math; do
+	for source in "$root"/package/"$package"/*.vitl; do
+		"$driver" check "$source"
+	done
+done
+
+echo "Vitte standard library examples passed (9 modules)"

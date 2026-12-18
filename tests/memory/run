@@ -1,0 +1,81 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+driver=${1:-"$root/.bin/vitte"}
+compiler=${VITTEC:-"$root/.bin/vittec"}
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-memory.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+output=$(VITTE_ROOT="$root" "$driver" run "$root/tests/vitte/memory.vit")
+printf '%s\n' "$output" | grep -Fx 'memory-system-ok' >/dev/null || {
+	printf '%s\n' "$output" >&2
+	echo 'Vitte memory integration test failed' >&2
+	exit 1
+}
+
+for source in readonly_pointer_index.vit nullable_pointer_index.vit; do
+	set +e
+	VITTE_PATH="$root/package" "$compiler" -a x86_64 --check \
+		"$root/tests/vitte/negative/$source" \
+		>"$tmpdir/semantic.out" 2>&1
+	semantic_status=$?
+	set -e
+	[ "$semantic_status" -eq 4 ] || {
+		cat "$tmpdir/semantic.out" >&2
+		echo "Pointer safety check returned $semantic_status for $source" >&2
+		exit 1
+	}
+done
+
+set +e
+VITTE_ROOT="$root" "$driver" run "$root/tests/vitte/pointer_negative_index.vit" \
+	>"$tmpdir/negative.out" 2>&1
+negative_status=$?
+set -e
+[ "$negative_status" -ne 0 ] || {
+	cat "$tmpdir/negative.out" >&2
+	echo 'Negative raw pointer index was not rejected at runtime' >&2
+	exit 1
+}
+grep -F 'runtime error: array or string index out of bounds' "$tmpdir/negative.out" >/dev/null || {
+	cat "$tmpdir/negative.out" >&2
+	echo 'Negative raw pointer index produced an unexpected failure' >&2
+	exit 1
+}
+
+set +e
+VITTE_ROOT="$root" "$driver" run "$root/tests/vitte/pointer_index_overflow.vit" \
+	>"$tmpdir/overflow.out" 2>&1
+overflow_status=$?
+set -e
+[ "$overflow_status" -ne 0 ] || {
+	cat "$tmpdir/overflow.out" >&2
+	echo 'Raw pointer offset overflow was not rejected at runtime' >&2
+	exit 1
+}
+grep -F 'runtime error: pointer arithmetic overflow' "$tmpdir/overflow.out" >/dev/null || {
+	cat "$tmpdir/overflow.out" >&2
+	echo 'Raw pointer offset overflow produced an unexpected failure' >&2
+	exit 1
+}
+
+set +e
+VITTE_ROOT="$root" "$driver" run \
+	--link-file "$root/tests/vitte/pointer_null_dereference_host.c" \
+	"$root/tests/vitte/pointer_null_dereference.vit" \
+	>"$tmpdir/null.out" 2>&1
+null_status=$?
+set -e
+[ "$null_status" -ne 0 ] || {
+	cat "$tmpdir/null.out" >&2
+	echo 'Null non-nullable pointer dereference was not rejected at runtime' >&2
+	exit 1
+}
+grep -F 'runtime error: null pointer dereference' "$tmpdir/null.out" >/dev/null || {
+	cat "$tmpdir/null.out" >&2
+	echo 'Null pointer produced an unexpected failure' >&2
+	exit 1
+}
+
+echo 'Vitte memory tests passed'

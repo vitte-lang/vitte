@@ -1,0 +1,32 @@
+# Stateful, allocation-free cursors. Generic Iterator<T> is a storage shape;
+# the current compiler does not support generic procedures, so operations are
+# provided for i32 slices.
+
+struct Iterator<T>
+    data: *const T?
+    length: size
+    position: size
+
+struct IteratorI32
+    data: *const i32?
+    length: size
+    position: size
+
+proc iterator_i32_reset(position: *size)
+    *position = 0
+
+proc iterator_i32_has_next(data: i32[], length: size, position: size) -> Bool
+    return length <= core_slice_length(data) and position < length
+
+proc iterator_i32_next(data: i32[], length: size, position: *size, output: *i32) -> Bool
+    if length > core_slice_length(data) or *position >= length
+        return false
+    *output = data[*position]
+    *position += 1
+    return true
+
+proc iterator_i32_skip(data: i32[], length: size, position: *size, count: size) -> Bool
+    if length > core_slice_length(data) or *position > length or count > length - *position
+        return false
+    *position += count
+    return true

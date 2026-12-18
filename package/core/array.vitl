@@ -1,0 +1,570 @@
+#import <core/numeric>
+#import <core/arithmetic>
+
+proc core_length_i32_4(values: i32[4]) -> i32
+    return 4
+
+proc core_sum_i32_4(values: i32[4]) -> i32
+    return core_array_sum_i32(values, 4)
+
+proc core_contains_i32_4(values: i32[4], value: i32) -> Bool
+    return core_array_contains_i32(values, 4, value)
+
+proc core_reverse_i32_4(values: i32[4]) -> i32[4]
+    mut reversed: i32[4] = values
+    core_array_reverse_i32(reversed, 4)
+    return reversed
+
+proc core_rotate_left_i32_4(values: i32[4]) -> i32[4]
+    mut rotated: i32[4] = values
+    core_array_rotate_left_i32(rotated, 4, 1)
+    return rotated
+
+proc core_rotate_right_i32_4(values: i32[4]) -> i32[4]
+    mut rotated: i32[4] = values
+    core_array_rotate_right_i32(rotated, 4, 1)
+    return rotated
+
+proc core_equal_i32_4(left: i32[4], right: i32[4]) -> Bool
+    return core_array_equal_i32(left, 4, right, 4)
+
+proc core_index_i32_4(values: i32[4], value: i32) -> i32
+    for index in 0..4
+        if values[index] == value
+            return index
+    return -1
+
+proc core_count_i32_4(values: i32[4], value: i32) -> i32
+    mut count: i32 = 0
+    for index in 0..4
+        if values[index] == value
+            count += 1
+    return count
+
+proc core_min_element_i32_4(values: i32[4]) -> i32
+    mut minimum: i32 = values[0]
+    for index in 1..4
+        if values[index] < minimum
+            minimum = values[index]
+    return minimum
+
+proc core_max_element_i32_4(values: i32[4]) -> i32
+    mut maximum: i32 = values[0]
+    for index in 1..4
+        if values[index] > maximum
+            maximum = values[index]
+    return maximum
+
+proc core_is_sorted_i32_4(values: i32[4]) -> Bool
+    return core_array_is_sorted_i32(values, 4)
+
+proc core_sort_i32_4(values: i32[4]) -> i32[4]
+    mut sorted: i32[4] = values
+    core_array_sort_stable_i32(sorted, 4)
+    return sorted
+
+proc core_sum_i32_2x3(values: i32[2][3]) -> i32
+    mut total: i32 = 0
+    for row in 0..2
+        for column in 0..3
+            total += values[row][column]
+    return total
+
+proc core_transpose_i32_2x3(values: i32[2][3]) -> i32[3][2]
+    return [[values[0][0], values[1][0]], [values[0][1], values[1][1]], [values[0][2], values[1][2]]]
+
+proc core_equal_i32_2x3(left: i32[2][3], right: i32[2][3]) -> Bool
+    for row in 0..2
+        for column in 0..3
+            if left[row][column] != right[row][column]
+                return false
+    return true
+
+# Dynamic slice operations use a caller-supplied logical length. The caller
+# may use a prefix of a slice; each routine checks that its logical length
+# fits the actual slice length exposed by the compiler's core_slice_length.
+
+proc core_array_length_i32(values: i32[]) -> size
+    return core_slice_length(values)
+
+# O(n), O(1) extra space. Returns length when value is absent or length is
+# invalid.
+proc core_array_index_i32(values: i32[], length: size, value: i32) -> size
+    if length > core_array_length_i32(values)
+        return length
+    mut zero: size = 0
+    for index in zero..length
+        if values[index] == value
+            return index
+    return length
+
+# O(n), O(1) extra space. Invalid length returns false.
+proc core_array_contains_i32(values: i32[], length: size, value: i32) -> Bool
+    if length > core_array_length_i32(values)
+        return false
+    mut zero: size = 0
+    for index in zero..length
+        if values[index] == value
+            return true
+    return false
+
+# O(n), O(1) extra space. Invalid length returns zero.
+proc core_array_count_i32(values: i32[], length: size, value: i32) -> size
+    if length > core_array_length_i32(values)
+        return 0
+    mut count: size = 0
+    mut zero: size = 0
+    for index in zero..length
+        if values[index] == value
+            count += 1
+    return count
+
+# O(n), O(1) extra space. Lengths must match and fit both slices; otherwise
+# returns false.
+proc core_array_equal_i32(left: i32[], left_length: size, right: i32[], right_length: size) -> Bool
+    if left_length != right_length
+        return false
+    if left_length > core_array_length_i32(left)
+        return false
+    if right_length > core_array_length_i32(right)
+        return false
+    mut zero: size = 0
+    for index in zero..left_length
+        if left[index] != right[index]
+            return false
+    return true
+
+# O(1), O(1) extra space. Returns false without touching output for an
+# invalid index/length; output must be non-null.
+proc core_array_try_get_i32(values: i32[], length: size, index: size, output: *i32) -> Bool
+    if length > core_array_length_i32(values) or index >= length
+        return false
+    *output = values[index]
+    return true
+
+# O(1), O(1) extra space. Returns false without writing for an invalid index.
+proc core_array_try_set_i32(values: i32[], length: size, index: size, value: i32) -> Bool
+    if length > core_array_length_i32(values) or index >= length
+        return false
+    values[index] = value
+    return true
+
+# O(n), O(1) extra space. Invalid length returns zero; arithmetic wraps at i32
+# width. Use core_array_try_sum_i32 to detect invalid length and overflow.
+proc core_array_sum_i32(values: i32[], length: size) -> i32
+    if length > core_array_length_i32(values)
+        return 0
+    mut total: i32 = 0
+    mut zero: size = 0
+    for index in zero..length
+        total += values[index]
+    return total
+
+# O(n), O(1) extra space. False reports an invalid length or i32 overflow;
+# output must be non-null and remains unchanged on failure.
+proc core_array_try_sum_i32(values: i32[], length: size, output: *i32) -> Bool
+    if length > core_array_length_i32(values)
+        return false
+    mut total: i32 = 0
+    mut zero: size = 0
+    for index in zero..length
+        mut next: i32 = 0
+        if not arithmetic_checked_add_i32(total, values[index], &mut next)
+            return false
+        total = next
+    *output = total
+    return true
+
+# O(n), O(1) extra space. False denotes an empty input or invalid length;
+# output must be non-null and remains unchanged on failure.
+proc core_array_try_min_i32(values: i32[], length: size, output: *i32) -> Bool
+    if length > core_array_length_i32(values) or length == 0
+        return false
+    mut minimum: i32 = values[0]
+    mut one: size = 1
+    for index in one..length
+        if values[index] < minimum
+            minimum = values[index]
+    *output = minimum
+    return true
+
+# O(n), O(1) extra space. Invalid length returns false.
+proc core_array_is_sorted_i32(values: i32[], length: size) -> Bool
+    if length > core_array_length_i32(values)
+        return false
+    if length < 2
+        return true
+    mut one: size = 1
+    for index in one..length
+        if values[index - 1] > values[index]
+            return false
+    return true
+
+# O(log n), O(1) extra space. Input must be sorted; length is the miss or
+# invalid-length sentinel.
+proc core_array_binary_search_i32(values: i32[], length: size, value: i32) -> size
+    if length > core_array_length_i32(values)
+        return length
+    mut low: size = 0
+    mut high: size = length
+    while low < high
+        mut middle: size = low + (high - low) / 2
+        if values[middle] < value
+            low = middle + 1
+        else
+            high = middle
+    if low < length and values[low] == value
+        return low
+    return length
+
+# O(end - start), O(1) extra space. Range uses an exclusive end; invalid
+# ranges return false without touching the slice.
+proc core_array_reverse_range_i32(values: i32[], length: size, start: size, end: size) -> Bool
+    if length > core_array_length_i32(values) or start > end or end > length
+        return false
+    mut left: size = start
+    mut right: size = end
+    while left < right
+        right -= 1
+        if left >= right
+            break
+        mut temporary: i32 = values[left]
+        values[left] = values[right]
+        values[right] = temporary
+        left += 1
+    return true
+
+# O(n), O(1) extra space. Invalid length leaves the slice unchanged.
+proc core_array_reverse_i32(values: i32[], length: size)
+    if length > core_array_length_i32(values)
+        return
+    mut zero: size = 0
+    core_array_reverse_range_i32(values, length, zero, length)
+
+# O(n), O(1) extra space. Rotation amount is reduced modulo length; invalid
+# length leaves the slice unchanged.
+proc core_array_rotate_left_i32(values: i32[], length: size, amount: size)
+    if length > core_array_length_i32(values) or length < 2
+        return
+    mut shift: size = amount % length
+    if shift == 0
+        return
+    mut zero: size = 0
+    core_array_reverse_range_i32(values, length, zero, shift)
+    core_array_reverse_range_i32(values, length, shift, length)
+    core_array_reverse_range_i32(values, length, zero, length)
+
+# O(n), O(1) extra space. Invalid length leaves the slice unchanged.
+proc core_array_rotate_right_i32(values: i32[], length: size, amount: size)
+    if length > core_array_length_i32(values) or length < 2
+        return
+    mut shift: size = amount % length
+    if shift == 0
+        return
+    core_array_rotate_left_i32(values, length, length - shift)
+
+# Stable insertion sort: O(n^2) worst case, O(n) best case, O(1) extra space.
+# Invalid length leaves the slice unchanged.
+proc core_array_sort_stable_i32(values: i32[], length: size)
+    if length > core_array_length_i32(values) or length < 2
+        return
+    mut one: size = 1
+    for index in one..length
+        mut item: i32 = values[index]
+        mut cursor: size = index
+        while cursor > 0
+            if values[cursor - 1] <= item
+                break
+            values[cursor] = values[cursor - 1]
+            cursor -= 1
+        values[cursor] = item
+
+# O(log n), O(1) extra space. Invalid length/root is a no-op.
+proc core_array_sift_down_i32(values: i32[], length: size, root_index: size)
+    if length > core_array_length_i32(values) or root_index >= length
+        return
+    mut root: size = root_index
+    while root < length / 2
+        mut child: size = root * 2 + 1
+        if child + 1 < length and values[child] < values[child + 1]
+            child += 1
+        if values[root] >= values[child]
+            return
+        mut temporary: i32 = values[root]
+        values[root] = values[child]
+        values[child] = temporary
+        root = child
+
+# Unstable heap sort: O(n log n), O(1) extra space. Invalid length is a no-op.
+proc core_array_sort_i32(values: i32[], length: size)
+    if length > core_array_length_i32(values) or length < 2
+        return
+    mut root: size = length / 2
+    while root > 0
+        root -= 1
+        core_array_sift_down_i32(values, length, root)
+    mut end: size = length
+    while end > 1
+        end -= 1
+        mut temporary: i32 = values[0]
+        values[0] = values[end]
+        values[end] = temporary
+        core_array_sift_down_i32(values, end, 0)
+
+# O(n), O(1) extra space. Invalid capacities return false. Source and
+# destination must not overlap.
+proc core_array_copy_i32(source: i32[], source_length: size, destination: i32[], destination_length: size) -> Bool
+    if source_length > destination_length
+        return false
+    if source_length > core_array_length_i32(source)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    mut zero: size = 0
+    for index in zero..source_length
+        destination[index] = source[index]
+    return true
+
+# O(n), O(1) extra space. Behaves like memmove for element-aligned overlap;
+# invalid length/capacity returns false.
+proc core_array_move_i32(source: i32[], source_length: size, destination: i32[], destination_length: size) -> Bool
+    if source_length > destination_length
+        return false
+    if source_length > core_array_length_i32(source)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    if source_length == 0
+        return true
+    mut zero: size = 0
+    mut destination_inside_source: Bool = false
+    for probe in zero..source_length
+        if &mut source[probe] == &mut destination[0]
+            destination_inside_source = true
+            break
+    if destination_inside_source
+        mut cursor: size = source_length
+        while cursor > 0
+            cursor -= 1
+            destination[cursor] = source[cursor]
+    else
+        for index in zero..source_length
+            destination[index] = source[index]
+    return true
+
+# O(count), O(1) extra space. Copies [start, start + count) into destination.
+# Invalid ranges return false; source and destination must not overlap.
+proc core_array_extract_i32(source: i32[], source_length: size, start: size, count: size, destination: i32[], destination_length: size) -> Bool
+    if source_length > core_array_length_i32(source)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    if start > source_length
+        return false
+    if count > source_length - start
+        return false
+    if count > destination_length
+        return false
+    mut zero: size = 0
+    for index in zero..count
+        destination[index] = source[start + index]
+    return true
+
+# O(left + right), O(1) extra space. Destination must not overlap either input.
+proc core_array_concat_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size) -> Bool
+    if left_length > core_array_length_i32(left)
+        return false
+    if right_length > core_array_length_i32(right)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    if left_length > destination_length
+        return false
+    if right_length > destination_length - left_length
+        return false
+    mut zero: size = 0
+    for index in zero..left_length
+        destination[index] = left[index]
+    for index in zero..right_length
+        destination[left_length + index] = right[index]
+    return true
+
+# O(left + right), O(1) extra space. Inputs must be sorted; output must be
+# large enough and must not overlap either input.
+proc core_array_merge_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size) -> Bool
+    if left_length > core_array_length_i32(left)
+        return false
+    if right_length > core_array_length_i32(right)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    if left_length > destination_length
+        return false
+    if right_length > destination_length - left_length
+        return false
+    mut left_index: size = 0
+    mut right_index: size = 0
+    mut output_index: size = 0
+    while left_index < left_length and right_index < right_length
+        if left[left_index] <= right[right_index]
+            destination[output_index] = left[left_index]
+            left_index += 1
+        else
+            destination[output_index] = right[right_index]
+            right_index += 1
+        output_index += 1
+    while left_index < left_length
+        destination[output_index] = left[left_index]
+        left_index += 1
+        output_index += 1
+    while right_index < right_length
+        destination[output_index] = right[right_index]
+        right_index += 1
+        output_index += 1
+    return true
+
+# O(left + right), O(1) extra space. Produces sorted unique output; input and
+# output buffers must be distinct. output_length must be non-null.
+proc core_array_set_union_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
+    if left_length > destination_length
+        return false
+    if right_length > destination_length - left_length
+        return false
+    if not core_array_merge_sorted_i32(left, left_length, right, right_length, destination, destination_length)
+        return false
+    *output_length = core_array_deduplicate_sorted_i32(destination, left_length + right_length)
+    return true
+
+# O(left + right), O(1) extra space. Inputs must be sorted and unique.
+# Output capacity must cover min(left_length, right_length); buffers must not
+# overlap.
+proc core_array_set_intersection_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
+    if left_length > core_array_length_i32(left) or right_length > core_array_length_i32(right)
+        return false
+    if destination_length > core_array_length_i32(destination)
+        return false
+    mut maximum: size = left_length
+    if right_length < maximum
+        maximum = right_length
+    if maximum > destination_length
+        return false
+    mut left_index: size = 0
+    mut right_index: size = 0
+    mut output_index: size = 0
+    while left_index < left_length and right_index < right_length
+        if left[left_index] == right[right_index]
+            destination[output_index] = left[left_index]
+            output_index += 1
+            left_index += 1
+            right_index += 1
+        elif left[left_index] < right[right_index]
+            left_index += 1
+        else
+            right_index += 1
+    *output_length = output_index
+    return true
+
+# O(left + right), O(1) extra space. Inputs must be sorted and unique.
+# Output capacity must cover left_length; buffers must not overlap.
+proc core_array_set_difference_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
+    if left_length > core_array_length_i32(left) or right_length > core_array_length_i32(right)
+        return false
+    if destination_length > core_array_length_i32(destination) or left_length > destination_length
+        return false
+    mut left_index: size = 0
+    mut right_index: size = 0
+    mut output_index: size = 0
+    while left_index < left_length
+        if right_index >= right_length
+            destination[output_index] = left[left_index]
+            output_index += 1
+            left_index += 1
+        elif left[left_index] == right[right_index]
+            left_index += 1
+            right_index += 1
+        elif left[left_index] < right[right_index]
+            destination[output_index] = left[left_index]
+            output_index += 1
+            left_index += 1
+        else
+            right_index += 1
+    *output_length = output_index
+    return true
+
+# O(n), O(1) extra space. Removes value in place and returns the new logical
+# length; an invalid length returns zero and leaves the slice unchanged.
+proc core_array_filter_not_equal_i32(values: i32[], length: size, value: i32) -> size
+    if length > core_array_length_i32(values)
+        return 0
+    mut write: size = 0
+    mut zero: size = 0
+    for read in zero..length
+        if values[read] != value
+            values[write] = values[read]
+            write += 1
+    return write
+
+# O(n), O(1) extra space. Adds a scalar to every element, failing atomically
+# if any addition would overflow or length is invalid.
+proc core_array_try_add_i32_in_place(values: i32[], length: size, delta: i32) -> Bool
+    if length > core_array_length_i32(values)
+        return false
+    mut zero: size = 0
+    for index in zero..length
+        mut ignored: i32 = 0
+        if not arithmetic_checked_add_i32(values[index], delta, &mut ignored)
+            return false
+    for index in zero..length
+        values[index] += delta
+    return true
+
+# O(n), O(1) extra space. Removes adjacent duplicates from sorted input and
+# returns the new logical length; elements after it are unspecified. Invalid
+# length returns zero. Input must be sorted.
+proc core_array_deduplicate_sorted_i32(values: i32[], length: size) -> size
+    if length > core_array_length_i32(values)
+        return 0
+    if length < 2
+        return length
+    mut write: size = 1
+    mut one: size = 1
+    for read in one..length
+        if values[read] != values[write - 1]
+            values[write] = values[read]
+            write += 1
+    return write
+
+# O(rows * columns), O(1) extra space. False reports a short buffer, invalid
+# shape, or i32 addition overflow. output must be non-null.
+proc core_matrix_sum_i32(data: i32[], data_length: size, rows: size, columns: size, output: *i32) -> Bool
+    if data_length > core_array_length_i32(data)
+        return false
+    if rows != 0 and columns > data_length / rows
+        return false
+    mut total: i32 = 0
+    mut zero: size = 0
+    for row in zero..rows
+        for column in zero..columns
+            mut next: i32 = 0
+            if not arithmetic_checked_add_i32(total, data[row * columns + column], &mut next)
+                return false
+            total = next
+    *output = total
+    return true
+
+# O(n^2), O(1) extra space. Only square matrices are transposed in place;
+# invalid dimensions or buffers return false without modification.
+proc core_matrix_transpose_square_i32(data: i32[], data_length: size, dimension: size) -> Bool
+    if data_length > core_array_length_i32(data)
+        return false
+    if dimension != 0 and dimension > data_length / dimension
+        return false
+    mut zero: size = 0
+    for row in zero..dimension
+        for column in row + 1..dimension
+            mut left_index: size = row * dimension + column
+            mut right_index: size = column * dimension + row
+            mut temporary: i32 = data[left_index]
+            data[left_index] = data[right_index]
+            data[right_index] = temporary
+    return true

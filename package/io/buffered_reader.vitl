@@ -1,0 +1,1975 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: io
+# Module: buffered_reader
+# File: buffered_reader.vitl
+# ============================================================
+
+#import <io/buffer>
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const BUFFERED_READER_OK: i32 = 0
+const BUFFERED_READER_ERROR: i32 = 1
+const BUFFERED_READER_EOF: i32 = 2
+const BUFFERED_READER_INVALID_ARGUMENT: i32 = 3
+const BUFFERED_READER_INVALID_STATE: i32 = 4
+const BUFFERED_READER_OUT_OF_BOUNDS: i32 = 5
+const BUFFERED_READER_INSUFFICIENT_CAPACITY: i32 = 6
+const BUFFERED_READER_INVALID_BYTE: i32 = 7
+const BUFFERED_READER_INVALID_MARK: i32 = 8
+const BUFFERED_READER_INVALID_ENCODING: i32 = 9
+const BUFFERED_READER_UNEXPECTED_EOF: i32 = 10
+const BUFFERED_READER_OVERFLOW: i32 = 11
+const BUFFERED_READER_INVALID_FORMAT: i32 = 12
+const BUFFERED_READER_CLOSED: i32 = 13
+const BUFFERED_READER_NOT_FOUND: i32 = -1
+
+# ============================================================
+# Configuration
+# ============================================================
+
+const BUFFERED_READER_DEFAULT_CAPACITY: i32 = 8192
+const BUFFERED_READER_SMALL_CAPACITY: i32 = 1024
+const BUFFERED_READER_LARGE_CAPACITY: i32 = 65536
+const BUFFERED_READER_MAX_CAPACITY: i32 = 2147483647
+
+const BUFFERED_READER_BYTE_MAX: u32 = 255
+
+const BUFFERED_READER_SEEK_START: i32 = 0
+const BUFFERED_READER_SEEK_CURRENT: i32 = 1
+const BUFFERED_READER_SEEK_END: i32 = 2
+
+const BUFFERED_READER_LITTLE_ENDIAN: i32 = 0
+const BUFFERED_READER_BIG_ENDIAN: i32 = 1
+
+const BUFFERED_READER_ASCII_TAB: u32 = 9
+const BUFFERED_READER_ASCII_LF: u32 = 10
+const BUFFERED_READER_ASCII_CR: u32 = 13
+const BUFFERED_READER_ASCII_SPACE: u32 = 32
+
+const BUFFERED_READER_I32_MAX: i32 = 2147483647
+const BUFFERED_READER_I32_MIN: i32 = -2147483647 - 1
+
+const BUFFERED_READER_U32_MAX: u32 = 4294967295
+
+# ============================================================
+# Data structures
+# ============================================================
+
+struct BufferedReader
+    source: *const u32
+    source_length: i32
+    source_position: i32
+    buffer: *u32
+    buffer_capacity: i32
+    buffer_length: i32
+    buffer_position: i32
+    closed: Bool
+
+struct BufferedReaderState
+    source_length: i32
+    source_position: i32
+    buffer_capacity: i32
+    buffer_length: i32
+    buffer_position: i32
+    closed: Bool
+
+struct BufferedReaderMark
+    position: i32
+    valid: Bool
+
+struct BufferedReaderResult<T>
+    value: T
+    status: i32
+
+struct BufferedReaderLine
+    length: i32
+    terminated: Bool
+    status: i32
+
+struct BufferedReaderStatistics
+    source_length: i32
+    source_position: i32
+    buffered_bytes: i32
+    consumed_bytes: i32
+    remaining_bytes: i32
+    capacity: i32
+
+struct BufferedReaderOptions
+    capacity: i32
+    strip_crlf: Bool
+    validate_bytes: Bool
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc buffered_reader_is_ok(status: i32) -> Bool
+    return status == BUFFERED_READER_OK
+
+proc buffered_reader_is_eof(status: i32) -> Bool
+    return status == BUFFERED_READER_EOF
+
+proc buffered_reader_is_error(status: i32) -> Bool
+    return status != BUFFERED_READER_OK and status != BUFFERED_READER_EOF
+
+proc buffered_reader_status_string(status: i32) -> String
+    if status == BUFFERED_READER_OK
+        return "success"
+    if status == BUFFERED_READER_ERROR
+        return "reader error"
+    if status == BUFFERED_READER_EOF
+        return "end of input"
+    if status == BUFFERED_READER_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == BUFFERED_READER_INVALID_STATE
+        return "invalid reader state"
+    if status == BUFFERED_READER_OUT_OF_BOUNDS
+        return "out of bounds"
+    if status == BUFFERED_READER_INSUFFICIENT_CAPACITY
+        return "insufficient capacity"
+    if status == BUFFERED_READER_INVALID_BYTE
+        return "invalid byte"
+    if status == BUFFERED_READER_INVALID_MARK
+        return "invalid mark"
+    if status == BUFFERED_READER_INVALID_ENCODING
+        return "invalid encoding"
+    if status == BUFFERED_READER_UNEXPECTED_EOF
+        return "unexpected end of input"
+    if status == BUFFERED_READER_OVERFLOW
+        return "numeric overflow"
+    if status == BUFFERED_READER_INVALID_FORMAT
+        return "invalid format"
+    if status == BUFFERED_READER_CLOSED
+        return "reader closed"
+    if status == BUFFERED_READER_NOT_FOUND
+        return "not found"
+    return "unknown reader status"
+
+proc buffered_reader_translate_buffer_status(status: i32) -> i32
+    if status == BUFFER_OK
+        return BUFFERED_READER_OK
+    if status == BUFFER_INVALID_ARGUMENT
+        return BUFFERED_READER_INVALID_ARGUMENT
+    if status == BUFFER_INVALID_STATE
+        return BUFFERED_READER_INVALID_STATE
+    if status == BUFFER_OUT_OF_BOUNDS
+        return BUFFERED_READER_OUT_OF_BOUNDS
+    if status == BUFFER_INVALID_BYTE
+        return BUFFERED_READER_INVALID_BYTE
+    if status == BUFFER_INSUFFICIENT_CAPACITY
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+    if status == BUFFER_UNDERFLOW
+        return BUFFERED_READER_UNEXPECTED_EOF
+    if status == BUFFER_EMPTY
+        return BUFFERED_READER_EOF
+    if status == BUFFER_OVERFLOW
+        return BUFFERED_READER_OVERFLOW
+    return BUFFERED_READER_ERROR
+
+# ============================================================
+# Validation
+# ============================================================
+
+proc buffered_reader_capacity_is_valid(capacity: i32) -> Bool
+    return capacity > 0
+
+proc buffered_reader_source_is_valid(length: i32, position: i32) -> Bool
+    return length >= 0 and position >= 0 and position <= length
+
+proc buffered_reader_byte_is_valid(value: u32) -> Bool
+    return value <= BUFFERED_READER_BYTE_MAX
+
+proc buffered_reader_state_is_valid(source_length: i32, source_position: i32, buffer_capacity: i32, buffer_length: i32, buffer_position: i32) -> Bool
+    if not buffered_reader_source_is_valid(source_length, source_position)
+        return false
+
+    if not buffered_reader_capacity_is_valid(buffer_capacity)
+        return false
+
+    if not buffer_state_is_valid(buffer_length, buffer_capacity, buffer_position)
+        return false
+
+    return buffer_length <= source_position
+
+proc buffered_reader_range_is_valid(position: i32, count: i32, length: i32) -> Bool
+    return buffer_range_is_valid(position, count, length)
+
+proc buffered_reader_endian_is_valid(order: i32) -> Bool
+    return order == BUFFERED_READER_LITTLE_ENDIAN or order == BUFFERED_READER_BIG_ENDIAN
+
+# ============================================================
+# Position and availability
+# ============================================================
+
+proc buffered_reader_available(buffer_length: i32, buffer_position: i32) -> i32
+    return buffer_remaining(buffer_position, buffer_length)
+
+proc buffered_reader_source_remaining(source_length: i32, source_position: i32) -> i32
+    if not buffered_reader_source_is_valid(source_length, source_position)
+        return -1
+
+    return source_length - source_position
+
+proc buffered_reader_tell(source_position: i32, buffer_length: i32, buffer_position: i32) -> i32
+    if source_position < 0
+        return -1
+
+    if not buffer_position_is_valid(buffer_position, buffer_length)
+        return -1
+
+    if buffer_length > source_position
+        return -1
+
+    return source_position - buffer_length + buffer_position
+
+proc buffered_reader_remaining(source_length: i32, source_position: i32, buffer_length: i32, buffer_position: i32) -> i32
+    if not buffered_reader_source_is_valid(source_length, source_position)
+        return -1
+
+    const position = buffered_reader_tell(source_position, buffer_length, buffer_position)
+
+    if position < 0
+        return -1
+
+    return source_length - position
+
+proc buffered_reader_has_buffered_data(buffer_length: i32, buffer_position: i32) -> Bool
+    return buffered_reader_available(buffer_length, buffer_position) > 0
+
+proc buffered_reader_has_remaining(source_length: i32, source_position: i32, buffer_length: i32, buffer_position: i32) -> Bool
+    return buffered_reader_remaining(source_length, source_position, buffer_length, buffer_position) > 0
+
+proc buffered_reader_at_eof(source_length: i32, source_position: i32, buffer_length: i32, buffer_position: i32) -> Bool
+    return buffered_reader_remaining(source_length, source_position, buffer_length, buffer_position) == 0
+
+proc buffered_reader_can_read(source_length: i32, source_position: i32, buffer_length: i32, buffer_position: i32, count: i32) -> Bool
+    if count < 0
+        return false
+
+    const remaining = buffered_reader_remaining(source_length, source_position, buffer_length, buffer_position)
+
+    return remaining >= count
+
+# ============================================================
+# Lifecycle
+# ============================================================
+
+proc buffered_reader_initialize(source_length: i32, capacity: i32, source_position: *i32, buffer_length: *i32, buffer_position: *i32, closed: *Bool) -> i32
+    if source_length < 0 or capacity <= 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    *source_position = 0
+    *buffer_length = 0
+    *buffer_position = 0
+    *closed = false
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_reset(source_position: *i32, buffer_length: *i32, buffer_position: *i32, closed: Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    *source_position = 0
+    *buffer_length = 0
+    *buffer_position = 0
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_close(source_position: *i32, buffer_length: *i32, buffer_position: *i32, closed: *Bool)
+    *source_position = 0
+    *buffer_length = 0
+    *buffer_position = 0
+    *closed = true
+
+proc buffered_reader_is_open(closed: Bool) -> Bool
+    return not closed
+
+proc buffered_reader_is_closed(closed: Bool) -> Bool
+    return closed
+
+# ============================================================
+# Buffer compaction
+# ============================================================
+
+proc buffered_reader_compact(data: *u32, capacity: i32, length: *i32, position: *i32) -> i32
+    if not buffer_state_is_valid(*length, capacity, *position)
+        return BUFFERED_READER_INVALID_STATE
+
+    if *position == 0
+        return BUFFERED_READER_OK
+
+    const status = buffer_compact(data, length, position)
+
+    return buffered_reader_translate_buffer_status(status)
+
+# ============================================================
+# Buffer refill
+# ============================================================
+
+proc buffered_reader_refill(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, loaded: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_state_is_valid(source_length, *source_position, capacity, *length, *position)
+        return BUFFERED_READER_INVALID_STATE
+
+    const unread = *length - *position
+    const available = capacity - unread
+    const remaining = source_length - *source_position
+
+    mut count = remaining
+
+    if count > available
+        count = available
+
+    const validation = buffer_validate_range(source, source_length, *source_position, count)
+
+    if validation != BUFFER_OK
+        return buffered_reader_translate_buffer_status(validation)
+
+    const compacted = buffered_reader_compact(data, capacity, length, position)
+
+    if compacted != BUFFERED_READER_OK
+        return compacted
+
+    if count == 0
+        *loaded = 0
+
+        if *length == 0 and remaining == 0
+            return BUFFERED_READER_EOF
+
+        return BUFFERED_READER_OK
+
+    const status = buffer_copy_range(data, capacity, *length, source, source_length, *source_position, count)
+
+    if status != BUFFER_OK
+        return buffered_reader_translate_buffer_status(status)
+
+    *length = *length + count
+    *source_position = *source_position + count
+    *loaded = count
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Ensure buffered availability
+# ============================================================
+
+proc buffered_reader_ensure(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, required: i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_state_is_valid(source_length, *source_position, capacity, *length, *position)
+        return BUFFERED_READER_INVALID_STATE
+
+    if required < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if required > capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    if required <= *length - *position
+        return BUFFERED_READER_OK
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if required > remaining
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    mut loaded: i32 = 0
+
+    const status = buffered_reader_refill(source, source_length, source_position, data, capacity, length, position, closed, &mut loaded)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    if required > *length - *position
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Buffered byte reading
+# ============================================================
+
+proc buffered_reader_read_byte(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, output: *u32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_state_is_valid(source_length, *source_position, capacity, *length, *position)
+        return BUFFERED_READER_INVALID_STATE
+
+    if buffered_reader_at_eof(source_length, *source_position, *length, *position)
+        return BUFFERED_READER_EOF
+
+    const status = buffered_reader_ensure(source, source_length, source_position, data, capacity, length, position, closed, 1)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    const result = buffer_read_byte(data, *length, position, output)
+
+    return buffered_reader_translate_buffer_status(result)
+
+proc buffered_reader_read_byte_or(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, fallback: u32) -> u32
+    mut value: u32 = 0
+
+    const status = buffered_reader_read_byte(source, source_length, source_position, data, capacity, length, position, closed, &mut value)
+
+    if status != BUFFERED_READER_OK
+        return fallback
+
+    return value
+
+# ============================================================
+# Lookahead
+# ============================================================
+
+proc buffered_reader_peek_byte(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, output: *u32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_state_is_valid(source_length, *source_position, capacity, *length, *position)
+        return BUFFERED_READER_INVALID_STATE
+
+    if buffered_reader_at_eof(source_length, *source_position, *length, *position)
+        return BUFFERED_READER_EOF
+
+    const status = buffered_reader_ensure(source, source_length, source_position, data, capacity, length, position, closed, 1)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    return buffered_reader_translate_buffer_status(buffer_get(data, *length, *position, output))
+
+proc buffered_reader_peek_at(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, distance: i32, output: *u32) -> i32
+    if distance < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if distance >= capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const status = buffered_reader_ensure(source, source_length, source_position, data, capacity, length, position, closed, distance + 1)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    return buffered_reader_translate_buffer_status(buffer_get(data, *length, *position + distance, output))
+
+proc buffered_reader_peek_exact(source: *const u32, source_length: i32, source_position: *i32, data: *u32, capacity: i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, count: i32) -> i32
+    if count < 0 or destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if count > destination_capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const status = buffered_reader_ensure(source, source_length, source_position, data, capacity, length, position, closed, count)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    const copied = buffer_copy_range(destination, destination_capacity, 0, data, *length, *position, count)
+
+    return buffered_reader_translate_buffer_status(copied)
+
+# ============================================================
+# Buffered consumption
+# ============================================================
+
+proc buffered_reader_consume(length: i32, position: *i32, count: i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFERED_READER_INVALID_STATE
+
+    if count < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if count > length - *position
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    *position = *position + count
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Absolute seeking
+# ============================================================
+
+proc buffered_reader_seek_absolute(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, target: i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_source_is_valid(source_length, *source_position)
+        return BUFFERED_READER_INVALID_STATE
+
+    if not buffer_position_is_valid(*position, *length)
+        return BUFFERED_READER_INVALID_STATE
+
+    if *length > *source_position
+        return BUFFERED_READER_INVALID_STATE
+
+    if target < 0 or target > source_length
+        return BUFFERED_READER_OUT_OF_BOUNDS
+
+    const buffer_start = *source_position - *length
+
+    if target >= buffer_start and target <= *source_position
+        *position = target - buffer_start
+    else
+        *source_position = target
+        *length = 0
+        *position = 0
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_seek(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, displacement: i32, origin: i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_source_is_valid(source_length, *source_position)
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    if current < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    mut base: i32 = 0
+
+    if origin == BUFFERED_READER_SEEK_START
+        base = 0
+    elif origin == BUFFERED_READER_SEEK_CURRENT
+        base = current
+    elif origin == BUFFERED_READER_SEEK_END
+        base = source_length
+    else
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if displacement < 0
+        if displacement < -base
+            return BUFFERED_READER_OUT_OF_BOUNDS
+    else
+        if displacement > source_length - base
+            return BUFFERED_READER_OUT_OF_BOUNDS
+
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, base + displacement)
+
+proc buffered_reader_skip(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, count: i32) -> i32
+    if count < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    return buffered_reader_seek(source_length, source_position, length, position, closed, count, BUFFERED_READER_SEEK_CURRENT)
+
+proc buffered_reader_rewind(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, count: i32) -> i32
+    if count < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    return buffered_reader_seek(source_length, source_position, length, position, closed, -count, BUFFERED_READER_SEEK_CURRENT)
+
+proc buffered_reader_rewind_all(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool) -> i32
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, 0)
+
+proc buffered_reader_seek_end(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool) -> i32
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, source_length)
+
+# ============================================================
+# Marks and restoration
+# ============================================================
+
+proc buffered_reader_mark(source_position: i32, length: i32, position: i32, closed: Bool, mark: *i32, valid: *Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    const current = buffered_reader_tell(source_position, length, position)
+
+    if current < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    *mark = current
+    *valid = true
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_restore(source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, mark: i32, valid: Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not valid
+        return BUFFERED_READER_INVALID_MARK
+
+    if mark < 0 or mark > source_length
+        return BUFFERED_READER_INVALID_MARK
+
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, mark)
+
+proc buffered_reader_invalidate_mark(mark: *i32, valid: *Bool)
+    *mark = 0
+    *valid = false
+
+# ============================================================
+# Exact reading from memory source
+# Supports reads larger than the internal buffer.
+# ============================================================
+
+proc buffered_reader_read_exact(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, count: i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if count < 0 or destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if count > destination_capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if count > remaining
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    const status = buffer_copy_range(destination, destination_capacity, 0, source, source_length, current, count)
+
+    if status != BUFFER_OK
+        return buffered_reader_translate_buffer_status(status)
+
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, current + count)
+
+proc buffered_reader_read_some(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, requested: i32, read_count: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if requested < 0 or destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if requested == 0
+        *read_count = 0
+        return BUFFERED_READER_OK
+
+    if remaining == 0
+        *read_count = 0
+        return BUFFERED_READER_EOF
+
+    if destination_capacity == 0
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    mut count = requested
+
+    if count > destination_capacity
+        count = destination_capacity
+
+    if count > remaining
+        count = remaining
+
+    const status = buffered_reader_read_exact(source, source_length, source_position, length, position, closed, destination, destination_capacity, count)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *read_count = count
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_read_all(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, read_count: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const status = buffered_reader_read_exact(source, source_length, source_position, length, position, closed, destination, destination_capacity, remaining)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *read_count = remaining
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Delimiter search
+# ============================================================
+
+proc buffered_reader_find_delimiter(source: *const u32, source_length: i32, start: i32, delimiter: u32) -> i32
+    if not buffer_position_is_valid(start, source_length)
+        return BUFFERED_READER_NOT_FOUND
+
+    if not buffered_reader_byte_is_valid(delimiter)
+        return BUFFERED_READER_NOT_FOUND
+
+    mut index = start
+
+    while index < source_length
+        if source[index] == delimiter
+            return index
+
+        index += 1
+
+    return BUFFERED_READER_NOT_FOUND
+
+proc buffered_reader_find_sequence(source: *const u32, source_length: i32, start: i32, pattern: *const u32, pattern_length: i32) -> i32
+    if not buffer_position_is_valid(start, source_length)
+        return BUFFERED_READER_NOT_FOUND
+
+    if pattern_length < 0
+        return BUFFERED_READER_NOT_FOUND
+
+    if pattern_length == 0
+        return start
+
+    if pattern_length > source_length - start
+        return BUFFERED_READER_NOT_FOUND
+
+    mut index = start
+
+    while index <= source_length - pattern_length
+        mut current: i32 = 0
+        mut matches: Bool = true
+
+        while current < pattern_length and matches
+            if source[index + current] != pattern[current]
+                matches = false
+
+            current += 1
+
+        if matches
+            return index
+
+        index += 1
+
+    return BUFFERED_READER_NOT_FOUND
+
+# ============================================================
+# Delimiter-based reading
+# ============================================================
+
+proc buffered_reader_read_until(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, delimiter: u32, include_delimiter: Bool, destination: *u32, destination_capacity: i32, read_count: *i32, found: *Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if not buffered_reader_byte_is_valid(delimiter)
+        return BUFFERED_READER_INVALID_BYTE
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if remaining == 0
+        *read_count = 0
+        *found = false
+        return BUFFERED_READER_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const delimiter_position = buffered_reader_find_delimiter(source, source_length, current, delimiter)
+
+    mut count = remaining
+    mut target = source_length
+    mut matched: Bool = false
+
+    if delimiter_position != BUFFERED_READER_NOT_FOUND
+        matched = true
+        count = delimiter_position - current
+        target = delimiter_position + 1
+
+        if include_delimiter
+            count += 1
+
+    if count > destination_capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const copied = buffer_copy_range(destination, destination_capacity, 0, source, source_length, current, count)
+
+    if copied != BUFFER_OK
+        return buffered_reader_translate_buffer_status(copied)
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, target)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *read_count = count
+    *found = matched
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Line reading
+# Supports LF and CRLF.
+# ============================================================
+
+proc buffered_reader_read_line(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, read_count: *i32, terminated: *Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if remaining == 0
+        *read_count = 0
+        *terminated = false
+        return BUFFERED_READER_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const delimiter = buffered_reader_find_delimiter(source, source_length, current, BUFFERED_READER_ASCII_LF)
+
+    mut count = remaining
+    mut target = source_length
+    mut found: Bool = false
+
+    if delimiter != BUFFERED_READER_NOT_FOUND
+        found = true
+        count = delimiter - current
+        target = delimiter + 1
+
+        if count > 0
+            if source[delimiter - 1] == BUFFERED_READER_ASCII_CR
+                count -= 1
+
+    if count > destination_capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const copied = buffer_copy_range(destination, destination_capacity, 0, source, source_length, current, count)
+
+    if copied != BUFFER_OK
+        return buffered_reader_translate_buffer_status(copied)
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, target)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *read_count = count
+    *terminated = found
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_skip_line(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if remaining == 0
+        return BUFFERED_READER_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const delimiter = buffered_reader_find_delimiter(source, source_length, current, BUFFERED_READER_ASCII_LF)
+
+    if delimiter == BUFFERED_READER_NOT_FOUND
+        return buffered_reader_seek_end(source_length, source_position, length, position, closed)
+
+    return buffered_reader_seek_absolute(source_length, source_position, length, position, closed, delimiter + 1)
+
+proc buffered_reader_next_line_length(source: *const u32, source_length: i32, source_position: i32, length: i32, position: i32) -> i32
+    const remaining = buffered_reader_remaining(source_length, source_position, length, position)
+
+    if remaining < 0
+        return -1
+
+    if remaining == 0
+        return -1
+
+    const current = buffered_reader_tell(source_position, length, position)
+    const delimiter = buffered_reader_find_delimiter(source, source_length, current, BUFFERED_READER_ASCII_LF)
+
+    if delimiter == BUFFERED_READER_NOT_FOUND
+        return remaining
+
+    mut count = delimiter - current
+
+    if count > 0
+        if source[delimiter - 1] == BUFFERED_READER_ASCII_CR
+            count -= 1
+
+    return count
+
+# ============================================================
+# ASCII classification
+# ============================================================
+
+proc buffered_reader_is_ascii(value: u32) -> Bool
+    return value <= 127
+
+proc buffered_reader_is_whitespace(value: u32) -> Bool
+    return value == 32 or (value >= 9 and value <= 13)
+
+proc buffered_reader_is_digit(value: u32) -> Bool
+    return value >= 48 and value <= 57
+
+proc buffered_reader_is_uppercase(value: u32) -> Bool
+    return value >= 65 and value <= 90
+
+proc buffered_reader_is_lowercase(value: u32) -> Bool
+    return value >= 97 and value <= 122
+
+proc buffered_reader_is_alpha(value: u32) -> Bool
+    return buffered_reader_is_uppercase(value) or buffered_reader_is_lowercase(value)
+
+proc buffered_reader_is_alphanumeric(value: u32) -> Bool
+    return buffered_reader_is_alpha(value) or buffered_reader_is_digit(value)
+
+proc buffered_reader_is_hex_digit(value: u32) -> Bool
+    if buffered_reader_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc buffered_reader_is_printable(value: u32) -> Bool
+    return value >= 32 and value <= 126
+
+proc buffered_reader_is_control(value: u32) -> Bool
+    return value <= 31 or value == 127
+
+proc buffered_reader_is_newline(value: u32) -> Bool
+    return value == BUFFERED_READER_ASCII_LF or value == BUFFERED_READER_ASCII_CR
+
+proc buffered_reader_is_identifier_start(value: u32) -> Bool
+    return buffered_reader_is_alpha(value) or value == 95
+
+proc buffered_reader_is_identifier_continue(value: u32) -> Bool
+    return buffered_reader_is_alphanumeric(value) or value == 95
+
+# ============================================================
+# Whitespace consumption
+# ============================================================
+
+proc buffered_reader_skip_whitespace(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, skipped: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    mut target = current
+
+    while target < source_length
+        if not buffered_reader_is_whitespace(source[target])
+            break
+
+        target += 1
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, target)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *skipped = target - current
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_skip_spaces(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, skipped: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    mut target = current
+
+    while target < source_length
+        const value = source[target]
+
+        if value != 32 and value != 9
+            break
+
+        target += 1
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, target)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *skipped = target - current
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Token reading
+# ============================================================
+
+proc buffered_reader_token_start(source: *const u32, source_length: i32, start: i32) -> i32
+    if not buffer_position_is_valid(start, source_length)
+        return -1
+
+    mut index = start
+
+    while index < source_length
+        if not buffered_reader_is_whitespace(source[index])
+            return index
+
+        index += 1
+
+    return source_length
+
+proc buffered_reader_token_end(source: *const u32, source_length: i32, start: i32) -> i32
+    if not buffer_position_is_valid(start, source_length)
+        return -1
+
+    mut index = start
+
+    while index < source_length
+        if buffered_reader_is_whitespace(source[index])
+            return index
+
+        index += 1
+
+    return source_length
+
+proc buffered_reader_read_token(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, destination: *u32, destination_capacity: i32, read_count: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if destination_capacity < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const start = buffered_reader_token_start(source, source_length, current)
+
+    if start == source_length
+        const status = buffered_reader_seek_end(source_length, source_position, length, position, closed)
+
+        if status != BUFFERED_READER_OK
+            return status
+
+        *read_count = 0
+        return BUFFERED_READER_EOF
+
+    const finish = buffered_reader_token_end(source, source_length, start)
+    const count = finish - start
+
+    if count > destination_capacity
+        return BUFFERED_READER_INSUFFICIENT_CAPACITY
+
+    const copied = buffer_copy_range(destination, destination_capacity, 0, source, source_length, start, count)
+
+    if copied != BUFFER_OK
+        return buffered_reader_translate_buffer_status(copied)
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, finish)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *read_count = count
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Pattern matching
+# ============================================================
+
+proc buffered_reader_matches(source: *const u32, source_length: i32, start: i32, pattern: *const u32, pattern_length: i32) -> Bool
+    if not buffer_range_is_valid(start, pattern_length, source_length)
+        return false
+
+    mut index: i32 = 0
+
+    while index < pattern_length
+        if source[start + index] != pattern[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc buffered_reader_expect_byte(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, expected: u32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if not buffered_reader_byte_is_valid(expected)
+        return BUFFERED_READER_INVALID_BYTE
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if remaining == 0
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    if source[current] != expected
+        return BUFFERED_READER_INVALID_FORMAT
+
+    return buffered_reader_skip(source_length, source_position, length, position, closed, 1)
+
+proc buffered_reader_expect_sequence(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, pattern: *const u32, pattern_length: i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if pattern_length < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if pattern_length > remaining
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    if not buffered_reader_matches(source, source_length, current, pattern, pattern_length)
+        return BUFFERED_READER_INVALID_FORMAT
+
+    return buffered_reader_skip(source_length, source_position, length, position, closed, pattern_length)
+
+# ============================================================
+# Binary integer decoding
+# ============================================================
+
+proc buffered_reader_decode_u16_le(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 2) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] + data[1] * 256
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u16_be(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 2) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] * 256 + data[1]
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u24_le(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 3) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] + data[1] * 256 + data[2] * 65536
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u24_be(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 3) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] * 65536 + data[1] * 256 + data[2]
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u32_le(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 4) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] + data[1] * 256 + data[2] * 65536 + data[3] * 16777216
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u32_be(data: *const u32, output: *u32) -> i32
+    if buffer_validate_bytes(data, 4) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    *output = data[0] * 16777216 + data[1] * 65536 + data[2] * 256 + data[3]
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u64_le(data: *const u32, output: *u64) -> i32
+    if buffer_validate_bytes(data, 8) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    mut value: u64 = 0
+    mut index: i32 = 8
+
+    while index > 0
+        index -= 1
+
+        const byte: u64 = data[index]
+
+        value = value * 256 + byte
+
+    *output = value
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_decode_u64_be(data: *const u32, output: *u64) -> i32
+    if buffer_validate_bytes(data, 8) != BUFFER_OK
+        return BUFFERED_READER_INVALID_BYTE
+
+    mut value: u64 = 0
+    mut index: i32 = 0
+
+    while index < 8
+        const byte: u64 = data[index]
+
+        value = value * 256 + byte
+        index += 1
+
+    *output = value
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Binary sequential reading
+# ============================================================
+
+proc buffered_reader_read_unsigned(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, width: i32, order: i32, output: *u64) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if width <= 0 or width > 8
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if not buffered_reader_endian_is_valid(order)
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if width > remaining
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    mut value: u64 = 0
+    mut index: i32 = 0
+
+    while index < width
+        mut source_index = current + index
+
+        if order == BUFFERED_READER_LITTLE_ENDIAN
+            source_index = current + width - index - 1
+
+        if not buffered_reader_byte_is_valid(source[source_index])
+            return BUFFERED_READER_INVALID_BYTE
+
+        const byte: u64 = source[source_index]
+
+        value = value * 256 + byte
+        index += 1
+
+    const status = buffered_reader_skip(source_length, source_position, length, position, closed, width)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *output = value
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_read_u16_le(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 2, BUFFERED_READER_LITTLE_ENDIAN, output)
+
+proc buffered_reader_read_u16_be(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 2, BUFFERED_READER_BIG_ENDIAN, output)
+
+proc buffered_reader_read_u32_le(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 4, BUFFERED_READER_LITTLE_ENDIAN, output)
+
+proc buffered_reader_read_u32_be(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 4, BUFFERED_READER_BIG_ENDIAN, output)
+
+proc buffered_reader_read_u64_le(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 8, BUFFERED_READER_LITTLE_ENDIAN, output)
+
+proc buffered_reader_read_u64_be(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    return buffered_reader_read_unsigned(source, source_length, source_position, length, position, closed, 8, BUFFERED_READER_BIG_ENDIAN, output)
+
+# ============================================================
+# Boolean reading
+# ============================================================
+
+proc buffered_reader_read_bool(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    if remaining == 0
+        return BUFFERED_READER_EOF
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const value = source[current]
+
+    if value != 0 and value != 1
+        return BUFFERED_READER_INVALID_FORMAT
+
+    const status = buffered_reader_skip(source_length, source_position, length, position, closed, 1)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *output = value == 1
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Variable-length unsigned integer
+# ULEB128, maximum 64 bits.
+# ============================================================
+
+proc buffered_reader_read_var_u64(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u64) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    const remaining = buffered_reader_remaining(source_length, *source_position, *length, *position)
+
+    if remaining < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    mut value: u64 = 0
+    mut multiplier: u64 = 1
+    mut index: i32 = 0
+
+    while index < 10
+        if index >= remaining
+            return BUFFERED_READER_UNEXPECTED_EOF
+
+        const byte = source[current + index]
+
+        if byte > 255
+            return BUFFERED_READER_INVALID_BYTE
+
+        const payload: u64 = byte % 128
+
+        if index == 9
+            if payload > 1 or byte >= 128
+                return BUFFERED_READER_OVERFLOW
+
+        value += payload * multiplier
+
+        if byte < 128
+            const status = buffered_reader_skip(source_length, source_position, length, position, closed, index + 1)
+
+            if status != BUFFERED_READER_OK
+                return status
+
+            *output = value
+
+            return BUFFERED_READER_OK
+
+        multiplier *= 128
+        index += 1
+
+    return BUFFERED_READER_OVERFLOW
+
+# ============================================================
+# Decimal integer parsing
+# Negative accumulation prevents signed overflow.
+# ============================================================
+
+proc buffered_reader_digit_value(value: u32) -> i32
+    if value >= 48 and value <= 57
+        mut digit: i32 = 0
+        mut current: u32 = 48
+
+        while current < value
+            digit += 1
+            current += 1
+
+        return digit
+
+    if value >= 65 and value <= 90
+        mut digit: i32 = 10
+        mut current: u32 = 65
+
+        while current < value
+            digit += 1
+            current += 1
+
+        return digit
+
+    if value >= 97 and value <= 122
+        mut digit: i32 = 10
+        mut current: u32 = 97
+
+        while current < value
+            digit += 1
+            current += 1
+
+        return digit
+
+    return -1
+
+proc buffered_reader_parse_i32(source: *const u32, source_length: i32, start: i32, count: i32, base: i32, output: *i32) -> i32
+    if not buffer_range_is_valid(start, count, source_length)
+        return BUFFERED_READER_OUT_OF_BOUNDS
+
+    if base < 2 or base > 36
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if count == 0
+        return BUFFERED_READER_INVALID_FORMAT
+
+    mut index = start
+    const finish = start + count
+
+    mut negative: Bool = false
+
+    if source[index] == 45
+        negative = true
+        index += 1
+    elif source[index] == 43
+        index += 1
+
+    if index == finish
+        return BUFFERED_READER_INVALID_FORMAT
+
+    mut limit = -BUFFERED_READER_I32_MAX
+
+    if negative
+        limit = BUFFERED_READER_I32_MIN
+
+    const multiply_limit = limit / base
+
+    mut value: i32 = 0
+
+    while index < finish
+        const digit = buffered_reader_digit_value(source[index])
+
+        if digit < 0 or digit >= base
+            return BUFFERED_READER_INVALID_FORMAT
+
+        if value < multiply_limit
+            return BUFFERED_READER_OVERFLOW
+
+        value *= base
+
+        if value < limit + digit
+            return BUFFERED_READER_OVERFLOW
+
+        value -= digit
+        index += 1
+
+    if negative
+        *output = value
+    else
+        *output = -value
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_read_i32(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, base: i32, output: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if base < 2 or base > 36
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+    const start = buffered_reader_token_start(source, source_length, current)
+
+    if start == source_length
+        return BUFFERED_READER_EOF
+
+    const finish = buffered_reader_token_end(source, source_length, start)
+
+    mut value: i32 = 0
+
+    const parsed = buffered_reader_parse_i32(source, source_length, start, finish - start, base, &mut value)
+
+    if parsed != BUFFERED_READER_OK
+        return parsed
+
+    const status = buffered_reader_seek_absolute(source_length, source_position, length, position, closed, finish)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *output = value
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_read_decimal_i32(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *i32) -> i32
+    return buffered_reader_read_i32(source, source_length, source_position, length, position, closed, 10, output)
+
+proc buffered_reader_read_hex_i32(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *i32) -> i32
+    return buffered_reader_read_i32(source, source_length, source_position, length, position, closed, 16, output)
+
+proc buffered_reader_read_binary_i32(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *i32) -> i32
+    return buffered_reader_read_i32(source, source_length, source_position, length, position, closed, 2, output)
+
+# ============================================================
+# UTF-8 classification
+# ============================================================
+
+proc buffered_reader_utf8_is_continuation(value: u32) -> Bool
+    return value >= 128 and value <= 191
+
+proc buffered_reader_utf8_width(value: u32) -> i32
+    if value <= 127
+        return 1
+
+    if value >= 194 and value <= 223
+        return 2
+
+    if value >= 224 and value <= 239
+        return 3
+
+    if value >= 240 and value <= 244
+        return 4
+
+    return 0
+
+proc buffered_reader_unicode_scalar_is_valid(value: u32) -> Bool
+    if value > 1114111
+        return false
+
+    return value < 55296 or value > 57343
+
+# ============================================================
+# UTF-8 decoding
+# Rejects overlong encodings and surrogate code points.
+# ============================================================
+
+proc buffered_reader_decode_utf8(source: *const u32, source_length: i32, start: i32, output: *u32, consumed: *i32) -> i32
+    if not buffer_position_is_valid(start, source_length)
+        return BUFFERED_READER_OUT_OF_BOUNDS
+
+    if start == source_length
+        return BUFFERED_READER_EOF
+
+    const first = source[start]
+    const width = buffered_reader_utf8_width(first)
+
+    if width == 0
+        return BUFFERED_READER_INVALID_ENCODING
+
+    if width > source_length - start
+        return BUFFERED_READER_UNEXPECTED_EOF
+
+    mut value: u32 = first
+
+    if width == 2
+        value = first - 192
+    elif width == 3
+        value = first - 224
+    elif width == 4
+        value = first - 240
+
+    mut index: i32 = 1
+
+    while index < width
+        const byte = source[start + index]
+
+        if not buffered_reader_utf8_is_continuation(byte)
+            return BUFFERED_READER_INVALID_ENCODING
+
+        value = value * 64 + byte - 128
+        index += 1
+
+    if width == 2 and value < 128
+        return BUFFERED_READER_INVALID_ENCODING
+
+    if width == 3 and value < 2048
+        return BUFFERED_READER_INVALID_ENCODING
+
+    if width == 4 and value < 65536
+        return BUFFERED_READER_INVALID_ENCODING
+
+    if not buffered_reader_unicode_scalar_is_valid(value)
+        return BUFFERED_READER_INVALID_ENCODING
+
+    *output = value
+    *consumed = width
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_read_utf8(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, output: *u32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    mut value: u32 = 0
+    mut consumed: i32 = 0
+
+    const decoded = buffered_reader_decode_utf8(source, source_length, current, &mut value, &mut consumed)
+
+    if decoded != BUFFERED_READER_OK
+        return decoded
+
+    const status = buffered_reader_skip(source_length, source_position, length, position, closed, consumed)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *output = value
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_peek_utf8(source: *const u32, source_length: i32, source_position: i32, length: i32, position: i32, closed: Bool, output: *u32, width: *i32) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if buffered_reader_remaining(source_length, source_position, length, position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(source_position, length, position)
+
+    return buffered_reader_decode_utf8(source, source_length, current, output, width)
+
+proc buffered_reader_validate_utf8(source: *const u32, source_length: i32) -> i32
+    if source_length < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    mut index: i32 = 0
+
+    while index < source_length
+        mut value: u32 = 0
+        mut consumed: i32 = 0
+
+        const status = buffered_reader_decode_utf8(source, source_length, index, &mut value, &mut consumed)
+
+        if status != BUFFERED_READER_OK
+            return status
+
+        index += consumed
+
+    return BUFFERED_READER_OK
+
+proc buffered_reader_count_utf8(source: *const u32, source_length: i32, output: *i32) -> i32
+    if source_length < 0
+        return BUFFERED_READER_INVALID_ARGUMENT
+
+    mut index: i32 = 0
+    mut count: i32 = 0
+
+    while index < source_length
+        mut value: u32 = 0
+        mut consumed: i32 = 0
+
+        const status = buffered_reader_decode_utf8(source, source_length, index, &mut value, &mut consumed)
+
+        if status != BUFFERED_READER_OK
+            return status
+
+        index += consumed
+        count += 1
+
+    *output = count
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# UTF-8 BOM
+# ============================================================
+
+proc buffered_reader_has_utf8_bom(source: *const u32, source_length: i32) -> Bool
+    if source_length < 3
+        return false
+
+    return source[0] == 239 and source[1] == 187 and source[2] == 191
+
+proc buffered_reader_skip_utf8_bom(source: *const u32, source_length: i32, source_position: *i32, length: *i32, position: *i32, closed: Bool, skipped: *Bool) -> i32
+    if closed
+        return BUFFERED_READER_CLOSED
+
+    if buffered_reader_remaining(source_length, *source_position, *length, *position) < 0
+        return BUFFERED_READER_INVALID_STATE
+
+    const current = buffered_reader_tell(*source_position, *length, *position)
+
+    if current != 0
+        *skipped = false
+        return BUFFERED_READER_OK
+
+    if not buffered_reader_has_utf8_bom(source, source_length)
+        *skipped = false
+        return BUFFERED_READER_OK
+
+    const status = buffered_reader_skip(source_length, source_position, length, position, closed, 3)
+
+    if status != BUFFERED_READER_OK
+        return status
+
+    *skipped = true
+
+    return BUFFERED_READER_OK
+
+# ============================================================
+# Reader statistics
+# ============================================================
+
+proc buffered_reader_consumed(source_position: i32, length: i32, position: i32) -> i32
+    return buffered_reader_tell(source_position, length, position)
+
+proc buffered_reader_buffer_usage(length: i32, capacity: i32, position: i32) -> i32
+    if capacity <= 0
+        return -1
+
+    if not buffer_state_is_valid(length, capacity, position)
+        return -1
+
+    const available: i64 = length - position
+    const total: i64 = capacity
+
+    mut percentage: i32 = 0
+
+    while percentage < 100
+        const next: i64 = percentage + 1
+
+        if next * total > available * 100
+            return percentage
+
+        percentage += 1
+
+    return percentage
+
+proc buffered_reader_progress(source_length: i32, source_position: i32, length: i32, position: i32) -> i32
+    if not buffered_reader_source_is_valid(source_length, source_position)
+        return -1
+
+    const current = buffered_reader_tell(source_position, length, position)
+
+    if current < 0
+        return -1
+
+    if source_length == 0
+        return 100
+
+    const consumed: i64 = current
+    const total: i64 = source_length
+
+    mut percentage: i32 = 0
+
+    while percentage < 100
+        const next: i64 = percentage + 1
+
+        if next * total > consumed * 100
+            return percentage
+
+        percentage += 1
+
+    return percentage
+
+# ============================================================
+# Capacity recommendations
+# ============================================================
+
+proc buffered_reader_recommended_capacity(source_length: i32) -> i32
+    if source_length < 0
+        return -1
+
+    if source_length <= BUFFERED_READER_SMALL_CAPACITY
+        return BUFFERED_READER_SMALL_CAPACITY
+
+    if source_length <= BUFFERED_READER_DEFAULT_CAPACITY
+        return BUFFERED_READER_DEFAULT_CAPACITY
+
+    if source_length <= BUFFERED_READER_LARGE_CAPACITY
+        return BUFFERED_READER_LARGE_CAPACITY
+
+    return BUFFERED_READER_LARGE_CAPACITY
+
+proc buffered_reader_aligned_capacity(capacity: i32, alignment: i32) -> i32
+    if capacity <= 0
+        return -1
+
+    return buffer_capacity_for_alignment(capacity, alignment)
+
+# ============================================================
+# Internal validation
+# ============================================================
+
+proc buffered_reader_validate_positions() -> Bool
+    if buffered_reader_tell(16, 8, 0) != 8
+        return false
+
+    if buffered_reader_tell(16, 8, 4) != 12
+        return false
+
+    if buffered_reader_tell(16, 8, 8) != 16
+        return false
+
+    if buffered_reader_tell(4, 8, 0) != -1
+        return false
+
+    return buffered_reader_remaining(32, 16, 8, 4) == 20
+
+proc buffered_reader_validate_states() -> Bool
+    if not buffered_reader_state_is_valid(128, 16, 32, 16, 4)
+        return false
+
+    if buffered_reader_state_is_valid(128, 16, 32, 17, 4)
+        return false
+
+    if buffered_reader_state_is_valid(128, 16, 0, 0, 0)
+        return false
+
+    if buffered_reader_state_is_valid(128, 16, 32, 16, 17)
+        return false
+
+    return true
+
+proc buffered_reader_validate_seeking() -> Bool
+    mut source_position: i32 = 32
+    mut length: i32 = 16
+    mut position: i32 = 8
+
+    const first = buffered_reader_seek_absolute(128, &mut source_position, &mut length, &mut position, false, 20)
+
+    if first != BUFFERED_READER_OK
+        return false
+
+    if position != 4
+        return false
+
+    const second = buffered_reader_seek_absolute(128, &mut source_position, &mut length, &mut position, false, 64)
+
+    if second != BUFFERED_READER_OK
+        return false
+
+    if source_position != 64 or length != 0 or position != 0
+        return false
+
+    const third = buffered_reader_seek(128, &mut source_position, &mut length, &mut position, false, -4, BUFFERED_READER_SEEK_END)
+
+    if third != BUFFERED_READER_OK
+        return false
+
+    return buffered_reader_tell(source_position, length, position) == 124
+
+proc buffered_reader_validate_marks() -> Bool
+    mut mark: i32 = 0
+    mut valid: Bool = false
+
+    const status = buffered_reader_mark(32, 16, 8, false, &mut mark, &mut valid)
+
+    if status != BUFFERED_READER_OK
+        return false
+
+    if not valid or mark != 24
+        return false
+
+    buffered_reader_invalidate_mark(&mut mark, &mut valid)
+
+    return not valid and mark == 0
+
+proc buffered_reader_validate_ascii() -> Bool
+    if not buffered_reader_is_digit(48)
+        return false
+
+    if not buffered_reader_is_digit(57)
+        return false
+
+    if buffered_reader_is_digit(58)
+        return false
+
+    if not buffered_reader_is_alpha(65)
+        return false
+
+    if not buffered_reader_is_alpha(122)
+        return false
+
+    if not buffered_reader_is_whitespace(10)
+        return false
+
+    if not buffered_reader_is_identifier_start(95)
+        return false
+
+    return buffered_reader_digit_value(70) == 15
+
+proc buffered_reader_validate_unicode() -> Bool
+    if buffered_reader_utf8_width(65) != 1
+        return false
+
+    if buffered_reader_utf8_width(195) != 2
+        return false
+
+    if buffered_reader_utf8_width(226) != 3
+        return false
+
+    if buffered_reader_utf8_width(240) != 4
+        return false
+
+    if buffered_reader_utf8_width(192) != 0
+        return false
+
+    if buffered_reader_unicode_scalar_is_valid(55296)
+        return false
+
+    if buffered_reader_unicode_scalar_is_valid(1114112)
+        return false
+
+    return buffered_reader_unicode_scalar_is_valid(1114111)
+
+proc buffered_reader_validate_statistics() -> Bool
+    if buffered_reader_progress(100, 50, 0, 0) != 50
+        return false
+
+    if buffered_reader_progress(100, 100, 0, 0) != 100
+        return false
+
+    if buffered_reader_buffer_usage(8, 16, 0) != 50
+        return false
+
+    return buffered_reader_buffer_usage(8, 16, 4) == 25
+
+proc buffered_reader_validate_all() -> Bool
+    if not buffered_reader_validate_positions()
+        return false
+
+    if not buffered_reader_validate_states()
+        return false
+
+    if not buffered_reader_validate_seeking()
+        return false
+
+    if not buffered_reader_validate_marks()
+        return false
+
+    if not buffered_reader_validate_ascii()
+        return false
+
+    if not buffered_reader_validate_unicode()
+        return false
+
+    if not buffered_reader_validate_statistics()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

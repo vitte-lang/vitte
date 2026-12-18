@@ -1,0 +1,39 @@
+<article class="package-card" data-package-card
+  data-search="{{ package_item.name | downcase | escape }} {{ package_item.description | downcase | escape }} {{ package_item.keywords | join: ' ' | downcase | escape }} {{ package_item.publisher | downcase | escape }} {{ package_item.authors | join: ' ' | downcase | escape }} {{ package_item.maintainers | join: ' ' | downcase | escape }}"
+  data-category="{{ package_item.categories | join: ' ' | escape }}"
+  data-author="{{ package_item.publisher | downcase | escape }} {{ package_item.authors | join: ' ' | downcase | escape }} {{ package_item.maintainers | join: ' ' | downcase | escape }}"
+  data-version="{{ package_item.version | downcase | escape }}"
+  data-license="{{ package_item.license | downcase | escape }}"
+  data-platform="{{ package_item.platforms | join: ' ' | downcase | escape }}"
+  data-compatibility="{{ package_item.compatible_vitte_versions | join: ' ' | downcase | escape }}">
+  <div class="package-card-topline">
+    <span class="package-name">{{ package_item.name | escape }}</span>
+    <span class="package-status package-status-{{ package_item.status | escape }}">
+      {% case package_item.status %}
+        {% when 'official' %}Officiel
+        {% when 'community' %}Communautaire
+        {% when 'experimental' %}Expérimental
+        {% when 'deprecated' %}Déprécié
+        {% else %}Statut renseigné
+      {% endcase %}
+    </span>
+  </div>
+  <p class="package-description">{{ package_item.description | escape }}</p>
+  <dl class="package-card-meta">
+    <div><dt>Version</dt><dd>{{ package_item.version | escape }}</dd></div>
+    <div><dt>Licence</dt><dd><a href="{{ package_item.license_url | escape }}">{{ package_item.license | escape }}</a></dd></div>
+    <div><dt>Compatibilité vérifiée</dt><dd>Vitte {{ package_item.compatible_vitte_versions | join: ', ' | escape }}</dd></div>
+  </dl>
+  {% if package_item.categories.size > 0 %}
+    <ul class="package-tags" aria-label="Catégories">
+      {% for slug in package_item.categories %}
+        {% assign category = site.data.package_registry.categories | where: 'slug', slug | first %}
+        <li><a href="{{ category.url | relative_url }}">{{ category.label | escape }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <div class="package-card-actions">
+    <a class="button button-secondary" href="{{ package_item.url | relative_url }}">Détails <span aria-hidden="true">→</span></a>
+    <a class="package-download-link" href="{{ package_item.download_url | escape }}" rel="noopener">Archive de la release <span aria-hidden="true">↗</span></a>
+  </div>
+</article>

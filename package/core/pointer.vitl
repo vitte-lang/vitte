@@ -1,0 +1,1997 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: pointer
+# File: pointer.vitl
+# ============================================================
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const POINTER_OK: i32 = 0
+const POINTER_ERROR: i32 = 1
+const POINTER_NULL: i32 = 2
+const POINTER_OUT_OF_BOUNDS: i32 = 3
+const POINTER_INVALID_ARGUMENT: i32 = 4
+const POINTER_OVERFLOW: i32 = 5
+const POINTER_EMPTY: i32 = 6
+const POINTER_NOT_FOUND: i32 = -1
+
+# ============================================================
+# Generic pointer structures
+# ============================================================
+
+struct Pointer<T>
+    address: *T
+
+struct ConstPointer<T>
+    address: *const T
+
+struct NullablePointer<T>
+    address: *T?
+
+struct NullableConstPointer<T>
+    address: *const T?
+
+struct PointerPair<T>
+    first: *T
+    second: *T
+
+struct PointerRange<T>
+    data: *T
+    length: i32
+
+struct ConstPointerRange<T>
+    data: *const T
+    length: i32
+
+struct PointerCursor<T>
+    data: *T
+    length: i32
+    position: i32
+
+struct ConstPointerCursor<T>
+    data: *const T
+    length: i32
+    position: i32
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc pointer_is_ok(status: i32) -> Bool
+    return status == POINTER_OK
+
+proc pointer_is_error(status: i32) -> Bool
+    return status != POINTER_OK
+
+proc pointer_status_string(status: i32) -> String
+    if status == POINTER_OK
+        return "success"
+    if status == POINTER_ERROR
+        return "pointer error"
+    if status == POINTER_NULL
+        return "null pointer"
+    if status == POINTER_OUT_OF_BOUNDS
+        return "pointer index out of bounds"
+    if status == POINTER_INVALID_ARGUMENT
+        return "invalid pointer argument"
+    if status == POINTER_OVERFLOW
+        return "pointer arithmetic overflow"
+    if status == POINTER_EMPTY
+        return "empty pointer range"
+    if status == POINTER_NOT_FOUND
+        return "pointer element not found"
+    return "unknown pointer error"
+
+# ============================================================
+# Mutable references
+# ============================================================
+
+proc pointer_identity_i32(data: *i32) -> *i32
+    return data
+
+proc pointer_identity_i64(data: *i64) -> *i64
+    return data
+
+proc pointer_identity_u32(data: *u32) -> *u32
+    return data
+
+proc pointer_identity_u64(data: *u64) -> *u64
+    return data
+
+proc pointer_identity_f32(data: *f32) -> *f32
+    return data
+
+proc pointer_identity_f64(data: *f64) -> *f64
+    return data
+
+proc pointer_identity_bool(data: *Bool) -> *Bool
+    return data
+
+proc pointer_identity_string(data: *String) -> *String
+    return data
+
+# ============================================================
+# Immutable references
+# ============================================================
+
+proc pointer_const_identity_i32(data: *const i32) -> *const i32
+    return data
+
+proc pointer_const_identity_i64(data: *const i64) -> *const i64
+    return data
+
+proc pointer_const_identity_u32(data: *const u32) -> *const u32
+    return data
+
+proc pointer_const_identity_u64(data: *const u64) -> *const u64
+    return data
+
+proc pointer_const_identity_f32(data: *const f32) -> *const f32
+    return data
+
+proc pointer_const_identity_f64(data: *const f64) -> *const f64
+    return data
+
+proc pointer_const_identity_bool(data: *const Bool) -> *const Bool
+    return data
+
+proc pointer_const_identity_string(data: *const String) -> *const String
+    return data
+
+# ============================================================
+# Pointer dereferencing
+# ============================================================
+
+proc pointer_read_i32(data: *const i32) -> i32
+    return *data
+
+proc pointer_read_i64(data: *const i64) -> i64
+    return *data
+
+proc pointer_read_u32(data: *const u32) -> u32
+    return *data
+
+proc pointer_read_u64(data: *const u64) -> u64
+    return *data
+
+proc pointer_read_f32(data: *const f32) -> f32
+    return *data
+
+proc pointer_read_f64(data: *const f64) -> f64
+    return *data
+
+proc pointer_read_bool(data: *const Bool) -> Bool
+    return *data
+
+proc pointer_read_string(data: *const String) -> String
+    return *data
+
+# ============================================================
+# Pointer assignment
+# ============================================================
+
+proc pointer_write_i32(data: *i32, value: i32)
+    *data = value
+
+proc pointer_write_i64(data: *i64, value: i64)
+    *data = value
+
+proc pointer_write_u32(data: *u32, value: u32)
+    *data = value
+
+proc pointer_write_u64(data: *u64, value: u64)
+    *data = value
+
+proc pointer_write_f32(data: *f32, value: f32)
+    *data = value
+
+proc pointer_write_f64(data: *f64, value: f64)
+    *data = value
+
+proc pointer_write_bool(data: *Bool, value: Bool)
+    *data = value
+
+proc pointer_write_string(data: *String, value: String)
+    *data = value
+
+# ============================================================
+# Mutable to immutable pointer conversion
+# ============================================================
+
+proc pointer_as_const_i32(data: *i32) -> *const i32
+    return data
+
+proc pointer_as_const_i64(data: *i64) -> *const i64
+    return data
+
+proc pointer_as_const_u32(data: *u32) -> *const u32
+    return data
+
+proc pointer_as_const_u64(data: *u64) -> *const u64
+    return data
+
+proc pointer_as_const_f32(data: *f32) -> *const f32
+    return data
+
+proc pointer_as_const_f64(data: *f64) -> *const f64
+    return data
+
+proc pointer_as_const_bool(data: *Bool) -> *const Bool
+    return data
+
+proc pointer_as_const_string(data: *String) -> *const String
+    return data
+
+# ============================================================
+# Pointer identity comparison
+# Compares addresses, not pointed values.
+# ============================================================
+
+proc pointer_eq_i32(a: *const i32, b: *const i32) -> Bool
+    return a == b
+
+proc pointer_eq_i64(a: *const i64, b: *const i64) -> Bool
+    return a == b
+
+proc pointer_eq_u32(a: *const u32, b: *const u32) -> Bool
+    return a == b
+
+proc pointer_eq_u64(a: *const u64, b: *const u64) -> Bool
+    return a == b
+
+proc pointer_eq_f32(a: *const f32, b: *const f32) -> Bool
+    return a == b
+
+proc pointer_eq_f64(a: *const f64, b: *const f64) -> Bool
+    return a == b
+
+proc pointer_eq_bool(a: *const Bool, b: *const Bool) -> Bool
+    return a == b
+
+proc pointer_eq_string(a: *const String, b: *const String) -> Bool
+    return a == b
+
+proc pointer_ne_i32(a: *const i32, b: *const i32) -> Bool
+    return a != b
+
+proc pointer_ne_i64(a: *const i64, b: *const i64) -> Bool
+    return a != b
+
+proc pointer_ne_u32(a: *const u32, b: *const u32) -> Bool
+    return a != b
+
+proc pointer_ne_u64(a: *const u64, b: *const u64) -> Bool
+    return a != b
+
+proc pointer_ne_f32(a: *const f32, b: *const f32) -> Bool
+    return a != b
+
+proc pointer_ne_f64(a: *const f64, b: *const f64) -> Bool
+    return a != b
+
+proc pointer_ne_bool(a: *const Bool, b: *const Bool) -> Bool
+    return a != b
+
+proc pointer_ne_string(a: *const String, b: *const String) -> Bool
+    return a != b
+
+# ============================================================
+# Pointed value comparison
+# ============================================================
+
+proc pointer_value_eq_i32(a: *const i32, b: *const i32) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_i64(a: *const i64, b: *const i64) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_u32(a: *const u32, b: *const u32) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_u64(a: *const u64, b: *const u64) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_f32(a: *const f32, b: *const f32) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_f64(a: *const f64, b: *const f64) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_bool(a: *const Bool, b: *const Bool) -> Bool
+    return *a == *b
+
+proc pointer_value_eq_string(a: *const String, b: *const String) -> Bool
+    return *a == *b
+
+# ============================================================
+# Pointer value replacement
+# Returns the previous value.
+# ============================================================
+
+proc pointer_replace_i32(data: *i32, value: i32) -> i32
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_i64(data: *i64, value: i64) -> i64
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_u32(data: *u32, value: u32) -> u32
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_u64(data: *u64, value: u64) -> u64
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_f32(data: *f32, value: f32) -> f32
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_f64(data: *f64, value: f64) -> f64
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_bool(data: *Bool, value: Bool) -> Bool
+    const previous = *data
+    *data = value
+    return previous
+
+proc pointer_replace_string(data: *String, value: String) -> String
+    const previous = *data
+    *data = value
+    return previous
+
+# ============================================================
+# Pointer value exchange
+# ============================================================
+
+proc pointer_swap_i32(a: *i32, b: *i32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_i64(a: *i64, b: *i64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_u32(a: *u32, b: *u32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_u64(a: *u64, b: *u64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_f32(a: *f32, b: *f32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_f64(a: *f64, b: *f64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_bool(a: *Bool, b: *Bool)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_string(a: *String, b: *String)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+# ============================================================
+# Reset pointed values
+# ============================================================
+
+proc pointer_reset_i32(data: *i32)
+    *data = 0
+
+proc pointer_reset_i64(data: *i64)
+    *data = 0
+
+proc pointer_reset_u32(data: *u32)
+    *data = 0
+
+proc pointer_reset_u64(data: *u64)
+    *data = 0
+
+proc pointer_reset_f32(data: *f32)
+    *data = 0.0
+
+proc pointer_reset_f64(data: *f64)
+    *data = 0.0
+
+proc pointer_reset_bool(data: *Bool)
+    *data = false
+
+proc pointer_reset_string(data: *String)
+    *data = ""
+
+# ============================================================
+# Take and reset
+# ============================================================
+
+proc pointer_take_i32(data: *i32) -> i32
+    return pointer_replace_i32(data, 0)
+
+proc pointer_take_i64(data: *i64) -> i64
+    return pointer_replace_i64(data, 0)
+
+proc pointer_take_u32(data: *u32) -> u32
+    return pointer_replace_u32(data, 0)
+
+proc pointer_take_u64(data: *u64) -> u64
+    return pointer_replace_u64(data, 0)
+
+proc pointer_take_f32(data: *f32) -> f32
+    return pointer_replace_f32(data, 0.0)
+
+proc pointer_take_f64(data: *f64) -> f64
+    return pointer_replace_f64(data, 0.0)
+
+proc pointer_take_bool(data: *Bool) -> Bool
+    return pointer_replace_bool(data, false)
+
+proc pointer_take_string(data: *String) -> String
+    return pointer_replace_string(data, "")
+
+# ============================================================
+# Conditional assignment
+# ============================================================
+
+proc pointer_write_if_i32(data: *i32, value: i32, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_i64(data: *i64, value: i64, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_u32(data: *u32, value: u32, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_u64(data: *u64, value: u64, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_f32(data: *f32, value: f32, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_f64(data: *f64, value: f64, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_bool(data: *Bool, value: Bool, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+proc pointer_write_if_string(data: *String, value: String, condition: Bool) -> Bool
+    if condition
+        *data = value
+        return true
+    return false
+
+# ============================================================
+# Conditional replacement
+# These operations are NOT atomic.
+# ============================================================
+
+proc pointer_replace_if_equal_i32(data: *i32, expected: i32, replacement: i32) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+proc pointer_replace_if_equal_i64(data: *i64, expected: i64, replacement: i64) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+proc pointer_replace_if_equal_u32(data: *u32, expected: u32, replacement: u32) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+proc pointer_replace_if_equal_u64(data: *u64, expected: u64, replacement: u64) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+proc pointer_replace_if_equal_bool(data: *Bool, expected: Bool, replacement: Bool) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+proc pointer_replace_if_equal_string(data: *String, expected: String, replacement: String) -> Bool
+    if *data != expected
+        return false
+    *data = replacement
+    return true
+
+# ============================================================
+# Checked integer increment
+# ============================================================
+
+proc pointer_increment_i32(data: *i32) -> i32
+    if *data == 2147483647
+        return POINTER_OVERFLOW
+    *data = *data + 1
+    return POINTER_OK
+
+proc pointer_increment_i64(data: *i64) -> i32
+    if *data == 9223372036854775807
+        return POINTER_OVERFLOW
+    *data = *data + 1
+    return POINTER_OK
+
+proc pointer_increment_u32(data: *u32) -> i32
+    const maximum: u32 = 4294967295
+
+    if *data == maximum
+        return POINTER_OVERFLOW
+
+    *data = *data + 1
+    return POINTER_OK
+
+proc pointer_increment_u64(data: *u64) -> i32
+    const maximum: u64 = 18446744073709551615
+
+    if *data == maximum
+        return POINTER_OVERFLOW
+
+    *data = *data + 1
+    return POINTER_OK
+
+# ============================================================
+# Checked integer decrement
+# ============================================================
+
+proc pointer_decrement_i32(data: *i32) -> i32
+    const minimum: i32 = -2147483647 - 1
+
+    if *data == minimum
+        return POINTER_OVERFLOW
+
+    *data = *data - 1
+    return POINTER_OK
+
+proc pointer_decrement_i64(data: *i64) -> i32
+    const minimum: i64 = -9223372036854775807 - 1
+
+    if *data == minimum
+        return POINTER_OVERFLOW
+
+    *data = *data - 1
+    return POINTER_OK
+
+proc pointer_decrement_u32(data: *u32) -> i32
+    if *data == 0
+        return POINTER_OVERFLOW
+
+    *data = *data - 1
+    return POINTER_OK
+
+proc pointer_decrement_u64(data: *u64) -> i32
+    if *data == 0
+        return POINTER_OVERFLOW
+
+    *data = *data - 1
+    return POINTER_OK
+
+# ============================================================
+# Checked arithmetic assignment
+# ============================================================
+
+proc pointer_add_i32(data: *i32, value: i32) -> i32
+    const maximum: i32 = 2147483647
+    const minimum: i32 = -2147483647 - 1
+
+    if value > 0
+        if *data > maximum - value
+            return POINTER_OVERFLOW
+
+    if value < 0
+        if *data < minimum - value
+            return POINTER_OVERFLOW
+
+    *data = *data + value
+    return POINTER_OK
+
+proc pointer_add_i64(data: *i64, value: i64) -> i32
+    const maximum: i64 = 9223372036854775807
+    const minimum: i64 = -9223372036854775807 - 1
+
+    if value > 0
+        if *data > maximum - value
+            return POINTER_OVERFLOW
+
+    if value < 0
+        if *data < minimum - value
+            return POINTER_OVERFLOW
+
+    *data = *data + value
+    return POINTER_OK
+
+proc pointer_subtract_i32(data: *i32, value: i32) -> i32
+    const maximum: i32 = 2147483647
+    const minimum: i32 = -2147483647 - 1
+
+    if value > 0
+        if *data < minimum + value
+            return POINTER_OVERFLOW
+
+    if value < 0
+        if *data > maximum + value
+            return POINTER_OVERFLOW
+
+    *data = *data - value
+    return POINTER_OK
+
+proc pointer_subtract_i64(data: *i64, value: i64) -> i32
+    const maximum: i64 = 9223372036854775807
+    const minimum: i64 = -9223372036854775807 - 1
+
+    if value > 0
+        if *data < minimum + value
+            return POINTER_OVERFLOW
+
+    if value < 0
+        if *data > maximum + value
+            return POINTER_OVERFLOW
+
+    *data = *data - value
+    return POINTER_OK
+
+proc pointer_add_u32(data: *u32, value: u32) -> i32
+    const maximum: u32 = 4294967295
+
+    if *data > maximum - value
+        return POINTER_OVERFLOW
+
+    *data = *data + value
+    return POINTER_OK
+
+proc pointer_add_u64(data: *u64, value: u64) -> i32
+    const maximum: u64 = 18446744073709551615
+
+    if *data > maximum - value
+        return POINTER_OVERFLOW
+
+    *data = *data + value
+    return POINTER_OK
+
+proc pointer_subtract_u32(data: *u32, value: u32) -> i32
+    if *data < value
+        return POINTER_OVERFLOW
+
+    *data = *data - value
+    return POINTER_OK
+
+proc pointer_subtract_u64(data: *u64, value: u64) -> i32
+    if *data < value
+        return POINTER_OVERFLOW
+
+    *data = *data - value
+    return POINTER_OK
+
+# ============================================================
+# Boolean pointer operations
+# ============================================================
+
+proc pointer_toggle_bool(data: *Bool) -> Bool
+    *data = not *data
+    return *data
+
+proc pointer_set_bool(data: *Bool)
+    *data = true
+
+proc pointer_clear_bool(data: *Bool)
+    *data = false
+
+proc pointer_and_bool(data: *Bool, value: Bool)
+    *data = *data and value
+
+proc pointer_or_bool(data: *Bool, value: Bool)
+    *data = *data or value
+
+proc pointer_xor_bool(data: *Bool, value: Bool)
+    *data = *data != value
+
+# ============================================================
+# Pointer selection
+# ============================================================
+
+proc pointer_select_i32(condition: Bool, a: *i32, b: *i32) -> *i32
+    if condition
+        return a
+    return b
+
+proc pointer_select_i64(condition: Bool, a: *i64, b: *i64) -> *i64
+    if condition
+        return a
+    return b
+
+proc pointer_select_u32(condition: Bool, a: *u32, b: *u32) -> *u32
+    if condition
+        return a
+    return b
+
+proc pointer_select_u64(condition: Bool, a: *u64, b: *u64) -> *u64
+    if condition
+        return a
+    return b
+
+proc pointer_select_f32(condition: Bool, a: *f32, b: *f32) -> *f32
+    if condition
+        return a
+    return b
+
+proc pointer_select_f64(condition: Bool, a: *f64, b: *f64) -> *f64
+    if condition
+        return a
+    return b
+
+proc pointer_select_bool(condition: Bool, a: *Bool, b: *Bool) -> *Bool
+    if condition
+        return a
+    return b
+
+proc pointer_select_string(condition: Bool, a: *String, b: *String) -> *String
+    if condition
+        return a
+    return b
+
+# ============================================================
+# Bounds validation
+# ============================================================
+
+proc pointer_length_is_valid(length: i32) -> Bool
+    return length >= 0
+
+proc pointer_index_is_valid(index: i32, length: i32) -> Bool
+    return length >= 0 and index >= 0 and index < length
+
+proc pointer_position_is_valid(position: i32, length: i32) -> Bool
+    return length >= 0 and position >= 0 and position <= length
+
+proc pointer_range_is_valid(start: i32, count: i32, length: i32) -> Bool
+    if length < 0 or start < 0 or count < 0
+        return false
+
+    if start > length
+        return false
+
+    return count <= length - start
+
+proc pointer_interval_is_valid(start: i32, finish: i32, length: i32) -> Bool
+    if length < 0 or start < 0
+        return false
+
+    if finish < start
+        return false
+
+    return finish <= length
+
+proc pointer_check_index(index: i32, length: i32) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_index_is_valid(index, length)
+        return POINTER_OUT_OF_BOUNDS
+
+    return POINTER_OK
+
+proc pointer_check_range(start: i32, count: i32, length: i32) -> i32
+    if length < 0 or count < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_range_is_valid(start, count, length)
+        return POINTER_OUT_OF_BOUNDS
+
+    return POINTER_OK
+
+# ============================================================
+# Unchecked indexed access
+# Caller guarantees valid storage and index.
+# ============================================================
+
+proc pointer_read_at_i32(data: *const i32, index: i32) -> i32
+    return data[index]
+
+proc pointer_read_at_i64(data: *const i64, index: i32) -> i64
+    return data[index]
+
+proc pointer_read_at_u32(data: *const u32, index: i32) -> u32
+    return data[index]
+
+proc pointer_read_at_u64(data: *const u64, index: i32) -> u64
+    return data[index]
+
+proc pointer_read_at_f32(data: *const f32, index: i32) -> f32
+    return data[index]
+
+proc pointer_read_at_f64(data: *const f64, index: i32) -> f64
+    return data[index]
+
+proc pointer_read_at_bool(data: *const Bool, index: i32) -> Bool
+    return data[index]
+
+proc pointer_read_at_string(data: *const String, index: i32) -> String
+    return data[index]
+
+proc pointer_write_at_i32(data: *i32, index: i32, value: i32)
+    data[index] = value
+
+proc pointer_write_at_i64(data: *i64, index: i32, value: i64)
+    data[index] = value
+
+proc pointer_write_at_u32(data: *u32, index: i32, value: u32)
+    data[index] = value
+
+proc pointer_write_at_u64(data: *u64, index: i32, value: u64)
+    data[index] = value
+
+proc pointer_write_at_f32(data: *f32, index: i32, value: f32)
+    data[index] = value
+
+proc pointer_write_at_f64(data: *f64, index: i32, value: f64)
+    data[index] = value
+
+proc pointer_write_at_bool(data: *Bool, index: i32, value: Bool)
+    data[index] = value
+
+proc pointer_write_at_string(data: *String, index: i32, value: String)
+    data[index] = value
+
+# ============================================================
+# Checked indexed reads
+# ============================================================
+
+proc pointer_get_i32(data: *const i32, length: i32, index: i32, output: *i32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_i64(data: *const i64, length: i32, index: i32, output: *i64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_u32(data: *const u32, length: i32, index: i32, output: *u32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_u64(data: *const u64, length: i32, index: i32, output: *u64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_f32(data: *const f32, length: i32, index: i32, output: *f32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_f64(data: *const f64, length: i32, index: i32, output: *f64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_bool(data: *const Bool, length: i32, index: i32, output: *Bool) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+proc pointer_get_string(data: *const String, length: i32, index: i32, output: *String) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = data[index]
+    return POINTER_OK
+
+# ============================================================
+# Checked indexed writes
+# ============================================================
+
+proc pointer_set_i32(data: *i32, length: i32, index: i32, value: i32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_i64(data: *i64, length: i32, index: i32, value: i64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_u32(data: *u32, length: i32, index: i32, value: u32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_u64(data: *u64, length: i32, index: i32, value: u64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_f32(data: *f32, length: i32, index: i32, value: f32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_f64(data: *f64, length: i32, index: i32, value: f64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_bool_at(data: *Bool, length: i32, index: i32, value: Bool) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+proc pointer_set_string(data: *String, length: i32, index: i32, value: String) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    data[index] = value
+    return POINTER_OK
+
+# ============================================================
+# Indexed reads with fallback
+# ============================================================
+
+proc pointer_get_or_i32(data: *const i32, length: i32, index: i32, fallback: i32) -> i32
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_i64(data: *const i64, length: i32, index: i32, fallback: i64) -> i64
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_u32(data: *const u32, length: i32, index: i32, fallback: u32) -> u32
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_u64(data: *const u64, length: i32, index: i32, fallback: u64) -> u64
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_f32(data: *const f32, length: i32, index: i32, fallback: f32) -> f32
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_f64(data: *const f64, length: i32, index: i32, fallback: f64) -> f64
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_bool(data: *const Bool, length: i32, index: i32, fallback: Bool) -> Bool
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+proc pointer_get_or_string(data: *const String, length: i32, index: i32, fallback: String) -> String
+    if not pointer_index_is_valid(index, length)
+        return fallback
+    return data[index]
+
+# ============================================================
+# First element access
+# ============================================================
+
+proc pointer_first_i32(data: *const i32, length: i32, output: *i32) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_i32(data, length, 0, output)
+
+proc pointer_first_i64(data: *const i64, length: i32, output: *i64) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_i64(data, length, 0, output)
+
+proc pointer_first_u32(data: *const u32, length: i32, output: *u32) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_u32(data, length, 0, output)
+
+proc pointer_first_u64(data: *const u64, length: i32, output: *u64) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_u64(data, length, 0, output)
+
+proc pointer_first_f32(data: *const f32, length: i32, output: *f32) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_f32(data, length, 0, output)
+
+proc pointer_first_f64(data: *const f64, length: i32, output: *f64) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_f64(data, length, 0, output)
+
+proc pointer_first_bool(data: *const Bool, length: i32, output: *Bool) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_bool(data, length, 0, output)
+
+proc pointer_first_string(data: *const String, length: i32, output: *String) -> i32
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_string(data, length, 0, output)
+
+# ============================================================
+# Last element access
+# ============================================================
+
+proc pointer_last_i32(data: *const i32, length: i32, output: *i32) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_i32(data, length, length - 1, output)
+
+proc pointer_last_i64(data: *const i64, length: i32, output: *i64) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_i64(data, length, length - 1, output)
+
+proc pointer_last_u32(data: *const u32, length: i32, output: *u32) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_u32(data, length, length - 1, output)
+
+proc pointer_last_u64(data: *const u64, length: i32, output: *u64) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_u64(data, length, length - 1, output)
+
+proc pointer_last_f32(data: *const f32, length: i32, output: *f32) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_f32(data, length, length - 1, output)
+
+proc pointer_last_f64(data: *const f64, length: i32, output: *f64) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_f64(data, length, length - 1, output)
+
+proc pointer_last_bool(data: *const Bool, length: i32, output: *Bool) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_bool(data, length, length - 1, output)
+
+proc pointer_last_string(data: *const String, length: i32, output: *String) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+    if length == 0
+        return POINTER_EMPTY
+    return pointer_get_string(data, length, length - 1, output)
+
+# ============================================================
+# Element address calculation
+# Caller guarantees valid storage.
+# ============================================================
+
+proc pointer_at_i32(data: *i32, index: i32) -> *i32
+    return &mut data[index]
+
+proc pointer_at_i64(data: *i64, index: i32) -> *i64
+    return &mut data[index]
+
+proc pointer_at_u32(data: *u32, index: i32) -> *u32
+    return &mut data[index]
+
+proc pointer_at_u64(data: *u64, index: i32) -> *u64
+    return &mut data[index]
+
+proc pointer_at_f32(data: *f32, index: i32) -> *f32
+    return &mut data[index]
+
+proc pointer_at_f64(data: *f64, index: i32) -> *f64
+    return &mut data[index]
+
+proc pointer_at_bool(data: *Bool, index: i32) -> *Bool
+    return &mut data[index]
+
+proc pointer_at_string(data: *String, index: i32) -> *String
+    return &mut data[index]
+
+# ============================================================
+# Checked element address calculation
+# ============================================================
+
+proc pointer_try_at_i32(data: *i32, length: i32, index: i32, output: **i32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+proc pointer_try_at_i64(data: *i64, length: i32, index: i32, output: **i64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+proc pointer_try_at_u32(data: *u32, length: i32, index: i32, output: **u32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+proc pointer_try_at_u64(data: *u64, length: i32, index: i32, output: **u64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+proc pointer_try_at_f32(data: *f32, length: i32, index: i32, output: **f32) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+proc pointer_try_at_f64(data: *f64, length: i32, index: i32, output: **f64) -> i32
+    const status = pointer_check_index(index, length)
+
+    if status != POINTER_OK
+        return status
+
+    *output = &mut data[index]
+    return POINTER_OK
+
+# ============================================================
+# Double pointer dereferencing
+# ============================================================
+
+proc pointer_indirect_read_i32(data: **i32) -> i32
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_i64(data: **i64) -> i64
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_u32(data: **u32) -> u32
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_u64(data: **u64) -> u64
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_f32(data: **f32) -> f32
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_f64(data: **f64) -> f64
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_bool(data: **Bool) -> Bool
+    const target = *data
+    return *target
+
+proc pointer_indirect_read_string(data: **String) -> String
+    const target = *data
+    return *target
+
+# ============================================================
+# Double pointer assignment
+# ============================================================
+
+proc pointer_indirect_write_i32(data: **i32, value: i32)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_i64(data: **i64, value: i64)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_u32(data: **u32, value: u32)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_u64(data: **u64, value: u64)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_f32(data: **f32, value: f32)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_f64(data: **f64, value: f64)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_bool(data: **Bool, value: Bool)
+    const target = *data
+    *target = value
+
+proc pointer_indirect_write_string(data: **String, value: String)
+    const target = *data
+    *target = value
+
+# ============================================================
+# Pointer rebinding
+# Changes the stored address, not the pointed value.
+# ============================================================
+
+proc pointer_rebind_i32(data: **i32, target: *i32)
+    *data = target
+
+proc pointer_rebind_i64(data: **i64, target: *i64)
+    *data = target
+
+proc pointer_rebind_u32(data: **u32, target: *u32)
+    *data = target
+
+proc pointer_rebind_u64(data: **u64, target: *u64)
+    *data = target
+
+proc pointer_rebind_f32(data: **f32, target: *f32)
+    *data = target
+
+proc pointer_rebind_f64(data: **f64, target: *f64)
+    *data = target
+
+proc pointer_rebind_bool(data: **Bool, target: *Bool)
+    *data = target
+
+proc pointer_rebind_string(data: **String, target: *String)
+    *data = target
+
+# ============================================================
+# Address exchange
+# ============================================================
+
+proc pointer_swap_addresses_i32(a: **i32, b: **i32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_addresses_i64(a: **i64, b: **i64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_addresses_u32(a: **u32, b: **u32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_addresses_u64(a: **u64, b: **u64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_addresses_f32(a: **f32, b: **f32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc pointer_swap_addresses_f64(a: **f64, b: **f64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+# ============================================================
+# Cursor management
+# Position equal to length represents the end.
+# ============================================================
+
+proc pointer_cursor_reset(position: *i32)
+    *position = 0
+
+proc pointer_cursor_has_next(position: i32, length: i32) -> Bool
+    return pointer_index_is_valid(position, length)
+
+proc pointer_cursor_has_previous(position: i32, length: i32) -> Bool
+    return pointer_position_is_valid(position, length) and position > 0
+
+proc pointer_cursor_is_begin(position: i32, length: i32) -> Bool
+    return length >= 0 and position == 0
+
+proc pointer_cursor_is_end(position: i32, length: i32) -> Bool
+    return length >= 0 and position == length
+
+proc pointer_cursor_remaining(position: i32, length: i32) -> i32
+    if not pointer_position_is_valid(position, length)
+        return -1
+
+    return length - position
+
+proc pointer_cursor_consumed(position: i32, length: i32) -> i32
+    if not pointer_position_is_valid(position, length)
+        return -1
+
+    return position
+
+proc pointer_cursor_seek(position: *i32, length: i32, target: i32) -> i32
+    if length < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_position_is_valid(target, length)
+        return POINTER_OUT_OF_BOUNDS
+
+    *position = target
+    return POINTER_OK
+
+proc pointer_cursor_next(position: *i32, length: i32) -> i32
+    if not pointer_position_is_valid(*position, length)
+        return POINTER_INVALID_ARGUMENT
+
+    if *position == length
+        return POINTER_OUT_OF_BOUNDS
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_previous(position: *i32, length: i32) -> i32
+    if not pointer_position_is_valid(*position, length)
+        return POINTER_INVALID_ARGUMENT
+
+    if *position == 0
+        return POINTER_OUT_OF_BOUNDS
+
+    *position = *position - 1
+    return POINTER_OK
+
+proc pointer_cursor_advance(position: *i32, length: i32, count: i32) -> i32
+    if count < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_position_is_valid(*position, length)
+        return POINTER_INVALID_ARGUMENT
+
+    if count > length - *position
+        return POINTER_OUT_OF_BOUNDS
+
+    *position = *position + count
+    return POINTER_OK
+
+proc pointer_cursor_retreat(position: *i32, length: i32, count: i32) -> i32
+    if count < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_position_is_valid(*position, length)
+        return POINTER_INVALID_ARGUMENT
+
+    if count > *position
+        return POINTER_OUT_OF_BOUNDS
+
+    *position = *position - count
+    return POINTER_OK
+
+# ============================================================
+# Sequential pointer reads
+# Cursor and output storage must not overlap.
+# ============================================================
+
+proc pointer_cursor_read_i32(data: *const i32, length: i32, position: *i32, output: *i32) -> i32
+    const status = pointer_get_i32(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_i64(data: *const i64, length: i32, position: *i32, output: *i64) -> i32
+    const status = pointer_get_i64(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_u32(data: *const u32, length: i32, position: *i32, output: *u32) -> i32
+    const status = pointer_get_u32(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_u64(data: *const u64, length: i32, position: *i32, output: *u64) -> i32
+    const status = pointer_get_u64(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_f32(data: *const f32, length: i32, position: *i32, output: *f32) -> i32
+    const status = pointer_get_f32(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_f64(data: *const f64, length: i32, position: *i32, output: *f64) -> i32
+    const status = pointer_get_f64(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_bool(data: *const Bool, length: i32, position: *i32, output: *Bool) -> i32
+    const status = pointer_get_bool(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_read_string(data: *const String, length: i32, position: *i32, output: *String) -> i32
+    const status = pointer_get_string(data, length, *position, output)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+# ============================================================
+# Sequential pointer writes
+# Cursor storage must not overlap destination storage.
+# ============================================================
+
+proc pointer_cursor_write_i32(data: *i32, length: i32, position: *i32, value: i32) -> i32
+    const status = pointer_set_i32(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_i64(data: *i64, length: i32, position: *i32, value: i64) -> i32
+    const status = pointer_set_i64(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_u32(data: *u32, length: i32, position: *i32, value: u32) -> i32
+    const status = pointer_set_u32(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_u64(data: *u64, length: i32, position: *i32, value: u64) -> i32
+    const status = pointer_set_u64(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_f32(data: *f32, length: i32, position: *i32, value: f32) -> i32
+    const status = pointer_set_f32(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_f64(data: *f64, length: i32, position: *i32, value: f64) -> i32
+    const status = pointer_set_f64(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_bool(data: *Bool, length: i32, position: *i32, value: Bool) -> i32
+    const status = pointer_set_bool_at(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+proc pointer_cursor_write_string(data: *String, length: i32, position: *i32, value: String) -> i32
+    const status = pointer_set_string(data, length, *position, value)
+
+    if status != POINTER_OK
+        return status
+
+    *position = *position + 1
+    return POINTER_OK
+
+# ============================================================
+# Checked byte displacement calculation
+# Does not convert integers into raw addresses.
+# ============================================================
+
+proc pointer_byte_displacement(index: i64, element_size: i64, output: *i64) -> i32
+    if index < 0 or element_size <= 0
+        return POINTER_INVALID_ARGUMENT
+
+    const maximum: i64 = 9223372036854775807
+
+    if index > maximum / element_size
+        return POINTER_OVERFLOW
+
+    *output = index * element_size
+    return POINTER_OK
+
+proc pointer_element_index(displacement: i64, element_size: i64, output: *i64) -> i32
+    if displacement < 0 or element_size <= 0
+        return POINTER_INVALID_ARGUMENT
+
+    if displacement % element_size != 0
+        return POINTER_INVALID_ARGUMENT
+
+    *output = displacement / element_size
+    return POINTER_OK
+
+# ============================================================
+# Alignment calculations
+# Operates on numeric displacements.
+# ============================================================
+
+proc pointer_alignment_is_valid(alignment: i64) -> Bool
+    if alignment <= 0
+        return false
+
+    mut remaining = alignment
+
+    while remaining > 1
+        if remaining % 2 != 0
+            return false
+
+        remaining /= 2
+
+    return true
+
+proc pointer_displacement_is_aligned(displacement: i64, alignment: i64) -> Bool
+    if displacement < 0
+        return false
+
+    if not pointer_alignment_is_valid(alignment)
+        return false
+
+    return displacement % alignment == 0
+
+proc pointer_align_down(displacement: i64, alignment: i64, output: *i64) -> i32
+    if displacement < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_alignment_is_valid(alignment)
+        return POINTER_INVALID_ARGUMENT
+
+    *output = displacement - displacement % alignment
+    return POINTER_OK
+
+proc pointer_align_up(displacement: i64, alignment: i64, output: *i64) -> i32
+    if displacement < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_alignment_is_valid(alignment)
+        return POINTER_INVALID_ARGUMENT
+
+    const remainder = displacement % alignment
+
+    if remainder == 0
+        *output = displacement
+        return POINTER_OK
+
+    const padding = alignment - remainder
+    const maximum: i64 = 9223372036854775807
+
+    if displacement > maximum - padding
+        return POINTER_OVERFLOW
+
+    *output = displacement + padding
+    return POINTER_OK
+
+proc pointer_alignment_padding(displacement: i64, alignment: i64, output: *i64) -> i32
+    if displacement < 0
+        return POINTER_INVALID_ARGUMENT
+
+    if not pointer_alignment_is_valid(alignment)
+        return POINTER_INVALID_ARGUMENT
+
+    const remainder = displacement % alignment
+
+    if remainder == 0
+        *output = 0
+        return POINTER_OK
+
+    *output = alignment - remainder
+    return POINTER_OK
+
+# ============================================================
+# Range overlap
+# Both ranges must refer to the same underlying allocation.
+# ============================================================
+
+proc pointer_ranges_overlap(a_start: i32, a_count: i32, b_start: i32, b_count: i32, length: i32) -> Bool
+    if not pointer_range_is_valid(a_start, a_count, length)
+        return false
+
+    if not pointer_range_is_valid(b_start, b_count, length)
+        return false
+
+    if a_count == 0 or b_count == 0
+        return false
+
+    const a_finish = a_start + a_count
+    const b_finish = b_start + b_count
+
+    return a_start < b_finish and b_start < a_finish
+
+proc pointer_range_contains(start: i32, count: i32, index: i32, length: i32) -> Bool
+    if not pointer_range_is_valid(start, count, length)
+        return false
+
+    return index >= start and index < start + count
+
+proc pointer_range_contains_range(outer_start: i32, outer_count: i32, inner_start: i32, inner_count: i32, length: i32) -> Bool
+    if not pointer_range_is_valid(outer_start, outer_count, length)
+        return false
+
+    if not pointer_range_is_valid(inner_start, inner_count, length)
+        return false
+
+    return inner_start >= outer_start and inner_start + inner_count <= outer_start + outer_count
+
+# ============================================================
+# Internal validation
+# ============================================================
+
+proc pointer_validate_read_write() -> Bool
+    mut value: i32 = 10
+    mut address: *i32 = &mut value
+
+    pointer_write_i32(address, 42)
+
+    if value != 42
+        return false
+
+    return pointer_read_i32(address) == 42
+
+proc pointer_validate_replace() -> Bool
+    mut value: i32 = 10
+
+    const previous = pointer_replace_i32(&mut value, 20)
+
+    return previous == 10 and value == 20
+
+proc pointer_validate_swap() -> Bool
+    mut first: i32 = 10
+    mut second: i32 = 20
+
+    pointer_swap_i32(&mut first, &mut second)
+
+    return first == 20 and second == 10
+
+proc pointer_validate_take() -> Bool
+    mut value: i64 = 100
+
+    const previous = pointer_take_i64(&mut value)
+
+    return previous == 100 and value == 0
+
+proc pointer_validate_identity() -> Bool
+    mut first: i32 = 42
+    mut second: i32 = 42
+
+    if not pointer_eq_i32(&mut first, &mut first)
+        return false
+
+    if pointer_eq_i32(&mut first, &mut second)
+        return false
+
+    return pointer_value_eq_i32(&mut first, &mut second)
+
+proc pointer_validate_increment() -> Bool
+    mut value: i32 = 2147483646
+
+    if pointer_increment_i32(&mut value) != POINTER_OK
+        return false
+
+    if value != 2147483647
+        return false
+
+    if pointer_increment_i32(&mut value) != POINTER_OVERFLOW
+        return false
+
+    return value == 2147483647
+
+proc pointer_validate_bounds() -> Bool
+    if not pointer_index_is_valid(0, 10)
+        return false
+
+    if not pointer_index_is_valid(9, 10)
+        return false
+
+    if pointer_index_is_valid(10, 10)
+        return false
+
+    if pointer_index_is_valid(-1, 10)
+        return false
+
+    if not pointer_range_is_valid(5, 5, 10)
+        return false
+
+    if pointer_range_is_valid(5, 6, 10)
+        return false
+
+    return true
+
+proc pointer_validate_cursor() -> Bool
+    mut position: i32 = 0
+
+    if pointer_cursor_advance(&mut position, 10, 5) != POINTER_OK
+        return false
+
+    if position != 5
+        return false
+
+    if pointer_cursor_retreat(&mut position, 10, 2) != POINTER_OK
+        return false
+
+    if position != 3
+        return false
+
+    if pointer_cursor_advance(&mut position, 10, 8) != POINTER_OUT_OF_BOUNDS
+        return false
+
+    return position == 3
+
+proc pointer_validate_alignment() -> Bool
+    mut result: i64 = 0
+
+    if pointer_align_up(17, 8, &mut result) != POINTER_OK
+        return false
+
+    if result != 24
+        return false
+
+    if pointer_align_down(17, 8, &mut result) != POINTER_OK
+        return false
+
+    if result != 16
+        return false
+
+    if pointer_alignment_is_valid(3)
+        return false
+
+    return pointer_alignment_is_valid(16)
+
+proc pointer_validate_displacement() -> Bool
+    mut result: i64 = 0
+
+    if pointer_byte_displacement(5, 8, &mut result) != POINTER_OK
+        return false
+
+    if result != 40
+        return false
+
+    if pointer_element_index(40, 8, &mut result) != POINTER_OK
+        return false
+
+    return result == 5
+
+proc pointer_validate_overlap() -> Bool
+    if not pointer_ranges_overlap(0, 5, 3, 5, 10)
+        return false
+
+    if pointer_ranges_overlap(0, 5, 5, 5, 10)
+        return false
+
+    if pointer_ranges_overlap(0, 0, 0, 5, 10)
+        return false
+
+    return pointer_range_contains_range(0, 10, 2, 4, 10)
+
+proc pointer_validate_indirection() -> Bool
+    mut value: i32 = 10
+    mut address: *i32 = &mut value
+
+    pointer_indirect_write_i32(&mut address, 42)
+
+    return pointer_indirect_read_i32(&mut address) == 42
+
+proc pointer_validate_rebind() -> Bool
+    mut first: i32 = 10
+    mut second: i32 = 20
+    mut address: *i32 = &mut first
+
+    pointer_rebind_i32(&mut address, &mut second)
+    pointer_write_i32(address, 30)
+
+    return first == 10 and second == 30
+
+proc pointer_validate_all() -> Bool
+    if not pointer_validate_read_write()
+        return false
+
+    if not pointer_validate_replace()
+        return false
+
+    if not pointer_validate_swap()
+        return false
+
+    if not pointer_validate_take()
+        return false
+
+    if not pointer_validate_identity()
+        return false
+
+    if not pointer_validate_increment()
+        return false
+
+    if not pointer_validate_bounds()
+        return false
+
+    if not pointer_validate_cursor()
+        return false
+
+    if not pointer_validate_alignment()
+        return false
+
+    if not pointer_validate_displacement()
+        return false
+
+    if not pointer_validate_overlap()
+        return false
+
+    if not pointer_validate_indirection()
+        return false
+
+    if not pointer_validate_rebind()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

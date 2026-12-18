@@ -1,0 +1,63 @@
+---
+title: Configuration et performances de VS Code
+permalink: /reference/configuration-vscode/
+section: VS Code
+reference_order: 18
+lead: Configurez la racine du projet, les chemins de modules et les fournisseurs d’édition pour chaque dossier.
+summary: Réglages du serveur, chemins de recherche, multi-dossier, limites, journaux et mesures.
+keywords: IntelliSense configuration settings modulePaths VITTE_MODULE_PATH project root workspace multi-root index cache limites performance log latence
+source: vscode/VitteLangVsCode-main/package.json · server/src/projectScope.ts · moduleResolver.ts
+support: Le serveur embarqué utilise des réglages par dossier et applique des limites aux recherches dans les sources.
+---
+<h2 id="racines">Racine de projet et chemins de modules</h2>
+<ol>
+  <li>Ouvrez le dossier contenant le projet, puis le fichier à analyser. Pour un workspace multi-dossier, ce fichier détermine le dossier concerné.</li>
+  <li>Lancez <strong>Vitte: Detect Project</strong> et vérifiez la racine affichée dans <strong>Vitte Project</strong>. L’extension remonte depuis le fichier vers le premier <code>vitte.toml</code> ou <code>.vitte/config</code>. Le dossier du workspace sert de repli.</li>
+  <li>Si nécessaire, fixez <code>vitte.project.root</code> dans les réglages du dossier. Un chemin relatif part de ce dossier. Les chemins relatifs dans <code>vitte.modulePaths</code> partent, eux, de la racine de projet résultante.</li>
+  <li>Ajoutez les racines qui contiennent les modules manquants. Pour <code>use editor_math</code> avec <code>lib/editor_math.vit</code>, ajoutez <code>lib</code>. Pour <code>use maths::vector</code> avec <code>lib/maths/vector.vit</code>, ajoutez également <code>lib</code>.</li>
+</ol>
+<p>Pour le <a href="{{ '/reference/edition-vscode/#exemple' | relative_url }}">projet d’exemple</a>, enregistrez <code>.vscode/settings.json</code> dans le dossier du projet.</p>
+<pre><code class="language-json">{
+  "vitte.modulePaths": ["lib"],
+  "vitte.features.completion": true,
+  "vitte.features.signatureHelp": true
+}</code></pre>
+<p>Le serveur utilise les chemins pour la complétion et la navigation. Les tâches CLI transmettent les racines de modules via <code>VITTE_MODULE_PATH</code>. Si vous lancez le CLI depuis votre propre terminal, définissez la variable dans cet environnement. Vérifiez le nom du module dans <code>space</code>, le chemin de <code>use</code>, la casse et les noms publics. Le serveur requiert des racines explicites pour les cas où un manifeste ou une génération de sources ne suffit pas à lui faire découvrir les fichiers.</p>
+
+<h2 id="serveur">Serveur et compilateur</h2>
+<table><thead><tr><th>Réglage</th><th>Effet</th></tr></thead><tbody>
+<tr><td><code>vitte.compiler.path</code></td><td>Choisit le CLI utilisé pour vérifier, construire et exécuter. <strong>Vitte: Select Compiler</strong> permet aussi de choisir l’exécutable.</td></tr>
+<tr><td><code>vitte.toolchain.root</code></td><td>Donne un préfixe d’installation contenant <code>bin/vitte</code> lorsque le chemin du compilateur n’est pas fixé.</td></tr>
+<tr><td><code>vitte.lsp.path</code> et <code>vitte.lsp.args</code></td><td>Sélectionnent un serveur externe et ses arguments. Le serveur inclus est utilisé par défaut. Un serveur externe doit annoncer une version compatible.</td></tr>
+<tr><td><code>vitte.serverPath</code></td><td>Ancien réglage d’un module JavaScript personnalisé. S’il est défini, il a priorité sur <code>vitte.lsp.path</code>.</td></tr>
+<tr><td><code>vitte.project.manifestPath</code>, <code>vitte.build.args</code>, <code>vitte.build.env</code> et <code>vitte.build.target</code></td><td>Configurent les tâches CLI du dossier. Le frontend et le backend actifs déterminent les options et cibles acceptées.</td></tr>
+</tbody></table>
+<p>Le serveur et le CLI peuvent démarrer indépendamment. <strong>Vitte: Status and Project Health</strong> indique leur état et permet de repérer si une erreur concerne le projet, le compilateur ou l’éditeur.</p>
+
+<h2 id="reglages-editeur">Réglages d’édition</h2>
+<table><thead><tr><th>Besoin</th><th>Réglages</th><th>Valeurs à connaître</th></tr></thead><tbody>
+<tr><td>Activer une fonction</td><td><code>vitte.features.completion</code>, <code>vitte.features.hover</code>, <code>vitte.features.signatureHelp</code>, <code>vitte.features.definition</code>, <code>vitte.features.references</code>, <code>vitte.features.rename</code></td><td>Activées par défaut dans l’extension 2.3.10.</td></tr>
+<tr><td>Ajuster la liste de complétion</td><td><code>vitte.completion.maxItems</code>, <code>vitte.completion.includeSnippets</code></td><td>200 suggestions au maximum par défaut. Les snippets du serveur sont activés. Les snippets offerts directement par VS Code ont aussi leurs propres réglages.</td></tr>
+<tr><td>Autoriser la complétion dans le texte</td><td><code>vitte.completion.enabledInComments</code> et <code>vitte.completion.enabledInStrings</code></td><td>Désactivés par défaut.</td></tr>
+<tr><td>Régler les indices</td><td><code>vitte.features.inlayHints</code>, <code>vitte.inlayHints.typeHints</code>, <code>vitte.inlayHints.parameterHints</code></td><td>Activés par défaut. Leur affichage dépend aussi du réglage VS Code <code>editor.inlayHints.enabled</code>.</td></tr>
+<tr><td>Régler la coloration</td><td><code>vitte.features.semanticTokens</code>, <code>editor.semanticHighlighting.enabled</code></td><td>Le fournisseur Vitte est activé par défaut. VS Code applique ses réglages d’affichage et ceux du thème.</td></tr>
+<tr><td>Vérifier après enregistrement</td><td><code>vitte.syntax.liveDiagnostics</code>, <code>vitte.syntax.liveDiagnosticsOnSaveOnly</code></td><td>Les vérifications du CLI sont activées par défaut pendant l’édition. Activez le deuxième réglage pour les déclencher après enregistrement.</td></tr>
+</tbody></table>
+
+<h2 id="limites">Limites de l’index</h2>
+<table><thead><tr><th>Opération</th><th>Limites principales</th><th>Comportement</th></tr></thead><tbody>
+<tr><td>Recherche de symboles dans le workspace</td><td>256 fichiers, 16 Mio et 450 ms.</td><td>Une recherche peut omettre des fichiers lorsque la limite est atteinte.</td></tr>
+<tr><td>Recherche des références</td><td>1 024 fichiers, 64 Mio et 2 s. Maximum de 4 Mio par fichier.</td><td>Un parcours incomplet ne renvoie pas de liste partielle.</td></tr>
+<tr><td>Renommage dans le workspace</td><td>1 024 fichiers, 64 Mio et 2 s pour le parcours. La vérification contrôle aussi les versions des documents ouverts.</td><td>Une recherche incomplète, une collision ou un changement pendant l’analyse peut bloquer l’édition.</td></tr>
+<tr><td>Complétion</td><td>Analyse allégée au-delà de 512 Kio de texte source.</td><td>Le fournisseur conserve les suggestions lexicales adaptées au contexte.</td></tr>
+</tbody></table>
+<p>Ces seuils décrivent les budgets internes du serveur 2.3.10. Les temps concernent le parcours des sources, et non le temps total vu dans l’éditeur. Le cache d’index est activé par défaut via <code>vitte.indexerCacheEnabled</code>. Son activation accélère la réutilisation des données déjà indexées.</p>
+
+<h2 id="depannage">Diagnostiquer une configuration</h2>
+<ol>
+  <li>Vérifiez le mode de langage du fichier et l’état du workspace. Le mode restreint suspend les services Vitte qui nécessitent un dossier approuvé.</li>
+  <li>Dans <strong>Vitte: Status and Project Health</strong>, contrôlez la racine, la toolchain et la disponibilité du serveur. <strong>Vitte: Ping Server</strong> permet de vérifier que le serveur répond.</li>
+  <li>Reproduisez le problème sur un fichier et ouvrez <strong>Vitte: Show Server Log</strong>. Si nécessaire, utilisez <code>vitte.trace.server</code> avec <code>messages</code> ou <code>verbose</code>. Le mode <code>verbose</code> peut inclure le contenu des documents dans les traces.</li>
+  <li><strong>Vitte: Show Server Metrics</strong> permet de relever les temps et erreurs observés. Ajoutez la version du CLI, la version de VS Code, les réglages du dossier et une reproduction minimale à un signalement.</li>
+</ol>
+<p>Les seuils détaillés et la couverture par plateforme figurent dans la <a href="{{ '/reference/capabilities/' | relative_url }}">matrice de capacités</a>. Pour les erreurs émises par le compilateur, utilisez la <a href="{{ '/reference/diagnostics-vscode/' | relative_url }}">fiche des diagnostics de l’éditeur</a>.</p>

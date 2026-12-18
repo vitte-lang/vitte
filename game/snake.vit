@@ -1,0 +1,311 @@
+
+#import <core>
+#import <io>
+
+const WIDTH: i32 = 20
+const HEIGHT: i32 = 12
+const CAPACITY: i32 = 240
+
+mut snake_x: i32[240]
+mut snake_y: i32[240]
+
+mut length: i32 = 3
+mut direction_x: i32 = 1
+mut direction_y: i32 = 0
+
+mut food_x: i32 = 15
+mut food_y: i32 = 6
+
+mut score: i32 = 0
+mut seed: i32 = 42
+
+mut running: Bool = true
+mut victory: Bool = false
+mut quit: Bool = false
+
+proc print_digit(value: i32)
+    if value == 0
+        print("0")
+    elif value == 1
+        print("1")
+    elif value == 2
+        print("2")
+    elif value == 3
+        print("3")
+    elif value == 4
+        print("4")
+    elif value == 5
+        print("5")
+    elif value == 6
+        print("6")
+    elif value == 7
+        print("7")
+    elif value == 8
+        print("8")
+    elif value == 9
+        print("9")
+
+proc print_number(value: i32)
+    mut divisor: i32 = 1
+
+    while value / divisor >= 10
+        divisor *= 10
+
+    while divisor > 0
+        print_digit((value / divisor) % 10)
+        divisor /= 10
+
+proc println_number(value: i32)
+    print_number(value)
+    println("")
+
+proc random(limit: i32) -> i32
+    seed = (seed * 25173 + 13849) % 65536
+    return seed % limit
+
+proc clear_screen()
+    mut i: i32 = 0
+
+    while i < 30
+        println("")
+        i += 1
+
+proc initialize()
+    length = 3
+    direction_x = 1
+    direction_y = 0
+
+    score = 0
+    seed = 42
+
+    running = true
+    victory = false
+    quit = false
+
+    snake_x[0] = 10
+    snake_y[0] = 6
+
+    snake_x[1] = 9
+    snake_y[1] = 6
+
+    snake_x[2] = 8
+    snake_y[2] = 6
+
+    food_x = 15
+    food_y = 6
+
+proc occupied(x: i32, y: i32) -> Bool
+    mut i: i32 = 0
+
+    while i < length
+        if snake_x[i] == x and snake_y[i] == y
+            return true
+
+        i += 1
+
+    return false
+
+proc spawn_food()
+    if length >= CAPACITY
+        victory = true
+        running = false
+        return
+
+    const first = random(CAPACITY)
+
+    mut i: i32 = 0
+
+    while i < CAPACITY
+        const cell = (first + i) % CAPACITY
+        const x = cell % WIDTH
+        const y = cell / WIDTH
+
+        if not occupied(x, y)
+            food_x = x
+            food_y = y
+            return
+
+        i += 1
+
+proc draw_border()
+    print("+")
+
+    mut x: i32 = 0
+
+    while x < WIDTH
+        print("-")
+        x += 1
+
+    println("+")
+
+proc draw_header()
+    println("======================")
+    println("     VITTE SNAKE")
+    println("======================")
+
+    print("Score    : ")
+    println_number(score)
+
+    print("Longueur : ")
+    println_number(length)
+
+    println("")
+
+proc draw_controls()
+    println("")
+    println("Z : Haut")
+    println("S : Bas")
+    println("Q : Gauche")
+    println("D : Droite")
+    println("X : Quitter")
+    println("Entree : Continuer")
+    println("")
+
+proc draw()
+    clear_screen()
+    draw_header()
+    draw_border()
+
+    mut y: i32 = 0
+
+    while y < HEIGHT
+        print("|")
+
+        mut x: i32 = 0
+
+        while x < WIDTH
+            if snake_x[0] == x and snake_y[0] == y
+                print("@")
+            elif occupied(x, y)
+                print("o")
+            elif not victory and food_x == x and food_y == y
+                print("*")
+            else
+                print(" ")
+
+            x += 1
+
+        println("|")
+        y += 1
+
+    draw_border()
+    draw_controls()
+
+proc handle_input()
+    print("Commande : ")
+
+    const key = read_line()
+
+    if key == "z" or key == "Z"
+        if direction_y != 1
+            direction_x = 0
+            direction_y = -1
+    elif key == "s" or key == "S"
+        if direction_y != -1
+            direction_x = 0
+            direction_y = 1
+    elif key == "q" or key == "Q"
+        if direction_x != 1
+            direction_x = -1
+            direction_y = 0
+    elif key == "d" or key == "D"
+        if direction_x != -1
+            direction_x = 1
+            direction_y = 0
+    elif key == "x" or key == "X"
+        quit = true
+        running = false
+
+proc wall_collision(x: i32, y: i32) -> Bool
+    if x < 0 or x >= WIDTH
+        return true
+
+    if y < 0 or y >= HEIGHT
+        return true
+
+    return false
+
+proc body_collision(x: i32, y: i32, eating: Bool) -> Bool
+    mut count: i32 = length
+
+    if not eating
+        count -= 1
+
+    mut i: i32 = 0
+
+    while i < count
+        if snake_x[i] == x and snake_y[i] == y
+            return true
+
+        i += 1
+
+    return false
+
+proc move_snake(x: i32, y: i32)
+    mut i: i32 = length - 1
+
+    while i > 0
+        snake_x[i] = snake_x[i - 1]
+        snake_y[i] = snake_y[i - 1]
+
+        i -= 1
+
+    snake_x[0] = x
+    snake_y[0] = y
+
+proc update()
+    const next_x = snake_x[0] + direction_x
+    const next_y = snake_y[0] + direction_y
+
+    if wall_collision(next_x, next_y)
+        running = false
+        return
+
+    const eating = next_x == food_x and next_y == food_y
+
+    if body_collision(next_x, next_y, eating)
+        running = false
+        return
+
+    if eating
+        length += 1
+        score += 10
+
+    move_snake(next_x, next_y)
+
+    if eating
+        spawn_food()
+
+proc draw_result()
+    println("")
+    println("======================")
+
+    if victory
+        println("       VICTOIRE")
+    elif quit
+        println("     PARTIE TERMINEE")
+    else
+        println("       GAME OVER")
+
+    println("======================")
+
+    print("Score final : ")
+    println_number(score)
+
+    print("Longueur finale : ")
+    println_number(length)
+
+    println("======================")
+
+proc main()
+    initialize()
+
+    while running
+        draw()
+        handle_input()
+
+        if running
+            update()
+
+    draw()
+    draw_result()

@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""End-to-end package manager checks against a temporary static registry."""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import io
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tarfile
+import threading
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DRIVER = ROOT / ".bin/vitte"
+sys.path.insert(0, str(ROOT / "scripts"))
+from vitte_packages import parse_semver, version_satisfies  # noqa: E402
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"package manager test: {message}")
+
+
+def run(args: list[str], cwd: Path, env: dict[str, str], expected: int = 0) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run([str(DRIVER), *args], cwd=cwd, env=env, text=True, capture_output=True, timeout=60)
+    if result.returncode != expected:
+        fail(f"`vitte {' '.join(args)}` returned {result.returncode}, expected {expected}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+    return result
+
+
+def make_archive(path: Path, name: str, version: str, module_dir: str,
+                 module_files: dict[str, str], dependencies: dict[str, str] | None = None,
+                 extra: dict[str, str] | None = None) -> str:
+    files = {
+        f"{name}-{version}/package.toml": (
+            f'name = "{name}"\nversion = "{version}"\nmodule_root = "{module_dir}"\n'
+            + ("\n[dependencies]\n" + "".join(f'{dep} = "{constraint}"\n' for dep, constraint in sorted((dependencies or {}).items())) if dependencies else "")
+        ),
+        f"{name}-{version}/README.md": f"# {name}\n",
+    }
+    files.update({f"{name}-{version}/{module_dir}/{filename}": source for filename, source in module_files.items()})
+    files.update({f"{name}-{version}/{filename}": source for filename, source in (extra or {}).items()})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(path, "w:gz") as archive:
+        for filename, content in sorted(files.items()):
+            data = content.encode("utf-8")
+            member = tarfile.TarInfo(filename)
+            member.size = len(data)
+            member.mode = 0o644
+            archive.addfile(member, io.BytesIO(data))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def make_zip_archive(path: Path, name: str, version: str, module_dir: str,
+                     module_files: dict[str, str]) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"{name}-{version}/package.toml",
+                         f'name = "{name}"\nversion = "{version}"\nmodule_root = "{module_dir}"\n')
+        for filename, source in module_files.items():
+            archive.writestr(f"{name}-{version}/{module_dir}/{filename}", source)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def release(registry: Path, name: str, version: str, digest: str, archive_rel: str,
+            dependencies: dict[str, str] | None = None, description: str = "Test release") -> None:
+    manifest_path = registry / "packages" / name / version / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps({
+        "schemaVersion": 1,
+        "name": name,
+        "version": version,
+        "description": description,
+        "license": "MIT",
+        "authors": ["Vitte test fixture"],
+        "compatibility": {"vitte": "1.0_12.2026"},
+        "dependencies": dependencies or {},
+        "archive": archive_rel,
+        "sha256": digest,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def write_index(registry: Path, packages: dict[str, list[str]]) -> None:
+    index = {"schemaVersion": 1, "packages": [
+        {"name": name, "versions": [{"version": version} for version in versions]}
+        for name, versions in sorted(packages.items())
+    ]}
+    path = registry / "index/packages.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+
+
+def reject_self_signed_tls(driver: Path, cwd: Path, env: dict[str, str], base: Path) -> None:
+    openssl = shutil.which("openssl")
+    if not openssl:
+        fail("OpenSSL is required to exercise invalid-certificate rejection")
+    certificate, key = base / "registry-cert.pem", base / "registry-key.pem"
+    generated = subprocess.run([
+        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=localhost", "-keyout", str(key), "-out", str(certificate),
+    ], capture_output=True, text=True, timeout=30)
+    if generated.returncode != 0:
+        fail(f"could not create the local TLS test certificate: {generated.stderr}")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(certificate), str(key))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"https://localhost:{server.server_port}"
+        result = subprocess.run([str(driver), "search", "--registry", url], cwd=cwd, env=env,
+                                text=True, capture_output=True, timeout=20)
+        if result.returncode == 0 or "certificate verify failed" not in result.stderr.lower():
+            fail(f"self-signed registry certificate was not rejected: {result.stderr}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def main() -> int:
+    if not DRIVER.is_file():
+        fail("build .bin/vitte first")
+    if not parse_semver("2.0.0-rc.1+build.8"):
+        fail("Semantic Versioning prerelease/build metadata was rejected")
+    for version, constraint, expected in (
+        ("1.8.0", "^1.2.3", True), ("2.0.0", "^1.2.3", False),
+        ("0.2.9", "^0.2.3", True), ("0.3.0", "^0.2.3", False),
+        ("1.2.9", "~1.2.0", True), ("1.3.0", "~1.2.0", False),
+        ("1.5.0", ">=1.0.0,<2.0.0", True), ("2.0.0", ">=1.0.0,<2.0.0", False),
+        ("1.0.0-beta.1", "^1.0.0", False), ("1.0.0-beta.1", "^1.0.0-beta.1", True),
+    ):
+        if version_satisfies(version, constraint) is not expected:
+            fail(f"SemVer constraint {version} {constraint} expected {expected}")
+    with tempfile.TemporaryDirectory(prefix="vitte-package-tests-") as temporary:
+        base = Path(temporary)
+        registry = base / "registry"
+        project_parent = base / "projects"
+        project_parent.mkdir()
+        cache = base / "cache"
+        env = dict(os.environ)
+        env.update({"VITTE_ROOT": str(ROOT), "VITTEC": str(ROOT / ".bin/vittec"),
+                    "VITTE_QBE": os.environ.get("VITTE_QBE", "qbe"),
+                    "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
+                    "VITTE_CACHE_DIR": str(cache)})
+
+        helper_archive = registry / "packages/helper/1.0.0/helper.tar.gz"
+        helper_hash = make_archive(helper_archive, "helper", "1.0.0", "package/helper", {
+            "api.vitl": "proc helper_value() -> i32\n    return 40\n",
+        })
+        demo_archive = registry / "packages/demo/1.0.0/demo.tar.gz"
+        demo_hash = make_archive(demo_archive, "demo", "1.0.0", "package/demo", {
+            "api.vitl": "#import <helper>\nproc demo_value() -> i32\n    return helper_value() + 2\n",
+        }, {"helper": "^1.0.0"})
+        release(registry, "helper", "1.0.0", helper_hash, "packages/helper/1.0.0/helper.tar.gz")
+        release(registry, "demo", "1.0.0", demo_hash, "packages/demo/1.0.0/demo.tar.gz", {"helper": "^1.0.0"}, "Demo package")
+        zip_archive = registry / "packages/zip-fixture/1.0.0/zip-fixture.zip"
+        zip_hash = make_zip_archive(zip_archive, "zip-fixture", "1.0.0", "package/zip_fixture", {
+            "api.vitl": "proc zip_fixture_value() -> i32\n    return 7\n",
+        })
+        release(registry, "zip-fixture", "1.0.0", zip_hash, "packages/zip-fixture/1.0.0/zip-fixture.zip")
+        write_index(registry, {"demo": ["1.0.0"], "helper": ["1.0.0"], "zip-fixture": ["1.0.0"]})
+
+        project = project_parent / "sample"
+        run(["new", "sample"], project_parent, env)
+        search = run(["search", "demo", "--registry", str(registry), "--json"], project, env)
+        if '"name": "demo"' not in search.stdout:
+            fail("registry JSON search did not return demo")
+        publisher_search = run(["search", "demo", "--author", "Vitte test fixture", "--registry", str(registry), "--json"], project, env)
+        if '"name": "demo"' not in publisher_search.stdout:
+            fail("author search did not match package authors")
+        info = run(["package", "info", "demo", "--registry", str(registry), "--json"], project, env)
+        if '"authors": [\n    "Vitte test fixture"' not in info.stdout:
+            fail("package info did not expose registered author metadata")
+        run(["download", "demo@1.0.0", "--registry", str(registry), "--output", "downloads"], project, env)
+        downloaded = project / "downloads/demo-1.0.0.tar.gz"
+        if not downloaded.is_file() or not Path(str(downloaded) + ".sha256").is_file():
+            fail("download did not write the archive and checksum sidecar")
+        run(["download", "zip-fixture@1.0.0", "--registry", str(registry), "--output", "downloads"], project, env)
+        zip_downloaded = project / "downloads/zip-fixture-1.0.0.zip"
+        if not zip_downloaded.is_file() or not Path(str(zip_downloaded) + ".sha256").is_file():
+            fail("ZIP download was not saved with its actual archive extension")
+        run(["add", "demo@^1.0.0", "--registry", str(registry)], project, env)
+
+        lock_path = project / "vitte.lock"
+        if not lock_path.is_file() or "sha256:" + demo_hash not in lock_path.read_text(encoding="utf-8"):
+            fail("lock file does not record the archive digest")
+        if not (project / ".vitte/packages/demo/api.vitl").is_file() or not (project / ".vitte/packages/helper/api.vitl").is_file():
+            fail("the package and its transitive dependency were not installed")
+        (project / "src/main.vit").write_text(
+            "#import <demo>\nproc main()\n    if demo_value() == 42\n        println(\"package-import-ok\")\n    else\n        println(\"package-import-failed\")\n",
+            encoding="utf-8")
+        saved_lock_before_offline = lock_path.read_bytes()
+        run(["cache", "clean"], project, env)
+        lock_path.write_text(saved_lock_before_offline.decode("utf-8").replace(
+            f'registry = "{registry}"', 'registry = "https://offline.invalid/registry/packages.tsv"'), encoding="utf-8")
+        built = run(["build", "--locked", "--offline"], project, env)
+        if "package" in built.stderr.lower():
+            fail("locked offline build reported a package error")
+        lock_path.write_bytes(saved_lock_before_offline)
+        result = run(["run", "--locked", "--offline"], project, env)
+        if "package-import-ok" not in result.stdout:
+            fail(f"installed package import did not execute: {result.stdout!r}")
+        tree = run(["tree", "--registry", str(registry)], project, env)
+        if "demo 1.0.0" not in tree.stdout or "helper 1.0.0" not in tree.stdout:
+            fail("dependency tree omitted a transitive package")
+        run(["fetch", "--locked", "--offline", "--registry", str(registry)], project, env)
+
+        # A newer satisfying release is selected only by update, then locked.
+        demo_archive_new = registry / "packages/demo/1.1.0/demo.tar.gz"
+        demo_hash_new = make_archive(demo_archive_new, "demo", "1.1.0", "package/demo", {
+            "api.vitl": "#import <helper>\nproc demo_value() -> i32\n    return helper_value() + 2\n",
+        }, {"helper": "^1.0.0"})
+        release(registry, "demo", "1.1.0", demo_hash_new, "packages/demo/1.1.0/demo.tar.gz", {"helper": "^1.0.0"})
+        write_index(registry, {"demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
+        run(["update", "demo", "--registry", str(registry)], project, env)
+        if 'version = "1.1.0"' not in lock_path.read_text(encoding="utf-8"):
+            fail("update did not advance the locked package")
+        run(["build", "--locked", "--offline"], project, env)
+        outdated = run(["outdated", "--registry", str(registry), "--json"], project, env)
+        if '"name": "demo"' in outdated.stdout:
+            fail("outdated reported the latest locked demo as outdated")
+
+        saved_lock = lock_path.read_bytes()
+        lock_path.write_text(saved_lock.decode("utf-8").replace(demo_hash_new, "0" * 64), encoding="utf-8")
+        run(["fetch", "--locked", "--offline", "--registry", str(registry)], project, env, expected=1)
+        lock_path.write_bytes(saved_lock)
+        run(["fetch", "--locked", "--offline", "--registry", str(registry)], project, env)
+
+        # Wrong checksums and traversal members must fail before installation.
+        bad_archive = registry / "packages/bad/1.0.0/bad.tar.gz"
+        bad_hash = make_archive(bad_archive, "bad", "1.0.0", "package/bad", {
+            "bad.vitl": "proc bad() -> i32\n    return 0\n",
+        })
+        release(registry, "bad", "1.0.0", "0" * 64, "packages/bad/1.0.0/bad.tar.gz")
+        write_index(registry, {"bad": ["1.0.0"], "demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
+        before_bad = (project / "vitte.toml").read_bytes()
+        run(["add", "bad", "--registry", str(registry)], project, env, expected=1)
+        if (project / "vitte.toml").read_bytes() != before_bad:
+            fail("failed add left a dependency in vitte.toml")
+        if (project / ".vitte/packages/bad").exists():
+            fail("bad checksum package was installed")
+        if len(bad_hash) != 64:
+            fail("test fixture checksum generation failed")
+
+        evil_archive = registry / "packages/evil/1.0.0/evil.tar.gz"
+        evil_archive.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(evil_archive, "w:gz") as archive:
+            for name, content in (("evil-1.0.0/package.toml", 'name = "evil"\nversion = "1.0.0"\nmodule_root = "package/evil"\n'),
+                                  ("../escape.vitl", "proc escape()\n    return\n")):
+                data = content.encode()
+                member = tarfile.TarInfo(name); member.size = len(data); archive.addfile(member, io.BytesIO(data))
+        evil_hash = hashlib.sha256(evil_archive.read_bytes()).hexdigest()
+        release(registry, "evil", "1.0.0", evil_hash, "packages/evil/1.0.0/evil.tar.gz")
+        write_index(registry, {"evil": ["1.0.0"], "bad": ["1.0.0"], "demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
+        run(["add", "evil", "--registry", str(registry)], project, env, expected=1)
+        if (base / "escape.vitl").exists():
+            fail("archive traversal escaped its extraction directory")
+
+        # A registry conflict is explained and leaves the manifest unchanged.
+        conflict_archive = registry / "packages/conflict/1.0.0/conflict.tar.gz"
+        conflict_hash = make_archive(conflict_archive, "conflict", "1.0.0", "package/conflict", {
+            "api.vitl": "proc conflict_value() -> i32\n    return 0\n",
+        }, {"helper": "^2.0.0"})
+        release(registry, "conflict", "1.0.0", conflict_hash, "packages/conflict/1.0.0/conflict.tar.gz", {"helper": "^2.0.0"})
+        write_index(registry, {"conflict": ["1.0.0"], "demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
+        before_conflict = (project / "vitte.toml").read_bytes()
+        conflict = run(["add", "conflict", "--registry", str(registry)], project, env, expected=1)
+        if "conflict" not in conflict.stderr.lower() or (project / "vitte.toml").read_bytes() != before_conflict:
+            fail("version conflict was not rejected cleanly")
+
+        cycle_a_archive = registry / "packages/cycle-a/1.0.0/cycle-a.tar.gz"
+        cycle_a_hash = make_archive(cycle_a_archive, "cycle-a", "1.0.0", "package/cycle-a", {
+            "api.vitl": "proc cycle_a() -> i32\n    return 1\n",
+        }, {"cycle-b": "^1.0.0"})
+        cycle_b_archive = registry / "packages/cycle-b/1.0.0/cycle-b.tar.gz"
+        cycle_b_hash = make_archive(cycle_b_archive, "cycle-b", "1.0.0", "package/cycle-b", {
+            "api.vitl": "proc cycle_b() -> i32\n    return 2\n",
+        }, {"cycle-a": "^1.0.0"})
+        release(registry, "cycle-a", "1.0.0", cycle_a_hash, "packages/cycle-a/1.0.0/cycle-a.tar.gz", {"cycle-b": "^1.0.0"})
+        release(registry, "cycle-b", "1.0.0", cycle_b_hash, "packages/cycle-b/1.0.0/cycle-b.tar.gz", {"cycle-a": "^1.0.0"})
+        write_index(registry, {"cycle-a": ["1.0.0"], "cycle-b": ["1.0.0"], "demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
+        cycle = run(["add", "cycle-a", "--registry", str(registry)], project, env, expected=1)
+        if "cycle" not in cycle.stderr.lower():
+            fail("dependency cycle was not diagnosed")
+
+        insecure = run(["search", "demo", "--registry", "http://registry.invalid"], project, env, expected=1)
+        if "HTTPS" not in insecure.stderr:
+            fail("plain HTTP registry was not rejected")
+        reject_self_signed_tls(DRIVER, project, env, base)
+
+        # Remove deletes unchanged managed files and leaves user-edited files.
+        module = project / ".vitte/packages/demo/api.vitl"
+        module.write_text(module.read_text(encoding="utf-8") + "\n# user edit\n", encoding="utf-8")
+        run(["remove", "demo"], project, env)
+        if module.exists() or not (project / ".vitte/orphaned-packages/demo/api.vitl").is_file():
+            fail("remove deleted rather than preserving the user-modified package file")
+        if (project / "vitte.lock").exists():
+            fail("removing the final direct dependency left a lock file")
+        run(["check", "src/main.vit"], project, env, expected=4)
+
+        # Manual archive installation requires an independently supplied digest.
+        manual_archive = base / "manual-1.0.0.tar.gz"
+        manual_hash = make_archive(manual_archive, "manual", "1.0.0", "package/manual", {
+            "api.vitl": "proc manual_value() -> i32\n    return 7\n",
+        })
+        manual_project = project_parent / "manual-project"
+        run(["new", "manual-project"], project_parent, env)
+        run(["add", "--archive", str(manual_archive), "--sha256", manual_hash], manual_project, env)
+        if not (manual_project / ".vitte/packages/manual/api.vitl").is_file():
+            fail("manual archive was not installed")
+        (manual_project / "src/main.vit").write_text(
+            "#import <manual>\nproc main()\n    if manual_value() == 7\n        println(\"manual-package-ok\")\n",
+            encoding="utf-8")
+        manual_run = run(["run", "--locked", "--offline"], manual_project, env)
+        if "manual-package-ok" not in manual_run.stdout:
+            fail("manual archive package did not compile and run from its locked local install")
+
+        # The public TSV adapter handles the actual five-column static format.
+        legacy = registry / "packages.tsv"
+        legacy.write_text(
+            "demo|1.0.0|1.0_12.2026|packages/demo/1.0.0/demo.tar.gz|" + demo_hash + "\n"
+            "helper|1.0.0|1.0_12.2026|packages/helper/1.0.0/helper.tar.gz|" + helper_hash + "\n",
+            encoding="utf-8")
+        legacy_project = project_parent / "legacy-project"
+        run(["new", "legacy-project"], project_parent, env)
+        run(["add", "demo", "--registry", str(legacy)], legacy_project, env)
+        if "demo" not in (legacy_project / "vitte.lock").read_text(encoding="utf-8"):
+            fail("static five-column TSV registry was not installed")
+
+        # Versioned static routes can publish package metadata and versions separately.
+        api_registry = base / "api-registry"
+        endpoint_archive = api_registry / "packages/endpoint/1.0.0/endpoint.tar.gz"
+        endpoint_hash = make_archive(endpoint_archive, "endpoint", "1.0.0", "package/endpoint", {
+            "api.vitl": "proc endpoint_value() -> i32\n    return 3\n",
+        })
+        release(api_registry, "endpoint", "1.0.0", endpoint_hash,
+                "packages/endpoint/1.0.0/endpoint.tar.gz", description="Release manifest")
+        (api_registry / "index/packages.json").parent.mkdir(parents=True, exist_ok=True)
+        (api_registry / "index/packages.json").write_text(
+            json.dumps({"schemaVersion": 1, "packages": [{"name": "endpoint"}]}), encoding="utf-8")
+        (api_registry / "packages/endpoint/versions.json").write_text(
+            json.dumps({"versions": ["1.0.0"]}), encoding="utf-8")
+        (api_registry / "packages/endpoint/metadata.json").write_text(
+            json.dumps({"description": "Endpoint metadata", "categories": ["network"], "documentation": "https://example.test/endpoint"}),
+            encoding="utf-8")
+        api_project = project_parent / "api-project"
+        run(["new", "api-project"], project_parent, env)
+        result = run(["search", "endpoint", "--registry", str(api_registry), "--category", "network", "--json"], api_project, env)
+        if "Endpoint metadata" not in result.stdout:
+            fail("separate static metadata/versions endpoints were not read")
+        run(["add", "endpoint", "--registry", str(api_registry)], api_project, env)
+        if not (api_project / ".vitte/packages/endpoint/api.vitl").is_file():
+            fail("versioned static registry API package was not installed")
+
+        package_parent = project_parent / "package-scaffold"
+        package_parent.mkdir()
+        run(["package", "init", "example-lib"], package_parent, env)
+        scaffold = package_parent / "example-lib"
+        run(["package", "validate"], scaffold, env)
+        packed = run(["package", "pack"], scaffold, env)
+        archive = scaffold / "dist/example-lib-0.1.0.tar.gz"
+        if not archive.is_file() or "SHA-256:" not in packed.stdout:
+            fail("package pack did not create an archive and digest")
+        run(["publish", "--dry-run"], scaffold, env)
+
+        run(["cache", "clean", "--dry-run"], project, env)
+        user_cache_file = cache / "user-data.txt"
+        user_cache_file.write_text("preserve", encoding="utf-8")
+        run(["cache", "clean"], project, env)
+        if user_cache_file.read_text(encoding="utf-8") != "preserve":
+            fail("cache clean removed data outside Vitte-owned cache directories")
+        print("PASS SemVer, TSV/JSON registries, metadata filters, tar.gz/ZIP downloads, transitive install/import, locks, offline build, updates, checksum/TLS/traversal/conflict/cycle refusal, ownership, manual install, package validation/packing, and cache")
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

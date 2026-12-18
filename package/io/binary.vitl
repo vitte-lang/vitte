@@ -1,0 +1,2931 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: io
+# Module: binary
+# File: binary.vitl
+# ============================================================
+
+# Explicit checked conversions preserve Vitte's strict integer type rules.
+#import <core/conversion>
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const BINARY_OK: i32 = 0
+const BINARY_ERROR: i32 = 1
+const BINARY_INVALID_ARGUMENT: i32 = 2
+const BINARY_OUT_OF_BOUNDS: i32 = 3
+const BINARY_OVERFLOW: i32 = 4
+const BINARY_INVALID_BYTE: i32 = 5
+const BINARY_INVALID_ENCODING: i32 = 6
+const BINARY_UNEXPECTED_EOF: i32 = 7
+const BINARY_INVALID_ENDIAN: i32 = 8
+const BINARY_BUFFER_TOO_SMALL: i32 = 9
+const BINARY_INVALID_FORMAT: i32 = 10
+const BINARY_NOT_FOUND: i32 = -1
+
+# ============================================================
+# Byte order
+# ============================================================
+
+const BINARY_ENDIAN_LITTLE: i32 = 1
+const BINARY_ENDIAN_BIG: i32 = 2
+
+# ============================================================
+# Numeric constants
+# ============================================================
+
+const BINARY_BYTE_MIN: u32 = 0
+const BINARY_BYTE_MAX: u32 = 255
+const BINARY_U16_MAX: u32 = 65535
+const BINARY_U24_MAX: u32 = 16777215
+const BINARY_U32_MAX: u32 = 4294967295
+
+const BINARY_BYTE_BASE: u64 = 256
+
+const BINARY_SIZE_U8: i32 = 1
+const BINARY_SIZE_U16: i32 = 2
+const BINARY_SIZE_U24: i32 = 3
+const BINARY_SIZE_U32: i32 = 4
+const BINARY_SIZE_U64: i32 = 8
+
+const BINARY_BITS_PER_BYTE: i32 = 8
+
+const BINARY_ASCII_NUL: u32 = 0
+const BINARY_ASCII_TAB: u32 = 9
+const BINARY_ASCII_LF: u32 = 10
+const BINARY_ASCII_CR: u32 = 13
+const BINARY_ASCII_SPACE: u32 = 32
+const BINARY_ASCII_DEL: u32 = 127
+
+# ============================================================
+# Binary structures
+# ============================================================
+
+struct BinaryBuffer
+    data: *u32
+    length: i32
+    capacity: i32
+
+struct BinaryView
+    data: *const u32
+    length: i32
+
+struct BinaryReader
+    data: *const u32
+    length: i32
+    position: i32
+    byte_order: i32
+
+struct BinaryWriter
+    data: *u32
+    capacity: i32
+    position: i32
+    byte_order: i32
+
+struct BinaryRange
+    start: i32
+    length: i32
+
+struct BinaryResult<T>
+    value: T
+    status: i32
+
+struct BinaryBitReader
+    data: *const u32
+    length: i32
+    byte_position: i32
+    bit_position: i32
+
+struct BinaryBitWriter
+    data: *u32
+    capacity: i32
+    byte_position: i32
+    bit_position: i32
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc binary_is_ok(status: i32) -> Bool
+    return status == BINARY_OK
+
+proc binary_is_error(status: i32) -> Bool
+    return status != BINARY_OK
+
+proc binary_status_string(status: i32) -> String
+    if status == BINARY_OK
+        return "success"
+    if status == BINARY_ERROR
+        return "binary error"
+    if status == BINARY_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == BINARY_OUT_OF_BOUNDS
+        return "out of bounds"
+    if status == BINARY_OVERFLOW
+        return "numeric overflow"
+    if status == BINARY_INVALID_BYTE
+        return "invalid byte"
+    if status == BINARY_INVALID_ENCODING
+        return "invalid encoding"
+    if status == BINARY_UNEXPECTED_EOF
+        return "unexpected end of buffer"
+    if status == BINARY_INVALID_ENDIAN
+        return "invalid byte order"
+    if status == BINARY_BUFFER_TOO_SMALL
+        return "buffer too small"
+    if status == BINARY_INVALID_FORMAT
+        return "invalid binary format"
+    if status == BINARY_NOT_FOUND
+        return "not found"
+    return "unknown binary error"
+
+# ============================================================
+# Endianness
+# ============================================================
+
+proc binary_endian_is_valid(byte_order: i32) -> Bool
+    return byte_order == BINARY_ENDIAN_LITTLE or byte_order == BINARY_ENDIAN_BIG
+
+proc binary_endian_name(byte_order: i32) -> String
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return "little-endian"
+    if byte_order == BINARY_ENDIAN_BIG
+        return "big-endian"
+    return "unknown"
+
+proc binary_endian_from_name(name: String) -> i32
+    if name == "little" or name == "little-endian" or name == "le"
+        return BINARY_ENDIAN_LITTLE
+    if name == "big" or name == "big-endian" or name == "be"
+        return BINARY_ENDIAN_BIG
+    return 0
+
+proc binary_endian_opposite(byte_order: i32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return BINARY_ENDIAN_BIG
+    if byte_order == BINARY_ENDIAN_BIG
+        return BINARY_ENDIAN_LITTLE
+    return 0
+
+# ============================================================
+# Bounds validation
+# ============================================================
+
+proc binary_length_is_valid(length: i32) -> Bool
+    return length >= 0
+
+proc binary_index_is_valid(index: i32, length: i32) -> Bool
+    return length >= 0 and index >= 0 and index < length
+
+proc binary_position_is_valid(position: i32, length: i32) -> Bool
+    return length >= 0 and position >= 0 and position <= length
+
+proc binary_range_is_valid(start: i32, count: i32, length: i32) -> Bool
+    if start < 0 or count < 0 or length < 0
+        return false
+
+    if start > length
+        return false
+
+    return count <= length - start
+
+proc binary_check_range(start: i32, count: i32, length: i32) -> i32
+    if start < 0 or count < 0 or length < 0
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_range_is_valid(start, count, length)
+        return BINARY_OUT_OF_BOUNDS
+
+    return BINARY_OK
+
+# ============================================================
+# Byte validation
+# ============================================================
+
+proc binary_byte_is_valid(value: u32) -> Bool
+    return value <= BINARY_BYTE_MAX
+
+proc binary_u16_is_valid(value: u32) -> Bool
+    return value <= BINARY_U16_MAX
+
+proc binary_u24_is_valid(value: u32) -> Bool
+    return value <= BINARY_U24_MAX
+
+proc binary_validate_bytes(data: *const u32, length: i32) -> i32
+    if length < 0
+        return BINARY_INVALID_ARGUMENT
+
+    mut index: i32 = 0
+
+    while index < length
+        if not binary_byte_is_valid(data[index])
+            return BINARY_INVALID_BYTE
+
+        index += 1
+
+    return BINARY_OK
+
+proc binary_validate_range(data: *const u32, length: i32, start: i32, count: i32) -> i32
+    const status = binary_check_range(start, count, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut index = start
+
+    while index < start + count
+        if not binary_byte_is_valid(data[index])
+            return BINARY_INVALID_BYTE
+
+        index += 1
+
+    return BINARY_OK
+
+# ============================================================
+# Single byte operations
+# ============================================================
+
+proc binary_read_u8(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 1)
+
+    if status != BINARY_OK
+        return status
+
+    *output = data[position]
+    return BINARY_OK
+
+proc binary_write_u8(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 1, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_byte_is_valid(value)
+        return BINARY_INVALID_BYTE
+
+    data[position] = value
+    return BINARY_OK
+
+proc binary_read_u8_or(data: *const u32, length: i32, position: i32, fallback: u32) -> u32
+    mut value: u32 = 0
+
+    if binary_read_u8(data, length, position, &mut value) != BINARY_OK
+        return fallback
+
+    return value
+
+# ============================================================
+# Unsigned 16-bit decoding
+# ============================================================
+
+proc binary_read_u16_le(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 2)
+
+    if status != BINARY_OK
+        return status
+
+    *output = data[position] + data[position + 1] * 256
+
+    return BINARY_OK
+
+proc binary_read_u16_be(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 2)
+
+    if status != BINARY_OK
+        return status
+
+    *output = data[position] * 256 + data[position + 1]
+
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 16-bit encoding
+# ============================================================
+
+proc binary_write_u16_le(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 2, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_u16_is_valid(value)
+        return BINARY_OVERFLOW
+
+    data[position] = value % 256
+    data[position + 1] = value / 256
+
+    return BINARY_OK
+
+proc binary_write_u16_be(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 2, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_u16_is_valid(value)
+        return BINARY_OVERFLOW
+
+    data[position] = value / 256
+    data[position + 1] = value % 256
+
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 24-bit decoding
+# ============================================================
+
+proc binary_read_u24_le(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 3)
+
+    if status != BINARY_OK
+        return status
+
+    *output = data[position] + data[position + 1] * 256 + data[position + 2] * 65536
+
+    return BINARY_OK
+
+proc binary_read_u24_be(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 3)
+
+    if status != BINARY_OK
+        return status
+
+    *output = data[position] * 65536 + data[position + 1] * 256 + data[position + 2]
+
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 24-bit encoding
+# ============================================================
+
+proc binary_write_u24_le(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 3, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_u24_is_valid(value)
+        return BINARY_OVERFLOW
+
+    data[position] = value % 256
+    data[position + 1] = value / 256 % 256
+    data[position + 2] = value / 65536
+
+    return BINARY_OK
+
+proc binary_write_u24_be(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 3, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_u24_is_valid(value)
+        return BINARY_OVERFLOW
+
+    data[position] = value / 65536
+    data[position + 1] = value / 256 % 256
+    data[position + 2] = value % 256
+
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 32-bit decoding
+# ============================================================
+
+proc binary_read_u32_le(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 4)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: u32 = 0
+    mut index: i32 = 4
+
+    while index > 0
+        index -= 1
+        value = value * 256 + data[position + index]
+
+    *output = value
+    return BINARY_OK
+
+proc binary_read_u32_be(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    const status = binary_validate_range(data, length, position, 4)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: u32 = 0
+    mut index: i32 = 0
+
+    while index < 4
+        value = value * 256 + data[position + index]
+        index += 1
+
+    *output = value
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 32-bit encoding
+# ============================================================
+
+proc binary_write_u32_le(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 4, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 4
+        data[position + index] = remaining % 256
+        remaining /= 256
+        index += 1
+
+    return BINARY_OK
+
+proc binary_write_u32_be(data: *u32, length: i32, position: i32, value: u32) -> i32
+    const status = binary_check_range(position, 4, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut remaining = value
+    mut index: i32 = 4
+
+    while index > 0
+        index -= 1
+        data[position + index] = remaining % 256
+        remaining /= 256
+
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 64-bit decoding
+# ============================================================
+
+proc binary_read_u64_le(data: *const u32, length: i32, position: i32, output: *u64) -> i32
+    const status = binary_validate_range(data, length, position, 8)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: u64 = 0
+    mut index: i32 = 8
+
+    while index > 0
+        index -= 1
+        const current: u64 = data[position + index]
+        value = value * 256 + current
+
+    *output = value
+    return BINARY_OK
+
+proc binary_read_u64_be(data: *const u32, length: i32, position: i32, output: *u64) -> i32
+    const status = binary_validate_range(data, length, position, 8)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: u64 = 0
+    mut index: i32 = 0
+
+    while index < 8
+        const current: u64 = data[position + index]
+        value = value * 256 + current
+        index += 1
+
+    *output = value
+    return BINARY_OK
+
+# ============================================================
+# Unsigned 64-bit encoding
+# ============================================================
+
+proc binary_write_u64_le(data: *u32, length: i32, position: i32, value: u64) -> i32
+    const status = binary_check_range(position, 8, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 8
+        mut current: u32 = 0
+        if conversion_u64_to_u32_checked(remaining % 256, &mut current) != CONVERSION_OK
+            return BINARY_OVERFLOW
+        data[position + index] = current
+        remaining /= 256
+        index += 1
+
+    return BINARY_OK
+
+proc binary_write_u64_be(data: *u32, length: i32, position: i32, value: u64) -> i32
+    const status = binary_check_range(position, 8, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut remaining = value
+    mut index: i32 = 8
+
+    while index > 0
+        index -= 1
+        mut current: u32 = 0
+        if conversion_u64_to_u32_checked(remaining % 256, &mut current) != CONVERSION_OK
+            return BINARY_OVERFLOW
+        data[position + index] = current
+        remaining /= 256
+
+    return BINARY_OK
+
+# ============================================================
+# Endian-independent interfaces
+# ============================================================
+
+proc binary_read_u16(data: *const u32, length: i32, position: i32, byte_order: i32, output: *u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_read_u16_le(data, length, position, output)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_read_u16_be(data, length, position, output)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_read_u24(data: *const u32, length: i32, position: i32, byte_order: i32, output: *u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_read_u24_le(data, length, position, output)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_read_u24_be(data, length, position, output)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_read_u32(data: *const u32, length: i32, position: i32, byte_order: i32, output: *u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_read_u32_le(data, length, position, output)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_read_u32_be(data, length, position, output)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_read_u64(data: *const u32, length: i32, position: i32, byte_order: i32, output: *u64) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_read_u64_le(data, length, position, output)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_read_u64_be(data, length, position, output)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_write_u16(data: *u32, length: i32, position: i32, byte_order: i32, value: u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_write_u16_le(data, length, position, value)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_write_u16_be(data, length, position, value)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_write_u24(data: *u32, length: i32, position: i32, byte_order: i32, value: u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_write_u24_le(data, length, position, value)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_write_u24_be(data, length, position, value)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_write_u32(data: *u32, length: i32, position: i32, byte_order: i32, value: u32) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_write_u32_le(data, length, position, value)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_write_u32_be(data, length, position, value)
+
+    return BINARY_INVALID_ENDIAN
+
+proc binary_write_u64(data: *u32, length: i32, position: i32, byte_order: i32, value: u64) -> i32
+    if byte_order == BINARY_ENDIAN_LITTLE
+        return binary_write_u64_le(data, length, position, value)
+
+    if byte_order == BINARY_ENDIAN_BIG
+        return binary_write_u64_be(data, length, position, value)
+
+    return BINARY_INVALID_ENDIAN
+
+# ============================================================
+# Boolean encoding
+# ============================================================
+
+proc binary_read_bool(data: *const u32, length: i32, position: i32, output: *Bool) -> i32
+    mut value: u32 = 0
+
+    const status = binary_read_u8(data, length, position, &mut value)
+
+    if status != BINARY_OK
+        return status
+
+    if value > 1
+        return BINARY_INVALID_ENCODING
+
+    *output = value == 1
+    return BINARY_OK
+
+proc binary_write_bool(data: *u32, length: i32, position: i32, value: Bool) -> i32
+    if value
+        return binary_write_u8(data, length, position, 1)
+
+    return binary_write_u8(data, length, position, 0)
+
+# ============================================================
+# Signed integer encoding
+# Two's complement representation.
+# ============================================================
+
+proc binary_read_i8(data: *const u32, length: i32, position: i32, output: *i32) -> i32
+    mut raw: u32 = 0
+
+    const status = binary_read_u8(data, length, position, &mut raw)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: i32 = 0
+    if conversion_u32_to_i32_checked(raw, &mut value) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    if value >= 128
+        *output = value - 256
+    else
+        *output = value
+
+    return BINARY_OK
+
+proc binary_write_i8(data: *u32, length: i32, position: i32, value: i32) -> i32
+    if value < -128 or value > 127
+        return BINARY_OVERFLOW
+
+    mut encoded = value
+
+    if encoded < 0
+        encoded += 256
+
+    mut raw: u32 = 0
+    if conversion_i64_to_u32_checked(encoded, &mut raw) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    return binary_write_u8(data, length, position, raw)
+
+proc binary_read_i16(data: *const u32, length: i32, position: i32, byte_order: i32, output: *i32) -> i32
+    mut raw: u32 = 0
+
+    const status = binary_read_u16(data, length, position, byte_order, &mut raw)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: i32 = 0
+    if conversion_u32_to_i32_checked(raw, &mut value) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    if value >= 32768
+        *output = value - 65536
+    else
+        *output = value
+
+    return BINARY_OK
+
+proc binary_write_i16(data: *u32, length: i32, position: i32, byte_order: i32, value: i32) -> i32
+    if value < -32768 or value > 32767
+        return BINARY_OVERFLOW
+
+    mut encoded = value
+
+    if encoded < 0
+        encoded += 65536
+
+    mut raw: u32 = 0
+    if conversion_i64_to_u32_checked(encoded, &mut raw) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    return binary_write_u16(data, length, position, byte_order, raw)
+
+proc binary_read_i24(data: *const u32, length: i32, position: i32, byte_order: i32, output: *i32) -> i32
+    mut raw: u32 = 0
+
+    const status = binary_read_u24(data, length, position, byte_order, &mut raw)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: i32 = 0
+    if conversion_u32_to_i32_checked(raw, &mut value) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    if value >= 8388608
+        *output = value - 16777216
+    else
+        *output = value
+
+    return BINARY_OK
+
+proc binary_write_i24(data: *u32, length: i32, position: i32, byte_order: i32, value: i32) -> i32
+    if value < -8388608 or value > 8388607
+        return BINARY_OVERFLOW
+
+    mut encoded = value
+
+    if encoded < 0
+        encoded += 16777216
+
+    mut raw: u32 = 0
+    if conversion_i64_to_u32_checked(encoded, &mut raw) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    return binary_write_u24(data, length, position, byte_order, raw)
+
+proc binary_read_i32(data: *const u32, length: i32, position: i32, byte_order: i32, output: *i32) -> i32
+    mut raw: u32 = 0
+
+    const status = binary_read_u32(data, length, position, byte_order, &mut raw)
+
+    if status != BINARY_OK
+        return status
+
+    mut value: i64 = 0
+    if conversion_u32_to_i64_checked(raw, &mut value) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    if value >= 2147483648
+        value -= 4294967296
+
+    mut decoded: i32 = 0
+    if conversion_i64_to_i32_checked(value, &mut decoded) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    *output = decoded
+    return BINARY_OK
+
+proc binary_write_i32(data: *u32, length: i32, position: i32, byte_order: i32, value: i32) -> i32
+    mut encoded: i64 = value
+
+    if encoded < 0
+        encoded += 4294967296
+
+    mut raw: u32 = 0
+    if conversion_i64_to_u32_checked(encoded, &mut raw) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    return binary_write_u32(data, length, position, byte_order, raw)
+
+proc binary_read_i64(data: *const u32, length: i32, position: i32, byte_order: i32, output: *i64) -> i32
+    mut raw: u64 = 0
+
+    const status = binary_read_u64(data, length, position, byte_order, &mut raw)
+
+    if status != BINARY_OK
+        return status
+
+    const maximum: u64 = 9223372036854775807
+
+    if raw <= maximum
+        mut positive: i64 = 0
+        if conversion_u64_to_i64_checked(raw, &mut positive) != CONVERSION_OK
+            return BINARY_OVERFLOW
+        *output = positive
+        return BINARY_OK
+
+    const unsigned_maximum: u64 = 18446744073709551615
+    const distance = unsigned_maximum - raw
+    mut signed_distance: i64 = 0
+    if conversion_u64_to_i64_checked(distance, &mut signed_distance) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    *output = -signed_distance - 1
+    return BINARY_OK
+
+proc binary_write_i64(data: *u32, length: i32, position: i32, byte_order: i32, value: i64) -> i32
+    if value >= 0
+        mut positive: u64 = 0
+        if conversion_i64_to_u64_checked(value, &mut positive) != CONVERSION_OK
+            return BINARY_OVERFLOW
+        return binary_write_u64(data, length, position, byte_order, positive)
+
+    const maximum: u64 = 18446744073709551615
+    mut distance: u64 = 0
+    if conversion_i64_to_u64_checked(-(value + 1), &mut distance) != CONVERSION_OK
+        return BINARY_OVERFLOW
+    const raw = maximum - distance
+
+    return binary_write_u64(data, length, position, byte_order, raw)
+
+# ============================================================
+# Byte swapping
+# ============================================================
+
+proc binary_swap_u16(value: u32) -> u32
+    return value % 256 * 256 + value / 256 % 256
+
+proc binary_swap_u24(value: u32) -> u32
+    return value % 256 * 65536 + value / 256 % 256 * 256 + value / 65536 % 256
+
+proc binary_swap_u32(value: u32) -> u32
+    mut result: u32 = 0
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 4
+        result = result * 256 + remaining % 256
+        remaining /= 256
+        index += 1
+
+    return result
+
+proc binary_swap_u64(value: u64) -> u64
+    mut result: u64 = 0
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 8
+        result = result * 256 + remaining % 256
+        remaining /= 256
+        index += 1
+
+    return result
+
+# ============================================================
+# Byte extraction
+# Index zero is the least significant byte.
+# ============================================================
+
+proc binary_extract_byte_u32(value: u32, index: i32, output: *u32) -> i32
+    if index < 0 or index >= 4
+        return BINARY_OUT_OF_BOUNDS
+
+    mut remaining = value
+    mut current: i32 = 0
+
+    while current < index
+        remaining /= 256
+        current += 1
+
+    *output = remaining % 256
+    return BINARY_OK
+
+proc binary_extract_byte_u64(value: u64, index: i32, output: *u32) -> i32
+    if index < 0 or index >= 8
+        return BINARY_OUT_OF_BOUNDS
+
+    mut remaining = value
+    mut current: i32 = 0
+
+    while current < index
+        remaining /= 256
+        current += 1
+
+    mut result: u32 = 0
+    if conversion_u64_to_u32_checked(remaining % 256, &mut result) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    *output = result
+    return BINARY_OK
+
+# ============================================================
+# Nibble operations
+# ============================================================
+
+proc binary_high_nibble(value: u32) -> u32
+    return value / 16 % 16
+
+proc binary_low_nibble(value: u32) -> u32
+    return value % 16
+
+proc binary_join_nibbles(high: u32, low: u32, output: *u32) -> i32
+    if high > 15 or low > 15
+        return BINARY_INVALID_ARGUMENT
+
+    *output = high * 16 + low
+    return BINARY_OK
+
+proc binary_swap_nibbles(value: u32) -> u32
+    return binary_low_nibble(value) * 16 + binary_high_nibble(value)
+
+# ============================================================
+# Bit masks
+# ============================================================
+
+proc binary_bit_mask(index: i32, output: *u32) -> i32
+    if index < 0 or index >= 8
+        return BINARY_OUT_OF_BOUNDS
+
+    mut mask: u32 = 1
+    mut current: i32 = 0
+
+    while current < index
+        mask *= 2
+        current += 1
+
+    *output = mask
+    return BINARY_OK
+
+proc binary_bit_get(value: u32, index: i32, output: *Bool) -> i32
+    if not binary_byte_is_valid(value)
+        return BINARY_INVALID_BYTE
+
+    mut mask: u32 = 0
+
+    const status = binary_bit_mask(index, &mut mask)
+
+    if status != BINARY_OK
+        return status
+
+    *output = value / mask % 2 == 1
+    return BINARY_OK
+
+proc binary_bit_set(value: *u32, index: i32) -> i32
+    mut present: Bool = false
+
+    const status = binary_bit_get(*value, index, &mut present)
+
+    if status != BINARY_OK
+        return status
+
+    if present
+        return BINARY_OK
+
+    mut mask: u32 = 0
+
+    binary_bit_mask(index, &mut mask)
+
+    *value = *value + mask
+    return BINARY_OK
+
+proc binary_bit_clear(value: *u32, index: i32) -> i32
+    mut present: Bool = false
+
+    const status = binary_bit_get(*value, index, &mut present)
+
+    if status != BINARY_OK
+        return status
+
+    if not present
+        return BINARY_OK
+
+    mut mask: u32 = 0
+
+    binary_bit_mask(index, &mut mask)
+
+    *value = *value - mask
+    return BINARY_OK
+
+proc binary_bit_toggle(value: *u32, index: i32) -> i32
+    mut present: Bool = false
+
+    const status = binary_bit_get(*value, index, &mut present)
+
+    if status != BINARY_OK
+        return status
+
+    if present
+        return binary_bit_clear(value, index)
+
+    return binary_bit_set(value, index)
+
+proc binary_bit_assign(value: *u32, index: i32, enabled: Bool) -> i32
+    if enabled
+        return binary_bit_set(value, index)
+
+    return binary_bit_clear(value, index)
+
+# ============================================================
+# Byte-level logical operations
+# ============================================================
+
+proc binary_byte_not(value: u32) -> u32
+    return 255 - value % 256
+
+proc binary_byte_and(a: u32, b: u32) -> u32
+    mut first = a % 256
+    mut second = b % 256
+    mut result: u32 = 0
+    mut mask: u32 = 1
+    mut index: i32 = 0
+
+    while index < 8
+        if first % 2 == 1 and second % 2 == 1
+            result += mask
+
+        first /= 2
+        second /= 2
+        mask *= 2
+        index += 1
+
+    return result
+
+proc binary_byte_or(a: u32, b: u32) -> u32
+    mut first = a % 256
+    mut second = b % 256
+    mut result: u32 = 0
+    mut mask: u32 = 1
+    mut index: i32 = 0
+
+    while index < 8
+        if first % 2 == 1 or second % 2 == 1
+            result += mask
+
+        first /= 2
+        second /= 2
+        mask *= 2
+        index += 1
+
+    return result
+
+proc binary_byte_xor(a: u32, b: u32) -> u32
+    mut first = a % 256
+    mut second = b % 256
+    mut result: u32 = 0
+    mut mask: u32 = 1
+    mut index: i32 = 0
+
+    while index < 8
+        if first % 2 != second % 2
+            result += mask
+
+        first /= 2
+        second /= 2
+        mask *= 2
+        index += 1
+
+    return result
+
+proc binary_byte_nand(a: u32, b: u32) -> u32
+    return binary_byte_not(binary_byte_and(a, b))
+
+proc binary_byte_nor(a: u32, b: u32) -> u32
+    return binary_byte_not(binary_byte_or(a, b))
+
+proc binary_byte_xnor(a: u32, b: u32) -> u32
+    return binary_byte_not(binary_byte_xor(a, b))
+
+# ============================================================
+# Bit shifts
+# ============================================================
+
+proc binary_shift_left(value: u32, count: i32) -> u32
+    if count < 0 or count >= 8
+        return 0
+
+    mut result = value % 256
+    mut index: i32 = 0
+
+    while index < count
+        result = result * 2 % 256
+        index += 1
+
+    return result
+
+proc binary_shift_right(value: u32, count: i32) -> u32
+    if count < 0 or count >= 8
+        return 0
+
+    mut result = value % 256
+    mut index: i32 = 0
+
+    while index < count
+        result /= 2
+        index += 1
+
+    return result
+
+# ============================================================
+# Bit rotations
+# ============================================================
+
+proc binary_rotate_left(value: u32, count: i32) -> u32
+    mut rotation = count % 8
+
+    if rotation < 0
+        rotation += 8
+
+    mut result = value % 256
+    mut index: i32 = 0
+
+    while index < rotation
+        const high = result / 128
+        result = result * 2 % 256 + high
+        index += 1
+
+    return result
+
+proc binary_rotate_right(value: u32, count: i32) -> u32
+    mut rotation = count % 8
+
+    if rotation < 0
+        rotation += 8
+
+    mut result = value % 256
+    mut index: i32 = 0
+
+    while index < rotation
+        const low = result % 2
+        result = result / 2 + low * 128
+        index += 1
+
+    return result
+
+# ============================================================
+# Bit statistics
+# ============================================================
+
+proc binary_count_ones(value: u32) -> i32
+    mut remaining = value % 256
+    mut count: i32 = 0
+
+    while remaining > 0
+        if remaining % 2 == 1
+            count += 1
+
+        remaining /= 2
+
+    return count
+
+proc binary_count_zeros(value: u32) -> i32
+    return 8 - binary_count_ones(value)
+
+proc binary_has_even_parity(value: u32) -> Bool
+    return binary_count_ones(value) % 2 == 0
+
+proc binary_has_odd_parity(value: u32) -> Bool
+    return binary_count_ones(value) % 2 != 0
+
+proc binary_reverse_bits(value: u32) -> u32
+    mut remaining = value % 256
+    mut result: u32 = 0
+    mut index: i32 = 0
+
+    while index < 8
+        result = result * 2 + remaining % 2
+        remaining /= 2
+        index += 1
+
+    return result
+
+proc binary_leading_zeros(value: u32) -> i32
+    mut remaining = value % 256
+    mut count: i32 = 0
+
+    while count < 8 and remaining < 128
+        remaining *= 2
+        count += 1
+
+    return count
+
+proc binary_trailing_zeros(value: u32) -> i32
+    mut remaining = value % 256
+    mut count: i32 = 0
+
+    while count < 8 and remaining % 2 == 0
+        remaining /= 2
+        count += 1
+
+    return count
+
+# ============================================================
+# Buffer initialization
+# ============================================================
+
+proc binary_fill(data: *u32, length: i32, value: u32) -> i32
+    if length < 0
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_byte_is_valid(value)
+        return BINARY_INVALID_BYTE
+
+    mut index: i32 = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return BINARY_OK
+
+proc binary_zero(data: *u32, length: i32) -> i32
+    return binary_fill(data, length, 0)
+
+proc binary_fill_range(data: *u32, length: i32, start: i32, count: i32, value: u32) -> i32
+    const status = binary_check_range(start, count, length)
+
+    if status != BINARY_OK
+        return status
+
+    if not binary_byte_is_valid(value)
+        return BINARY_INVALID_BYTE
+
+    mut index = start
+
+    while index < start + count
+        data[index] = value
+        index += 1
+
+    return BINARY_OK
+
+# ============================================================
+# Buffer copy
+# Source and destination must not overlap.
+# ============================================================
+
+proc binary_copy(destination: *u32, capacity: i32, source: *const u32, length: i32) -> i32
+    if capacity < 0 or length < 0
+        return BINARY_INVALID_ARGUMENT
+
+    if length > capacity
+        return BINARY_BUFFER_TOO_SMALL
+
+    const status = binary_validate_bytes(source, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < length
+        destination[index] = source[index]
+        index += 1
+
+    return BINARY_OK
+
+proc binary_copy_range(destination: *u32, capacity: i32, destination_start: i32, source: *const u32, length: i32, source_start: i32, count: i32) -> i32
+    mut status = binary_check_range(destination_start, count, capacity)
+
+    if status != BINARY_OK
+        return status
+
+    status = binary_validate_range(source, length, source_start, count)
+
+    if status != BINARY_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[destination_start + index] = source[source_start + index]
+        index += 1
+
+    return BINARY_OK
+
+# ============================================================
+# Overlap-safe movement inside one buffer
+# ============================================================
+
+proc binary_move(data: *u32, length: i32, destination: i32, source: i32, count: i32) -> i32
+    mut status = binary_check_range(destination, count, length)
+
+    if status != BINARY_OK
+        return status
+
+    status = binary_validate_range(data, length, source, count)
+
+    if status != BINARY_OK
+        return status
+
+    if destination == source or count == 0
+        return BINARY_OK
+
+    if destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+    else
+        mut index: i32 = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    return BINARY_OK
+
+# ============================================================
+# Buffer reversal
+# ============================================================
+
+proc binary_reverse(data: *u32, length: i32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut left: i32 = 0
+    mut right = length - 1
+
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return BINARY_OK
+
+proc binary_reverse_range(data: *u32, length: i32, start: i32, count: i32) -> i32
+    const status = binary_validate_range(data, length, start, count)
+
+    if status != BINARY_OK
+        return status
+
+    mut left = start
+    mut right = start + count - 1
+
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return BINARY_OK
+
+# ============================================================
+# Buffer comparison
+# ============================================================
+
+proc binary_equal(a: *const u32, a_length: i32, b: *const u32, b_length: i32) -> Bool
+    if a_length < 0 or b_length < 0
+        return false
+
+    if a_length != b_length
+        return false
+
+    if binary_validate_bytes(a, a_length) != BINARY_OK
+        return false
+
+    if binary_validate_bytes(b, b_length) != BINARY_OK
+        return false
+
+    mut index: i32 = 0
+
+    while index < a_length
+        if a[index] != b[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc binary_compare(a: *const u32, a_length: i32, b: *const u32, b_length: i32, output: *i32) -> i32
+    mut status = binary_validate_bytes(a, a_length)
+
+    if status != BINARY_OK
+        return status
+
+    status = binary_validate_bytes(b, b_length)
+
+    if status != BINARY_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < a_length and index < b_length
+        if a[index] < b[index]
+            *output = -1
+            return BINARY_OK
+
+        if a[index] > b[index]
+            *output = 1
+            return BINARY_OK
+
+        index += 1
+
+    if a_length < b_length
+        *output = -1
+    elif a_length > b_length
+        *output = 1
+    else
+        *output = 0
+
+    return BINARY_OK
+
+# ============================================================
+# Buffer searching
+# ============================================================
+
+proc binary_find(data: *const u32, length: i32, value: u32) -> i32
+    if not binary_byte_is_valid(value)
+        return BINARY_NOT_FOUND
+
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return BINARY_NOT_FOUND
+
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] == value
+            return index
+
+        index += 1
+
+    return BINARY_NOT_FOUND
+
+proc binary_find_last(data: *const u32, length: i32, value: u32) -> i32
+    if not binary_byte_is_valid(value)
+        return BINARY_NOT_FOUND
+
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return BINARY_NOT_FOUND
+
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if data[index] == value
+            return index
+
+    return BINARY_NOT_FOUND
+
+proc binary_contains(data: *const u32, length: i32, value: u32) -> Bool
+    return binary_find(data, length, value) != BINARY_NOT_FOUND
+
+proc binary_count(data: *const u32, length: i32, value: u32) -> i32
+    if not binary_byte_is_valid(value)
+        return -1
+
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return -1
+
+    mut result: i32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] == value
+            result += 1
+
+        index += 1
+
+    return result
+
+proc binary_find_sequence(data: *const u32, length: i32, pattern: *const u32, pattern_length: i32) -> i32
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return BINARY_NOT_FOUND
+
+    if binary_validate_bytes(pattern, pattern_length) != BINARY_OK
+        return BINARY_NOT_FOUND
+
+    if pattern_length == 0
+        return 0
+
+    if pattern_length > length
+        return BINARY_NOT_FOUND
+
+    mut index: i32 = 0
+
+    while index <= length - pattern_length
+        mut current: i32 = 0
+
+        while current < pattern_length and data[index + current] == pattern[current]
+            current += 1
+
+        if current == pattern_length
+            return index
+
+        index += 1
+
+    return BINARY_NOT_FOUND
+
+# ============================================================
+# Prefix and suffix
+# ============================================================
+
+proc binary_starts_with(data: *const u32, length: i32, prefix: *const u32, prefix_length: i32) -> Bool
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return false
+
+    if binary_validate_bytes(prefix, prefix_length) != BINARY_OK
+        return false
+
+    if prefix_length > length
+        return false
+
+    mut index: i32 = 0
+
+    while index < prefix_length
+        if data[index] != prefix[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc binary_ends_with(data: *const u32, length: i32, suffix: *const u32, suffix_length: i32) -> Bool
+    if binary_validate_bytes(data, length) != BINARY_OK
+        return false
+
+    if binary_validate_bytes(suffix, suffix_length) != BINARY_OK
+        return false
+
+    if suffix_length > length
+        return false
+
+    const start = length - suffix_length
+    mut index: i32 = 0
+
+    while index < suffix_length
+        if data[start + index] != suffix[index]
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Cursor management
+# ============================================================
+
+proc binary_cursor_reset(position: *i32)
+    *position = 0
+
+proc binary_cursor_remaining(position: i32, length: i32) -> i32
+    if not binary_position_is_valid(position, length)
+        return -1
+
+    return length - position
+
+proc binary_cursor_is_end(position: i32, length: i32) -> Bool
+    return length >= 0 and position == length
+
+proc binary_cursor_has_bytes(position: i32, length: i32, count: i32) -> Bool
+    return binary_range_is_valid(position, count, length)
+
+proc binary_cursor_seek(position: *i32, length: i32, target: i32) -> i32
+    if not binary_position_is_valid(target, length)
+        return BINARY_OUT_OF_BOUNDS
+
+    *position = target
+    return BINARY_OK
+
+proc binary_cursor_skip(position: *i32, length: i32, count: i32) -> i32
+    const status = binary_check_range(*position, count, length)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + count
+    return BINARY_OK
+
+proc binary_cursor_rewind(position: *i32, length: i32, count: i32) -> i32
+    if count < 0
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_position_is_valid(*position, length)
+        return BINARY_INVALID_ARGUMENT
+
+    if count > *position
+        return BINARY_OUT_OF_BOUNDS
+
+    *position = *position - count
+    return BINARY_OK
+
+# ============================================================
+# Sequential binary reading
+# Cursor advances only after successful decoding.
+# ============================================================
+
+proc binary_reader_u8(data: *const u32, length: i32, position: *i32, output: *u32) -> i32
+    const status = binary_read_u8(data, length, *position, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 1
+    return BINARY_OK
+
+proc binary_reader_u16(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *u32) -> i32
+    const status = binary_read_u16(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 2
+    return BINARY_OK
+
+proc binary_reader_u24(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *u32) -> i32
+    const status = binary_read_u24(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 3
+    return BINARY_OK
+
+proc binary_reader_u32(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *u32) -> i32
+    const status = binary_read_u32(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 4
+    return BINARY_OK
+
+proc binary_reader_u64(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *u64) -> i32
+    const status = binary_read_u64(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 8
+    return BINARY_OK
+
+proc binary_reader_i32(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *i32) -> i32
+    const status = binary_read_i32(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 4
+    return BINARY_OK
+
+proc binary_reader_i64(data: *const u32, length: i32, position: *i32, byte_order: i32, output: *i64) -> i32
+    const status = binary_read_i64(data, length, *position, byte_order, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 8
+    return BINARY_OK
+
+proc binary_reader_bool(data: *const u32, length: i32, position: *i32, output: *Bool) -> i32
+    const status = binary_read_bool(data, length, *position, output)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 1
+    return BINARY_OK
+
+# ============================================================
+# Sequential binary writing
+# ============================================================
+
+proc binary_writer_u8(data: *u32, capacity: i32, position: *i32, value: u32) -> i32
+    const status = binary_write_u8(data, capacity, *position, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 1
+    return BINARY_OK
+
+proc binary_writer_u16(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: u32) -> i32
+    const status = binary_write_u16(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 2
+    return BINARY_OK
+
+proc binary_writer_u24(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: u32) -> i32
+    const status = binary_write_u24(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 3
+    return BINARY_OK
+
+proc binary_writer_u32(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: u32) -> i32
+    const status = binary_write_u32(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 4
+    return BINARY_OK
+
+proc binary_writer_u64(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: u64) -> i32
+    const status = binary_write_u64(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 8
+    return BINARY_OK
+
+proc binary_writer_i32(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: i32) -> i32
+    const status = binary_write_i32(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 4
+    return BINARY_OK
+
+proc binary_writer_i64(data: *u32, capacity: i32, position: *i32, byte_order: i32, value: i64) -> i32
+    const status = binary_write_i64(data, capacity, *position, byte_order, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 8
+    return BINARY_OK
+
+proc binary_writer_bool(data: *u32, capacity: i32, position: *i32, value: Bool) -> i32
+    const status = binary_write_bool(data, capacity, *position, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + 1
+    return BINARY_OK
+
+# ============================================================
+# Sequential byte blocks
+# Buffers must not overlap.
+# ============================================================
+
+proc binary_reader_bytes(data: *const u32, length: i32, position: *i32, destination: *u32, capacity: i32, count: i32) -> i32
+    const status = binary_copy_range(destination, capacity, 0, data, length, *position, count)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + count
+    return BINARY_OK
+
+proc binary_writer_bytes(data: *u32, capacity: i32, position: *i32, source: *const u32, count: i32) -> i32
+    const status = binary_copy_range(data, capacity, *position, source, count, 0, count)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + count
+    return BINARY_OK
+
+# ============================================================
+# Bit stream reading
+# Most significant bit first.
+# ============================================================
+
+proc binary_read_bit(data: *const u32, length: i32, byte_position: *i32, bit_position: *i32, output: *Bool) -> i32
+    if *bit_position < 0 or *bit_position >= 8
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_index_is_valid(*byte_position, length)
+        return BINARY_UNEXPECTED_EOF
+
+    const value = data[*byte_position]
+
+    const status = binary_bit_get(value, 7 - *bit_position, output)
+
+    if status != BINARY_OK
+        return status
+
+    *bit_position = *bit_position + 1
+
+    if *bit_position == 8
+        *bit_position = 0
+        *byte_position = *byte_position + 1
+
+    return BINARY_OK
+
+proc binary_write_bit(data: *u32, capacity: i32, byte_position: *i32, bit_position: *i32, value: Bool) -> i32
+    if *bit_position < 0 or *bit_position >= 8
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_index_is_valid(*byte_position, capacity)
+        return BINARY_BUFFER_TOO_SMALL
+
+    mut current = data[*byte_position]
+
+    const status = binary_bit_assign(&mut current, 7 - *bit_position, value)
+
+    if status != BINARY_OK
+        return status
+
+    data[*byte_position] = current
+
+    *bit_position = *bit_position + 1
+
+    if *bit_position == 8
+        *bit_position = 0
+        *byte_position = *byte_position + 1
+
+    return BINARY_OK
+
+# ============================================================
+# Multiple bit reading
+# Transactional cursor update.
+# ============================================================
+
+proc binary_read_bits(data: *const u32, length: i32, byte_position: *i32, bit_position: *i32, count: i32, output: *u32) -> i32
+    if count < 0 or count > 32
+        return BINARY_INVALID_ARGUMENT
+
+    if not binary_position_is_valid(*byte_position, length)
+        return BINARY_INVALID_ARGUMENT
+
+    if *bit_position < 0 or *bit_position >= 8
+        return BINARY_INVALID_ARGUMENT
+
+    if *byte_position == length and *bit_position != 0
+        return BINARY_INVALID_ARGUMENT
+
+    mut local_byte = *byte_position
+    mut local_bit = *bit_position
+    mut result: u32 = 0
+    mut index: i32 = 0
+
+    while index < count
+        mut value: Bool = false
+
+        const status = binary_read_bit(data, length, &mut local_byte, &mut local_bit, &mut value)
+
+        if status != BINARY_OK
+            return status
+
+        result *= 2
+
+        if value
+            result += 1
+
+        index += 1
+
+    *output = result
+    *byte_position = local_byte
+    *bit_position = local_bit
+
+    return BINARY_OK
+
+# ============================================================
+# Variable-length unsigned integers
+# Canonical unsigned LEB128.
+# ============================================================
+
+proc binary_varuint_size(value: u64) -> i32
+    mut remaining = value
+    mut count: i32 = 1
+
+    while remaining >= 128
+        remaining /= 128
+        count += 1
+
+    return count
+
+proc binary_write_varuint(data: *u32, capacity: i32, position: *i32, value: u64) -> i32
+    const required = binary_varuint_size(value)
+
+    if not binary_range_is_valid(*position, required, capacity)
+        return BINARY_BUFFER_TOO_SMALL
+
+    mut remaining = value
+    mut current = *position
+
+    while remaining >= 128
+        mut payload: u32 = 0
+        if conversion_u64_to_u32_checked(remaining % 128, &mut payload) != CONVERSION_OK
+            return BINARY_OVERFLOW
+
+        data[current] = payload + 128
+
+        remaining /= 128
+        current += 1
+
+    mut last: u32 = 0
+    if conversion_u64_to_u32_checked(remaining, &mut last) != CONVERSION_OK
+        return BINARY_OVERFLOW
+
+    data[current] = last
+
+    *position = current + 1
+    return BINARY_OK
+
+proc binary_read_varuint(data: *const u32, length: i32, position: *i32, output: *u64) -> i32
+    if not binary_position_is_valid(*position, length)
+        return BINARY_INVALID_ARGUMENT
+
+    mut current = *position
+    mut result: u64 = 0
+    mut multiplier: u64 = 1
+    mut count: i32 = 0
+
+    while count < 10
+        if current >= length
+            return BINARY_UNEXPECTED_EOF
+
+        const value = data[current]
+
+        if not binary_byte_is_valid(value)
+            return BINARY_INVALID_BYTE
+
+        const payload: u64 = value % 128
+
+        if count == 9
+            if payload > 1 or value >= 128
+                return BINARY_OVERFLOW
+
+        result += payload * multiplier
+
+        current += 1
+        count += 1
+
+        if value < 128
+            if count > 1 and payload == 0
+                return BINARY_INVALID_ENCODING
+
+            *output = result
+            *position = current
+            return BINARY_OK
+
+        if count < 10
+            multiplier *= 128
+
+    return BINARY_OVERFLOW
+
+# ============================================================
+# ZigZag signed integer encoding
+# ============================================================
+
+proc binary_zigzag_encode(value: i64) -> u64
+    if value >= 0
+        mut positive: u64 = 0
+        if conversion_i64_to_u64_checked(value, &mut positive) != CONVERSION_OK
+            return 0
+        return positive * 2
+
+    mut magnitude: u64 = 0
+    if conversion_i64_to_u64_checked(-(value + 1), &mut magnitude) != CONVERSION_OK
+        return 0
+
+    return magnitude * 2 + 1
+
+proc binary_zigzag_decode(value: u64) -> i64
+    mut magnitude: i64 = 0
+    if conversion_u64_to_i64_checked(value / 2, &mut magnitude) != CONVERSION_OK
+        return 0
+
+    if value % 2 == 0
+        return magnitude
+
+    return -magnitude - 1
+
+proc binary_write_varint(data: *u32, capacity: i32, position: *i32, value: i64) -> i32
+    return binary_write_varuint(data, capacity, position, binary_zigzag_encode(value))
+
+proc binary_read_varint(data: *const u32, length: i32, position: *i32, output: *i64) -> i32
+    mut encoded: u64 = 0
+
+    const status = binary_read_varuint(data, length, position, &mut encoded)
+
+    if status != BINARY_OK
+        return status
+
+    *output = binary_zigzag_decode(encoded)
+    return BINARY_OK
+
+# ============================================================
+# ASCII classification
+# ============================================================
+
+proc binary_is_ascii(value: u32) -> Bool
+    return value <= 127
+
+proc binary_is_ascii_printable(value: u32) -> Bool
+    return value >= 32 and value <= 126
+
+proc binary_is_ascii_control(value: u32) -> Bool
+    return value <= 31 or value == 127
+
+proc binary_is_ascii_digit(value: u32) -> Bool
+    return value >= 48 and value <= 57
+
+proc binary_is_ascii_upper(value: u32) -> Bool
+    return value >= 65 and value <= 90
+
+proc binary_is_ascii_lower(value: u32) -> Bool
+    return value >= 97 and value <= 122
+
+proc binary_is_ascii_alpha(value: u32) -> Bool
+    return binary_is_ascii_upper(value) or binary_is_ascii_lower(value)
+
+proc binary_is_ascii_alphanumeric(value: u32) -> Bool
+    return binary_is_ascii_alpha(value) or binary_is_ascii_digit(value)
+
+proc binary_is_ascii_space(value: u32) -> Bool
+    return value == 32 or value >= 9 and value <= 13
+
+proc binary_ascii_upper(value: u32) -> u32
+    if binary_is_ascii_lower(value)
+        return value - 32
+
+    return value
+
+proc binary_ascii_lower(value: u32) -> u32
+    if binary_is_ascii_upper(value)
+        return value + 32
+
+    return value
+
+# ============================================================
+# Hexadecimal encoding
+# ============================================================
+
+proc binary_hex_digit_upper(value: u32) -> u32
+    if value < 10
+        return value + 48
+
+    if value < 16
+        return value - 10 + 65
+
+    return 0
+
+proc binary_hex_digit_lower(value: u32) -> u32
+    if value < 10
+        return value + 48
+
+    if value < 16
+        return value - 10 + 97
+
+    return 0
+
+proc binary_hex_digit_value(value: u32, output: *u32) -> i32
+    if value >= 48 and value <= 57
+        *output = value - 48
+        return BINARY_OK
+
+    if value >= 65 and value <= 70
+        *output = value - 65 + 10
+        return BINARY_OK
+
+    if value >= 97 and value <= 102
+        *output = value - 97 + 10
+        return BINARY_OK
+
+    return BINARY_INVALID_ENCODING
+
+proc binary_hex_is_digit(value: u32) -> Bool
+    mut result: u32 = 0
+
+    return binary_hex_digit_value(value, &mut result) == BINARY_OK
+
+proc binary_hex_encoded_size(length: i32) -> i32
+    if length < 0 or length > 1073741823
+        return -1
+
+    return length * 2
+
+proc binary_hex_encode(source: *const u32, length: i32, destination: *u32, capacity: i32, uppercase: Bool) -> i32
+    const required = binary_hex_encoded_size(length)
+
+    if required < 0
+        return BINARY_OVERFLOW
+
+    if capacity < required
+        return BINARY_BUFFER_TOO_SMALL
+
+    const status = binary_validate_bytes(source, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < length
+        const high = binary_high_nibble(source[index])
+        const low = binary_low_nibble(source[index])
+
+        if uppercase
+            destination[index * 2] = binary_hex_digit_upper(high)
+            destination[index * 2 + 1] = binary_hex_digit_upper(low)
+        else
+            destination[index * 2] = binary_hex_digit_lower(high)
+            destination[index * 2 + 1] = binary_hex_digit_lower(low)
+
+        index += 1
+
+    return BINARY_OK
+
+proc binary_hex_decode(source: *const u32, length: i32, destination: *u32, capacity: i32) -> i32
+    if length < 0 or length % 2 != 0
+        return BINARY_INVALID_ENCODING
+
+    if capacity < length / 2
+        return BINARY_BUFFER_TOO_SMALL
+
+    mut index: i32 = 0
+
+    while index < length
+        if not binary_hex_is_digit(source[index])
+            return BINARY_INVALID_ENCODING
+
+        index += 1
+
+    index = 0
+
+    while index < length
+        mut high: u32 = 0
+        mut low: u32 = 0
+
+        binary_hex_digit_value(source[index], &mut high)
+        binary_hex_digit_value(source[index + 1], &mut low)
+
+        destination[index / 2] = high * 16 + low
+
+        index += 2
+
+    return BINARY_OK
+
+# ============================================================
+# Binary-coded decimal
+# ============================================================
+
+proc binary_bcd_is_valid(value: u32) -> Bool
+    if not binary_byte_is_valid(value)
+        return false
+
+    return binary_high_nibble(value) <= 9 and binary_low_nibble(value) <= 9
+
+proc binary_bcd_encode(value: u32, output: *u32) -> i32
+    if value > 99
+        return BINARY_OVERFLOW
+
+    *output = value / 10 * 16 + value % 10
+
+    return BINARY_OK
+
+proc binary_bcd_decode(value: u32, output: *u32) -> i32
+    if not binary_bcd_is_valid(value)
+        return BINARY_INVALID_ENCODING
+
+    *output = binary_high_nibble(value) * 10 + binary_low_nibble(value)
+
+    return BINARY_OK
+
+# ============================================================
+# Buffer alignment and padding
+# ============================================================
+
+proc binary_alignment_is_valid(alignment: i32) -> Bool
+    if alignment <= 0
+        return false
+
+    mut remaining = alignment
+
+    while remaining > 1
+        if remaining % 2 != 0
+            return false
+
+        remaining /= 2
+
+    return true
+
+proc binary_padding_size(position: i32, alignment: i32) -> i32
+    if position < 0
+        return -1
+
+    if not binary_alignment_is_valid(alignment)
+        return -1
+
+    const remainder = position % alignment
+
+    if remainder == 0
+        return 0
+
+    return alignment - remainder
+
+proc binary_writer_pad(data: *u32, capacity: i32, position: *i32, alignment: i32, value: u32) -> i32
+    const count = binary_padding_size(*position, alignment)
+
+    if count < 0
+        return BINARY_INVALID_ARGUMENT
+
+    const status = binary_fill_range(data, capacity, *position, count, value)
+
+    if status != BINARY_OK
+        return status
+
+    *position = *position + count
+    return BINARY_OK
+
+proc binary_reader_align(position: *i32, length: i32, alignment: i32) -> i32
+    const count = binary_padding_size(*position, alignment)
+
+    if count < 0
+        return BINARY_INVALID_ARGUMENT
+
+    return binary_cursor_skip(position, length, count)
+
+# ============================================================
+# Additive checksums
+# Not cryptographic.
+# ============================================================
+
+proc binary_checksum8(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut result: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        result = (result + data[index]) % 256
+        index += 1
+
+    *output = result
+    return BINARY_OK
+
+proc binary_checksum16(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut result: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        result = (result + data[index]) % 65536
+        index += 1
+
+    *output = result
+    return BINARY_OK
+
+proc binary_checksum_xor(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut result: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        result = binary_byte_xor(result, data[index])
+        index += 1
+
+    *output = result
+    return BINARY_OK
+
+# ============================================================
+# Fletcher-16 checksum
+# ============================================================
+
+proc binary_fletcher16(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut first: u32 = 0
+    mut second: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        first = (first + data[index]) % 255
+        second = (second + first) % 255
+        index += 1
+
+    *output = second * 256 + first
+
+    return BINARY_OK
+
+# ============================================================
+# Adler-32 checksum
+# ============================================================
+
+proc binary_adler32(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut first: u32 = 1
+    mut second: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        first = (first + data[index]) % 65521
+        second = (second + first) % 65521
+        index += 1
+
+    *output = second * 65536 + first
+
+    return BINARY_OK
+
+# ============================================================
+# CRC-8
+# Polynomial 0x07, initial value zero.
+# ============================================================
+
+proc binary_crc8(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    mut crc: u32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        crc = binary_byte_xor(crc, data[index])
+
+        mut bit: i32 = 0
+
+        while bit < 8
+            const high = crc >= 128
+
+            crc = crc * 2 % 256
+
+            if high
+                crc = binary_byte_xor(crc, 7)
+
+            bit += 1
+
+        index += 1
+
+    *output = crc
+    return BINARY_OK
+
+# ============================================================
+# 32-bit XOR without native bitwise operators
+# ============================================================
+
+proc binary_xor_u32(a: u32, b: u32) -> u32
+    mut first = a
+    mut second = b
+    mut result: u32 = 0
+    mut mask: u32 = 1
+    mut index: i32 = 0
+
+    while index < 32
+        if first % 2 != second % 2
+            result += mask
+
+        first /= 2
+        second /= 2
+        index += 1
+
+        if index < 32
+            mask *= 2
+
+    return result
+
+# ============================================================
+# CRC-32/ISO-HDLC
+# Reflected polynomial 0xEDB88320.
+# ============================================================
+
+proc binary_crc32(data: *const u32, length: i32, output: *u32) -> i32
+    const status = binary_validate_bytes(data, length)
+
+    if status != BINARY_OK
+        return status
+
+    const polynomial: u32 = 3988292384
+    const maximum: u32 = 4294967295
+
+    mut crc = maximum
+    mut index: i32 = 0
+
+    while index < length
+        crc = binary_xor_u32(crc, data[index])
+
+        mut bit: i32 = 0
+
+        while bit < 8
+            const low = crc % 2
+
+            crc /= 2
+
+            if low == 1
+                crc = binary_xor_u32(crc, polynomial)
+
+            bit += 1
+
+        index += 1
+
+    *output = maximum - crc
+    return BINARY_OK
+
+# ============================================================
+# Binary format signatures
+# Signature recognition only.
+# ============================================================
+
+proc binary_is_elf(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 127 and data[1] == 69 and data[2] == 76 and data[3] == 70
+
+proc binary_is_pe_dos_header(data: *const u32, length: i32) -> Bool
+    if length < 2
+        return false
+
+    return data[0] == 77 and data[1] == 90
+
+proc binary_is_macho(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    if data[0] == 254 and data[1] == 237 and data[2] == 250
+        return data[3] == 206 or data[3] == 207
+
+    if data[1] == 250 and data[2] == 237 and data[3] == 254
+        return data[0] == 206 or data[0] == 207
+
+    return false
+
+proc binary_is_wasm(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 0 and data[1] == 97 and data[2] == 115 and data[3] == 109
+
+proc binary_is_png(data: *const u32, length: i32) -> Bool
+    if length < 8
+        return false
+
+    return data[0] == 137 and data[1] == 80 and data[2] == 78 and data[3] == 71 and data[4] == 13 and data[5] == 10 and data[6] == 26 and data[7] == 10
+
+proc binary_is_jpeg(data: *const u32, length: i32) -> Bool
+    if length < 3
+        return false
+
+    return data[0] == 255 and data[1] == 216 and data[2] == 255
+
+proc binary_is_gif(data: *const u32, length: i32) -> Bool
+    if length < 6
+        return false
+
+    if data[0] != 71 or data[1] != 73 or data[2] != 70
+        return false
+
+    return data[3] == 56 and (data[4] == 55 or data[4] == 57) and data[5] == 97
+
+proc binary_is_pdf(data: *const u32, length: i32) -> Bool
+    if length < 5
+        return false
+
+    return data[0] == 37 and data[1] == 80 and data[2] == 68 and data[3] == 70 and data[4] == 45
+
+proc binary_is_zip(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    if data[0] != 80 or data[1] != 75
+        return false
+
+    if data[2] == 3 and data[3] == 4
+        return true
+
+    if data[2] == 5 and data[3] == 6
+        return true
+
+    return data[2] == 7 and data[3] == 8
+
+proc binary_is_gzip(data: *const u32, length: i32) -> Bool
+    if length < 3
+        return false
+
+    return data[0] == 31 and data[1] == 139 and data[2] == 8
+
+proc binary_is_xz(data: *const u32, length: i32) -> Bool
+    if length < 6
+        return false
+
+    return data[0] == 253 and data[1] == 55 and data[2] == 122 and data[3] == 88 and data[4] == 90 and data[5] == 0
+
+proc binary_is_zstd(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 40 and data[1] == 181 and data[2] == 47 and data[3] == 253
+
+proc binary_is_bzip2(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 66 and data[1] == 90 and data[2] == 104 and data[3] >= 49 and data[3] <= 57
+
+proc binary_is_riff(data: *const u32, length: i32) -> Bool
+    if length < 12
+        return false
+
+    return data[0] == 82 and data[1] == 73 and data[2] == 70 and data[3] == 70
+
+proc binary_is_wave(data: *const u32, length: i32) -> Bool
+    if not binary_is_riff(data, length)
+        return false
+
+    return data[8] == 87 and data[9] == 65 and data[10] == 86 and data[11] == 69
+
+proc binary_is_webp(data: *const u32, length: i32) -> Bool
+    if not binary_is_riff(data, length)
+        return false
+
+    return data[8] == 87 and data[9] == 69 and data[10] == 66 and data[11] == 80
+
+proc binary_is_ogg(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 79 and data[1] == 103 and data[2] == 103 and data[3] == 83
+
+proc binary_is_flac(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 102 and data[1] == 76 and data[2] == 97 and data[3] == 67
+
+# ============================================================
+# Binary format identification
+# ============================================================
+
+proc binary_format_name(data: *const u32, length: i32) -> String
+    if binary_is_elf(data, length)
+        return "ELF"
+
+    if binary_is_pe_dos_header(data, length)
+        return "DOS MZ"
+
+    if binary_is_macho(data, length)
+        return "Mach-O"
+
+    if binary_is_wasm(data, length)
+        return "WebAssembly"
+
+    if binary_is_png(data, length)
+        return "PNG"
+
+    if binary_is_jpeg(data, length)
+        return "JPEG"
+
+    if binary_is_gif(data, length)
+        return "GIF"
+
+    if binary_is_pdf(data, length)
+        return "PDF"
+
+    if binary_is_zip(data, length)
+        return "ZIP"
+
+    if binary_is_gzip(data, length)
+        return "GZIP"
+
+    if binary_is_xz(data, length)
+        return "XZ"
+
+    if binary_is_zstd(data, length)
+        return "Zstandard"
+
+    if binary_is_bzip2(data, length)
+        return "BZIP2"
+
+    if binary_is_wave(data, length)
+        return "WAVE"
+
+    if binary_is_webp(data, length)
+        return "WebP"
+
+    if binary_is_riff(data, length)
+        return "RIFF"
+
+    if binary_is_ogg(data, length)
+        return "Ogg"
+
+    if binary_is_flac(data, length)
+        return "FLAC"
+
+    return "unknown"
+
+# ============================================================
+# Unicode byte order marks
+# ============================================================
+
+proc binary_has_utf8_bom(data: *const u32, length: i32) -> Bool
+    if length < 3
+        return false
+
+    return data[0] == 239 and data[1] == 187 and data[2] == 191
+
+proc binary_has_utf16_le_bom(data: *const u32, length: i32) -> Bool
+    if length < 2
+        return false
+
+    return data[0] == 255 and data[1] == 254
+
+proc binary_has_utf16_be_bom(data: *const u32, length: i32) -> Bool
+    if length < 2
+        return false
+
+    return data[0] == 254 and data[1] == 255
+
+proc binary_has_utf32_le_bom(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 255 and data[1] == 254 and data[2] == 0 and data[3] == 0
+
+proc binary_has_utf32_be_bom(data: *const u32, length: i32) -> Bool
+    if length < 4
+        return false
+
+    return data[0] == 0 and data[1] == 0 and data[2] == 254 and data[3] == 255
+
+proc binary_bom_size(data: *const u32, length: i32) -> i32
+    if binary_has_utf32_le_bom(data, length)
+        return 4
+
+    if binary_has_utf32_be_bom(data, length)
+        return 4
+
+    if binary_has_utf8_bom(data, length)
+        return 3
+
+    if binary_has_utf16_le_bom(data, length)
+        return 2
+
+    if binary_has_utf16_be_bom(data, length)
+        return 2
+
+    return 0
+
+proc binary_bom_encoding(data: *const u32, length: i32) -> String
+    if binary_has_utf32_le_bom(data, length)
+        return "UTF-32LE"
+
+    if binary_has_utf32_be_bom(data, length)
+        return "UTF-32BE"
+
+    if binary_has_utf8_bom(data, length)
+        return "UTF-8"
+
+    if binary_has_utf16_le_bom(data, length)
+        return "UTF-16LE"
+
+    if binary_has_utf16_be_bom(data, length)
+        return "UTF-16BE"
+
+    return "unknown"
+
+# ============================================================
+# Internal validation
+# ============================================================
+
+proc binary_validate_endianness() -> Bool
+    if not binary_endian_is_valid(BINARY_ENDIAN_LITTLE)
+        return false
+
+    if not binary_endian_is_valid(BINARY_ENDIAN_BIG)
+        return false
+
+    if binary_endian_is_valid(0)
+        return false
+
+    return binary_endian_opposite(BINARY_ENDIAN_BIG) == BINARY_ENDIAN_LITTLE
+
+proc binary_validate_bounds() -> Bool
+    if not binary_range_is_valid(0, 8, 8)
+        return false
+
+    if binary_range_is_valid(1, 8, 8)
+        return false
+
+    if binary_range_is_valid(-1, 1, 8)
+        return false
+
+    return binary_range_is_valid(8, 0, 8)
+
+proc binary_validate_swapping() -> Bool
+    if binary_swap_u16(4660) != 13330
+        return false
+
+    if binary_swap_u32(305419896) != 2018915346
+        return false
+
+    return binary_swap_u32(binary_swap_u32(305419896)) == 305419896
+
+proc binary_validate_nibbles() -> Bool
+    mut result: u32 = 0
+
+    if binary_join_nibbles(10, 5, &mut result) != BINARY_OK
+        return false
+
+    if result != 165
+        return false
+
+    if binary_high_nibble(result) != 10
+        return false
+
+    return binary_low_nibble(result) == 5
+
+proc binary_validate_bit_operations() -> Bool
+    if binary_byte_and(170, 85) != 0
+        return false
+
+    if binary_byte_or(170, 85) != 255
+        return false
+
+    if binary_byte_xor(170, 85) != 255
+        return false
+
+    if binary_byte_not(255) != 0
+        return false
+
+    return binary_reverse_bits(128) == 1
+
+proc binary_validate_bit_mutation() -> Bool
+    mut value: u32 = 0
+
+    if binary_bit_set(&mut value, 7) != BINARY_OK
+        return false
+
+    if value != 128
+        return false
+
+    if binary_bit_toggle(&mut value, 0) != BINARY_OK
+        return false
+
+    if value != 129
+        return false
+
+    if binary_bit_clear(&mut value, 7) != BINARY_OK
+        return false
+
+    return value == 1
+
+proc binary_validate_rotations() -> Bool
+    if binary_rotate_left(128, 1) != 1
+        return false
+
+    if binary_rotate_right(1, 1) != 128
+        return false
+
+    return binary_rotate_right(binary_rotate_left(165, 3), 3) == 165
+
+proc binary_validate_bit_statistics() -> Bool
+    if binary_count_ones(255) != 8
+        return false
+
+    if binary_count_zeros(0) != 8
+        return false
+
+    if binary_leading_zeros(1) != 7
+        return false
+
+    if binary_trailing_zeros(128) != 7
+        return false
+
+    return binary_has_even_parity(165)
+
+proc binary_validate_zigzag() -> Bool
+    if binary_zigzag_encode(0) != 0
+        return false
+
+    if binary_zigzag_encode(-1) != 1
+        return false
+
+    if binary_zigzag_encode(1) != 2
+        return false
+
+    if binary_zigzag_decode(3) != -2
+        return false
+
+    const minimum: i64 = -9223372036854775807 - 1
+
+    return binary_zigzag_decode(binary_zigzag_encode(minimum)) == minimum
+
+proc binary_validate_varuint_sizes() -> Bool
+    if binary_varuint_size(0) != 1
+        return false
+
+    if binary_varuint_size(127) != 1
+        return false
+
+    if binary_varuint_size(128) != 2
+        return false
+
+    if binary_varuint_size(16383) != 2
+        return false
+
+    return binary_varuint_size(16384) == 3
+
+proc binary_validate_hex() -> Bool
+    mut result: u32 = 0
+
+    if binary_hex_digit_value(65, &mut result) != BINARY_OK
+        return false
+
+    if result != 10
+        return false
+
+    if binary_hex_digit_value(102, &mut result) != BINARY_OK
+        return false
+
+    if result != 15
+        return false
+
+    return binary_hex_digit_upper(15) == 70
+
+proc binary_validate_bcd() -> Bool
+    mut result: u32 = 0
+
+    if binary_bcd_encode(42, &mut result) != BINARY_OK
+        return false
+
+    if result != 66
+        return false
+
+    if binary_bcd_decode(66, &mut result) != BINARY_OK
+        return false
+
+    return result == 42
+
+proc binary_validate_alignment() -> Bool
+    if binary_padding_size(17, 8) != 7
+        return false
+
+    if binary_padding_size(16, 8) != 0
+        return false
+
+    return binary_padding_size(16, 3) == -1
+
+proc binary_validate_cursor() -> Bool
+    mut position: i32 = 0
+
+    if binary_cursor_skip(&mut position, 16, 8) != BINARY_OK
+        return false
+
+    if position != 8
+        return false
+
+    if binary_cursor_rewind(&mut position, 16, 4) != BINARY_OK
+        return false
+
+    if position != 4
+        return false
+
+    if binary_cursor_skip(&mut position, 16, 20) != BINARY_OUT_OF_BOUNDS
+        return false
+
+    return position == 4
+
+proc binary_validate_all() -> Bool
+    if not binary_validate_endianness()
+        return false
+
+    if not binary_validate_bounds()
+        return false
+
+    if not binary_validate_swapping()
+        return false
+
+    if not binary_validate_nibbles()
+        return false
+
+    if not binary_validate_bit_operations()
+        return false
+
+    if not binary_validate_bit_mutation()
+        return false
+
+    if not binary_validate_rotations()
+        return false
+
+    if not binary_validate_bit_statistics()
+        return false
+
+    if not binary_validate_zigzag()
+        return false
+
+    if not binary_validate_varuint_sizes()
+        return false
+
+    if not binary_validate_hex()
+        return false
+
+    if not binary_validate_bcd()
+        return false
+
+    if not binary_validate_alignment()
+        return false
+
+    if not binary_validate_cursor()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

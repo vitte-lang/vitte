@@ -1,0 +1,250 @@
+#import <core/array>
+
+proc test_slice_length_i64(values: i64[]) -> size
+    return core_slice_length(values)
+
+proc test_slice_length_f64(values: f64[]) -> size
+    return core_slice_length(values)
+
+proc main()
+    mut values: i32[7] = [7, 2, 5, 2, 9, -1, 4]
+    mut result: i32 = 0
+    mut output: i32[7] = [0, 0, 0, 0, 0, 0, 0]
+    mut joined: i32[7] = [0, 0, 0, 0, 0, 0, 0]
+    mut one: i32[1] = [42]
+    mut empty: i32[0] = []
+    mut many: i32[16] = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    mut overflow: i32[2] = [2147483647, 1]
+    mut left_set: i32[4] = [1, 2, 4, 7]
+    mut right_set: i32[4] = [2, 3, 7, 9]
+    mut set_output: i32[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    mut set_length: size = 99
+    const wide: i64[3] = [10, 20, 30]
+    const real: f64[2] = [1.5, 2.5]
+
+    if core_array_length_i32(values) != 7 or core_array_length_i32(one) != 1
+        return
+    if core_array_length_i32(empty) != 0
+        return
+    if test_slice_length_i64(wide) != 3 or test_slice_length_f64(real) != 2
+        return
+    if core_array_contains_i32(one, 2, 42)
+        return
+    if core_array_try_get_i32(one, 2, 0, &mut result)
+        return
+    if not core_array_try_get_i32(values, 7, 2, &mut result) or result != 5
+        return
+    if core_array_is_sorted_i32(empty, 0) == false
+        return
+    if not core_array_is_sorted_i32(one, 1)
+        return
+
+    if core_array_index_i32(values, 7, 9) != 4
+        return
+    if core_array_index_i32(values, 7, 99) != 7
+        return
+    if not core_array_contains_i32(values, 7, -1)
+        return
+    if core_array_count_i32(values, 7, 2) != 2
+        return
+    if core_array_sum_i32(values, 7) != 28
+        return
+    if not core_array_try_min_i32(values, 7, &mut result) or result != -1
+        return
+    if core_array_try_min_i32(empty, 0, &mut result)
+        return
+    if core_array_sum_i32(empty, 0) != 0 or core_array_contains_i32(empty, 0, 0)
+        return
+    result = 55
+    if core_array_try_sum_i32(values, 7, &mut result) == false or result != 28
+        return
+    if core_array_try_sum_i32(one, 2, &mut result) or result != 28
+        return
+    if core_array_try_sum_i32(overflow, 2, &mut result) or result != 28
+        return
+    core_array_sort_stable_i32(empty, 0)
+    core_array_sort_i32(empty, 0)
+    core_array_reverse_i32(empty, 0)
+    core_array_rotate_left_i32(empty, 0, 100)
+    core_array_rotate_right_i32(empty, 0, 100)
+    if core_array_try_get_i32(values, 7, 7, &mut result)
+        return
+    if not core_array_try_set_i32(values, 7, 1, 2) or values[1] != 2
+        return
+    if core_array_try_set_i32(values, 7, 7, 2) or values[1] != 2
+        return
+    if not core_array_move_i32(values, 7, values, 7) or values[0] != 7
+        return
+    if core_array_move_i32(values, 7, one, 1)
+        return
+    if not core_array_merge_sorted_i32(left_set, 4, right_set, 4, set_output, 8)
+        return
+    if set_output[0] != 1 or set_output[1] != 2 or set_output[7] != 9
+        return
+    if core_array_merge_sorted_i32(left_set, 4, right_set, 4, one, 1)
+        return
+    if not core_array_set_union_sorted_i32(left_set, 4, right_set, 4, set_output, 8, &mut set_length)
+        return
+    if set_length != 6 or set_output[2] != 3 or set_output[5] != 9
+        return
+    if not core_array_set_intersection_sorted_i32(left_set, 4, right_set, 4, set_output, 4, &mut set_length)
+        return
+    if set_length != 2 or set_output[0] != 2 or set_output[1] != 7
+        return
+    if not core_array_set_difference_sorted_i32(left_set, 4, right_set, 4, set_output, 4, &mut set_length)
+        return
+    if set_length != 2 or set_output[0] != 1 or set_output[1] != 4
+        return
+    if core_array_set_intersection_sorted_i32(left_set, 4, right_set, 4, one, 1, &mut set_length)
+        return
+    if set_length != 2
+        return
+
+    mut filtered: i32[5] = [3, 1, 3, 2, 3]
+    if core_array_filter_not_equal_i32(filtered, 5, 3) != 2
+        return
+    if filtered[0] != 1 or filtered[1] != 2
+        return
+    if core_array_filter_not_equal_i32(filtered, 6, 1) != 0 or filtered[0] != 1
+        return
+    mut transformed: i32[3] = [1, 2, 3]
+    if core_array_try_add_i32_in_place(transformed, 4, 1) or transformed[0] != 1
+        return
+    if not core_array_try_add_i32_in_place(transformed, 3, 4)
+        return
+    if transformed[0] != 5 or transformed[2] != 7
+        return
+    mut overflow_late: i32[2] = [1, 2147483647]
+    if core_array_try_add_i32_in_place(overflow_late, 2, 1)
+        return
+    if overflow_late[0] != 1 or overflow_late[1] != 2147483647
+        return
+    if core_array_try_add_i32_in_place(overflow, 2, 1) or overflow[0] != 2147483647 or overflow[1] != 1
+        return
+
+    core_array_sort_stable_i32(values, 7)
+    if not core_array_is_sorted_i32(values, 7)
+        return
+    if core_array_binary_search_i32(values, 7, 2) != 1
+        return
+    if core_array_binary_search_i32(values, 7, 88) != 7
+        return
+    if not core_array_equal_i32(values, 7, values, 7)
+        return
+    if core_array_equal_i32(values, 7, output, 6)
+        return
+    if not core_array_copy_i32(values, 7, output, 7)
+        return
+    if core_array_copy_i32(values, 7, one, 1)
+        return
+    if not core_array_equal_i32(values, 7, output, 7)
+        return
+
+    core_array_reverse_i32(values, 7)
+    if values[0] != 9 or values[6] != -1
+        return
+    if core_array_reverse_range_i32(values, 7, 5, 4)
+        return
+    if core_array_reverse_range_i32(values, 7, 0, 8)
+        return
+    core_array_rotate_left_i32(values, 7, 9)
+    if values[0] != 5
+        return
+    core_array_rotate_right_i32(values, 7, 9)
+    if values[0] != 9
+        return
+
+    if core_array_deduplicate_sorted_i32(output, 7) != 6
+        return
+    if output[0] != -1 or output[1] != 2 or output[5] != 9
+        return
+    if not core_array_extract_i32(output, 7, 1, 3, values, 7)
+        return
+    if values[0] != 2 or values[2] != 5
+        return
+    if core_array_extract_i32(output, 7, 8, 0, values, 7)
+        return
+    if not core_array_concat_i32(values, 3, output, 2, joined, 7)
+        return
+    if joined[0] != 2 or joined[1] != 4 or joined[4] != 2
+        return
+    if core_array_concat_i32(values, 3, output, 2, one, 1)
+        return
+
+    core_array_sort_i32(values, 7)
+    if not core_array_is_sorted_i32(values, 7)
+        return
+    core_array_reverse_i32(one, 1)
+    core_array_rotate_left_i32(one, 1, 100)
+    core_array_sort_stable_i32(one, 1)
+    core_array_sort_i32(one, 1)
+    core_array_reverse_i32(one, 2)
+    core_array_sort_i32(one, 2)
+    core_array_sift_down_i32(one, 2, 1)
+    if one[0] != 42
+        return
+    core_array_sort_i32(many, 16)
+    if many[0] != 1 or many[15] != 16
+        return
+    core_array_reverse_i32(many, 16)
+    core_array_sort_stable_i32(many, 16)
+    if many[0] != 1 or many[15] != 16
+        return
+
+    mut matrix: i32[2][3] = [[1, 2, 3], [4, 5, 6]]
+    if core_slice_length(matrix) != 2
+        return
+    mut flat: i32[6] = [1, 2, 3, 4, 5, 6]
+    if not core_matrix_sum_i32(flat, 6, 2, 3, &mut result) or result != 21
+        return
+    if core_matrix_sum_i32(flat, 5, 2, 3, &mut result)
+        return
+    if core_matrix_transpose_square_i32(flat, 3, 2)
+        return
+    mut square: i32[4] = [1, 2, 3, 4]
+    if not core_matrix_transpose_square_i32(square, 4, 2)
+        return
+    if square[1] != 3 or square[2] != 2
+        return
+    if not core_matrix_sum_i32(empty, 0, 0, 8, &mut result) or result != 0
+        return
+    if core_matrix_sum_i32(overflow, 2, 1, 2, &mut result) or result != 0
+        return
+    if not core_matrix_transpose_square_i32(empty, 0, 0)
+        return
+
+    const legacy: i32[4] = [4, 1, 3, 2]
+    const legacy_sorted = core_sort_i32_4(legacy)
+    const legacy_reversed = core_reverse_i32_4(legacy)
+    const legacy_left = core_rotate_left_i32_4(legacy)
+    const legacy_right = core_rotate_right_i32_4(legacy)
+    const legacy_matrix: i32[2][3] = [[1, 2, 3], [4, 5, 6]]
+    const legacy_transposed = core_transpose_i32_2x3(legacy_matrix)
+    const legacy_other: i32[4] = [4, 1, 3, 2]
+    const legacy_not_equal: i32[4] = [4, 1, 3, 0]
+    const legacy_matrix_other: i32[2][3] = [[1, 2, 3], [4, 5, 6]]
+    if core_length_i32_4(legacy) != 4 or core_sum_i32_4(legacy) != 10
+        return
+    if not core_contains_i32_4(legacy, 3) or core_contains_i32_4(legacy, 99)
+        return
+    if legacy_reversed[0] != 2 or legacy_reversed[3] != 4
+        return
+    if legacy_left[0] != 1 or legacy_left[3] != 4 or legacy_right[0] != 2
+        return
+    if not core_equal_i32_4(legacy, legacy_other) or core_equal_i32_4(legacy, legacy_not_equal)
+        return
+    if core_index_i32_4(legacy, 3) != 2 or core_index_i32_4(legacy, 99) != -1
+        return
+    if core_count_i32_4(legacy, 1) != 1 or core_min_element_i32_4(legacy) != 1
+        return
+    if core_max_element_i32_4(legacy) != 4 or core_is_sorted_i32_4(legacy)
+        return
+    if legacy_sorted[0] != 1 or legacy_sorted[3] != 4
+        return
+    if core_sum_i32_2x3(legacy_matrix) != 21
+        return
+    if legacy_transposed[0][1] != 4 or legacy_transposed[2][0] != 3
+        return
+    if not core_equal_i32_2x3(legacy_matrix, legacy_matrix_other)
+        return
+    println("array-algorithms-ok")

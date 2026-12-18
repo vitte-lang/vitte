@@ -1,0 +1,259 @@
+(*
+  Grammaire syntaxique du frontend C de Vitte (src/lex.c, src/parse.c).
+  Elle décrit ce que le lexer et le parseur reconnaissent, pas les formes
+  acceptées par les autres frontends ni les garanties sémantiques/backend.
+  ::= production | [ ] optionnel | { } répétition
+  Les blocs utilisent NEWLINE, INDENT et DEDENT; aucun deux-points n'ouvre
+  un bloc. L'indentation de code utilise quatre espaces par niveau.
+  Les mots de keyword correspondent exactement à syntax/keywords.txt.
+  « except keyword » exclut ces mots des identifiants; certains mots réservés
+  n'ont pas encore de production syntaxique dans ce frontend.
+*)
+
+program ::= { separators } { top_level_item { separators } } EOF ;
+
+top_level_item ::= compound_top_level_item | simple_top_level_item NEWLINE ;
+
+compound_top_level_item ::= procedure | struct_declaration ;
+
+simple_top_level_item ::= external_procedure
+                         | import_declaration
+                         | global_declaration ;
+
+struct_declaration ::= "struct" identifier [ "<" identifier ">" ] NEWLINE
+                       [ INDENT { NEWLINE } struct_field_line
+                         { { NEWLINE } struct_field_line } { NEWLINE } DEDENT ] ;
+
+struct_field_line ::= struct_field { "," struct_field } [ "," ] NEWLINE ;
+
+struct_field ::= identifier ":" value_type ;
+
+import_declaration ::= "#import" { horizontal_space } "<" import_path ">" ;
+
+import_path ::= { valid_utf8_character except "<", ">", CR, LF } ;
+
+global_declaration ::= "const" identifier [ ":" value_type ]
+                       "=" expression
+                     | "mut" identifier
+                       ( ":" value_type [ "=" expression ]
+                       | "=" expression ) ;
+
+(* Une annotation omise sur une déclaration initialisée est inférée à partir
+   de l'expression. Un tableau littéral déduit son type d'élément et sa taille
+   de ses éléments; un tableau vide reste ambigu sans type explicite. *)
+
+statement ::= simple_statement NEWLINE | compound_statement ;
+
+simple_statement ::= variable_declaration
+                   | assignment
+                   | return_statement
+                   | output_statement
+                   | loop_control
+                   | expression_statement ;
+
+compound_statement ::= if_statement | while_statement | for_statement ;
+
+variable_declaration ::= "const" identifier [ ":" value_type ]
+                         "=" expression
+                       | "mut" identifier
+                         ( ":" value_type [ "=" expression ]
+                         | "=" expression ) ;
+
+assignment ::= expression assignment_operator expression ;
+
+assignment_operator ::= "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+
+return_statement ::= "return" [ expression ] ;
+
+output_statement ::= ( "printn" | "println" ) "(" expression [ "," ] ")" ;
+
+if_statement ::= "if" expression block
+                 { "elif" expression block }
+                 [ "else" block ] ;
+
+while_statement ::= "while" expression block ;
+
+for_statement ::= "for" identifier "in" expression ".." expression block ;
+
+loop_control ::= "break" | "continue" ;
+
+procedure ::= "proc" identifier "(" [ parameters ] ")"
+              [ "->" return_type ] NEWLINE
+              [ INDENT { NEWLINE } statement
+                { { NEWLINE } statement } { NEWLINE } DEDENT ] ;
+
+external_procedure ::= "extern" "proc" identifier
+                       "(" [ parameters ] ")"
+                       [ "->" return_type ] ;
+
+parameters ::= parameter { "," parameter } [ "," ] ;
+
+parameter ::= identifier ":" value_type ;
+
+return_type ::= value_type ;
+
+value_type ::= pointer_type | type_atom { array_suffix } ;
+
+pointer_type ::= "*" [ "const" ] value_type [ "?" ] ;
+
+type_atom ::= primitive_type | identifier [ "<" value_type ">" ] ;
+
+array_suffix ::= "[" [ integer ] "]" ;
+
+(* [] est la forme source d'une slice; [N] est un tableau de longueur fixe.
+   Syntaxiquement, un type nommé peut recevoir un seul argument. L'analyse
+   sémantique ne prend en charge cet argument que pour un struct générique.
+   La compatibilité avec une opération relève aussi de l'analyse sémantique et
+   du backend, pas de cette grammaire syntaxique. *)
+
+type_name ::= primitive_type | identifier ;
+
+primitive_type ::= "Bool" | "i8" | "i16" | "i32" | "i64" | "int"
+                 | "u8" | "u16" | "u32" | "u64" | "uint" | "uintptr"
+                 | "rune" | "size" | "f32" | "f64" | "String" | "Unit" ;
+
+block ::= NEWLINE INDENT { NEWLINE } statement
+          { { NEWLINE } statement } { NEWLINE } DEDENT ;
+
+expression_statement ::= expression ;
+
+expression ::= or_expression ;
+
+or_expression ::= and_expression { "or" and_expression } ;
+
+and_expression ::= comparison_expression { "and" comparison_expression } ;
+
+comparison_expression ::= additive_expression
+                          { ( "==" | "!=" | "<" | "<=" | ">" | ">=" )
+                            additive_expression } ;
+
+additive_expression ::= multiplicative_expression
+                        { ( "+" | "-" ) multiplicative_expression } ;
+
+multiplicative_expression ::= unary_expression
+                              { ( "*" | "/" | "%" ) unary_expression } ;
+
+unary_expression ::= ( "+" | "-" | "not" | "&" [ "mut" ] | "*" )
+                       unary_expression
+                   | postfix_expression ;
+
+postfix_expression ::= primary_expression
+                       { "(" [ arguments ] ")"
+                       | "[" expression "]" } ;
+
+arguments ::= expression { "," expression } [ "," ] ;
+
+primary_expression ::= integer
+                     | float
+                     | string
+                     | "true"
+                     | "false"
+                     | "null"
+                     | identifier
+                     | "(" expression ")"
+                     | array_expression ;
+
+array_expression ::= "[" [ arguments ] "]" ;
+
+(* Les retours à la ligne physiques sont ignorés dans les parenthèses et
+   crochets. Les commentaires ne produisent pas de token de syntaxe.
+   Une ligne commençant par #import (suivi d'une frontière de mot) est une
+   directive et doit contenir un chemin entre chevrons; les autres lignes
+   commençant par # sont des commentaires. *)
+
+(* Liste lexicale exacte de syntax/keywords.txt, sensible à la casse. *)
+keyword ::=
+    "abort" | "align" | "alloc" | "and" | "append" | "as"
+  | "assert" | "bool" | "break" | "case" | "const" | "continue"
+  | "def" | "defer" | "delete" | "done" | "elif" | "else"
+  | "enum" | "export" | "extern" | "f32" | "f64" | "false" | "fn"
+  | "for" | "free" | "i16" | "i32" | "i64" | "i8" | "if" | "in"
+  | "insert" | "int" | "is" | "len" | "let" | "match" | "mut"
+  | "never" | "nomem" | "not" | "null" | "nullable" | "offset"
+  | "opaque" | "or" | "println" | "printn" | "proc" | "return"
+  | "rune" | "size" | "static" | "str" | "struct" | "switch"
+  | "true" | "type" | "u16" | "u32" | "u64" | "u8" | "uint"
+  | "uintptr" | "union" | "use" | "vaarg" | "vaend" | "valist"
+  | "vastart" | "void" | "while" | "yield" | "_" ;
+
+identifier ::= ( letter { letter | digit } ) except keyword ;
+
+integer ::= decimal_integer | binary_integer | octal_integer | hexadecimal_integer ;
+
+decimal_integer ::= digit { digit } ;
+
+binary_integer ::= "0" ( "b" | "B" ) binary_digit { binary_digit } ;
+
+octal_integer ::= "0" ( "o" | "O" ) octal_digit { octal_digit } ;
+
+hexadecimal_integer ::= "0" ( "x" | "X" ) hexadecimal_digit
+                       { hexadecimal_digit } ;
+
+float ::= digit { digit } "." digit { digit } [ exponent ]
+        | digit { digit } exponent ;
+
+exponent ::= ( "e" | "E" ) [ "+" | "-" ] digit { digit } ;
+
+string ::= '"' { string_character | escape_sequence } '"' ;
+
+string_character ::= valid_utf8_character except '"', BACKSLASH, CR, LF ;
+
+escape_sequence ::= BACKSLASH ( '"' | BACKSLASH | "n" | "r" | "t" | "0" ) ;
+
+letter ::= "A"..."Z" | "a"..."z" | "_" ;
+
+digit ::= "0"..."9" ;
+
+binary_digit ::= "0" | "1" ;
+
+octal_digit ::= "0"..."7" ;
+
+hexadecimal_digit ::= digit | "A"..."F" | "a"..."f" ;
+
+valid_utf8_character ::= any valid UTF-8 character ;
+
+BACKSLASH ::= U+005C ;
+
+separators ::= NEWLINE { NEWLINE } ;
+
+INDENT ::= increase of exactly four leading spaces at logical line start ;
+
+DEDENT ::= return to a previous indentation level ;
+
+NEWLINE ::= CR LF | LF | CR ; (* suppressed in () and [] *)
+
+CR ::= U+000D ;
+
+LF ::= U+000A ;
+
+EOF ::= end of source ;
+
+line_comment ::= "#" { valid_utf8_character except CR, LF }
+                 except import_introducer ;
+
+import_introducer ::= "#import" except identifier_continue ;
+
+identifier_continue ::= letter | digit ;
+
+horizontal_space ::= " " | TAB ;
+
+TAB ::= U+0009 ;
+
+(* Un struct peut déclarer un unique paramètre de type; un nom de type accepte
+   au plus un argument. Les types primitifs ne prennent pas d'argument
+   générique. Les procédures génériques, les enums, Result et l'opérateur
+   postfixe d'expression ? ne sont pas implémentés. Le suffixe ? est toutefois
+   accepté sur un type pointeur pour le rendre nullable.
+   Les tableaux fixes sont passés et retournés par valeur. Les déclarations
+   const sont immuables; mut permet les affectations. Les fins de ligne
+   terminent les instructions simples. Les lignes vides et commentées
+   n'influencent pas l'indentation; les commentaires préservent la fin de ligne.
+   Un littéral entier sans contexte devient i32 s'il tient, sinon i64; un
+   littéral flottant devient f64. Sans annotation de résultat, proc renvoie
+   Unit; l'inférence du résultat des procédures n'est pas implémentée.
+   Les entiers acceptent les bases 2, 8, 10 et 16 sans séparateurs. Les
+   flottants acceptent une partie décimale ou une notation exponentielle,
+   par exemple 1.5e10 et 2e3. Les exposants ne sont pas des entiers.
+   printn et println n'acceptent qu'une expression chacun. printn n'ajoute
+   pas de saut de ligne; println ajoute un LF. Les deux renvoient Unit; les
+   types affichables sont contrôlés par l'analyse sémantique. *)

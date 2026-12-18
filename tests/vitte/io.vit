@@ -1,0 +1,248 @@
+#import <io>
+
+proc main()
+    mut stdin_buffer: u8[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    mut stdin_count: u64 = 0
+    mut good: Bool = io_stdin_read_line(stdin_buffer, &mut stdin_count) == IO_OK
+    if stdin_count != 5 or stdin_buffer[0] != 105 or stdin_buffer[4] != 116
+        good = false
+    if stdout_write("") != 0 or stderr_write("") != 0
+        good = false
+    if not stdout_flush() or not stderr_flush() or not flush()
+        good = false
+    println("before-raw:")
+
+    mut read_descriptor: i32 = -1
+    mut write_descriptor: i32 = -1
+    if not io_pipe_create(&mut read_descriptor, &mut write_descriptor)
+        good = false
+    else
+        if io_writer_write_string(write_descriptor, "pipe-line\n") != 10
+            good = false
+        if not io_close(write_descriptor)
+            good = false
+        mut pipe_buffer: u8[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        mut pipe_count: u64 = 0
+        if io_reader_read_line(read_descriptor, pipe_buffer, &mut pipe_count) != IO_OK
+            good = false
+        if pipe_count != 9 or pipe_buffer[0] != 112 or pipe_buffer[8] != 101
+            good = false
+        if io_reader_read_byte(read_descriptor) != IO_BYTE_EOF
+            good = false
+        if not io_close(read_descriptor)
+            good = false
+
+    if not io_pipe_create(&mut read_descriptor, &mut write_descriptor)
+        good = false
+    else
+        mut rows: u64 = 0
+        mut columns: u64 = 0
+        if io_terminal_supports_color(write_descriptor)
+            good = false
+        if io_terminal_size(write_descriptor, &mut rows, &mut columns)
+            good = false
+        if io_terminal_height(write_descriptor, &mut rows) or io_terminal_width(write_descriptor, &mut columns)
+            good = false
+        if io_terminal_supports_ansi(write_descriptor) or io_terminal_clear(write_descriptor)
+            good = false
+        if io_terminal_cursor(write_descriptor, 1, 1) or io_terminal_color(write_descriptor, 1, 2, true)
+            good = false
+        if io_terminal_clear_line(write_descriptor) or io_terminal_cursor_up(write_descriptor, 1)
+            good = false
+        if io_terminal_cursor_down(write_descriptor, 1) or io_terminal_cursor_left(write_descriptor, 1)
+            good = false
+        if io_terminal_cursor_right(write_descriptor, 1) or io_terminal_cursor_save(write_descriptor)
+            good = false
+        if io_terminal_cursor_restore(write_descriptor) or io_terminal_cursor_hide(write_descriptor)
+            good = false
+        if io_terminal_cursor_show(write_descriptor) or io_terminal_set_foreground(write_descriptor, 196)
+            good = false
+        if io_terminal_set_background(write_descriptor, 12) or io_terminal_set_rgb(write_descriptor, 1, 2, 3, false)
+            good = false
+        if io_terminal_bold(write_descriptor) or io_terminal_dim(write_descriptor)
+            good = false
+        if io_terminal_italic(write_descriptor) or io_terminal_underline(write_descriptor)
+            good = false
+        if io_terminal_reverse(write_descriptor) or io_terminal_reset_color(write_descriptor)
+            good = false
+        if io_terminal_reset_style(write_descriptor)
+            good = false
+        if io_terminal_key_available(read_descriptor)
+            good = false
+        const token_source: u8[8] = [111, 110, 101, 32, 116, 119, 111, 10]
+        if io_pipe_write(write_descriptor, token_source) != 8
+            good = false
+        if not io_terminal_key_available(read_descriptor)
+            good = false
+        io_close(write_descriptor)
+        mut token_buffer: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        mut token_count: u64 = 0
+        if io_reader_read_token(read_descriptor, token_buffer, &mut token_count) != IO_OK
+            good = false
+        if token_count != 3 or token_buffer[0] != 111 or token_buffer[2] != 101
+            good = false
+        if io_reader_read_token(read_descriptor, token_buffer, &mut token_count) != IO_OK
+            good = false
+        if token_count != 3 or token_buffer[0] != 116 or token_buffer[2] != 111
+            good = false
+        if io_reader_read_token(read_descriptor, token_buffer, &mut token_count) != IO_EOF
+            good = false
+        io_close(read_descriptor)
+
+    if not io_pipe_create(&mut read_descriptor, &mut write_descriptor)
+        good = false
+    else
+        if io_writer_write_string(write_descriptor, " 42 \nnope\n") != 10
+            good = false
+        io_close(write_descriptor)
+        mut parsed_line: i32 = 9
+        mut parsed_line_count: u64 = 0
+        mut parsed_line_buffer: u8[16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        if io_reader_read_i32(read_descriptor, parsed_line_buffer, &mut parsed_line_count, &mut parsed_line) != IO_OK
+            good = false
+        if parsed_line != 42 or parsed_line_count != 4
+            good = false
+        if io_reader_read_i32(read_descriptor, parsed_line_buffer, &mut parsed_line_count, &mut parsed_line) != IO_INVALID
+            good = false
+        if parsed_line != 42 or parsed_line_count != 4
+            good = false
+        if io_reader_read_i32(read_descriptor, parsed_line_buffer, &mut parsed_line_count, &mut parsed_line) != IO_EOF
+            good = false
+        if parsed_line_count != 0 or parsed_line != 42
+            good = false
+        io_close(read_descriptor)
+
+    if not io_pipe_create(&mut read_descriptor, &mut write_descriptor)
+        good = false
+    else
+        if io_binary_write_u32(write_descriptor, 305419896, IO_LITTLE_ENDIAN) != IO_OK
+            good = false
+        io_close(write_descriptor)
+        mut binary_value: u32 = 0
+        if io_binary_read_u32(read_descriptor, &mut binary_value, IO_LITTLE_ENDIAN) != IO_OK
+            good = false
+        if binary_value != 305419896
+            good = false
+        io_close(read_descriptor)
+
+    if not io_pipe_create(&mut read_descriptor, &mut write_descriptor)
+        good = false
+    else
+        mut buffered_output: u8[4] = [0, 0, 0, 0]
+        mut buffered_length: u64 = 0
+        const buffered_text: u8[5] = [97, 98, 99, 10, 90]
+        if io_buffered_writer_write(write_descriptor, buffered_output, &mut buffered_length, buffered_text) != 5
+            good = false
+        if io_buffered_writer_flush(write_descriptor, buffered_output, &mut buffered_length) != IO_OK
+            good = false
+        io_close(write_descriptor)
+        mut buffered_input: u8[3] = [0, 0, 0]
+        mut position: u64 = 0
+        mut available: u64 = 0
+        if io_buffered_reader_peek_byte(read_descriptor, buffered_input, &mut position, &mut available) != 97
+            good = false
+        if io_buffered_reader_read_byte(read_descriptor, buffered_input, &mut position, &mut available) != 97
+            good = false
+        mut buffered_line: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        mut buffered_count: u64 = 0
+        if io_buffered_reader_read_line(read_descriptor, buffered_input, &mut position, &mut available, buffered_line, &mut buffered_count) != IO_OK
+            good = false
+        if buffered_count != 2 or buffered_line[0] != 98 or buffered_line[1] != 99
+            good = false
+        if io_buffered_reader_read_byte(read_descriptor, buffered_input, &mut position, &mut available) != 90
+            good = false
+        if io_buffered_reader_read_byte(read_descriptor, buffered_input, &mut position, &mut available) != IO_BYTE_EOF
+            good = false
+        io_close(read_descriptor)
+
+    mut parsed: i32 = 0
+    mut parsed_bool: Bool = false
+    mut parsed_i8: i8 = 0
+    mut parsed_i16: i16 = 0
+    mut parsed_u8: u8 = 0
+    mut parsed_u16: u16 = 0
+    mut parsed_f32: f32 = 0.0
+    if not io_scan_i32(" -2147483648 ", &mut parsed) or parsed != -2147483648
+        good = false
+    if not io_scan_i8("-128", &mut parsed_i8) or parsed_i8 != -128
+        good = false
+    if not io_scan_i16("32767", &mut parsed_i16) or parsed_i16 != 32767
+        good = false
+    if not io_scan_u8("255", &mut parsed_u8) or parsed_u8 != 255
+        good = false
+    if not io_scan_u16("65535", &mut parsed_u16) or parsed_u16 != 65535
+        good = false
+    if not io_scan_f32("1.25", &mut parsed_f32) or parsed_f32 != 1.25
+        good = false
+    if io_scan_i8("128", &mut parsed_i8) or parsed_i8 != -128
+        good = false
+    if io_scan_i32("12x", &mut parsed)
+        good = false
+    if not io_scan_bool("TrUe", &mut parsed_bool) or not parsed_bool
+        good = false
+
+    mut storage: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    const source: u8[3] = [65, 66, 67]
+    mut storage_length: size = 99
+    if not io_buffer_init(storage, &mut storage_length)
+        good = false
+    if io_buffer_capacity(storage) != 8 or not io_buffer_reserve(storage, 8)
+        good = false
+    if io_buffer_write(storage, &mut storage_length, source) != IO_OK
+        good = false
+    const insertion: u8[2] = [120, 121]
+    if io_buffer_insert(storage, &mut storage_length, 1, insertion) != IO_OK
+        good = false
+    if storage_length != 5 or storage[0] != 65 or storage[1] != 120 or storage[4] != 67
+        good = false
+    if io_buffer_find(storage, storage_length, insertion) != 1
+        good = false
+    const expected_storage: u8[5] = [65, 120, 121, 66, 67]
+    mut compare_result: i32 = 1
+    if not io_buffer_compare(storage, storage_length, expected_storage, 5, &mut compare_result)
+        good = false
+    if compare_result != 0
+        good = false
+    mut extracted: u8[2] = [0, 0]
+    if io_buffer_extract(storage, storage_length, 1, 2, extracted) != 2
+        good = false
+    if extracted[0] != 120 or extracted[1] != 121
+        good = false
+    if io_buffer_remove(storage, &mut storage_length, 1, 2) != IO_OK
+        good = false
+    if not io_buffer_consume(storage, &mut storage_length, 1)
+        good = false
+    if storage_length != 2 or storage[0] != 66 or storage[1] != 67
+        good = false
+    mut buffer_space: size = 0
+    if not io_buffer_space_available(storage, &mut storage_length, &mut buffer_space)
+        good = false
+    if buffer_space != 6
+        good = false
+    if not io_buffer_resize(storage, &mut storage_length, 5, 90)
+        good = false
+    if storage_length != 5 or storage[2] != 90 or storage[4] != 90
+        good = false
+    if io_buffer_resize(storage, &mut storage_length, 9, 0) or storage_length != 5
+        good = false
+    if not io_buffer_clear(storage, &mut storage_length) or storage_length != 0
+        good = false
+
+    const utf8: u8[4] = [240, 159, 152, 128]
+    const invalid_utf8: u8[2] = [192, 128]
+    if not io_text_is_valid_utf8(utf8) or io_text_is_valid_utf8(invalid_utf8)
+        good = false
+
+    mut scratch: u8[32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    mut formatted: i64 = io_format_i32(-42, &mut scratch[0], 32)
+    if formatted != 3 or scratch[0] != 45 or scratch[1] != 52 or scratch[2] != 50
+        good = false
+    if io_print_bool(false) != 5
+        good = false
+    if io_print_f64(1.25, 2, &mut scratch[0], 32) != 4
+        good = false
+
+    if good
+        println("io-ok")
+    else
+        println("io-failed")

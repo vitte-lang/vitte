@@ -1,0 +1,86 @@
+# Portable bit operations expressed with integer arithmetic because Vitte does
+# not yet define bitwise operators. Operations are O(width), with constant
+# auxiliary storage.
+
+const BITS_U32_WIDTH: i32 = 32
+const BITS_U32_TOP: u32 = 2147483648
+
+proc bits_u32_test(value: u32, position: i32) -> Bool
+    if position < 0 or position >= BITS_U32_WIDTH
+        return false
+    mut shifted = value
+    mut index = 0
+    while index < position
+        shifted /= 2
+        index += 1
+    return shifted % 2 != 0
+
+proc bits_u32_set(value: u32, position: i32, output: *u32) -> Bool
+    if position < 0 or position >= BITS_U32_WIDTH
+        return false
+    if bits_u32_test(value, position)
+        *output = value
+        return true
+    mut mask: u32 = 1
+    mut index = 0
+    while index < position
+        mask *= 2
+        index += 1
+    *output = value + mask
+    return true
+
+proc bits_u32_clear(value: u32, position: i32, output: *u32) -> Bool
+    if position < 0 or position >= BITS_U32_WIDTH
+        return false
+    if not bits_u32_test(value, position)
+        *output = value
+        return true
+    mut mask: u32 = 1
+    mut index = 0
+    while index < position
+        mask *= 2
+        index += 1
+    *output = value - mask
+    return true
+
+proc bits_u32_toggle(value: u32, position: i32, output: *u32) -> Bool
+    if position < 0 or position >= BITS_U32_WIDTH
+        return false
+    if bits_u32_test(value, position)
+        return bits_u32_clear(value, position, output)
+    return bits_u32_set(value, position, output)
+
+proc bits_u32_population_count(value: u32) -> i32
+    mut remaining = value
+    mut count = 0
+    while remaining != 0
+        if remaining % 2 != 0
+            count += 1
+        remaining /= 2
+    return count
+
+proc bits_u32_rotate_left(value: u32, amount: i32) -> u32
+    if amount <= 0
+        return value
+    mut result = value
+    mut remaining = amount % BITS_U32_WIDTH
+    while remaining > 0
+        const carry = result / BITS_U32_TOP
+        result *= 2
+        if carry != 0
+            result += 1
+        remaining -= 1
+    return result
+
+proc bits_u32_rotate_right(value: u32, amount: i32) -> u32
+    if amount <= 0
+        return value
+    mut result = value
+    mut remaining = amount % BITS_U32_WIDTH
+    while remaining > 0
+        const carry = result % 2
+        result /= 2
+        if carry != 0
+            result += BITS_U32_TOP
+        remaining -= 1
+    return result

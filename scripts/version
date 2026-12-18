@@ -1,0 +1,18 @@
+#!/bin/sh
+# The checked-in release identifier is authoritative. Set VERSION explicitly
+# to override it for downstream builds; VITTE_VERSION_FROM_GIT=1 opts into a
+# Git-derived development identifier.
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [ -z "${VERSION:-}" ] && [ -r "$root/VERSION" ]; then VERSION=$(cat "$root/VERSION"); fi
+VERSION=${VERSION:-1.0_12.2026}
+ver=$VERSION
+if [ "${VITTE_VERSION_FROM_GIT:-0}" = 1 ]; then
+	ver=$(cd "$root" && git describe --tags --always 2>/dev/null) || ver="dev+$(cd "$root" && git log -1 --format='%h' 2>/dev/null || printf unknown)"
+fi
+
+localver=${LOCALVER:-}
+if [ ${#localver} != 0 ]
+then
+	ver="$ver-$localver"
+fi
+printf '%s\n' "$ver"

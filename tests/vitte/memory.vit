@@ -1,0 +1,108 @@
+#import <core/allocator>
+#import <core/arena>
+#import <core/memory>
+#import <core/pool>
+
+proc main()
+    mut first: *u8? = null
+    mut second: *u8? = null
+    mut aligned: *u8? = null
+    if memory_allocate_zeroed(8, 1, &mut first) != MEMORY_OK
+        println("memory-allocation-failed")
+        return
+    if memory_set_bytes(first, 65, 8) != MEMORY_OK
+        println("memory-set-failed")
+        return
+    mut found: u64 = 99
+    if memory_search_byte(first, 8, 65, &mut found) != MEMORY_OK or found != 0
+        println("memory-search-failed")
+        return
+    if memory_allocate(8, &mut second) != MEMORY_OK
+        println("memory-second-allocation-failed")
+        return
+    if memory_copy_bytes(second, first, 8) != MEMORY_OK
+        println("memory-copy-failed")
+        return
+    mut order: i32 = 9
+    if memory_compare_bytes(first, second, 8, &mut order) != MEMORY_OK or order != 0
+        println("memory-compare-failed")
+        return
+    if memory_reallocate(&mut first, 16) != MEMORY_OK
+        println("memory-reallocation-failed")
+        return
+    if memory_search_byte(first, 8, 65, &mut found) != MEMORY_OK or found != 0
+        println("memory-reallocation-data-failed")
+        return
+    if memory_allocate_aligned(32, 64, &mut aligned) != MEMORY_OK
+        println("memory-aligned-allocation-failed")
+        return
+    if not memory_pointer_is_aligned(aligned, 64)
+        println("memory-alignment-failed")
+        return
+    if memory_free_aligned(&mut aligned) != MEMORY_OK or aligned != null
+        println("memory-aligned-free-failed")
+        return
+    if memory_free(&mut first) != MEMORY_OK or first != null
+        println("memory-free-failed")
+        return
+    if memory_free(&mut second) != MEMORY_OK or second != null
+        println("memory-second-free-failed")
+        return
+
+    mut arena_position: i64 = 0
+    mut arena_peak: i64 = 0
+    mut arena_allocations: i64 = 0
+    mut arena_generation: i64 = 1
+    mut arena_offset: i64 = -1
+    if arena_allocate(128, &mut arena_position, &mut arena_peak, &mut arena_allocations, false, 8, 16, &mut arena_offset) != ARENA_OK or arena_offset != 0
+        println("memory-arena-first-failed")
+        return
+    const checkpoint_position = arena_position
+    const checkpoint_generation = arena_generation
+    const checkpoint_allocations = arena_allocations
+    if arena_allocate(128, &mut arena_position, &mut arena_peak, &mut arena_allocations, false, 12, 32, &mut arena_offset) != ARENA_OK or arena_offset != 32
+        println("memory-arena-second-failed")
+        return
+    const arena_before_failure = arena_position
+    if arena_allocate(128, &mut arena_position, &mut arena_peak, &mut arena_allocations, false, 129, 8, &mut arena_offset) != ARENA_OUT_OF_MEMORY or arena_position != arena_before_failure
+        println("memory-arena-capacity-failed")
+        return
+    if arena_restore(&mut arena_position, &mut arena_generation, &mut arena_allocations, false, checkpoint_position, checkpoint_generation, checkpoint_allocations, true) != ARENA_OK or arena_position != checkpoint_position
+        println("memory-arena-restore-failed")
+        return
+    if arena_reset(&mut arena_position, &mut arena_generation, &mut arena_allocations, false) != ARENA_OK or arena_position != 0
+        println("memory-arena-reset-failed")
+        return
+
+    mut pool_storage: u8[32]
+    mut occupancy: i32[4]
+    if pool_initialize(&mut occupancy[0], 4) != MEMORY_OK
+        println("memory-pool-init-failed")
+        return
+    mut block_index: i32 = -1
+    mut block: *u8? = pool_acquire(&mut pool_storage[0], &mut occupancy[0], 32, 8, 4, &mut block_index)
+    if block == null or block_index != 0 or pool_used(&mut occupancy[0], 4) != 1
+        println("memory-pool-acquire-failed")
+        return
+    if pool_release_index(&mut occupancy[0], 4, block_index) != MEMORY_OK
+        println("memory-pool-release-failed")
+        return
+    if pool_release_index(&mut occupancy[0], 4, block_index) != MEMORY_INVALID_ARGUMENT
+        println("memory-pool-double-release-failed")
+        return
+    if pool_available(&mut occupancy[0], 4) != 4
+        println("memory-pool-count-failed")
+        return
+    mut rejected_index: i32 = 99
+    mut rejected_block: *u8? = pool_acquire(&mut pool_storage[0], &mut occupancy[0], 7, 8, 4, &mut rejected_index)
+    if rejected_block != null or rejected_index != 99 or pool_used(&mut occupancy[0], 4) != 0
+        println("memory-pool-capacity-failed")
+        return
+
+    mut integers: i32[3] = [10, 20, 30]
+    const raw: *i32 = &mut integers[0]
+    raw[1] = 42
+    if raw[1] != 42 or integers[1] != 42
+        println("memory-pointer-index-failed")
+        return
+    println("memory-system-ok")

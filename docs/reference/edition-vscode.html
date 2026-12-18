@@ -1,0 +1,85 @@
+---
+title: Assistance à l’édition dans VS Code
+permalink: /reference/edition-vscode/
+section: VS Code
+reference_order: 16
+lead: Utilisez la complétion, le survol et l’aide à la signature sur un projet Vitte à deux fichiers.
+summary: Suggestions contextuelles, signatures, survol, snippets, coloration et indices en ligne.
+keywords: IntelliSense complétion completion Ctrl espace signature paramètres Quick Info hover survol snippets types champs trait pick inlay semantic tokens
+source: vscode/VitteLangVsCode-main/server/src/completion.ts · signatureHelp.ts · semantic.ts
+support: Le serveur de langage 2.3.10 analyse les sources visibles. Le compilateur Vitte 0.1.1 valide le programme.
+---
+<p>Pour installer l’extension et choisir le compilateur, commencez par le <a href="{{ '/guides/vscode-extension/' | relative_url }}">guide VS Code</a>. Les commandes ci-dessous sont celles de VS Code. Vous pouvez les rechercher dans la palette même si vous avez personnalisé les raccourcis.</p>
+
+<h2 id="exemple">Projet à deux fichiers</h2>
+<p>Ouvrez un dossier de travail et créez <code>lib/editor_math.vit</code>. Le module exporte une procédure dont les commentaires documentent les paramètres.</p>
+<pre><code class="language-vitte">space editor_math;
+
+/// Additionne deux entiers.
+/// left: Premier terme.
+/// right: Second terme.
+export proc sum(left: int, right: int) -&gt; int {
+    return left + right;
+}</code></pre>
+<p>Créez ensuite <code>main.vit</code> à la racine du dossier. Il déclare la forme <code>Point</code> et appelle la procédure importée.</p>
+<pre><code class="language-vitte">space editor_demo;
+
+use editor_math as math;
+
+form Point {
+    x: int,
+    y: int,
+}
+
+proc total(point: Point) -&gt; int {
+    return math::sum(point.x, point.y);
+}
+
+proc main() -&gt; int {
+    let point: Point = Point { x: 20, y: 22 };
+    if total(point) == 42 { return 0; }
+    return 1;
+}</code></pre>
+<p>Ajoutez <code>"vitte.modulePaths": ["lib"]</code> à <code>.vscode/settings.json</code> dans ce dossier. Lancez <strong>Vitte: Check</strong> sur <code>main.vit</code>. Avec le CLI seul, depuis la même racine et dans un shell POSIX, utilisez la commande suivante. Le programme sort silencieusement avec le code 0 lorsque le total vaut 42.</p>
+<pre><code class="language-sh">VITTE_MODULE_PATH="$PWD/lib" vitte check main.vit
+VITTE_MODULE_PATH="$PWD/lib" vitte run main.vit</code></pre>
+
+<h2 id="completion">Complétion contextuelle</h2>
+<p>Appelez <strong>Trigger Suggest</strong> pour afficher les suggestions à la position du curseur. Les séparateurs comme <code>.</code> et <code>::</code> peuvent aussi déclencher le fournisseur pendant la saisie.</p>
+<table><thead><tr><th>Contexte</th><th>Essai dans le projet</th><th>Résultat attendu</th></tr></thead><tbody>
+<tr><td>Portée locale</td><td>Commencez à écrire <code>tot</code> dans le corps de <code>main</code>.</td><td><code>total</code> apparaît avec sa signature.</td></tr>
+<tr><td>Annotation</td><td>Placez le curseur après <code>point:</code> dans <code>total</code>.</td><td>Types primitifs et types visibles, dont <code>Point</code>.</td></tr>
+<tr><td>Membres</td><td>Dans <code>total</code>, saisissez <code>point.</code>.</td><td>Les champs <code>x</code> et <code>y</code> proviennent du type annoté <code>Point</code>.</td></tr>
+<tr><td>Module qualifié</td><td>Saisissez <code>math::</code>.</td><td>Les exports visibles du module figurent dans les suggestions.</td></tr>
+<tr><td>Import groupé</td><td>Saisissez <code>use editor_math::{</code> sur une ligne dédiée.</td><td>Les symboles publics du module sont proposés.</td></tr>
+<tr><td>Initialisation de forme</td><td>Essayez <code>Point {</code> dans <code>main</code>.</td><td>Les champs nommés de la forme sont proposés.</td></tr>
+</tbody></table>
+<p>Les choix <code>pick</code> proposent leurs variantes après le nom du type et <code>::</code>. Les méthodes de trait demandent un trait visible et une contrainte ou une implémentation reconnue dans le source. Le serveur ne calcule pas l’ensemble des types intermédiaires d’une chaîne d’appels. Annotez le récepteur pour aider la résolution. Un module introuvable ou un récepteur non résolu peut produire une entrée d’information dans la liste des suggestions.</p>
+<p>Les snippets fournissent des modèles de déclarations, de blocs, de tests et d’imports. Utilisez <strong>Insert Snippet</strong> pour les parcourir. Les suggestions du serveur dans les chaînes et les commentaires sont désactivées par défaut. Au-delà de 512 Kio de texte source, le fournisseur de complétion applique une analyse allégée des mots-clés, intégrés et types primitifs. Consultez les <a href="{{ '/reference/configuration-vscode/#reglages-editeur' | relative_url }}">réglages de complétion</a> pour ajuster le nombre de résultats et les snippets.</p>
+
+<h2 id="signature">Aide à la signature</h2>
+<ol>
+  <li>Après <code>math::sum(</code>, lancez <strong>Trigger Parameter Hints</strong> si l’aide n’apparaît pas.</li>
+  <li>Vérifiez la signature <code>sum(left: int, right: int) -&gt; int</code>. Après la virgule, l’aide passe à <code>right</code>.</li>
+  <li>Comparez les descriptions des paramètres aux commentaires <code>///</code> de la déclaration.</li>
+</ol>
+<p>Le serveur suit les appels imbriqués et peut présenter les signatures locales ou importées, celles des valeurs de type procédure et les champs d’une initialisation de forme. Lorsqu’il présente plusieurs signatures, l’argument actif aide à les parcourir. La sélection définitive d’une surcharge relève du compilateur. Les appels de procédure suivent l’ordre des arguments. La syntaxe des champs nommés appartient aux formes.</p>
+
+<h2 id="survol">Survol et références du langage</h2>
+<p>Survolez <code>sum</code> dans <code>math::sum</code> pour lire la signature, la documentation et le module. Survolez <code>point</code> ou <code>x</code> pour inspecter le type ou le champ. Vous pouvez aussi lancer <strong>Show Hover</strong> depuis la palette.</p>
+<p>Selon la révision installée, les détails de complétion et le survol ouvrent directement les fiches du site. L’aide à la signature des intégrés peut également fournir leur référence.</p>
+<ul>
+  <li>Rôle d’un mot-clé, statut dans la grammaire et aide de l’éditeur. <a href="{{ '/reference/mots-cles/' | relative_url }}">Mots-clés Vitte</a>.</li>
+  <li>Types primitifs, formes, choix, références et pointeurs. <a href="{{ '/reference/types/' | relative_url }}">Types</a>.</li>
+  <li>Signatures et couverture des fonctions intégrées, par exemple <code>print</code>, <code>assert</code> et <code>len</code>. <a href="{{ '/reference/integres/' | relative_url }}">Intégrés et types primitifs</a>.</li>
+</ul>
+<p>Les sources ouvertes ont priorité sur les fichiers enregistrés dans la révision qui prend en charge les tampons d’import. Pour l’essayer, changez les noms des paramètres de <code>sum</code> dans le module sans sauvegarder et revenez au survol dans <code>main.vit</code>. Le compilateur vérifie le fichier actif et résout ses dépendances selon son propre accès aux sources.</p>
+
+<h2 id="presentation">Coloration, indices et structure</h2>
+<table><thead><tr><th>Fonction</th><th>Ce que VS Code affiche</th><th>Portée</th></tr></thead><tbody>
+<tr><td>Coloration</td><td>La grammaire TextMate reconnaît les éléments lexicaux. Les jetons sémantiques affinent la coloration des déclarations et références résolues.</td><td>Les couleurs dépendent du thème et des réglages de coloration sémantique.</td></tr>
+<tr><td>Indices en ligne</td><td>Types simples de littéraux et noms de paramètres quand une signature est résolue de façon unique.</td><td>Les types de retour et les alias d’import ne disposent pas d’indices vérifiés.</td></tr>
+<tr><td>Repli et sélection</td><td>Repliez un bloc ou un commentaire depuis la marge. <strong>Expand Selection</strong> agrandit la sélection vers les éléments englobants.</td><td>Le calcul suit les délimiteurs, les commentaires et les déclarations reconnues.</td></tr>
+<tr><td>Délimiteurs et commentaires</td><td>Appariement de <code>()</code>, <code>[]</code> et <code>{}</code>, commentaires et indentation des blocs.</td><td>Le formatage du document, des plages et pendant la saisie reste indisponible.</td></tr>
+</tbody></table>
+<p>Poursuivez avec la <a href="{{ '/reference/navigation-vscode/' | relative_url }}">navigation et le renommage</a>. La <a href="{{ '/reference/capabilities/' | relative_url }}">matrice de capacités</a> détaille la couverture par version.</p>

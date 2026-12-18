@@ -1,0 +1,44 @@
+# Checked allocation facade over the hosted runtime memory primitives.
+
+#import <core/memory>
+
+const ALLOCATION_OK: i32 = MEMORY_OK
+const ALLOCATION_INVALID_SIZE: i32 = MEMORY_INVALID_SIZE
+const ALLOCATION_OUT_OF_MEMORY: i32 = MEMORY_OUT_OF_MEMORY
+const ALLOCATION_INVALID_ALIGNMENT: i32 = MEMORY_INVALID_ALIGNMENT
+
+struct Allocation<T>
+    data: *T?
+    count: u64
+    owned: Bool
+
+proc allocation_bytes(byte_count: u64, output: **u8?) -> i32
+    if byte_count == 0
+        return ALLOCATION_INVALID_SIZE
+    return memory_allocate(byte_count, output)
+
+proc allocation_zeroed(count: u64, element_bytes: u64, output: **u8?) -> i32
+    if count == 0 or element_bytes == 0
+        return ALLOCATION_INVALID_SIZE
+    return memory_allocate_zeroed(count, element_bytes, output)
+
+proc allocation_aligned(byte_count: u64, alignment: u64, output: **u8?) -> i32
+    if byte_count == 0
+        return ALLOCATION_INVALID_SIZE
+    if alignment == 0 or alignment % 2 != 0
+        return ALLOCATION_INVALID_ALIGNMENT
+    return memory_allocate_aligned(byte_count, alignment, output)
+
+proc allocation_resize(owner: **u8?, byte_count: u64) -> i32
+    if byte_count == 0
+        return ALLOCATION_INVALID_SIZE
+    return memory_reallocate(owner, byte_count)
+
+proc allocation_release(owner: **u8?) -> i32
+    return memory_free(owner)
+
+proc allocation_release_aligned(owner: **u8?) -> i32
+    return memory_free_aligned(owner)
+
+proc allocation_is_ok(status: i32) -> Bool
+    return status == ALLOCATION_OK

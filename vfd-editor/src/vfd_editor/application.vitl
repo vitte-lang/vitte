@@ -1,0 +1,247 @@
+#import <vfd_editor/core/gap_buffer>
+#import <vfd_editor/platform/native>
+#import <vfd_editor/terminal/screen>
+#import <vfd_editor/version>
+#import <io/output>
+
+const VFD_EVENT_NONE: i32 = 0
+const VFD_EVENT_TEXT: i32 = 1
+const VFD_EVENT_ENTER: i32 = 2
+const VFD_EVENT_BACKSPACE: i32 = 3
+const VFD_EVENT_DELETE: i32 = 4
+const VFD_EVENT_LEFT: i32 = 5
+const VFD_EVENT_RIGHT: i32 = 6
+const VFD_EVENT_UP: i32 = 7
+const VFD_EVENT_DOWN: i32 = 8
+const VFD_EVENT_HOME: i32 = 9
+const VFD_EVENT_END: i32 = 10
+const VFD_EVENT_TAB: i32 = 11
+const VFD_EVENT_SAVE: i32 = 12
+const VFD_EVENT_QUIT: i32 = 13
+const VFD_EVENT_RESIZE: i32 = 14
+
+const VFD_STATUS_NONE: i32 = 0
+const VFD_STATUS_SAVED: i32 = 1
+const VFD_STATUS_READ_ONLY: i32 = 2
+const VFD_STATUS_SAVE_AS: i32 = 3
+const VFD_STATUS_SAVE_CONFLICT: i32 = 4
+const VFD_STATUS_SAVE_ERROR: i32 = 5
+const VFD_STATUS_BUFFER_FULL: i32 = 6
+const VFD_STATUS_UNSAVED: i32 = 7
+
+mut vfd_application_path: u8[4096]
+
+proc vfd_application_usage()
+    println(VFD_EDITOR_VERSION)
+    println("Usage: vfd-e [--readonly] [--line N] [--no-config] [--no-lsp] [FILE]")
+    println("Keys: Ctrl-S save, Ctrl-Q quit, arrows move, Home/End line, Tab indent")
+
+proc vfd_application_run()
+    const help_option = "--help"
+    const version_option = "--version"
+    const readonly_option = "--readonly"
+    const line_option = "--line"
+    const no_config_option = "--no-config"
+    const no_lsp_option = "--no-lsp"
+    const separator_option = "--"
+    const theme_option = "--theme"
+    const config_option = "--config"
+
+    const argument_count = vfd_arguments_count()
+    mut index: i32 = 1
+    mut filename_index: i32 = -1
+    mut readonly = false
+    mut config_enabled = true
+    mut lsp_enabled = true
+    mut options_enabled = true
+    mut initial_line: i32 = 1
+
+    while index < argument_count
+        if options_enabled and vfd_argument_matches(index, &help_option)
+            vfd_application_usage()
+            vfd_set_exit_status(0)
+            return
+        elif options_enabled and vfd_argument_matches(index, &version_option)
+            println(VFD_EDITOR_VERSION)
+            vfd_set_exit_status(0)
+            return
+        elif options_enabled and vfd_argument_matches(index, &readonly_option)
+            readonly = true
+        elif options_enabled and vfd_argument_matches(index, &no_config_option)
+            config_enabled = false
+        elif options_enabled and vfd_argument_matches(index, &no_lsp_option)
+            lsp_enabled = false
+        elif options_enabled and vfd_argument_matches(index, &separator_option)
+            options_enabled = false
+        elif options_enabled and vfd_argument_matches(index, &line_option)
+            if index + 1 >= argument_count or not vfd_argument_parse_line(index + 1, &mut initial_line)
+                eprintln("vfd-e: --line requires a positive decimal line number")
+                vfd_set_exit_status(2)
+                return
+            index += 1
+        elif options_enabled and vfd_argument_matches(index, &theme_option)
+            eprintln("vfd-e: --theme is not implemented yet")
+            vfd_set_exit_status(2)
+            return
+        elif options_enabled and vfd_argument_matches(index, &config_option)
+            eprintln("vfd-e: --config is not implemented yet")
+            vfd_set_exit_status(2)
+            return
+        elif options_enabled and vfd_argument_starts_with_dash(index)
+            eprintln("vfd-e: unknown option; use --help")
+            vfd_set_exit_status(2)
+            return
+        else
+            if filename_index >= 0
+                eprintln("vfd-e: this build opens one document at a time")
+                vfd_set_exit_status(2)
+                return
+            filename_index = index
+        index += 1
+
+    vfd_gap_initialize()
+    mut path_length: i32 = 0
+    mut has_filename = false
+    if filename_index >= 0
+        path_length = vfd_argument_copy(filename_index, &mut vfd_application_path[0], 4096)
+        if path_length <= 0
+            eprintln("vfd-e: file path is empty or longer than 4096 bytes")
+            vfd_set_exit_status(2)
+            return
+        has_filename = true
+        mut loaded_length: i32 = 0
+        const load_status = vfd_document_load(&vfd_application_path[0], path_length,
+            &mut vfd_gap_data[0], VFD_GAP_CAPACITY, &mut loaded_length)
+        if load_status < 0
+            eprintln("vfd-e: could not read the file; check its type and permissions")
+            vfd_set_exit_status(1)
+            return
+        if vfd_gap_set_loaded_length(loaded_length) != VFD_GAP_OK
+            eprintln("vfd-e: file exceeds the 1 MiB document limit")
+            vfd_set_exit_status(1)
+            return
+
+    if not vfd_gap_move_to(vfd_gap_line_start(initial_line))
+        vfd_gap_move_to(vfd_gap_length())
+
+    if vfd_terminal_enter() != 0
+        eprintln("vfd-e: interactive editing requires a POSIX terminal on stdin and stdout")
+        vfd_set_exit_status(1)
+        return
+
+    mut modified = false
+    mut running = true
+    mut quit_confirmation = false
+    mut screen_status: i32 = VFD_STATUS_NONE
+    mut exit_status: i32 = 0
+    mut text_byte: u8 = 0
+
+    while running
+        mut displayed_path_length = 0
+        if has_filename
+            displayed_path_length = path_length
+        vfd_screen_render(&vfd_application_path[0], displayed_path_length, modified, screen_status)
+        const event = vfd_terminal_read_event(&mut text_byte)
+        if event < 0
+            screen_status = VFD_STATUS_SAVE_ERROR
+            running = false
+            exit_status = 1
+        elif event == VFD_EVENT_RESIZE
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_SAVE
+            quit_confirmation = false
+            if readonly
+                screen_status = VFD_STATUS_READ_ONLY
+            elif not has_filename
+                screen_status = VFD_STATUS_SAVE_AS
+            else
+                const save_status = vfd_document_save_atomic(&vfd_application_path[0],
+                    path_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+                    vfd_gap_start, vfd_gap_end)
+                if save_status == 0
+                    modified = false
+                    screen_status = VFD_STATUS_SAVED
+                elif save_status == 1
+                    screen_status = VFD_STATUS_SAVE_CONFLICT
+                else
+                    screen_status = VFD_STATUS_SAVE_ERROR
+        elif event == VFD_EVENT_QUIT
+            if modified and not quit_confirmation
+                quit_confirmation = true
+                screen_status = VFD_STATUS_UNSAVED
+            else
+                running = false
+        elif event == VFD_EVENT_TEXT
+            quit_confirmation = false
+            if not readonly
+                if vfd_gap_insert_byte(text_byte)
+                    modified = true
+                    screen_status = VFD_STATUS_NONE
+                else
+                    screen_status = VFD_STATUS_BUFFER_FULL
+        elif event == VFD_EVENT_ENTER
+            quit_confirmation = false
+            if not readonly
+                const indentation = vfd_gap_indent_before_cursor()
+                if vfd_gap_insert_byte(10)
+                    modified = true
+                    mut spaces: i32 = 0
+                    while spaces < indentation
+                        if not vfd_gap_insert_byte(32)
+                            screen_status = VFD_STATUS_BUFFER_FULL
+                            break
+                        spaces += 1
+                    if spaces == indentation
+                        screen_status = VFD_STATUS_NONE
+                else
+                    screen_status = VFD_STATUS_BUFFER_FULL
+        elif event == VFD_EVENT_TAB
+            quit_confirmation = false
+            if not readonly
+                mut spaces: i32 = 0
+                while spaces < 4
+                    if not vfd_gap_insert_byte(32)
+                        screen_status = VFD_STATUS_BUFFER_FULL
+                        break
+                    spaces += 1
+                if spaces > 0
+                    modified = true
+                    if spaces == 4
+                        screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_BACKSPACE
+            quit_confirmation = false
+            if not readonly and vfd_gap_delete_previous()
+                modified = true
+                screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_DELETE
+            quit_confirmation = false
+            if not readonly and vfd_gap_delete_next()
+                modified = true
+                screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_LEFT
+            quit_confirmation = false
+            vfd_gap_move_left()
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_RIGHT
+            quit_confirmation = false
+            vfd_gap_move_right()
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_UP
+            quit_confirmation = false
+            vfd_gap_move_vertical(-1)
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_DOWN
+            quit_confirmation = false
+            vfd_gap_move_vertical(1)
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_HOME
+            quit_confirmation = false
+            vfd_gap_move_home()
+            screen_status = VFD_STATUS_NONE
+        elif event == VFD_EVENT_END
+            quit_confirmation = false
+            vfd_gap_move_end()
+            screen_status = VFD_STATUS_NONE
+
+    vfd_terminal_restore()
+    vfd_set_exit_status(exit_status)

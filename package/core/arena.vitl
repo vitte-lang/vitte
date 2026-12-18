@@ -1,0 +1,1883 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: arena
+# File: arena.vitl
+# ============================================================
+
+#import <core/allocator>
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const ARENA_OK: i32 = 0
+const ARENA_ERROR: i32 = 1
+const ARENA_OUT_OF_MEMORY: i32 = 2
+const ARENA_INVALID_SIZE: i32 = 3
+const ARENA_INVALID_ALIGNMENT: i32 = 4
+const ARENA_INVALID_ARGUMENT: i32 = 5
+const ARENA_INVALID_STATE: i32 = 6
+const ARENA_OVERFLOW: i32 = 7
+const ARENA_INVALID_CHECKPOINT: i32 = 8
+const ARENA_INVALID_BLOCK: i32 = 9
+const ARENA_CLOSED: i32 = 10
+const ARENA_LIMIT_REACHED: i32 = 11
+const ARENA_CORRUPTED: i32 = 12
+const ARENA_INSUFFICIENT_CAPACITY: i32 = 13
+const ARENA_UNSUPPORTED: i32 = 14
+
+# ============================================================
+# Configuration
+# ============================================================
+
+const ARENA_I64_MAX: i64 = 9223372036854775807
+
+const ARENA_TINY_CAPACITY: i64 = 1024
+const ARENA_SMALL_CAPACITY: i64 = 4096
+const ARENA_DEFAULT_CAPACITY: i64 = 65536
+const ARENA_MEDIUM_CAPACITY: i64 = 262144
+const ARENA_LARGE_CAPACITY: i64 = 1048576
+const ARENA_HUGE_CAPACITY: i64 = 16777216
+
+const ARENA_DEFAULT_ALIGNMENT: i64 = 8
+const ARENA_MIN_ALIGNMENT: i64 = 1
+const ARENA_CACHE_ALIGNMENT: i64 = 64
+const ARENA_PAGE_ALIGNMENT: i64 = 4096
+
+const ARENA_INVALID_POSITION: i64 = -1
+const ARENA_INITIAL_GENERATION: i64 = 1
+
+const ARENA_MODE_FIXED: i32 = 0
+const ARENA_MODE_GROWABLE: i32 = 1
+
+const ARENA_GROWTH_EXACT: i32 = 0
+const ARENA_GROWTH_DOUBLE: i32 = 1
+const ARENA_GROWTH_HALF: i32 = 2
+const ARENA_GROWTH_POWER_OF_TWO: i32 = 3
+
+# ============================================================
+# Data structures
+# ============================================================
+
+struct Arena
+    capacity: i64
+    position: i64
+    peak: i64
+    generation: i64
+    allocations: i64
+    closed: Bool
+
+struct ArenaStorage<T>
+    data: *T
+    capacity: i64
+
+struct ArenaConfiguration
+    capacity: i64
+    alignment: i64
+    limit: i64
+    mode: i32
+    growth: i32
+
+struct ArenaBlock
+    position: i64
+    byte_size: i64
+    alignment: i64
+    generation: i64
+
+struct ArenaSlice<T>
+    data: *T
+    length: i64
+    capacity: i64
+
+struct ArenaConstSlice<T>
+    data: *const T
+    length: i64
+
+struct ArenaMark
+    position: i64
+    generation: i64
+    allocations: i64
+    valid: Bool
+
+struct ArenaRegion
+    start: i64
+    byte_size: i64
+    generation: i64
+
+struct ArenaReservation
+    previous_position: i64
+    position: i64
+    byte_size: i64
+    padding: i64
+    final_position: i64
+
+struct ArenaStatistics
+    capacity: i64
+    used: i64
+    peak: i64
+    remaining: i64
+    allocations: i64
+    failures: i64
+    resets: i64
+
+struct ArenaResult<T>
+    value: T
+    status: i32
+
+struct ArenaCursor
+    position: i64
+    limit: i64
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc arena_is_ok(status: i32) -> Bool
+    return status == ARENA_OK
+
+proc arena_is_error(status: i32) -> Bool
+    return status != ARENA_OK
+
+proc arena_is_out_of_memory(status: i32) -> Bool
+    return status == ARENA_OUT_OF_MEMORY
+
+proc arena_status_string(status: i32) -> String
+    if status == ARENA_OK
+        return "success"
+    if status == ARENA_ERROR
+        return "arena error"
+    if status == ARENA_OUT_OF_MEMORY
+        return "arena out of memory"
+    if status == ARENA_INVALID_SIZE
+        return "invalid allocation size"
+    if status == ARENA_INVALID_ALIGNMENT
+        return "invalid alignment"
+    if status == ARENA_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == ARENA_INVALID_STATE
+        return "invalid arena state"
+    if status == ARENA_OVERFLOW
+        return "arithmetic overflow"
+    if status == ARENA_INVALID_CHECKPOINT
+        return "invalid checkpoint"
+    if status == ARENA_INVALID_BLOCK
+        return "invalid arena block"
+    if status == ARENA_CLOSED
+        return "arena closed"
+    if status == ARENA_LIMIT_REACHED
+        return "arena limit reached"
+    if status == ARENA_CORRUPTED
+        return "arena metadata corrupted"
+    if status == ARENA_INSUFFICIENT_CAPACITY
+        return "insufficient capacity"
+    if status == ARENA_UNSUPPORTED
+        return "unsupported arena operation"
+
+    return "unknown arena status"
+
+proc arena_translate_allocator_status(status: i32) -> i32
+    if status == ALLOCATOR_OK
+        return ARENA_OK
+    if status == ALLOCATOR_OUT_OF_MEMORY
+        return ARENA_OUT_OF_MEMORY
+    if status == ALLOCATOR_INVALID_SIZE
+        return ARENA_INVALID_SIZE
+    if status == ALLOCATOR_INVALID_ALIGNMENT
+        return ARENA_INVALID_ALIGNMENT
+    if status == ALLOCATOR_INVALID_ARGUMENT
+        return ARENA_INVALID_ARGUMENT
+    if status == ALLOCATOR_INVALID_STATE
+        return ARENA_INVALID_STATE
+    if status == ALLOCATOR_OVERFLOW
+        return ARENA_OVERFLOW
+    if status == ALLOCATOR_INVALID_CHECKPOINT
+        return ARENA_INVALID_CHECKPOINT
+    if status == ALLOCATOR_INVALID_BLOCK
+        return ARENA_INVALID_BLOCK
+    if status == ALLOCATOR_LIMIT_REACHED
+        return ARENA_LIMIT_REACHED
+    if status == ALLOCATOR_CORRUPTED
+        return ARENA_CORRUPTED
+
+    return ARENA_ERROR
+
+# ============================================================
+# Configuration validation
+# ============================================================
+
+proc arena_capacity_is_valid(capacity: i64) -> Bool
+    return capacity >= 0
+
+proc arena_size_is_valid(byte_size: i64) -> Bool
+    return byte_size > 0
+
+proc arena_alignment_is_valid(alignment: i64) -> Bool
+    return allocator_alignment_is_valid(alignment)
+
+proc arena_mode_is_valid(mode: i32) -> Bool
+    return mode == ARENA_MODE_FIXED or mode == ARENA_MODE_GROWABLE
+
+proc arena_growth_is_valid(growth: i32) -> Bool
+    return growth >= ARENA_GROWTH_EXACT and growth <= ARENA_GROWTH_POWER_OF_TWO
+
+proc arena_configuration_is_valid(capacity: i64, alignment: i64, limit: i64, mode: i32, growth: i32) -> Bool
+    if capacity < 0 or limit < capacity
+        return false
+
+    if not arena_alignment_is_valid(alignment)
+        return false
+
+    if not arena_mode_is_valid(mode)
+        return false
+
+    if not arena_growth_is_valid(growth)
+        return false
+
+    return true
+
+proc arena_state_is_valid(capacity: i64, position: i64, peak: i64, generation: i64, allocations: i64) -> Bool
+    if capacity < 0
+        return false
+
+    if position < 0 or position > capacity
+        return false
+
+    if peak < position or peak > capacity
+        return false
+
+    if generation <= 0
+        return false
+
+    return allocations >= 0
+
+# ============================================================
+# Lifecycle
+# ============================================================
+
+proc arena_initialize(capacity: i64, position: *i64, peak: *i64, generation: *i64, allocations: *i64, closed: *Bool) -> i32
+    if not arena_capacity_is_valid(capacity)
+        return ARENA_INVALID_SIZE
+
+    *position = 0
+    *peak = 0
+    *generation = ARENA_INITIAL_GENERATION
+    *allocations = 0
+    *closed = false
+
+    return ARENA_OK
+
+proc arena_is_open(closed: Bool) -> Bool
+    return not closed
+
+proc arena_is_closed(closed: Bool) -> Bool
+    return closed
+
+proc arena_close(position: *i64, generation: *i64, allocations: *i64, closed: *Bool) -> i32
+    if *closed
+        return ARENA_OK
+
+    if *generation <= 0
+        return ARENA_INVALID_STATE
+
+    if *generation == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *position = 0
+    *allocations = 0
+    *generation += 1
+    *closed = true
+
+    return ARENA_OK
+
+proc arena_reopen(capacity: i64, position: *i64, peak: *i64, generation: *i64, allocations: *i64, closed: *Bool) -> i32
+    if not *closed
+        return ARENA_INVALID_STATE
+
+    if capacity < 0
+        return ARENA_INVALID_SIZE
+
+    if *generation <= 0
+        return ARENA_INVALID_STATE
+
+    if *generation == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *position = 0
+    *peak = 0
+    *allocations = 0
+    *generation += 1
+    *closed = false
+
+    return ARENA_OK
+
+# ============================================================
+# Capacity and state
+# ============================================================
+
+proc arena_capacity(capacity: i64) -> i64
+    return capacity
+
+proc arena_used(position: i64) -> i64
+    return position
+
+proc arena_peak(peak: i64) -> i64
+    return peak
+
+proc arena_generation(generation: i64) -> i64
+    return generation
+
+proc arena_allocation_count(allocations: i64) -> i64
+    return allocations
+
+proc arena_remaining(capacity: i64, position: i64) -> i64
+    return allocator_remaining(capacity, position)
+
+proc arena_is_empty(position: i64) -> Bool
+    return position == 0
+
+proc arena_is_full(capacity: i64, position: i64) -> Bool
+    return allocator_is_full(capacity, position)
+
+proc arena_has_space(capacity: i64, position: i64) -> Bool
+    return arena_remaining(capacity, position) > 0
+
+proc arena_has_allocations(allocations: i64) -> Bool
+    return allocations > 0
+
+proc arena_utilization(capacity: i64, position: i64) -> i32
+    return allocator_utilization_percent(capacity, position)
+
+proc arena_peak_utilization(capacity: i64, peak: i64) -> i32
+    return allocator_utilization_percent(capacity, peak)
+
+proc arena_reset_peak(position: i64, peak: *i64) -> i32
+    if position < 0
+        return ARENA_INVALID_STATE
+
+    *peak = position
+
+    return ARENA_OK
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc arena_alignment_padding(position: i64, alignment: i64) -> i64
+    return allocator_alignment_padding(position, alignment)
+
+proc arena_align_position(position: i64, alignment: i64, output: *i64) -> i32
+    const status = allocator_align_up(position, alignment, output)
+
+    return arena_translate_allocator_status(status)
+
+proc arena_position_is_aligned(position: i64, alignment: i64) -> Bool
+    return allocator_is_aligned(position, alignment)
+
+proc arena_aligned_remaining(capacity: i64, position: i64, alignment: i64) -> i64
+    if not allocator_capacity_is_valid(capacity, position)
+        return -1
+
+    mut aligned: i64 = 0
+
+    if allocator_align_up(position, alignment, &mut aligned) != ALLOCATOR_OK
+        return -1
+
+    if aligned > capacity
+        return 0
+
+    return capacity - aligned
+
+# ============================================================
+# Allocation planning
+# ============================================================
+
+proc arena_required_size(position: i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    const status = allocator_linear_required(position, byte_size, alignment, output)
+
+    return arena_translate_allocator_status(status)
+
+proc arena_required_padding(position: i64, alignment: i64) -> i64
+    return allocator_alignment_padding(position, alignment)
+
+proc arena_can_allocate(capacity: i64, position: i64, byte_size: i64, alignment: i64, closed: Bool) -> Bool
+    if closed
+        return false
+
+    return allocator_linear_can_allocate(capacity, position, byte_size, alignment)
+
+proc arena_plan_allocation(capacity: i64, position: i64, byte_size: i64, alignment: i64, block_position: *i64, padding: *i64, final_position: *i64) -> i32
+    if not allocator_capacity_is_valid(capacity, position)
+        return ARENA_INVALID_STATE
+
+    if byte_size <= 0
+        return ARENA_INVALID_SIZE
+
+    mut aligned: i64 = 0
+
+    const status = allocator_align_up(position, alignment, &mut aligned)
+
+    if status != ALLOCATOR_OK
+        return arena_translate_allocator_status(status)
+
+    if not allocator_range_is_valid(aligned, byte_size, capacity)
+        return ARENA_OUT_OF_MEMORY
+
+    *block_position = aligned
+    *padding = aligned - position
+    *final_position = aligned + byte_size
+
+    return ARENA_OK
+
+# ============================================================
+# Basic allocation
+# ============================================================
+
+proc arena_allocate(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if *allocations < 0
+        return ARENA_INVALID_STATE
+
+    if *allocations == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    const status = allocator_linear_allocate(capacity, position, peak, byte_size, alignment, output)
+
+    if status != ALLOCATOR_OK
+        return arena_translate_allocator_status(status)
+
+    *allocations += 1
+
+    return ARENA_OK
+
+proc arena_allocate_default(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, byte_size: i64, output: *i64) -> i32
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, ARENA_DEFAULT_ALIGNMENT, output)
+
+proc arena_allocate_unaligned(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, byte_size: i64, output: *i64) -> i32
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, 1, output)
+
+proc arena_allocate_cache_aligned(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, byte_size: i64, output: *i64) -> i32
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, ARENA_CACHE_ALIGNMENT, output)
+
+proc arena_allocate_page_aligned(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, byte_size: i64, output: *i64) -> i32
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, ARENA_PAGE_ALIGNMENT, output)
+
+# ============================================================
+# Array allocation
+# ============================================================
+
+proc arena_array_size(count: i64, element_size: i64, output: *i64) -> i32
+    const status = allocator_array_size(count, element_size, output)
+
+    return arena_translate_allocator_status(status)
+
+proc arena_array_layout_size(count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    const status = allocator_layout_array(count, element_size, alignment, output)
+
+    return arena_translate_allocator_status(status)
+
+proc arena_allocate_array(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if count <= 0 or element_size <= 0
+        return ARENA_INVALID_SIZE
+
+    mut byte_size: i64 = 0
+
+    const status = arena_array_size(count, element_size, &mut byte_size)
+
+    if status != ARENA_OK
+        return status
+
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, alignment, output)
+
+proc arena_allocate_strided_array(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if count <= 0 or element_size <= 0
+        return ARENA_INVALID_SIZE
+
+    mut byte_size: i64 = 0
+
+    const status = arena_array_layout_size(count, element_size, alignment, &mut byte_size)
+
+    if status != ARENA_OK
+        return status
+
+    return arena_allocate(capacity, position, peak, allocations, closed, byte_size, alignment, output)
+
+proc arena_max_elements(capacity: i64, position: i64, element_size: i64, alignment: i64) -> i64
+    if element_size <= 0
+        return -1
+
+    const remaining = arena_aligned_remaining(capacity, position, alignment)
+
+    if remaining < 0
+        return -1
+
+    return remaining / element_size
+
+# ============================================================
+# Primitive allocation layouts
+# Sizes refer to logical bytes.
+# ============================================================
+
+proc arena_allocate_i32(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 4, 4, output)
+
+proc arena_allocate_i64(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 8, 8, output)
+
+proc arena_allocate_u32(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 4, 4, output)
+
+proc arena_allocate_u64(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 8, 8, output)
+
+proc arena_allocate_f32(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 4, 4, output)
+
+proc arena_allocate_f64(capacity: i64, position: *i64, peak: *i64, allocations: *i64, closed: Bool, count: i64, output: *i64) -> i32
+    return arena_allocate_array(capacity, position, peak, allocations, closed, count, 8, 8, output)
+
+# ============================================================
+# Checkpoints
+# ============================================================
+
+proc arena_checkpoint(position: i64, generation: i64, allocations: i64, closed: Bool, saved_position: *i64, saved_generation: *i64, saved_allocations: *i64, valid: *Bool) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if position < 0 or generation <= 0 or allocations < 0
+        return ARENA_INVALID_STATE
+
+    *saved_position = position
+    *saved_generation = generation
+    *saved_allocations = allocations
+    *valid = true
+
+    return ARENA_OK
+
+proc arena_checkpoint_is_valid(position: i64, generation: i64, allocations: i64, saved_position: i64, saved_generation: i64, saved_allocations: i64, valid: Bool) -> Bool
+    if not valid
+        return false
+
+    if generation <= 0 or generation != saved_generation
+        return false
+
+    if saved_position < 0 or saved_position > position
+        return false
+
+    if saved_allocations < 0 or saved_allocations > allocations
+        return false
+
+    return true
+
+proc arena_checkpoint_invalidate(saved_position: *i64, saved_generation: *i64, saved_allocations: *i64, valid: *Bool)
+    *saved_position = 0
+    *saved_generation = 0
+    *saved_allocations = 0
+    *valid = false
+
+proc arena_restore(position: *i64, generation: *i64, allocations: *i64, closed: Bool, saved_position: i64, saved_generation: i64, saved_allocations: i64, valid: Bool) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if not arena_checkpoint_is_valid(*position, *generation, *allocations, saved_position, saved_generation, saved_allocations, valid)
+        return ARENA_INVALID_CHECKPOINT
+
+    if *generation == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *position = saved_position
+    *allocations = saved_allocations
+    *generation += 1
+
+    return ARENA_OK
+
+proc arena_checkpoint_distance(position: i64, saved_position: i64) -> i64
+    if saved_position < 0 or saved_position > position
+        return -1
+
+    return position - saved_position
+
+proc arena_checkpoint_allocation_distance(allocations: i64, saved_allocations: i64) -> i64
+    if saved_allocations < 0 or saved_allocations > allocations
+        return -1
+
+    return allocations - saved_allocations
+
+# ============================================================
+# Reset and collective release
+# ============================================================
+
+proc arena_reset(position: *i64, generation: *i64, allocations: *i64, closed: Bool) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if *generation <= 0
+        return ARENA_INVALID_STATE
+
+    if *generation == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *position = 0
+    *allocations = 0
+    *generation += 1
+
+    return ARENA_OK
+
+proc arena_reset_all(position: *i64, peak: *i64, generation: *i64, allocations: *i64, closed: Bool) -> i32
+    const status = arena_reset(position, generation, allocations, closed)
+
+    if status != ARENA_OK
+        return status
+
+    *peak = 0
+
+    return ARENA_OK
+
+# ============================================================
+# Last allocation resizing
+# Caller must identify the actual last allocation.
+# ============================================================
+
+proc arena_last_block_is_valid(position: i64, block_position: i64, block_size: i64) -> Bool
+    if block_position < 0 or block_size <= 0
+        return false
+
+    if not allocator_range_is_valid(block_position, block_size, position)
+        return false
+
+    return block_size == position - block_position
+
+proc arena_can_resize_last(capacity: i64, position: i64, block_position: i64, previous_size: i64, requested_size: i64) -> Bool
+    if not allocator_capacity_is_valid(capacity, position)
+        return false
+
+    if requested_size <= 0
+        return false
+
+    if not arena_last_block_is_valid(position, block_position, previous_size)
+        return false
+
+    return allocator_range_is_valid(block_position, requested_size, capacity)
+
+proc arena_resize_last(capacity: i64, position: *i64, peak: *i64, closed: Bool, block_position: i64, previous_size: i64, requested_size: i64) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if not allocator_linear_state_is_valid(capacity, *position, *peak)
+        return ARENA_INVALID_STATE
+
+    if requested_size <= 0
+        return ARENA_INVALID_SIZE
+
+    if not arena_last_block_is_valid(*position, block_position, previous_size)
+        return ARENA_INVALID_BLOCK
+
+    if not allocator_range_is_valid(block_position, requested_size, capacity)
+        return ARENA_OUT_OF_MEMORY
+
+    *position = block_position + requested_size
+
+    if *position > *peak
+        *peak = *position
+
+    return ARENA_OK
+
+proc arena_extend_last(capacity: i64, position: *i64, peak: *i64, closed: Bool, block_position: i64, previous_size: i64, additional_size: i64) -> i32
+    if additional_size < 0
+        return ARENA_INVALID_SIZE
+
+    mut requested_size: i64 = 0
+
+    const status = allocator_checked_add(previous_size, additional_size, &mut requested_size)
+
+    if status != ALLOCATOR_OK
+        return arena_translate_allocator_status(status)
+
+    return arena_resize_last(capacity, position, peak, closed, block_position, previous_size, requested_size)
+
+proc arena_shrink_last(capacity: i64, position: *i64, peak: *i64, closed: Bool, block_position: i64, previous_size: i64, requested_size: i64) -> i32
+    if requested_size <= 0 or requested_size > previous_size
+        return ARENA_INVALID_SIZE
+
+    return arena_resize_last(capacity, position, peak, closed, block_position, previous_size, requested_size)
+
+# ============================================================
+# Last allocation release
+# previous_position includes the original alignment padding.
+# ============================================================
+
+proc arena_release_last(position: *i64, generation: *i64, allocations: *i64, closed: Bool, previous_position: i64, block_position: i64, block_size: i64) -> i32
+    if closed
+        return ARENA_CLOSED
+
+    if *allocations <= 0 or *generation <= 0
+        return ARENA_INVALID_STATE
+
+    if not arena_last_block_is_valid(*position, block_position, block_size)
+        return ARENA_INVALID_BLOCK
+
+    if previous_position < 0 or previous_position > block_position
+        return ARENA_INVALID_BLOCK
+
+    if *generation == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *position = previous_position
+    *allocations -= 1
+    *generation += 1
+
+    return ARENA_OK
+
+# ============================================================
+# Logical block validation
+# ============================================================
+
+proc arena_block_is_valid(position: i64, block_position: i64, block_size: i64, alignment: i64) -> Bool
+    if block_size <= 0
+        return false
+
+    if not allocator_is_aligned(block_position, alignment)
+        return false
+
+    return allocator_range_is_valid(block_position, block_size, position)
+
+proc arena_block_generation_is_valid(generation: i64, block_generation: i64) -> Bool
+    return generation > 0 and generation == block_generation
+
+proc arena_block_handle_is_valid(position: i64, generation: i64, block_position: i64, block_size: i64, alignment: i64, block_generation: i64, closed: Bool) -> Bool
+    if closed
+        return false
+
+    if not arena_block_generation_is_valid(generation, block_generation)
+        return false
+
+    return arena_block_is_valid(position, block_position, block_size, alignment)
+
+proc arena_block_end(block_position: i64, block_size: i64, output: *i64) -> i32
+    const status = allocator_range_end(block_position, block_size, output)
+
+    return arena_translate_allocator_status(status)
+
+proc arena_block_contains(block_position: i64, block_size: i64, value: i64) -> Bool
+    return allocator_range_contains(block_position, block_size, value)
+
+proc arena_blocks_overlap(first_position: i64, first_size: i64, second_position: i64, second_size: i64) -> Bool
+    return allocator_ranges_overlap(first_position, first_size, second_position, second_size)
+
+proc arena_block_contains_block(block_position: i64, block_size: i64, other_position: i64, other_size: i64) -> Bool
+    return allocator_range_contains_range(block_position, block_size, other_position, other_size)
+
+proc arena_block_element_position(block_position: i64, block_size: i64, element_size: i64, index: i64, output: *i64) -> i32
+    if block_position < 0 or block_size < 0
+        return ARENA_INVALID_BLOCK
+
+    if element_size <= 0 or index < 0
+        return ARENA_INVALID_ARGUMENT
+
+    mut displacement: i64 = 0
+
+    const status = allocator_checked_multiply(index, element_size, &mut displacement)
+
+    if status != ALLOCATOR_OK
+        return arena_translate_allocator_status(status)
+
+    if not allocator_range_is_valid(displacement, element_size, block_size)
+        return ARENA_INVALID_BLOCK
+
+    const added = allocator_checked_add(block_position, displacement, output)
+
+    return arena_translate_allocator_status(added)
+
+# ============================================================
+# Subregions
+# ============================================================
+
+proc arena_region_is_valid(capacity: i64, start: i64, byte_size: i64) -> Bool
+    return allocator_range_is_valid(start, byte_size, capacity)
+
+proc arena_region_remaining(byte_size: i64, used: i64) -> i64
+    return allocator_remaining(byte_size, used)
+
+proc arena_region_contains(start: i64, byte_size: i64, position: i64) -> Bool
+    return allocator_range_contains(start, byte_size, position)
+
+proc arena_region_allocate(parent_capacity: i64, parent_position: *i64, parent_peak: *i64, parent_allocations: *i64, closed: Bool, region_size: i64, alignment: i64, region_start: *i64) -> i32
+    return arena_allocate(parent_capacity, parent_position, parent_peak, parent_allocations, closed, region_size, alignment, region_start)
+
+proc arena_region_absolute_position(region_start: i64, region_size: i64, local_position: i64, output: *i64) -> i32
+    if not allocator_range_is_valid(local_position, 0, region_size)
+        return ARENA_INVALID_BLOCK
+
+    if not allocator_can_add(region_start, region_size)
+        return ARENA_INVALID_BLOCK
+
+    const status = allocator_checked_add(region_start, local_position, output)
+
+    return arena_translate_allocator_status(status)
+
+# ============================================================
+# Capacity growth planning
+# These procedures do not reallocate backing storage.
+# ============================================================
+
+proc arena_growth_capacity(current: i64, required: i64, limit: i64, strategy: i32, output: *i64) -> i32
+    if current < 0 or required < 0 or limit < 0
+        return ARENA_INVALID_SIZE
+
+    if not arena_growth_is_valid(strategy)
+        return ARENA_INVALID_ARGUMENT
+
+    if current > limit or required > limit
+        return ARENA_LIMIT_REACHED
+
+    if required <= current
+        *output = current
+        return ARENA_OK
+
+    if strategy == ARENA_GROWTH_EXACT
+        *output = required
+        return ARENA_OK
+
+    if strategy == ARENA_GROWTH_HALF
+        const status = allocator_growth_for(current, required, limit, output)
+        return arena_translate_allocator_status(status)
+
+    if strategy == ARENA_GROWTH_POWER_OF_TWO
+        mut result: i64 = 0
+
+        const status = allocator_next_power_of_two(required, &mut result)
+
+        if status != ALLOCATOR_OK
+            *output = limit
+            return ARENA_OK
+
+        if result > limit
+            result = limit
+
+        *output = result
+
+        return ARENA_OK
+
+    mut result = current
+
+    if result == 0
+        result = 1
+
+    while result < required
+        if result > limit / 2
+            result = limit
+        else
+            result *= 2
+
+    *output = result
+
+    return ARENA_OK
+
+proc arena_growth_for_allocation(capacity: i64, position: i64, byte_size: i64, alignment: i64, limit: i64, strategy: i32, output: *i64) -> i32
+    if not allocator_capacity_is_valid(capacity, position)
+        return ARENA_INVALID_STATE
+
+    mut required: i64 = 0
+
+    const status = arena_required_size(position, byte_size, alignment, &mut required)
+
+    if status != ARENA_OK
+        return status
+
+    return arena_growth_capacity(capacity, required, limit, strategy, output)
+
+proc arena_recommended_capacity(expected_size: i64) -> i64
+    if expected_size < 0
+        return -1
+
+    if expected_size <= ARENA_TINY_CAPACITY
+        return ARENA_TINY_CAPACITY
+
+    if expected_size <= ARENA_SMALL_CAPACITY
+        return ARENA_SMALL_CAPACITY
+
+    if expected_size <= ARENA_DEFAULT_CAPACITY
+        return ARENA_DEFAULT_CAPACITY
+
+    if expected_size <= ARENA_MEDIUM_CAPACITY
+        return ARENA_MEDIUM_CAPACITY
+
+    if expected_size <= ARENA_LARGE_CAPACITY
+        return ARENA_LARGE_CAPACITY
+
+    if expected_size <= ARENA_HUGE_CAPACITY
+        return ARENA_HUGE_CAPACITY
+
+    return expected_size
+
+proc arena_shrink_target(capacity: i64, position: i64, minimum: i64, output: *i64) -> i32
+    const status = allocator_shrink_capacity(capacity, position, minimum, output)
+
+    return arena_translate_allocator_status(status)
+
+# ============================================================
+# Typed storage range validation
+# Positions and counts below are element indices.
+# ============================================================
+
+proc arena_storage_range_is_valid(capacity: i32, start: i32, count: i32) -> Bool
+    if capacity < 0 or start < 0 or count < 0
+        return false
+
+    if start > capacity
+        return false
+
+    return count <= capacity - start
+
+# ============================================================
+# Typed storage initialization
+# ============================================================
+
+proc arena_zero_i32(data: *i32, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_i64(data: *i64, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_u32(data: *u32, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_u64(data: *u64, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_f32(data: *f32, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0.0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_f64(data: *f64, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = 0.0
+        index += 1
+
+    return ARENA_OK
+
+proc arena_zero_bool(data: *Bool, capacity: i32, start: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = false
+        index += 1
+
+    return ARENA_OK
+
+# ============================================================
+# Typed storage filling
+# ============================================================
+
+proc arena_fill_i32(data: *i32, capacity: i32, start: i32, count: i32, value: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_i64(data: *i64, capacity: i32, start: i32, count: i32, value: i64) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_u32(data: *u32, capacity: i32, start: i32, count: i32, value: u32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_u64(data: *u64, capacity: i32, start: i32, count: i32, value: u64) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_f32(data: *f32, capacity: i32, start: i32, count: i32, value: f32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_f64(data: *f64, capacity: i32, start: i32, count: i32, value: f64) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+proc arena_fill_bool(data: *Bool, capacity: i32, start: i32, count: i32, value: Bool) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        data[start + index] = value
+        index += 1
+
+    return ARENA_OK
+
+# ============================================================
+# Typed storage copying
+# Source and destination must not overlap.
+# ============================================================
+
+proc arena_copy_i32(destination: *i32, capacity: i32, start: i32, source: *const i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_i64(destination: *i64, capacity: i32, start: i32, source: *const i64, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_u32(destination: *u32, capacity: i32, start: i32, source: *const u32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_u64(destination: *u64, capacity: i32, start: i32, source: *const u64, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_f32(destination: *f32, capacity: i32, start: i32, source: *const f32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_f64(destination: *f64, capacity: i32, start: i32, source: *const f64, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+proc arena_copy_bool(destination: *Bool, capacity: i32, start: i32, source: *const Bool, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, start, count)
+        return ARENA_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[start + index] = source[index]
+        index += 1
+
+    return ARENA_OK
+
+# ============================================================
+# Overlapping storage movement
+# ============================================================
+
+proc arena_move_i32(data: *i32, capacity: i32, destination: i32, source: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, destination, count)
+        return ARENA_INVALID_BLOCK
+
+    if not arena_storage_range_is_valid(capacity, source, count)
+        return ARENA_INVALID_BLOCK
+
+    if destination == source or count == 0
+        return ARENA_OK
+
+    if destination < source
+        mut index: i32 = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+    else
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return ARENA_OK
+
+proc arena_move_i64(data: *i64, capacity: i32, destination: i32, source: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, destination, count)
+        return ARENA_INVALID_BLOCK
+
+    if not arena_storage_range_is_valid(capacity, source, count)
+        return ARENA_INVALID_BLOCK
+
+    if destination == source or count == 0
+        return ARENA_OK
+
+    if destination < source
+        mut index: i32 = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+    else
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return ARENA_OK
+
+proc arena_move_u32(data: *u32, capacity: i32, destination: i32, source: i32, count: i32) -> i32
+    if not arena_storage_range_is_valid(capacity, destination, count)
+        return ARENA_INVALID_BLOCK
+
+    if not arena_storage_range_is_valid(capacity, source, count)
+        return ARENA_INVALID_BLOCK
+
+    if destination == source or count == 0
+        return ARENA_OK
+
+    if destination < source
+        mut index: i32 = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+    else
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return ARENA_OK
+
+# ============================================================
+# Region cursor
+# ============================================================
+
+proc arena_cursor_is_valid(position: i64, limit: i64) -> Bool
+    return position >= 0 and position <= limit
+
+proc arena_cursor_initialize(limit: i64, position: *i64) -> i32
+    if limit < 0
+        return ARENA_INVALID_SIZE
+
+    *position = 0
+
+    return ARENA_OK
+
+proc arena_cursor_remaining(position: i64, limit: i64) -> i64
+    if not arena_cursor_is_valid(position, limit)
+        return -1
+
+    return limit - position
+
+proc arena_cursor_has_next(position: i64, limit: i64) -> Bool
+    return arena_cursor_is_valid(position, limit) and position < limit
+
+proc arena_cursor_is_begin(position: i64) -> Bool
+    return position == 0
+
+proc arena_cursor_is_end(position: i64, limit: i64) -> Bool
+    return arena_cursor_is_valid(position, limit) and position == limit
+
+proc arena_cursor_seek(position: *i64, limit: i64, target: i64) -> i32
+    if not arena_cursor_is_valid(target, limit)
+        return ARENA_INVALID_ARGUMENT
+
+    *position = target
+
+    return ARENA_OK
+
+proc arena_cursor_advance(position: *i64, limit: i64, count: i64) -> i32
+    if not arena_cursor_is_valid(*position, limit)
+        return ARENA_INVALID_STATE
+
+    if count < 0 or count > limit - *position
+        return ARENA_INVALID_ARGUMENT
+
+    *position += count
+
+    return ARENA_OK
+
+proc arena_cursor_retreat(position: *i64, limit: i64, count: i64) -> i32
+    if not arena_cursor_is_valid(*position, limit)
+        return ARENA_INVALID_STATE
+
+    if count < 0 or count > *position
+        return ARENA_INVALID_ARGUMENT
+
+    *position -= count
+
+    return ARENA_OK
+
+proc arena_cursor_align(position: *i64, limit: i64, alignment: i64) -> i32
+    if not arena_cursor_is_valid(*position, limit)
+        return ARENA_INVALID_STATE
+
+    mut aligned: i64 = 0
+
+    const status = arena_align_position(*position, alignment, &mut aligned)
+
+    if status != ARENA_OK
+        return status
+
+    if aligned > limit
+        return ARENA_INSUFFICIENT_CAPACITY
+
+    *position = aligned
+
+    return ARENA_OK
+
+proc arena_cursor_reset(position: *i64)
+    *position = 0
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc arena_statistics_initialize(failures: *i64, resets: *i64)
+    *failures = 0
+    *resets = 0
+
+proc arena_statistics_record_failure(failures: *i64) -> i32
+    if *failures < 0
+        return ARENA_INVALID_STATE
+
+    if *failures == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *failures += 1
+
+    return ARENA_OK
+
+proc arena_statistics_record_reset(resets: *i64) -> i32
+    if *resets < 0
+        return ARENA_INVALID_STATE
+
+    if *resets == ARENA_I64_MAX
+        return ARENA_OVERFLOW
+
+    *resets += 1
+
+    return ARENA_OK
+
+proc arena_statistics_average_allocation(position: i64, allocations: i64) -> i64
+    if position < 0 or allocations < 0
+        return -1
+
+    if allocations == 0
+        if position == 0
+            return 0
+
+        return -1
+
+    return position / allocations
+
+proc arena_statistics_unused(capacity: i64, position: i64) -> i64
+    return arena_remaining(capacity, position)
+
+proc arena_statistics_peak_unused(capacity: i64, peak: i64) -> i64
+    return arena_remaining(capacity, peak)
+
+proc arena_statistics_padding(position: i64, payload_size: i64) -> i64
+    if position < 0 or payload_size < 0
+        return -1
+
+    if payload_size > position
+        return -1
+
+    return position - payload_size
+
+proc arena_statistics_padding_percent(position: i64, payload_size: i64) -> i32
+    const padding = arena_statistics_padding(position, payload_size)
+
+    if padding < 0
+        return -1
+
+    return allocator_utilization_percent(position, padding)
+
+proc arena_statistics_efficiency(position: i64, payload_size: i64) -> i32
+    return allocator_utilization_percent(position, payload_size)
+
+proc arena_statistics_reset(failures: *i64, resets: *i64)
+    *failures = 0
+    *resets = 0
+
+# ============================================================
+# Internal validation: configuration
+# ============================================================
+
+proc arena_validate_configuration() -> Bool
+    if not arena_configuration_is_valid(4096, 8, 65536, ARENA_MODE_FIXED, ARENA_GROWTH_EXACT)
+        return false
+
+    if arena_configuration_is_valid(4096, 3, 65536, ARENA_MODE_FIXED, ARENA_GROWTH_EXACT)
+        return false
+
+    if arena_configuration_is_valid(65536, 8, 4096, ARENA_MODE_FIXED, ARENA_GROWTH_EXACT)
+        return false
+
+    return true
+
+# ============================================================
+# Internal validation: alignment
+# ============================================================
+
+proc arena_validate_alignment() -> Bool
+    mut result: i64 = 0
+
+    if arena_align_position(17, 16, &mut result) != ARENA_OK
+        return false
+
+    if result != 32
+        return false
+
+    if arena_alignment_padding(17, 16) != 15
+        return false
+
+    if arena_alignment_padding(32, 16) != 0
+        return false
+
+    if arena_alignment_is_valid(3)
+        return false
+
+    return arena_aligned_remaining(128, 17, 16) == 96
+
+# ============================================================
+# Internal validation: allocation planning
+# ============================================================
+
+proc arena_validate_planning() -> Bool
+    mut block: i64 = 0
+    mut padding: i64 = 0
+    mut final_position: i64 = 0
+
+    const status = arena_plan_allocation(128, 17, 32, 16, &mut block, &mut padding, &mut final_position)
+
+    if status != ARENA_OK
+        return false
+
+    if block != 32 or padding != 15
+        return false
+
+    if final_position != 64
+        return false
+
+    if arena_plan_allocation(32, 17, 32, 16, &mut block, &mut padding, &mut final_position) != ARENA_OUT_OF_MEMORY
+        return false
+
+    return block == 32 and padding == 15 and final_position == 64
+
+# ============================================================
+# Internal validation: basic allocations
+# ============================================================
+
+proc arena_validate_allocations() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut generation: i64 = 0
+    mut allocations: i64 = 0
+    mut closed: Bool = false
+    mut first: i64 = 0
+    mut second: i64 = 0
+
+    if arena_initialize(256, &mut position, &mut peak, &mut generation, &mut allocations, &mut closed) != ARENA_OK
+        return false
+
+    if arena_allocate(256, &mut position, &mut peak, &mut allocations, closed, 13, 8, &mut first) != ARENA_OK
+        return false
+
+    if arena_allocate(256, &mut position, &mut peak, &mut allocations, closed, 32, 16, &mut second) != ARENA_OK
+        return false
+
+    if first != 0 or second != 16
+        return false
+
+    if position != 48 or peak != 48
+        return false
+
+    if allocations != 2
+        return false
+
+    if arena_remaining(256, position) != 208
+        return false
+
+    return true
+
+# ============================================================
+# Internal validation: array allocation
+# ============================================================
+
+proc arena_validate_arrays() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut allocations: i64 = 0
+    mut block: i64 = 0
+
+    if arena_allocate_i32(1024, &mut position, &mut peak, &mut allocations, false, 16, &mut block) != ARENA_OK
+        return false
+
+    if position != 64 or block != 0
+        return false
+
+    if arena_allocate_f64(1024, &mut position, &mut peak, &mut allocations, false, 8, &mut block) != ARENA_OK
+        return false
+
+    if position != 128 or block != 64
+        return false
+
+    return allocations == 2
+
+# ============================================================
+# Internal validation: failed allocations
+# ============================================================
+
+proc arena_validate_exhaustion() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut allocations: i64 = 0
+    mut block: i64 = -1
+
+    if arena_allocate(64, &mut position, &mut peak, &mut allocations, false, 64, 8, &mut block) != ARENA_OK
+        return false
+
+    block = -1
+
+    if arena_allocate(64, &mut position, &mut peak, &mut allocations, false, 1, 1, &mut block) != ARENA_OUT_OF_MEMORY
+        return false
+
+    return position == 64 and peak == 64 and allocations == 1 and block == -1
+
+# ============================================================
+# Internal validation: checkpoints
+# ============================================================
+
+proc arena_validate_checkpoints() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut generation: i64 = 1
+    mut allocations: i64 = 0
+
+    mut saved_position: i64 = 0
+    mut saved_generation: i64 = 0
+    mut saved_allocations: i64 = 0
+    mut valid: Bool = false
+    mut block: i64 = 0
+
+    if arena_allocate(1024, &mut position, &mut peak, &mut allocations, false, 64, 8, &mut block) != ARENA_OK
+        return false
+
+    if arena_checkpoint(position, generation, allocations, false, &mut saved_position, &mut saved_generation, &mut saved_allocations, &mut valid) != ARENA_OK
+        return false
+
+    if arena_allocate(1024, &mut position, &mut peak, &mut allocations, false, 128, 8, &mut block) != ARENA_OK
+        return false
+
+    if position != 192 or allocations != 2
+        return false
+
+    if arena_restore(&mut position, &mut generation, &mut allocations, false, saved_position, saved_generation, saved_allocations, valid) != ARENA_OK
+        return false
+
+    if position != 64 or allocations != 1
+        return false
+
+    if peak != 192 or generation != 2
+        return false
+
+    if arena_checkpoint_is_valid(position, generation, allocations, saved_position, saved_generation, saved_allocations, valid)
+        return false
+
+    return true
+
+# ============================================================
+# Internal validation: resizing
+# ============================================================
+
+proc arena_validate_resize() -> Bool
+    mut position: i64 = 64
+    mut peak: i64 = 64
+
+    if arena_resize_last(256, &mut position, &mut peak, false, 0, 64, 128) != ARENA_OK
+        return false
+
+    if position != 128 or peak != 128
+        return false
+
+    if arena_shrink_last(256, &mut position, &mut peak, false, 0, 128, 32) != ARENA_OK
+        return false
+
+    if position != 32 or peak != 128
+        return false
+
+    if arena_resize_last(256, &mut position, &mut peak, false, 0, 32, 512) != ARENA_OUT_OF_MEMORY
+        return false
+
+    return position == 32 and peak == 128
+
+# ============================================================
+# Internal validation: last allocation release
+# ============================================================
+
+proc arena_validate_release() -> Bool
+    mut position: i64 = 48
+    mut generation: i64 = 1
+    mut allocations: i64 = 2
+
+    if arena_release_last(&mut position, &mut generation, &mut allocations, false, 13, 16, 32) != ARENA_OK
+        return false
+
+    if position != 13
+        return false
+
+    if generation != 2 or allocations != 1
+        return false
+
+    return true
+
+# ============================================================
+# Internal validation: reset
+# ============================================================
+
+proc arena_validate_reset() -> Bool
+    mut position: i64 = 256
+    mut peak: i64 = 512
+    mut generation: i64 = 1
+    mut allocations: i64 = 4
+
+    if arena_reset(&mut position, &mut generation, &mut allocations, false) != ARENA_OK
+        return false
+
+    if position != 0 or allocations != 0
+        return false
+
+    if generation != 2 or peak != 512
+        return false
+
+    if arena_reset_all(&mut position, &mut peak, &mut generation, &mut allocations, false) != ARENA_OK
+        return false
+
+    return peak == 0 and generation == 3
+
+# ============================================================
+# Internal validation: block ranges
+# ============================================================
+
+proc arena_validate_blocks() -> Bool
+    mut result: i64 = 0
+
+    if not arena_block_is_valid(128, 16, 32, 8)
+        return false
+
+    if arena_block_is_valid(128, 17, 32, 8)
+        return false
+
+    if not arena_blocks_overlap(0, 16, 8, 16)
+        return false
+
+    if arena_blocks_overlap(0, 16, 16, 16)
+        return false
+
+    if arena_block_element_position(64, 32, 4, 3, &mut result) != ARENA_OK
+        return false
+
+    if result != 76
+        return false
+
+    if arena_block_element_position(64, 32, 4, 8, &mut result) != ARENA_INVALID_BLOCK
+        return false
+
+    return result == 76
+
+# ============================================================
+# Internal validation: growth
+# ============================================================
+
+proc arena_validate_growth() -> Bool
+    mut result: i64 = 0
+
+    if arena_growth_capacity(64, 100, 1024, ARENA_GROWTH_DOUBLE, &mut result) != ARENA_OK
+        return false
+
+    if result != 128
+        return false
+
+    if arena_growth_capacity(64, 100, 1024, ARENA_GROWTH_EXACT, &mut result) != ARENA_OK
+        return false
+
+    if result != 100
+        return false
+
+    if arena_growth_capacity(64, 100, 1024, ARENA_GROWTH_POWER_OF_TWO, &mut result) != ARENA_OK
+        return false
+
+    if result != 128
+        return false
+
+    if arena_growth_capacity(64, 2048, 1024, ARENA_GROWTH_DOUBLE, &mut result) != ARENA_LIMIT_REACHED
+        return false
+
+    return result == 128
+
+# ============================================================
+# Internal validation: cursor
+# ============================================================
+
+proc arena_validate_cursor() -> Bool
+    mut position: i64 = 0
+
+    if arena_cursor_initialize(128, &mut position) != ARENA_OK
+        return false
+
+    if arena_cursor_advance(&mut position, 128, 17) != ARENA_OK
+        return false
+
+    if arena_cursor_align(&mut position, 128, 16) != ARENA_OK
+        return false
+
+    if position != 32
+        return false
+
+    if arena_cursor_retreat(&mut position, 128, 16) != ARENA_OK
+        return false
+
+    if position != 16
+        return false
+
+    return arena_cursor_remaining(position, 128) == 112
+
+# ============================================================
+# Internal validation: lifecycle
+# ============================================================
+
+proc arena_validate_lifecycle() -> Bool
+    mut position: i64 = 32
+    mut peak: i64 = 64
+    mut generation: i64 = 1
+    mut allocations: i64 = 1
+    mut closed: Bool = false
+    mut block: i64 = -1
+
+    if arena_close(&mut position, &mut generation, &mut allocations, &mut closed) != ARENA_OK
+        return false
+
+    if not closed or position != 0 or allocations != 0
+        return false
+
+    if arena_allocate(128, &mut position, &mut peak, &mut allocations, closed, 16, 8, &mut block) != ARENA_CLOSED
+        return false
+
+    if arena_reopen(128, &mut position, &mut peak, &mut generation, &mut allocations, &mut closed) != ARENA_OK
+        return false
+
+    return not closed and generation == 3 and peak == 0
+
+# ============================================================
+# Internal validation: statistics
+# ============================================================
+
+proc arena_validate_statistics() -> Bool
+    if arena_utilization(1024, 512) != 50
+        return false
+
+    if arena_statistics_average_allocation(128, 4) != 32
+        return false
+
+    if arena_statistics_padding(128, 96) != 32
+        return false
+
+    if arena_statistics_padding_percent(128, 96) != 25
+        return false
+
+    if arena_statistics_efficiency(128, 96) != 75
+        return false
+
+    return true
+
+# ============================================================
+# Complete validation
+# ============================================================
+
+proc arena_validate_all() -> Bool
+    if not arena_validate_configuration()
+        return false
+
+    if not arena_validate_alignment()
+        return false
+
+    if not arena_validate_planning()
+        return false
+
+    if not arena_validate_allocations()
+        return false
+
+    if not arena_validate_arrays()
+        return false
+
+    if not arena_validate_exhaustion()
+        return false
+
+    if not arena_validate_checkpoints()
+        return false
+
+    if not arena_validate_resize()
+        return false
+
+    if not arena_validate_release()
+        return false
+
+    if not arena_validate_reset()
+        return false
+
+    if not arena_validate_blocks()
+        return false
+
+    if not arena_validate_growth()
+        return false
+
+    if not arena_validate_cursor()
+        return false
+
+    if not arena_validate_lifecycle()
+        return false
+
+    if not arena_validate_statistics()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

@@ -1,0 +1,82 @@
+#!/bin/sh
+set -eu
+
+compiler=${1:-.bin/vittec}
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+export VITTE_PATH=tests/vitte/modules:package
+
+# These programs exercise name and type checking with code generation disabled.
+for source in tests/vitte/*.vit; do
+	"$compiler" --check "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr" || {
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte semantic positive test failed: $source" >&2
+		exit 1
+	}
+done
+
+for source in tests/vitte/negative/semantic_*.vit; do
+	set +e
+	"$compiler" --check "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	result=$?
+	set -e
+	if [ "$result" -ne 4 ]; then
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte semantic negative test returned $result, expected 4: $source" >&2
+		exit 1
+	fi
+done
+
+set +e
+"$compiler" --check tests/vitte/negative/missing_module.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+result=$?
+set -e
+if [ "$result" -ne 4 ] ||
+	! grep -F 'missing_module.vit:1:' "$tmpdir/stderr" >/dev/null ||
+	! grep -F "Cannot find Vitte module 'module_that_does_not_exist'" \
+		"$tmpdir/stderr" >/dev/null; then
+	cat "$tmpdir/stderr" >&2
+	echo "Missing module diagnostic did not identify the import site" >&2
+	exit 1
+fi
+
+set +e
+"$compiler" --check tests/vitte/negative/legacy_module_import.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+result=$?
+set -e
+if [ "$result" -ne 4 ] ||
+	! grep -F "Cannot find Vitte module 'legacy_only'" \
+		"$tmpdir/stderr" >/dev/null; then
+	cat "$tmpdir/stderr" >&2
+	echo "A .vit program was incorrectly accepted as a library module" >&2
+	exit 1
+fi
+
+set +e
+"$compiler" --check tests/vitte/negative/duplicate_module_symbols.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+result=$?
+set -e
+if [ "$result" -ne 4 ] ||
+	! grep -F 'Duplicate global ident' "$tmpdir/stderr" >/dev/null; then
+	cat "$tmpdir/stderr" >&2
+	echo "Duplicate declarations in a .vitl module were not rejected" >&2
+	exit 1
+fi
+
+set +e
+"$compiler" --check tests/vitte/negative/semantic_cyclic_module.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+result=$?
+set -e
+if [ "$result" -ne 4 ] ||
+! grep -F 'cycle_b.vitl:1:' "$tmpdir/stderr" >/dev/null ||
+	! grep -F 'Circular import involving Vitte module' "$tmpdir/stderr" >/dev/null; then
+	cat "$tmpdir/stderr" >&2
+	echo "Cyclic module diagnostic did not identify the import site" >&2
+	exit 1
+fi
+
+echo "Vitte semantic tests passed"

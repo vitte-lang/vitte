@@ -1,0 +1,127 @@
+#import <vfd_editor/core/gap_buffer>
+#import <vfd_editor/platform/native>
+
+const VFD_STATUS_NONE: i32 = 0
+const VFD_STATUS_SAVED: i32 = 1
+const VFD_STATUS_READ_ONLY: i32 = 2
+const VFD_STATUS_SAVE_AS: i32 = 3
+const VFD_STATUS_SAVE_CONFLICT: i32 = 4
+const VFD_STATUS_SAVE_ERROR: i32 = 5
+const VFD_STATUS_BUFFER_FULL: i32 = 6
+const VFD_STATUS_UNSAVED: i32 = 7
+
+mut vfd_screen_scroll_line: i32 = 1
+
+proc vfd_screen_render(path: *const u8, path_length: i32, modified: Bool, status: i32)
+    mut rows: i32 = 24
+    mut columns: i32 = 80
+    if vfd_terminal_dimensions(&mut rows, &mut columns) != 0
+        rows = 24
+        columns = 80
+
+    if rows < 6
+        rows = 6
+    if columns < 24
+        columns = 24
+
+    const view_height = rows - 3
+    const cursor_line = vfd_gap_line_of_cursor()
+    const cursor_column = vfd_gap_column_of_cursor()
+
+    if cursor_line < vfd_screen_scroll_line
+        vfd_screen_scroll_line = cursor_line
+    if cursor_line >= vfd_screen_scroll_line + view_height
+        vfd_screen_scroll_line = cursor_line - view_height + 1
+
+    vfd_terminal_clear()
+    vfd_terminal_style(36)
+    printn(" VFD Editor ")
+    vfd_terminal_style(0)
+    if path_length > 0
+        printn("  ")
+        mut path_index: i32 = 0
+        while path_index < path_length
+            const path_byte = path[path_index]
+            if path_byte < 32 or path_byte == 127
+                printn(".")
+            else
+                vfd_terminal_write(&path[path_index], 1)
+            path_index += 1
+    if modified
+        printn("  *")
+    printn("\r\n")
+
+    const length = vfd_gap_length()
+    mut position = vfd_gap_line_start(vfd_screen_scroll_line)
+    mut screen_line: i32 = 0
+    while screen_line < view_height
+        vfd_terminal_write_line_number(vfd_screen_scroll_line + screen_line)
+        mut width: i32 = 0
+        mut line_done = false
+        while position < length and not line_done and width < columns - 11
+            const value = vfd_gap_byte(position)
+            if value == 10
+                position += 1
+                line_done = true
+            elif value == 13
+                position += 1
+            elif value == 9
+                mut spaces: i32 = 0
+                while spaces < 4 and width < columns - 11
+                    printn(" ")
+                    spaces += 1
+                    width += 1
+                position += 1
+            else
+                if value < 32 or value == 127
+                    printn(".")
+                else
+                    const physical = vfd_gap_physical_index(position)
+                    vfd_terminal_write(&mut vfd_gap_data[physical], 1)
+                position += 1
+                width += 1
+        printn("\r\n")
+        screen_line += 1
+
+    vfd_terminal_cursor(rows - 1, 1)
+    vfd_terminal_style(7)
+    printn(" Ln ")
+    vfd_terminal_write_number(cursor_line)
+    printn(", Col ")
+    vfd_terminal_write_number(cursor_column + 1)
+    printn(" | UTF-8 bytes | LF | ")
+    if modified
+        printn("Modified")
+    else
+        printn("Saved")
+    printn(" ")
+    vfd_terminal_style(0)
+
+    if status == VFD_STATUS_SAVED
+        vfd_terminal_cursor(rows, 1)
+        printn(" Saved")
+    elif status == VFD_STATUS_READ_ONLY
+        vfd_terminal_cursor(rows, 1)
+        printn(" Read-only document")
+    elif status == VFD_STATUS_SAVE_AS
+        vfd_terminal_cursor(rows, 1)
+        printn(" Save As for unnamed files is not implemented")
+    elif status == VFD_STATUS_SAVE_CONFLICT
+        vfd_terminal_cursor(rows, 1)
+        printn(" File changed outside VFD; save refused")
+    elif status == VFD_STATUS_SAVE_ERROR
+        vfd_terminal_cursor(rows, 1)
+        printn(" Save failed; check the file and directory permissions")
+    elif status == VFD_STATUS_BUFFER_FULL
+        vfd_terminal_cursor(rows, 1)
+        printn(" Document limit is 1 MiB")
+    elif status == VFD_STATUS_UNSAVED
+        vfd_terminal_cursor(rows, 1)
+        printn(" Unsaved changes: ^S saves, ^Q again discards")
+    else
+        vfd_terminal_cursor(rows, 1)
+        printn(" ^S Save  ^Q Quit  Arrows Move  Home/End Line  Tab Indent")
+
+    const cursor_row = 2 + cursor_line - vfd_screen_scroll_line
+    const cursor_terminal_column = 11 + cursor_column
+    vfd_terminal_cursor(cursor_row, cursor_terminal_column)

@@ -1,0 +1,169 @@
+#!/bin/sh
+set -eu
+
+driver=$1
+root=${VITTE_ROOT:-$(CDPATH= cd -- "$(dirname -- "$driver")/.." && pwd)}
+qbe=${QBE:-qbe}
+VITTE_PATH=$root/tests/vitte/modules
+export VITTE_PATH
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-native.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+if [ -n "${VITTE_QBE_TARGET:-}" ]; then
+	qbe_target=$VITTE_QBE_TARGET
+elif [ "$(uname -s)" = Darwin ]; then
+	case $(uname -m) in
+	arm64|aarch64) qbe_target=arm64_apple ;;
+	x86_64) qbe_target=amd64_apple ;;
+	riscv64) qbe_target=rv64 ;;
+	*) echo "Unsupported native test architecture" >&2; exit 1 ;;
+	esac
+else
+	case $(uname -m) in
+	arm64|aarch64) qbe_target=arm64 ;;
+	amd64|x86_64) qbe_target=amd64_sysv ;;
+	riscv64) qbe_target=rv64 ;;
+	*) echo "Unsupported native test architecture" >&2; exit 1 ;;
+	esac
+fi
+
+"$driver" check "$root/tests/vitte/native.vit"
+set +e
+"$driver" check "$root/tests/vitte/negative/unknown_name.vit" \
+	> "$tmpdir/check-negative.out" 2>&1
+check_result=$?
+set -e
+if [ "$check_result" -ne 4 ]; then
+	cat "$tmpdir/check-negative.out" >&2
+	printf 'Vitte check returned %s for an invalid program; expected 4\n' \
+		"$check_result" >&2
+	exit 1
+fi
+"$driver" emit-ir -o "$tmpdir/native-test.ssa" \
+	"$root/tests/vitte/native.vit"
+
+for source in "$root"/tests/vitte/*.vit \
+		"$root"/tests/vitte/modules/*.vitl \
+		"$root"/tests/vitte/modules/relative/*.vitl \
+		"$root"/tests/vitte/modules/directory_pkg/*.vitl; do
+	[ -f "$source" ] || continue
+	base=${source##*/}
+	case $base in
+	duplicate_symbols.vitl) continue ;;
+	esac
+	"$driver" emit-ir -o "$tmpdir/qbe-check-$base.ssa" "$source"
+	"$qbe" -t "$qbe_target" -o "$tmpdir/qbe-check-$base.s" \
+		"$tmpdir/qbe-check-$base.ssa"
+done
+
+for source in "$root"/tests/vitte/*.vit; do
+	base=${source##*/}
+	link_file=
+	case $base in
+	core.vit) link_file=$root/tests/vitte/core_host.c ;;
+	io_output.vit) link_file=$root/tests/vitte/io_output_host.c ;;
+	native_core_generic_pointer.vit) link_file=$root/tests/vitte/core_generic_pointer_host.c ;;
+	native_extern.vit) link_file=$root/tests/vitte/native_host.c ;;
+	native_struct.vit) link_file=$root/tests/vitte/native_struct_host.c ;;
+	esac
+	case $base in
+	core.vit) expected=$(printf 'compiler ready\nresult: ') ;;
+	numeric_literals.vit) expected=numeric-literals-ok ;;
+	io.vit) expected=$(printf 'before-raw:\nfalse1.25io-ok') ;;
+	array_algorithms.vit) expected=array-algorithms-ok ;;
+	directory_package.vit) expected=directory-package-ok ;;
+	primitive_types.vit) expected=primitive-types-ok ;;
+	native_core_generic_pointer.vit) expected=core-generic-pointer-ok ;;
+	expressions.vit) expected=expressions-ok ;;
+	indentation.vit) expected='indentation ok' ;;
+	inference.vit) expected=Vincent ;;
+	local_imports.vit) expected='relative module loaded' ;;
+	multiline.vit) expected='multiline ok' ;;
+	native.vit) expected=native-ok ;;
+	module_directory.vit) expected=$(printf 'directory module loaded\nmodule-directory-ok') ;;
+	native_extern.vit) expected=$(printf 'extern-unit\ninterop-ok') ;;
+	native_imports.vit) expected=$(printf 'relative module loaded\nnative-imports-ok') ;;
+	native_semantics.vit) expected=native-semantics-ok ;;
+	native_struct.vit) expected=struct-interop-ok ;;
+	shadowed_binding.vit) expected=scope ;;
+	pointer_array_types.vit) expected=pointer-array-types-ok ;;
+	*) expected= ;;
+	esac
+	executable=$tmpdir/program-$base
+	if [ -n "$link_file" ]; then
+		"$driver" build -o "$executable" --link-file "$link_file" "$source"
+	else
+		"$driver" build -o "$executable" "$source"
+	fi
+	set +e
+	if [ "$base" = io_output.vit ]; then
+		"$executable" >"$tmpdir/io-output.stdout" 2>"$tmpdir/io-output.stderr"
+		printf 'Vitte IO\ntrue\nfalse\n-8\n-1600\n-32000\n-9223372036854775808\n255\n65535\n4294967295\n18446744073709551615\n1.25\n3.14159\n☃\n42\n' \
+			>"$tmpdir/io-output.expected.stdout"
+		printf 'error -5\n' >"$tmpdir/io-output.expected.stderr"
+		if ! cmp -s "$tmpdir/io-output.expected.stdout" "$tmpdir/io-output.stdout" \
+				|| ! cmp -s "$tmpdir/io-output.expected.stderr" "$tmpdir/io-output.stderr"; then
+			echo 'Native Vitte primitive output differed from exact stdout/stderr expectations' >&2
+			diff -u "$tmpdir/io-output.expected.stdout" "$tmpdir/io-output.stdout" >&2 || true
+			diff -u "$tmpdir/io-output.expected.stderr" "$tmpdir/io-output.stderr" >&2 || true
+			exit 1
+		fi
+		continue
+	elif [ "$base" = io.vit ]; then
+		output=$(printf 'input\n' | "$executable")
+	else
+		output=$("$executable")
+	fi
+	status=$?
+	set -e
+	if [ "$status" -ne 0 ]; then
+		printf 'Native Vitte program %s exited with status %s\n' \
+			"$base" "$status" >&2
+		exit 1
+	fi
+	if [ "$output" != "$expected" ]; then
+		printf 'Native Vitte program %s produced unexpected output: %s\n' \
+			"$base" "$output" >&2
+		exit 1
+	fi
+done
+
+"$driver" build -o "$tmpdir/runtime-array-oob" \
+	"$root/tests/vitte/negative/runtime_array_oob.vit"
+set +e
+"$tmpdir/runtime-array-oob" >"$tmpdir/oob.stdout" 2>"$tmpdir/oob.stderr"
+oob_status=$?
+set -e
+if [ "$oob_status" -eq 0 ] ||
+		! grep -F 'array or string index out of bounds' \
+		"$tmpdir/oob.stderr" >/dev/null; then
+	cat "$tmpdir/oob.stderr" >&2
+	echo 'Dynamic fixed-array bounds check did not abort access' >&2
+	exit 1
+fi
+if grep -F 'out-of-bounds access escaped' "$tmpdir/oob.stdout" >/dev/null; then
+	echo 'Program continued after an out-of-bounds array access' >&2
+	exit 1
+fi
+
+"$driver" build -o "$tmpdir/core-invalid-clamp" \
+	"$root/tests/vitte/negative/runtime_core_invalid_clamp.vit"
+ulimit -c 0 2>/dev/null || true
+set +e
+(
+	"$tmpdir/core-invalid-clamp" >"$tmpdir/clamp.stdout" 2>"$tmpdir/clamp.stderr"
+) 2>/dev/null
+clamp_status=$?
+set -e
+if [ "$clamp_status" -eq 0 ] ||
+	! grep -F 'Vitte assertion failed' "$tmpdir/clamp.stderr" >/dev/null; then
+	cat "$tmpdir/clamp.stderr" >&2
+	echo 'core.clamp_i32 did not abort for inverted bounds' >&2
+	exit 1
+fi
+if grep -F 'invalid clamp escaped assertion' "$tmpdir/clamp.stdout" >/dev/null; then
+	echo 'Program continued after an invalid clamp precondition' >&2
+	exit 1
+fi
+
+echo "Vitte native execution tests passed"

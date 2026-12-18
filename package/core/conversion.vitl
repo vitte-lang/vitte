@@ -1,0 +1,1909 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: conversion
+# File: conversion.vitl
+# ============================================================
+
+# ============================================================
+# Conversion status codes
+# ============================================================
+
+const CONVERSION_OK: i32 = 0
+const CONVERSION_OVERFLOW: i32 = 1
+const CONVERSION_UNDERFLOW: i32 = 2
+const CONVERSION_INVALID: i32 = 3
+const CONVERSION_PRECISION_LOSS: i32 = 4
+const CONVERSION_NEGATIVE: i32 = 5
+const CONVERSION_OUT_OF_RANGE: i32 = 6
+const CONVERSION_NOT_FINITE: i32 = 7
+const CONVERSION_INVALID_BASE: i32 = 8
+const CONVERSION_INVALID_DIGIT: i32 = 9
+const CONVERSION_EMPTY: i32 = 10
+
+# ============================================================
+# Numeric limits
+# ============================================================
+
+const CONVERSION_I32_MIN: i32 = -2147483647 - 1
+const CONVERSION_I32_MAX: i32 = 2147483647
+
+const CONVERSION_I64_MIN: i64 = -9223372036854775807 - 1
+const CONVERSION_I64_MAX: i64 = 9223372036854775807
+
+const CONVERSION_U32_MIN: u32 = 0
+const CONVERSION_U32_MAX: u32 = 4294967295
+
+const CONVERSION_U64_MIN: u64 = 0
+const CONVERSION_U64_MAX: u64 = 18446744073709551615
+
+const CONVERSION_F32_MAX: f64 = 3.4028234663852886e38
+
+const CONVERSION_F32_EXACT_INTEGER: i64 = 16777216
+const CONVERSION_F64_EXACT_INTEGER: i64 = 9007199254740992
+
+# ============================================================
+# Conversion result structures
+# ============================================================
+
+struct ConversionI32
+    value: i32
+    status: i32
+
+struct ConversionI64
+    value: i64
+    status: i32
+
+struct ConversionU32
+    value: u32
+    status: i32
+
+struct ConversionU64
+    value: u64
+    status: i32
+
+struct ConversionF32
+    value: f32
+    status: i32
+
+struct ConversionF64
+    value: f64
+    status: i32
+
+struct ConversionBool
+    value: Bool
+    status: i32
+
+struct ConversionString
+    value: String
+    status: i32
+
+# ============================================================
+# Status predicates
+# ============================================================
+
+proc conversion_is_ok(status: i32) -> Bool
+    return status == CONVERSION_OK
+
+proc conversion_is_error(status: i32) -> Bool
+    return status != CONVERSION_OK
+
+proc conversion_is_overflow(status: i32) -> Bool
+    return status == CONVERSION_OVERFLOW
+
+proc conversion_is_underflow(status: i32) -> Bool
+    return status == CONVERSION_UNDERFLOW
+
+proc conversion_is_invalid(status: i32) -> Bool
+    return status == CONVERSION_INVALID
+
+proc conversion_is_precision_loss(status: i32) -> Bool
+    return status == CONVERSION_PRECISION_LOSS
+
+proc conversion_is_negative(status: i32) -> Bool
+    return status == CONVERSION_NEGATIVE
+
+proc conversion_is_range_error(status: i32) -> Bool
+    return status == CONVERSION_OVERFLOW or status == CONVERSION_UNDERFLOW or status == CONVERSION_OUT_OF_RANGE
+
+proc conversion_status_string(status: i32) -> String
+    if status == CONVERSION_OK
+        return "success"
+    if status == CONVERSION_OVERFLOW
+        return "overflow"
+    if status == CONVERSION_UNDERFLOW
+        return "underflow"
+    if status == CONVERSION_INVALID
+        return "invalid conversion"
+    if status == CONVERSION_PRECISION_LOSS
+        return "precision loss"
+    if status == CONVERSION_NEGATIVE
+        return "negative value"
+    if status == CONVERSION_OUT_OF_RANGE
+        return "out of range"
+    if status == CONVERSION_NOT_FINITE
+        return "non-finite value"
+    if status == CONVERSION_INVALID_BASE
+        return "invalid base"
+    if status == CONVERSION_INVALID_DIGIT
+        return "invalid digit"
+    if status == CONVERSION_EMPTY
+        return "empty input"
+    return "unknown conversion error"
+
+# ============================================================
+# Identity conversions
+# ============================================================
+
+proc conversion_i32_to_i32(value: i32) -> i32
+    return value
+
+proc conversion_i64_to_i64(value: i64) -> i64
+    return value
+
+proc conversion_u32_to_u32(value: u32) -> u32
+    return value
+
+proc conversion_u64_to_u64(value: u64) -> u64
+    return value
+
+proc conversion_f32_to_f32(value: f32) -> f32
+    return value
+
+proc conversion_f64_to_f64(value: f64) -> f64
+    return value
+
+# These helpers receive integers whose magnitude is at most 2^53, so every
+# intermediate integer is exactly representable as binary64.
+proc conversion_i64_to_f64_exact(value: i64) -> f64
+    mut remaining = value
+    mut factor: f64 = 1.0
+    mut magnitude: f64 = 0.0
+
+    while remaining != 0
+        if remaining % 2 != 0
+            magnitude += factor
+
+        remaining /= 2
+        factor *= 2.0
+
+    if value < 0
+        return -magnitude
+
+    return magnitude
+
+proc conversion_u64_to_f64_exact(value: u64) -> f64
+    mut remaining = value
+    mut factor: f64 = 1.0
+    mut result: f64 = 0.0
+
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+
+        remaining /= 2
+        factor *= 2.0
+
+    return result
+
+# Round an integer to binary64 using guard bits and ties-to-even. Summing all
+# set bits directly can double-round, so discard low bits in integer space
+# before converting the at-most-53-bit significand.
+proc conversion_i64_to_f64(value: i64) -> f64
+    if value == 0
+        return 0.0
+
+    mut probe = value
+    mut bit_length = 0
+    while probe != 0
+        probe /= 2
+        bit_length += 1
+
+    mut shift = 0
+    if bit_length > 53
+        shift = bit_length - 53
+
+    mut divisor: i64 = 1
+    mut index = 0
+    while index < shift
+        divisor *= 2
+        index += 1
+
+    mut significand = value / divisor
+    mut remainder = value % divisor
+    if remainder < 0
+        remainder *= -1
+
+    if shift > 0
+        const halfway = divisor / 2
+        if remainder > halfway or (remainder == halfway and significand % 2 != 0)
+            if value < 0
+                significand -= 1
+            else
+                significand += 1
+
+    mut result = conversion_i64_to_f64_exact(significand)
+    index = 0
+    while index < shift
+        result *= 2.0
+        index += 1
+
+    return result
+
+proc conversion_u64_to_f64(value: u64) -> f64
+    if value == 0
+        return 0.0
+
+    mut probe = value
+    mut bit_length = 0
+    while probe != 0
+        probe /= 2
+        bit_length += 1
+
+    mut shift = 0
+    if bit_length > 53
+        shift = bit_length - 53
+
+    mut divisor: u64 = 1
+    mut index = 0
+    while index < shift
+        divisor *= 2
+        index += 1
+
+    mut significand = value / divisor
+    const remainder = value % divisor
+
+    if shift > 0
+        const halfway = divisor / 2
+        if remainder > halfway or (remainder == halfway and significand % 2 != 0)
+            significand += 1
+
+    mut result = conversion_u64_to_f64_exact(significand)
+    index = 0
+    while index < shift
+        result *= 2.0
+        index += 1
+
+    return result
+
+proc conversion_i32_to_f64(value: i32) -> f64
+    return conversion_i64_to_f64(value)
+
+proc conversion_u32_to_f64(value: u32) -> f64
+    return conversion_u64_to_f64(value)
+
+proc conversion_bool_to_bool(value: Bool) -> Bool
+    return value
+
+proc conversion_string_to_string(value: String) -> String
+    return value
+
+# ============================================================
+# Boolean to integer
+# ============================================================
+
+proc conversion_bool_to_i32(value: Bool) -> i32
+    if value
+        return 1
+    return 0
+
+proc conversion_bool_to_i64(value: Bool) -> i64
+    if value
+        return 1
+    return 0
+
+proc conversion_bool_to_u32(value: Bool) -> u32
+    if value
+        return 1
+    return 0
+
+proc conversion_bool_to_u64(value: Bool) -> u64
+    if value
+        return 1
+    return 0
+
+# ============================================================
+# Boolean to floating-point
+# ============================================================
+
+proc conversion_bool_to_f32(value: Bool) -> f32
+    if value
+        return 1.0
+    return 0.0
+
+proc conversion_bool_to_f64(value: Bool) -> f64
+    if value
+        return 1.0
+    return 0.0
+
+# ============================================================
+# Integer to Boolean
+# Zero is false. Nonzero is true.
+# ============================================================
+
+proc conversion_i32_to_bool(value: i32) -> Bool
+    return value != 0
+
+proc conversion_i64_to_bool(value: i64) -> Bool
+    return value != 0
+
+proc conversion_u32_to_bool(value: u32) -> Bool
+    return value != 0
+
+proc conversion_u64_to_bool(value: u64) -> Bool
+    return value != 0
+
+# ============================================================
+# Floating-point to Boolean
+# NaN is treated as false.
+# ============================================================
+
+proc conversion_f32_to_bool(value: f32) -> Bool
+    if value != value
+        return false
+    return value != 0.0
+
+proc conversion_f64_to_bool(value: f64) -> Bool
+    if value != value
+        return false
+    return value != 0.0
+
+# ============================================================
+# Strict Boolean conversions
+# Only zero and one are accepted.
+# Output remains unchanged on failure.
+# ============================================================
+
+proc conversion_i32_to_bool_checked(value: i32, output: *Bool) -> i32
+    if value == 0
+        *output = false
+        return CONVERSION_OK
+    if value == 1
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+proc conversion_i64_to_bool_checked(value: i64, output: *Bool) -> i32
+    if value == 0
+        *output = false
+        return CONVERSION_OK
+    if value == 1
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+proc conversion_u32_to_bool_checked(value: u32, output: *Bool) -> i32
+    if value == 0
+        *output = false
+        return CONVERSION_OK
+    if value == 1
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+proc conversion_u64_to_bool_checked(value: u64, output: *Bool) -> i32
+    if value == 0
+        *output = false
+        return CONVERSION_OK
+    if value == 1
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+proc conversion_f32_to_bool_checked(value: f32, output: *Bool) -> i32
+    if value == 0.0
+        *output = false
+        return CONVERSION_OK
+    if value == 1.0
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+proc conversion_f64_to_bool_checked(value: f64, output: *Bool) -> i32
+    if value == 0.0
+        *output = false
+        return CONVERSION_OK
+    if value == 1.0
+        *output = true
+        return CONVERSION_OK
+    return CONVERSION_INVALID
+
+# ============================================================
+# Boolean to String
+# ============================================================
+
+proc conversion_bool_to_string(value: Bool) -> String
+    if value
+        return "true"
+    return "false"
+
+proc conversion_bool_to_binary_string(value: Bool) -> String
+    if value
+        return "1"
+    return "0"
+
+proc conversion_bool_to_yes_no(value: Bool) -> String
+    if value
+        return "yes"
+    return "no"
+
+proc conversion_bool_to_on_off(value: Bool) -> String
+    if value
+        return "on"
+    return "off"
+
+proc conversion_bool_to_enabled_disabled(value: Bool) -> String
+    if value
+        return "enabled"
+    return "disabled"
+
+# ============================================================
+# String to Boolean
+# ============================================================
+
+proc conversion_string_to_bool_checked(value: String, output: *Bool) -> i32
+    if value == "true"
+        *output = true
+        return CONVERSION_OK
+    if value == "false"
+        *output = false
+        return CONVERSION_OK
+    if value == ""
+        return CONVERSION_EMPTY
+    return CONVERSION_INVALID
+
+proc conversion_string_to_bool_relaxed(value: String, output: *Bool) -> i32
+    if value == "true" or value == "TRUE" or value == "True"
+        *output = true
+        return CONVERSION_OK
+    if value == "false" or value == "FALSE" or value == "False"
+        *output = false
+        return CONVERSION_OK
+    if value == "1" or value == "yes" or value == "YES"
+        *output = true
+        return CONVERSION_OK
+    if value == "0" or value == "no" or value == "NO"
+        *output = false
+        return CONVERSION_OK
+    if value == "on" or value == "ON" or value == "enabled"
+        *output = true
+        return CONVERSION_OK
+    if value == "off" or value == "OFF" or value == "disabled"
+        *output = false
+        return CONVERSION_OK
+    if value == ""
+        return CONVERSION_EMPTY
+    return CONVERSION_INVALID
+
+proc conversion_string_to_bool_default(value: String, fallback: Bool) -> Bool
+    mut result = fallback
+    const status = conversion_string_to_bool_relaxed(value, &mut result)
+    if status != CONVERSION_OK
+        return fallback
+    return result
+
+# ============================================================
+# Floating-point classification
+# Requires strict IEEE 754 semantics.
+# ============================================================
+
+proc conversion_is_nan_f32(value: f32) -> Bool
+    return value != value
+
+proc conversion_is_nan_f64(value: f64) -> Bool
+    return value != value
+
+proc conversion_is_finite_f32(value: f32) -> Bool
+    return value == value and value - value == 0.0
+
+proc conversion_is_finite_f64(value: f64) -> Bool
+    return value == value and value - value == 0.0
+
+proc conversion_is_infinite_f32(value: f32) -> Bool
+    return value == value and not conversion_is_finite_f32(value)
+
+proc conversion_is_infinite_f64(value: f64) -> Bool
+    return value == value and not conversion_is_finite_f64(value)
+
+# ============================================================
+# Integer representability checks
+# ============================================================
+
+proc conversion_i64_fits_i32(value: i64) -> Bool
+    return value >= -2147483648 and value <= 2147483647
+
+proc conversion_i32_fits_u32(value: i32) -> Bool
+    return value >= 0
+
+proc conversion_i32_fits_u64(value: i32) -> Bool
+    return value >= 0
+
+proc conversion_i64_fits_u32(value: i64) -> Bool
+    return value >= 0 and value <= 4294967295
+
+proc conversion_i64_fits_u64(value: i64) -> Bool
+    return value >= 0
+
+proc conversion_u32_fits_i32(value: u32) -> Bool
+    return value <= 2147483647
+
+proc conversion_u64_fits_i32(value: u64) -> Bool
+    return value <= 2147483647
+
+proc conversion_u64_fits_i64(value: u64) -> Bool
+    return value <= 9223372036854775807
+
+proc conversion_u64_fits_u32(value: u64) -> Bool
+    return value <= 4294967295
+
+# ============================================================
+# Floating-point range checks
+# These predicates use exclusive upper bounds for truncation.
+# ============================================================
+
+proc conversion_f32_fits_i32(value: f32) -> Bool
+    if not conversion_is_finite_f32(value)
+        return false
+    return value >= -2147483648.0 and value < 2147483648.0
+
+proc conversion_f32_fits_i64(value: f32) -> Bool
+    if not conversion_is_finite_f32(value)
+        return false
+    return value >= -9223372036854775808.0 and value < 9223372036854775808.0
+
+proc conversion_f32_fits_u32(value: f32) -> Bool
+    if not conversion_is_finite_f32(value)
+        return false
+    return value >= 0.0 and value < 4294967296.0
+
+proc conversion_f32_fits_u64(value: f32) -> Bool
+    if not conversion_is_finite_f32(value)
+        return false
+    return value >= 0.0 and value < 18446744073709551616.0
+
+proc conversion_f64_fits_i32(value: f64) -> Bool
+    if not conversion_is_finite_f64(value)
+        return false
+    return value > -2147483649.0 and value < 2147483648.0
+
+proc conversion_f64_fits_i64(value: f64) -> Bool
+    if not conversion_is_finite_f64(value)
+        return false
+    return value >= -9223372036854775808.0 and value < 9223372036854775808.0
+
+proc conversion_f64_fits_u32(value: f64) -> Bool
+    if not conversion_is_finite_f64(value)
+        return false
+    return value >= 0.0 and value < 4294967296.0
+
+proc conversion_f64_fits_u64(value: f64) -> Bool
+    if not conversion_is_finite_f64(value)
+        return false
+    return value >= 0.0 and value < 18446744073709551616.0
+
+proc conversion_f64_fits_f32(value: f64) -> Bool
+    if not conversion_is_finite_f64(value)
+        return false
+    return value >= -CONVERSION_F32_MAX and value <= CONVERSION_F32_MAX
+
+# ============================================================
+# Integer conversion validation
+# ============================================================
+
+proc conversion_check_i64_to_i32(value: i64) -> i32
+    if value < -2147483648
+        return CONVERSION_UNDERFLOW
+    if value > 2147483647
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_i32_to_u32(value: i32) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+    return CONVERSION_OK
+
+proc conversion_check_i32_to_u64(value: i32) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+    return CONVERSION_OK
+
+proc conversion_check_i64_to_u32(value: i64) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+    if value > 4294967295
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_i64_to_u64(value: i64) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+    return CONVERSION_OK
+
+proc conversion_check_u32_to_i32(value: u32) -> i32
+    if value > 2147483647
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_u64_to_i32(value: u64) -> i32
+    if value > 2147483647
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_u64_to_i64(value: u64) -> i32
+    if value > 9223372036854775807
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_u64_to_u32(value: u64) -> i32
+    if value > 4294967295
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+# Checked integer conversions used by binary codecs. The type checker has no
+# implicit narrowing or sign-changing conversions; these routines validate the
+# range first, then rebuild the destination value from bits without casts.
+proc conversion_u64_to_u32_checked(value: u64, output: *u32) -> i32
+    if value > 4294967295
+        return CONVERSION_OVERFLOW
+
+    mut remaining = value
+    mut result: u32 = 0
+    mut factor: u32 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_u32_to_i32_checked(value: u32, output: *i32) -> i32
+    if value > 2147483647
+        return CONVERSION_OVERFLOW
+
+    mut remaining = value
+    mut result: i32 = 0
+    mut factor: i32 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_i64_to_i32_checked(value: i64, output: *i32) -> i32
+    if value < -2147483648
+        return CONVERSION_UNDERFLOW
+    if value > 2147483647
+        return CONVERSION_OVERFLOW
+
+    mut remaining = value
+    mut result: i32 = 0
+    mut factor: i32 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            if value < 0
+                result -= factor
+            else
+                result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_i64_to_u32_checked(value: i64, output: *u32) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+    if value > 4294967295
+        return CONVERSION_OVERFLOW
+
+    mut remaining = value
+    mut result: u32 = 0
+    mut factor: u32 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_u32_to_i64_checked(value: u32, output: *i64) -> i32
+    mut remaining = value
+    mut result: i64 = 0
+    mut factor: i64 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_u64_to_i64_checked(value: u64, output: *i64) -> i32
+    if value > 9223372036854775807
+        return CONVERSION_OVERFLOW
+
+    mut remaining = value
+    mut result: i64 = 0
+    mut factor: i64 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_i64_to_u64_checked(value: i64, output: *u64) -> i32
+    if value < 0
+        return CONVERSION_NEGATIVE
+
+    mut remaining = value
+    mut result: u64 = 0
+    mut factor: u64 = 1
+    while remaining != 0
+        if remaining % 2 != 0
+            result += factor
+        remaining /= 2
+        if remaining != 0
+            factor *= 2
+
+    *output = result
+    return CONVERSION_OK
+
+proc conversion_u64_twos_complement_to_i64(value: u64, output: *i64) -> i32
+    if value <= 9223372036854775807
+        return conversion_u64_to_i64_checked(value, output)
+
+    const distance = CONVERSION_U64_MAX - value
+    mut signed_distance: i64 = 0
+    const status = conversion_u64_to_i64_checked(distance, &mut signed_distance)
+    if status != CONVERSION_OK
+        return status
+
+    *output = -signed_distance - 1
+    return CONVERSION_OK
+
+# ============================================================
+# Floating-point conversion validation
+# ============================================================
+
+proc conversion_check_f64_to_i32(value: f64) -> i32
+    if not conversion_is_finite_f64(value)
+        return CONVERSION_NOT_FINITE
+    if value <= -2147483649.0
+        return CONVERSION_UNDERFLOW
+    if value >= 2147483648.0
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_f64_to_i64(value: f64) -> i32
+    if not conversion_is_finite_f64(value)
+        return CONVERSION_NOT_FINITE
+    if value < -9223372036854775808.0
+        return CONVERSION_UNDERFLOW
+    if value >= 9223372036854775808.0
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_f64_to_u32(value: f64) -> i32
+    if not conversion_is_finite_f64(value)
+        return CONVERSION_NOT_FINITE
+    if value < 0.0
+        return CONVERSION_NEGATIVE
+    if value >= 4294967296.0
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_f64_to_u64(value: f64) -> i32
+    if not conversion_is_finite_f64(value)
+        return CONVERSION_NOT_FINITE
+    if value < 0.0
+        return CONVERSION_NEGATIVE
+    if value >= 18446744073709551616.0
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+proc conversion_check_f64_to_f32(value: f64) -> i32
+    if not conversion_is_finite_f64(value)
+        return CONVERSION_NOT_FINITE
+    if value > CONVERSION_F32_MAX or value < -CONVERSION_F32_MAX
+        return CONVERSION_OVERFLOW
+    return CONVERSION_OK
+
+# ============================================================
+# Exact integer representation in binary floating-point
+# Checks significant bits without performing a cast.
+# ============================================================
+
+proc conversion_i64_exact_f32(value: i64) -> Bool
+    mut remaining = value
+    while remaining > 16777216 or remaining < -16777216
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_i64_exact_f64(value: i64) -> Bool
+    mut remaining = value
+    while remaining > 9007199254740992 or remaining < -9007199254740992
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_u64_exact_f32(value: u64) -> Bool
+    mut remaining = value
+    while remaining > 16777216
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_u64_exact_f64(value: u64) -> Bool
+    mut remaining = value
+    while remaining > 9007199254740992
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_i32_exact_f32(value: i32) -> Bool
+    mut remaining = value
+    while remaining > 16777216 or remaining < -16777216
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_u32_exact_f32(value: u32) -> Bool
+    mut remaining = value
+    while remaining > 16777216
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+    return true
+
+proc conversion_i32_exact_f64(value: i32) -> Bool
+    return true
+
+proc conversion_u32_exact_f64(value: u32) -> Bool
+    return true
+
+# ============================================================
+# Saturating range preparation
+# Values retain their original types.
+# ============================================================
+
+proc conversion_saturate_i64_for_i32(value: i64) -> i64
+    if value < -2147483648
+        return -2147483648
+    if value > 2147483647
+        return 2147483647
+    return value
+
+proc conversion_saturate_i64_for_u32(value: i64) -> i64
+    if value < 0
+        return 0
+    if value > 4294967295
+        return 4294967295
+    return value
+
+proc conversion_saturate_i32_for_u32(value: i32) -> i32
+    if value < 0
+        return 0
+    return value
+
+proc conversion_saturate_i64_for_u64(value: i64) -> i64
+    if value < 0
+        return 0
+    return value
+
+proc conversion_saturate_u32_for_i32(value: u32) -> u32
+    if value > 2147483647
+        return 2147483647
+    return value
+
+proc conversion_saturate_u64_for_i32(value: u64) -> u64
+    if value > 2147483647
+        return 2147483647
+    return value
+
+proc conversion_saturate_u64_for_i64(value: u64) -> u64
+    if value > 9223372036854775807
+        return 9223372036854775807
+    return value
+
+proc conversion_saturate_u64_for_u32(value: u64) -> u64
+    if value > 4294967295
+        return 4294967295
+    return value
+
+# ============================================================
+# Numeric base validation
+# ============================================================
+
+proc conversion_base_is_valid(base: i32) -> Bool
+    return base >= 2 and base <= 36
+
+proc conversion_base_is_binary(base: i32) -> Bool
+    return base == 2
+
+proc conversion_base_is_octal(base: i32) -> Bool
+    return base == 8
+
+proc conversion_base_is_decimal(base: i32) -> Bool
+    return base == 10
+
+proc conversion_base_is_hexadecimal(base: i32) -> Bool
+    return base == 16
+
+proc conversion_digit_is_valid(digit: i32, base: i32) -> Bool
+    if not conversion_base_is_valid(base)
+        return false
+    return digit >= 0 and digit < base
+
+# ============================================================
+# ASCII classification
+# ============================================================
+
+proc conversion_ascii_is_digit(value: i32) -> Bool
+    return value >= 48 and value <= 57
+
+proc conversion_ascii_is_upper(value: i32) -> Bool
+    return value >= 65 and value <= 90
+
+proc conversion_ascii_is_lower(value: i32) -> Bool
+    return value >= 97 and value <= 122
+
+proc conversion_ascii_is_alpha(value: i32) -> Bool
+    return conversion_ascii_is_upper(value) or conversion_ascii_is_lower(value)
+
+proc conversion_ascii_is_alphanumeric(value: i32) -> Bool
+    return conversion_ascii_is_digit(value) or conversion_ascii_is_alpha(value)
+
+proc conversion_ascii_is_hex(value: i32) -> Bool
+    return conversion_ascii_is_digit(value) or (value >= 65 and value <= 70) or (value >= 97 and value <= 102)
+
+proc conversion_ascii_is_binary(value: i32) -> Bool
+    return value == 48 or value == 49
+
+proc conversion_ascii_is_octal(value: i32) -> Bool
+    return value >= 48 and value <= 55
+
+proc conversion_ascii_is_whitespace(value: i32) -> Bool
+    return value == 32 or (value >= 9 and value <= 13)
+
+proc conversion_ascii_is_valid(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc conversion_ascii_is_printable(value: i32) -> Bool
+    return value >= 32 and value <= 126
+
+proc conversion_ascii_is_control(value: i32) -> Bool
+    return (value >= 0 and value <= 31) or value == 127
+
+# ============================================================
+# ASCII case conversion
+# ============================================================
+
+proc conversion_ascii_to_lower(value: i32) -> i32
+    if conversion_ascii_is_upper(value)
+        return value + 32
+    return value
+
+proc conversion_ascii_to_upper(value: i32) -> i32
+    if conversion_ascii_is_lower(value)
+        return value - 32
+    return value
+
+proc conversion_ascii_toggle_case(value: i32) -> i32
+    if conversion_ascii_is_upper(value)
+        return value + 32
+    if conversion_ascii_is_lower(value)
+        return value - 32
+    return value
+
+# ============================================================
+# ASCII to numeric digit
+# -1 indicates an invalid digit.
+# ============================================================
+
+proc conversion_ascii_to_digit(value: i32) -> i32
+    if value >= 48 and value <= 57
+        return value - 48
+    if value >= 65 and value <= 90
+        return value - 65 + 10
+    if value >= 97 and value <= 122
+        return value - 97 + 10
+    return -1
+
+proc conversion_ascii_to_decimal(value: i32) -> i32
+    if conversion_ascii_is_digit(value)
+        return value - 48
+    return -1
+
+proc conversion_ascii_to_binary(value: i32) -> i32
+    if conversion_ascii_is_binary(value)
+        return value - 48
+    return -1
+
+proc conversion_ascii_to_octal(value: i32) -> i32
+    if conversion_ascii_is_octal(value)
+        return value - 48
+    return -1
+
+proc conversion_ascii_to_hex(value: i32) -> i32
+    if conversion_ascii_is_hex(value)
+        return conversion_ascii_to_digit(value)
+    return -1
+
+proc conversion_ascii_to_base(value: i32, base: i32) -> i32
+    if not conversion_base_is_valid(base)
+        return -1
+    const digit = conversion_ascii_to_digit(value)
+    if not conversion_digit_is_valid(digit, base)
+        return -1
+    return digit
+
+# ============================================================
+# Numeric digit to ASCII
+# ============================================================
+
+proc conversion_digit_to_ascii_lower(value: i32) -> i32
+    if value >= 0 and value <= 9
+        return value + 48
+    if value >= 10 and value <= 35
+        return value - 10 + 97
+    return -1
+
+proc conversion_digit_to_ascii_upper(value: i32) -> i32
+    if value >= 0 and value <= 9
+        return value + 48
+    if value >= 10 and value <= 35
+        return value - 10 + 65
+    return -1
+
+proc conversion_decimal_to_ascii(value: i32) -> i32
+    if value >= 0 and value <= 9
+        return value + 48
+    return -1
+
+proc conversion_binary_to_ascii(value: i32) -> i32
+    if value == 0 or value == 1
+        return value + 48
+    return -1
+
+proc conversion_octal_to_ascii(value: i32) -> i32
+    if value >= 0 and value <= 7
+        return value + 48
+    return -1
+
+proc conversion_hex_to_ascii_lower(value: i32) -> i32
+    if value >= 0 and value <= 15
+        return conversion_digit_to_ascii_lower(value)
+    return -1
+
+proc conversion_hex_to_ascii_upper(value: i32) -> i32
+    if value >= 0 and value <= 15
+        return conversion_digit_to_ascii_upper(value)
+    return -1
+
+# ============================================================
+# Checked ASCII conversions
+# ============================================================
+
+proc conversion_ascii_to_digit_checked(value: i32, base: i32, output: *i32) -> i32
+    if not conversion_base_is_valid(base)
+        return CONVERSION_INVALID_BASE
+    const digit = conversion_ascii_to_digit(value)
+    if not conversion_digit_is_valid(digit, base)
+        return CONVERSION_INVALID_DIGIT
+    *output = digit
+    return CONVERSION_OK
+
+proc conversion_digit_to_ascii_checked(value: i32, base: i32, uppercase: Bool, output: *i32) -> i32
+    if not conversion_base_is_valid(base)
+        return CONVERSION_INVALID_BASE
+    if not conversion_digit_is_valid(value, base)
+        return CONVERSION_INVALID_DIGIT
+    if uppercase
+        *output = conversion_digit_to_ascii_upper(value)
+    else
+        *output = conversion_digit_to_ascii_lower(value)
+    return CONVERSION_OK
+
+# ============================================================
+# Single-digit String conversions
+# ============================================================
+
+proc conversion_digit_to_string(value: i32) -> String
+    if value == 0
+        return "0"
+    if value == 1
+        return "1"
+    if value == 2
+        return "2"
+    if value == 3
+        return "3"
+    if value == 4
+        return "4"
+    if value == 5
+        return "5"
+    if value == 6
+        return "6"
+    if value == 7
+        return "7"
+    if value == 8
+        return "8"
+    if value == 9
+        return "9"
+    if value == 10
+        return "a"
+    if value == 11
+        return "b"
+    if value == 12
+        return "c"
+    if value == 13
+        return "d"
+    if value == 14
+        return "e"
+    if value == 15
+        return "f"
+    if value == 16
+        return "g"
+    if value == 17
+        return "h"
+    if value == 18
+        return "i"
+    if value == 19
+        return "j"
+    if value == 20
+        return "k"
+    if value == 21
+        return "l"
+    if value == 22
+        return "m"
+    if value == 23
+        return "n"
+    if value == 24
+        return "o"
+    if value == 25
+        return "p"
+    if value == 26
+        return "q"
+    if value == 27
+        return "r"
+    if value == 28
+        return "s"
+    if value == 29
+        return "t"
+    if value == 30
+        return "u"
+    if value == 31
+        return "v"
+    if value == 32
+        return "w"
+    if value == 33
+        return "x"
+    if value == 34
+        return "y"
+    if value == 35
+        return "z"
+    return ""
+
+proc conversion_string_to_digit(value: String) -> i32
+    if value == "0"
+        return 0
+    if value == "1"
+        return 1
+    if value == "2"
+        return 2
+    if value == "3"
+        return 3
+    if value == "4"
+        return 4
+    if value == "5"
+        return 5
+    if value == "6"
+        return 6
+    if value == "7"
+        return 7
+    if value == "8"
+        return 8
+    if value == "9"
+        return 9
+    if value == "a" or value == "A"
+        return 10
+    if value == "b" or value == "B"
+        return 11
+    if value == "c" or value == "C"
+        return 12
+    if value == "d" or value == "D"
+        return 13
+    if value == "e" or value == "E"
+        return 14
+    if value == "f" or value == "F"
+        return 15
+    if value == "g" or value == "G"
+        return 16
+    if value == "h" or value == "H"
+        return 17
+    if value == "i" or value == "I"
+        return 18
+    if value == "j" or value == "J"
+        return 19
+    if value == "k" or value == "K"
+        return 20
+    if value == "l" or value == "L"
+        return 21
+    if value == "m" or value == "M"
+        return 22
+    if value == "n" or value == "N"
+        return 23
+    if value == "o" or value == "O"
+        return 24
+    if value == "p" or value == "P"
+        return 25
+    if value == "q" or value == "Q"
+        return 26
+    if value == "r" or value == "R"
+        return 27
+    if value == "s" or value == "S"
+        return 28
+    if value == "t" or value == "T"
+        return 29
+    if value == "u" or value == "U"
+        return 30
+    if value == "v" or value == "V"
+        return 31
+    if value == "w" or value == "W"
+        return 32
+    if value == "x" or value == "X"
+        return 33
+    if value == "y" or value == "Y"
+        return 34
+    if value == "z" or value == "Z"
+        return 35
+    return -1
+
+proc conversion_string_to_digit_checked(value: String, base: i32, output: *i32) -> i32
+    if not conversion_base_is_valid(base)
+        return CONVERSION_INVALID_BASE
+    if value == ""
+        return CONVERSION_EMPTY
+    const digit = conversion_string_to_digit(value)
+    if not conversion_digit_is_valid(digit, base)
+        return CONVERSION_INVALID_DIGIT
+    *output = digit
+    return CONVERSION_OK
+
+# ============================================================
+# Integer digit count
+# Includes no sign character.
+# ============================================================
+
+proc conversion_digit_count_i32(value: i32, base: i32) -> i32
+    if not conversion_base_is_valid(base)
+        return -1
+    mut remaining = value
+    mut count = 1
+    while remaining >= base or remaining <= 0 - base
+        remaining /= base
+        count += 1
+    return count
+
+proc conversion_digit_count_i64(value: i64, base: i64) -> i32
+    if base < 2 or base > 36
+        return -1
+    mut remaining = value
+    mut count = 1
+    while remaining >= base or remaining <= 0 - base
+        remaining /= base
+        count += 1
+    return count
+
+proc conversion_digit_count_u32(value: u32, base: u32) -> i32
+    if base < 2 or base > 36
+        return -1
+    mut remaining = value
+    mut count = 1
+    while remaining >= base
+        remaining /= base
+        count += 1
+    return count
+
+proc conversion_digit_count_u64(value: u64, base: u64) -> i32
+    if base < 2 or base > 36
+        return -1
+    mut remaining = value
+    mut count = 1
+    while remaining >= base
+        remaining /= base
+        count += 1
+    return count
+
+# ============================================================
+# Decimal length including sign
+# ============================================================
+
+proc conversion_decimal_length_i32(value: i32) -> i32
+    const length = conversion_digit_count_i32(value, 10)
+    if value < 0
+        return length + 1
+    return length
+
+proc conversion_decimal_length_i64(value: i64) -> i32
+    const length = conversion_digit_count_i64(value, 10)
+    if value < 0
+        return length + 1
+    return length
+
+proc conversion_decimal_length_u32(value: u32) -> i32
+    return conversion_digit_count_u32(value, 10)
+
+proc conversion_decimal_length_u64(value: u64) -> i32
+    return conversion_digit_count_u64(value, 10)
+
+# ============================================================
+# Binary representation length
+# ============================================================
+
+proc conversion_binary_length_u32(value: u32) -> i32
+    return conversion_digit_count_u32(value, 2)
+
+proc conversion_binary_length_u64(value: u64) -> i32
+    return conversion_digit_count_u64(value, 2)
+
+proc conversion_octal_length_u32(value: u32) -> i32
+    return conversion_digit_count_u32(value, 8)
+
+proc conversion_octal_length_u64(value: u64) -> i32
+    return conversion_digit_count_u64(value, 8)
+
+proc conversion_hex_length_u32(value: u32) -> i32
+    return conversion_digit_count_u32(value, 16)
+
+proc conversion_hex_length_u64(value: u64) -> i32
+    return conversion_digit_count_u64(value, 16)
+
+# ============================================================
+# Integer parsing from ASCII buffers
+# No allocation.
+# Negative accumulation prevents signed overflow.
+# Buffers must reference at least length readable elements.
+# ============================================================
+
+proc conversion_parse_i32(data: *const i32, length: i32, base: i32, output: *i32) -> i32
+    if not conversion_base_is_valid(base)
+        return CONVERSION_INVALID_BASE
+    if length < 0
+        return CONVERSION_INVALID
+    if length == 0
+        return CONVERSION_EMPTY
+
+    mut index = 0
+    mut negative = false
+
+    if data[0] == 45
+        negative = true
+        index += 1
+    elif data[0] == 43
+        index += 1
+
+    if index == length
+        return CONVERSION_INVALID
+
+    mut limit: i32 = -2147483647
+
+    if negative
+        limit = CONVERSION_I32_MIN
+
+    const multiply_limit = limit / base
+    mut result: i32 = 0
+
+    while index < length
+        const digit = conversion_ascii_to_base(data[index], base)
+
+        if digit < 0
+            return CONVERSION_INVALID_DIGIT
+
+        if result < multiply_limit
+            if negative
+                return CONVERSION_UNDERFLOW
+            return CONVERSION_OVERFLOW
+
+        result *= base
+
+        if result < limit + digit
+            if negative
+                return CONVERSION_UNDERFLOW
+            return CONVERSION_OVERFLOW
+
+        result -= digit
+        index += 1
+
+    if negative
+        *output = result
+    else
+        *output = 0 - result
+
+    return CONVERSION_OK
+
+# ============================================================
+# Decimal and hexadecimal parsing
+# ============================================================
+
+proc conversion_parse_decimal_i32(data: *const i32, length: i32, output: *i32) -> i32
+    return conversion_parse_i32(data, length, 10, output)
+
+proc conversion_parse_binary_i32(data: *const i32, length: i32, output: *i32) -> i32
+    return conversion_parse_i32(data, length, 2, output)
+
+proc conversion_parse_octal_i32(data: *const i32, length: i32, output: *i32) -> i32
+    return conversion_parse_i32(data, length, 8, output)
+
+proc conversion_parse_hex_i32(data: *const i32, length: i32, output: *i32) -> i32
+    return conversion_parse_i32(data, length, 16, output)
+
+# ============================================================
+# Integer formatting into ASCII buffers
+# Returns a conversion status.
+# Output length excludes any null terminator.
+# ============================================================
+
+proc conversion_format_i32(value: i32, base: i32, uppercase: Bool, output: *i32, capacity: i32, written: *i32) -> i32
+    if not conversion_base_is_valid(base)
+        return CONVERSION_INVALID_BASE
+
+    if capacity < 0
+        return CONVERSION_INVALID
+
+    mut length = conversion_digit_count_i32(value, base)
+
+    if value < 0
+        length += 1
+
+    if capacity < length
+        return CONVERSION_OUT_OF_RANGE
+
+    mut remaining = value
+
+    if remaining > 0
+        remaining = 0 - remaining
+
+    mut index = length - 1
+
+    while remaining != 0
+        const digit = 0 - remaining % base
+
+        if uppercase
+            output[index] = conversion_digit_to_ascii_upper(digit)
+        else
+            output[index] = conversion_digit_to_ascii_lower(digit)
+
+        remaining /= base
+        index -= 1
+
+    if value == 0
+        output[0] = 48
+
+    if value < 0
+        output[0] = 45
+
+    *written = length
+
+    return CONVERSION_OK
+
+proc conversion_format_decimal_i32(value: i32, output: *i32, capacity: i32, written: *i32) -> i32
+    return conversion_format_i32(value, 10, false, output, capacity, written)
+
+proc conversion_format_binary_i32(value: i32, output: *i32, capacity: i32, written: *i32) -> i32
+    return conversion_format_i32(value, 2, false, output, capacity, written)
+
+proc conversion_format_octal_i32(value: i32, output: *i32, capacity: i32, written: *i32) -> i32
+    return conversion_format_i32(value, 8, false, output, capacity, written)
+
+proc conversion_format_hex_i32(value: i32, uppercase: Bool, output: *i32, capacity: i32, written: *i32) -> i32
+    return conversion_format_i32(value, 16, uppercase, output, capacity, written)
+
+# ============================================================
+# Unicode scalar validation
+# ============================================================
+
+proc conversion_unicode_is_valid(value: i32) -> Bool
+    if value < 0 or value > 1114111
+        return false
+    if value >= 55296 and value <= 57343
+        return false
+    return true
+
+proc conversion_unicode_is_surrogate(value: i32) -> Bool
+    return value >= 55296 and value <= 57343
+
+proc conversion_unicode_is_ascii(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc conversion_unicode_is_bmp(value: i32) -> Bool
+    return conversion_unicode_is_valid(value) and value <= 65535
+
+proc conversion_unicode_is_supplementary(value: i32) -> Bool
+    return value >= 65536 and value <= 1114111
+
+proc conversion_unicode_utf8_length(value: i32) -> i32
+    if not conversion_unicode_is_valid(value)
+        return -1
+    if value <= 127
+        return 1
+    if value <= 2047
+        return 2
+    if value <= 65535
+        return 3
+    return 4
+
+proc conversion_unicode_utf16_length(value: i32) -> i32
+    if not conversion_unicode_is_valid(value)
+        return -1
+    if value <= 65535
+        return 1
+    return 2
+
+# ============================================================
+# UTF-8 encoding
+# Stores byte values in i32 elements.
+# ============================================================
+
+proc conversion_unicode_to_utf8(value: i32, output: *i32, capacity: i32, written: *i32) -> i32
+    const length = conversion_unicode_utf8_length(value)
+
+    if length < 0
+        return CONVERSION_INVALID
+
+    if capacity < length
+        return CONVERSION_OUT_OF_RANGE
+
+    if length == 1
+        output[0] = value
+
+    elif length == 2
+        output[0] = 192 + value / 64
+        output[1] = 128 + value % 64
+
+    elif length == 3
+        output[0] = 224 + value / 4096
+        output[1] = 128 + (value / 64) % 64
+        output[2] = 128 + value % 64
+
+    else
+        output[0] = 240 + value / 262144
+        output[1] = 128 + (value / 4096) % 64
+        output[2] = 128 + (value / 64) % 64
+        output[3] = 128 + value % 64
+
+    *written = length
+
+    return CONVERSION_OK
+
+# ============================================================
+# UTF-8 decoding
+# Decodes one scalar and reports consumed elements.
+# Rejects overlong encodings and invalid Unicode scalars.
+# ============================================================
+
+proc conversion_utf8_is_continuation(value: i32) -> Bool
+    return value >= 128 and value <= 191
+
+proc conversion_utf8_to_unicode(data: *const i32, length: i32, output: *i32, consumed: *i32) -> i32
+    if length < 0
+        return CONVERSION_INVALID
+
+    if length == 0
+        return CONVERSION_EMPTY
+
+    const first = data[0]
+
+    mut required = 0
+    mut result = 0
+    mut minimum = 0
+
+    if first >= 0 and first <= 127
+        required = 1
+        result = first
+
+    elif first >= 194 and first <= 223
+        required = 2
+        result = first - 192
+        minimum = 128
+
+    elif first >= 224 and first <= 239
+        required = 3
+        result = first - 224
+        minimum = 2048
+
+    elif first >= 240 and first <= 244
+        required = 4
+        result = first - 240
+        minimum = 65536
+
+    else
+        return CONVERSION_INVALID
+
+    if length < required
+        return CONVERSION_OUT_OF_RANGE
+
+    mut index = 1
+
+    while index < required
+        const current = data[index]
+
+        if not conversion_utf8_is_continuation(current)
+            return CONVERSION_INVALID
+
+        result = result * 64 + current - 128
+        index += 1
+
+    if result < minimum
+        return CONVERSION_INVALID
+
+    if not conversion_unicode_is_valid(result)
+        return CONVERSION_INVALID
+
+    *output = result
+    *consumed = required
+
+    return CONVERSION_OK
+
+# ============================================================
+# UTF-16 encoding
+# Stores code units in i32 elements.
+# ============================================================
+
+proc conversion_unicode_to_utf16(value: i32, output: *i32, capacity: i32, written: *i32) -> i32
+    const length = conversion_unicode_utf16_length(value)
+
+    if length < 0
+        return CONVERSION_INVALID
+
+    if capacity < length
+        return CONVERSION_OUT_OF_RANGE
+
+    if length == 1
+        output[0] = value
+    else
+        const adjusted = value - 65536
+        output[0] = 55296 + adjusted / 1024
+        output[1] = 56320 + adjusted % 1024
+
+    *written = length
+
+    return CONVERSION_OK
+
+# ============================================================
+# UTF-16 decoding
+# ============================================================
+
+proc conversion_utf16_is_high_surrogate(value: i32) -> Bool
+    return value >= 55296 and value <= 56319
+
+proc conversion_utf16_is_low_surrogate(value: i32) -> Bool
+    return value >= 56320 and value <= 57343
+
+proc conversion_utf16_to_unicode(data: *const i32, length: i32, output: *i32, consumed: *i32) -> i32
+    if length < 0
+        return CONVERSION_INVALID
+
+    if length == 0
+        return CONVERSION_EMPTY
+
+    const first = data[0]
+
+    if first < 0 or first > 65535
+        return CONVERSION_INVALID
+
+    if conversion_utf16_is_low_surrogate(first)
+        return CONVERSION_INVALID
+
+    if conversion_utf16_is_high_surrogate(first)
+        if length < 2
+            return CONVERSION_OUT_OF_RANGE
+
+        const second = data[1]
+
+        if not conversion_utf16_is_low_surrogate(second)
+            return CONVERSION_INVALID
+
+        *output = 65536 + (first - 55296) * 1024 + second - 56320
+        *consumed = 2
+
+        return CONVERSION_OK
+
+    *output = first
+    *consumed = 1
+
+    return CONVERSION_OK
+
+# ============================================================
+# Byte and word validation
+# ============================================================
+
+proc conversion_fits_byte(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc conversion_fits_nibble(value: i32) -> Bool
+    return value >= 0 and value <= 15
+
+proc conversion_fits_word16(value: i32) -> Bool
+    return value >= 0 and value <= 65535
+
+proc conversion_fits_signed_byte(value: i32) -> Bool
+    return value >= -128 and value <= 127
+
+proc conversion_fits_signed_word16(value: i32) -> Bool
+    return value >= -32768 and value <= 32767
+
+# ============================================================
+# Nibble packing
+# ============================================================
+
+proc conversion_pack_nibbles(high: i32, low: i32, output: *i32) -> i32
+    if not conversion_fits_nibble(high)
+        return CONVERSION_OUT_OF_RANGE
+    if not conversion_fits_nibble(low)
+        return CONVERSION_OUT_OF_RANGE
+
+    *output = high * 16 + low
+
+    return CONVERSION_OK
+
+proc conversion_high_nibble(value: i32) -> i32
+    if not conversion_fits_byte(value)
+        return -1
+    return value / 16
+
+proc conversion_low_nibble(value: i32) -> i32
+    if not conversion_fits_byte(value)
+        return -1
+    return value % 16
+
+# ============================================================
+# Byte packing and unpacking
+# ============================================================
+
+proc conversion_pack_word16(high: i32, low: i32, output: *i32) -> i32
+    if not conversion_fits_byte(high)
+        return CONVERSION_OUT_OF_RANGE
+    if not conversion_fits_byte(low)
+        return CONVERSION_OUT_OF_RANGE
+
+    *output = high * 256 + low
+
+    return CONVERSION_OK
+
+proc conversion_high_byte(value: i32) -> i32
+    if not conversion_fits_word16(value)
+        return -1
+    return value / 256
+
+proc conversion_low_byte(value: i32) -> i32
+    if not conversion_fits_word16(value)
+        return -1
+    return value % 256
+
+proc conversion_swap_word16(value: i32) -> i32
+    if not conversion_fits_word16(value)
+        return -1
+    return (value % 256) * 256 + value / 256
+
+# ============================================================
+# Binary-coded decimal
+# ============================================================
+
+proc conversion_decimal_to_bcd(value: i32) -> i32
+    if value < 0 or value > 99
+        return -1
+
+    const tens = value / 10
+    const units = value % 10
+
+    return tens * 16 + units
+
+proc conversion_bcd_to_decimal(value: i32) -> i32
+    if not conversion_fits_byte(value)
+        return -1
+
+    const tens = value / 16
+    const units = value % 16
+
+    if tens > 9 or units > 9
+        return -1
+
+    return tens * 10 + units
+
+# ============================================================
+# Hexadecimal byte encoding
+# ============================================================
+
+proc conversion_byte_to_hex(value: i32, uppercase: Bool, output: *i32, capacity: i32) -> i32
+    if not conversion_fits_byte(value)
+        return CONVERSION_OUT_OF_RANGE
+
+    if capacity < 2
+        return CONVERSION_OUT_OF_RANGE
+
+    const high = value / 16
+    const low = value % 16
+
+    if uppercase
+        output[0] = conversion_digit_to_ascii_upper(high)
+        output[1] = conversion_digit_to_ascii_upper(low)
+    else
+        output[0] = conversion_digit_to_ascii_lower(high)
+        output[1] = conversion_digit_to_ascii_lower(low)
+
+    return CONVERSION_OK
+
+proc conversion_hex_to_byte(high: i32, low: i32, output: *i32) -> i32
+    const high_digit = conversion_ascii_to_hex(high)
+    const low_digit = conversion_ascii_to_hex(low)
+
+    if high_digit < 0 or low_digit < 0
+        return CONVERSION_INVALID_DIGIT
+
+    *output = high_digit * 16 + low_digit
+
+    return CONVERSION_OK
+
+# ============================================================
+# Sign conversion
+# ============================================================
+
+proc conversion_sign_i32(value: i32) -> i32
+    if value < 0
+        return -1
+    if value > 0
+        return 1
+    return 0
+
+proc conversion_sign_i64(value: i64) -> i32
+    if value < 0
+        return -1
+    if value > 0
+        return 1
+    return 0
+
+proc conversion_sign_f32(value: f32) -> i32
+    if value != value
+        return 2
+    if value < 0.0
+        return -1
+    if value > 0.0
+        return 1
+    return 0
+
+proc conversion_sign_f64(value: f64) -> i32
+    if value != value
+        return 2
+    if value < 0.0
+        return -1
+    if value > 0.0
+        return 1
+    return 0
+
+# ============================================================
+# End of module
+# ============================================================

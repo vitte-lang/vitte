@@ -1,0 +1,194 @@
+# A byte-oriented fixed-capacity gap buffer. UTF-8 bytes are preserved; cursor
+# movement and backspace keep the cursor at code-point boundaries.
+const VFD_GAP_CAPACITY: i32 = 1048576
+const VFD_GAP_OK: i32 = 0
+const VFD_GAP_INVALID: i32 = 1
+const VFD_GAP_FULL: i32 = 2
+
+mut vfd_gap_data: u8[1048576]
+mut vfd_gap_start: i32 = 0
+mut vfd_gap_end: i32 = 1048576
+
+proc vfd_gap_initialize()
+    vfd_gap_start = 0
+    vfd_gap_end = VFD_GAP_CAPACITY
+
+proc vfd_gap_set_loaded_length(length: i32) -> i32
+    if length < 0 or length > VFD_GAP_CAPACITY
+        return VFD_GAP_INVALID
+    vfd_gap_start = length
+    vfd_gap_end = VFD_GAP_CAPACITY
+    return VFD_GAP_OK
+
+proc vfd_gap_length() -> i32
+    return VFD_GAP_CAPACITY - (vfd_gap_end - vfd_gap_start)
+
+proc vfd_gap_cursor() -> i32
+    return vfd_gap_start
+
+proc vfd_gap_byte(position: i32) -> u8
+    const length = vfd_gap_length()
+    if position < 0 or position >= length
+        return 0
+    if position < vfd_gap_start
+        return vfd_gap_data[position]
+    return vfd_gap_data[vfd_gap_end + position - vfd_gap_start]
+
+proc vfd_gap_physical_index(position: i32) -> i32
+    if position < vfd_gap_start
+        return position
+    return vfd_gap_end + position - vfd_gap_start
+
+proc vfd_gap_move_to(position: i32) -> Bool
+    const length = vfd_gap_length()
+    if position < 0 or position > length
+        return false
+
+    while vfd_gap_start > position
+        vfd_gap_start -= 1
+        vfd_gap_end -= 1
+        vfd_gap_data[vfd_gap_end] = vfd_gap_data[vfd_gap_start]
+
+    while vfd_gap_start < position
+        vfd_gap_data[vfd_gap_start] = vfd_gap_data[vfd_gap_end]
+        vfd_gap_start += 1
+        vfd_gap_end += 1
+
+    return true
+
+proc vfd_gap_insert_byte(value: u8) -> Bool
+    if vfd_gap_start >= vfd_gap_end
+        return false
+    vfd_gap_data[vfd_gap_start] = value
+    vfd_gap_start += 1
+    return true
+
+proc vfd_gap_delete_previous() -> Bool
+    if vfd_gap_start == 0
+        return false
+
+    mut start = vfd_gap_start - 1
+    while start > 0
+        const value = vfd_gap_data[start]
+        if value < 128 or value >= 192
+            break
+        start -= 1
+
+    vfd_gap_start = start
+    return true
+
+proc vfd_gap_delete_next() -> Bool
+    if vfd_gap_end >= VFD_GAP_CAPACITY
+        return false
+
+    const first = vfd_gap_data[vfd_gap_end]
+    mut count = 1
+    if first >= 194 and first < 245
+        while vfd_gap_end + count < VFD_GAP_CAPACITY
+            const value = vfd_gap_data[vfd_gap_end + count]
+            if value < 128 or value >= 192
+                break
+            count += 1
+
+    vfd_gap_end += count
+    return true
+
+proc vfd_gap_move_left() -> Bool
+    if vfd_gap_start == 0
+        return false
+
+    mut destination = vfd_gap_start - 1
+    while destination > 0
+        const value = vfd_gap_data[destination]
+        if value < 128 or value >= 192
+            break
+        destination -= 1
+
+    return vfd_gap_move_to(destination)
+
+proc vfd_gap_move_right() -> Bool
+    if vfd_gap_end >= VFD_GAP_CAPACITY
+        return false
+
+    mut count = 1
+    const first = vfd_gap_data[vfd_gap_end]
+    if first >= 194 and first < 245
+        while vfd_gap_end + count < VFD_GAP_CAPACITY
+            const value = vfd_gap_data[vfd_gap_end + count]
+            if value < 128 or value >= 192
+                break
+            count += 1
+
+    return vfd_gap_move_to(vfd_gap_start + count)
+
+proc vfd_gap_line_of_cursor() -> i32
+    mut line = 1
+    mut position = 0
+    while position < vfd_gap_start
+        if vfd_gap_data[position] == 10
+            line += 1
+        position += 1
+    return line
+
+proc vfd_gap_column_of_cursor() -> i32
+    mut position = vfd_gap_start
+    mut column = 0
+    while position > 0
+        const value = vfd_gap_data[position - 1]
+        if value == 10
+            break
+        position -= 1
+        column += 1
+    return column
+
+proc vfd_gap_line_start(line: i32) -> i32
+    if line <= 1
+        return 0
+    mut current_line = 1
+    mut position = 0
+    const length = vfd_gap_length()
+    while position < length and current_line < line
+        if vfd_gap_byte(position) == 10
+            current_line += 1
+        position += 1
+    return position
+
+proc vfd_gap_line_end(position: i32) -> i32
+    const length = vfd_gap_length()
+    mut end = position
+    while end < length and vfd_gap_byte(end) != 10
+        end += 1
+    return end
+
+proc vfd_gap_move_home() -> Bool
+    return vfd_gap_move_to(vfd_gap_line_start(vfd_gap_line_of_cursor()))
+
+proc vfd_gap_move_end() -> Bool
+    return vfd_gap_move_to(vfd_gap_line_end(vfd_gap_start))
+
+proc vfd_gap_move_vertical(delta: i32) -> Bool
+    const line = vfd_gap_line_of_cursor()
+    const column = vfd_gap_column_of_cursor()
+    const target_line = line + delta
+    if target_line < 1
+        return false
+
+    const target_start = vfd_gap_line_start(target_line)
+    if target_start == vfd_gap_length() and target_line > line
+        return false
+
+    const target_end = vfd_gap_line_end(target_start)
+    mut target = target_start + column
+    if target > target_end
+        target = target_end
+    return vfd_gap_move_to(target)
+
+proc vfd_gap_indent_before_cursor() -> i32
+    const line_start = vfd_gap_line_start(vfd_gap_line_of_cursor())
+    mut position = line_start
+    while position < vfd_gap_start
+        const value = vfd_gap_byte(position)
+        if value != 32 and value != 9
+            break
+        position += 1
+    return position - line_start

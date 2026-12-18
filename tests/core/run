@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+driver=$1
+root=${VITTE_ROOT:-$(CDPATH= cd -- "$(dirname -- "$driver")/.." && pwd)}
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-core.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+export VITTE_ROOT=$root
+export VITTE_PATH=$root/package
+
+for source in "$root"/package/core/*.vitl; do
+	"$driver" check "$source"
+done
+
+"$driver" build -o "$tmpdir/core-example" "$root/examples/stdlib/core_example.vit"
+output=$("$tmpdir/core-example")
+if [ "$output" != core-ok ]; then
+	printf 'core example failed (output: %s)\n' "$output" >&2
+	exit 1
+fi
+
+"$driver" build -o "$tmpdir/array-algorithms" \
+	"$root/tests/vitte/array_algorithms.vit"
+output=$("$tmpdir/array-algorithms")
+if [ "$output" != array-algorithms-ok ]; then
+	printf 'core array algorithms failed (output: %s)\n' "$output" >&2
+	exit 1
+fi
+
+printf 'Vitte core modules passed (%s module files plus runtime tests)\n' \
+	"$(find "$root/package/core" -maxdepth 1 -type f -name '*.vitl' | wc -l | tr -d ' ')"

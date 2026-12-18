@@ -1,0 +1,2189 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: io
+# Module: buffer
+# File: buffer.vitl
+# ============================================================
+
+#import <core/conversion>
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const BUFFER_OK: i32 = 0
+const BUFFER_ERROR: i32 = 1
+const BUFFER_INVALID_ARGUMENT: i32 = 2
+const BUFFER_OUT_OF_BOUNDS: i32 = 3
+const BUFFER_OVERFLOW: i32 = 4
+const BUFFER_UNDERFLOW: i32 = 5
+const BUFFER_FULL: i32 = 6
+const BUFFER_EMPTY: i32 = 7
+const BUFFER_READ_ONLY: i32 = 8
+const BUFFER_INVALID_BYTE: i32 = 9
+const BUFFER_INSUFFICIENT_CAPACITY: i32 = 10
+const BUFFER_INVALID_STATE: i32 = 11
+const BUFFER_NOT_FOUND: i32 = -1
+
+# ============================================================
+# Constants
+# ============================================================
+
+const BUFFER_DEFAULT_CAPACITY: i32 = 4096
+const BUFFER_SMALL_CAPACITY: i32 = 256
+const BUFFER_MEDIUM_CAPACITY: i32 = 8192
+const BUFFER_LARGE_CAPACITY: i32 = 65536
+const BUFFER_MAX_CAPACITY: i32 = 2147483647
+
+const BUFFER_SEEK_START: i32 = 0
+const BUFFER_SEEK_CURRENT: i32 = 1
+const BUFFER_SEEK_END: i32 = 2
+
+const BUFFER_BYTE_MIN: u32 = 0
+const BUFFER_BYTE_MAX: u32 = 255
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct Buffer
+    data: *u32
+    length: i32
+    capacity: i32
+    position: i32
+
+struct BufferView
+    data: *const u32
+    length: i32
+
+struct MutableBufferView
+    data: *u32
+    length: i32
+
+struct BufferSlice
+    start: i32
+    length: i32
+
+struct BufferReader
+    data: *const u32
+    length: i32
+    position: i32
+
+struct BufferWriter
+    data: *u32
+    capacity: i32
+    position: i32
+
+struct RingBuffer
+    data: *u32
+    capacity: i32
+    head: i32
+    tail: i32
+    length: i32
+
+struct BufferMark
+    position: i32
+    valid: Bool
+
+struct BufferResult<T>
+    value: T
+    status: i32
+
+struct BufferStatistics
+    capacity: i32
+    length: i32
+    available: i32
+    position: i32
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc buffer_is_ok(status: i32) -> Bool
+    return status == BUFFER_OK
+
+proc buffer_is_error(status: i32) -> Bool
+    return status != BUFFER_OK
+
+proc buffer_status_string(status: i32) -> String
+    if status == BUFFER_OK
+        return "success"
+    if status == BUFFER_ERROR
+        return "buffer error"
+    if status == BUFFER_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == BUFFER_OUT_OF_BOUNDS
+        return "out of bounds"
+    if status == BUFFER_OVERFLOW
+        return "buffer overflow"
+    if status == BUFFER_UNDERFLOW
+        return "buffer underflow"
+    if status == BUFFER_FULL
+        return "buffer full"
+    if status == BUFFER_EMPTY
+        return "buffer empty"
+    if status == BUFFER_READ_ONLY
+        return "read-only buffer"
+    if status == BUFFER_INVALID_BYTE
+        return "invalid byte"
+    if status == BUFFER_INSUFFICIENT_CAPACITY
+        return "insufficient capacity"
+    if status == BUFFER_INVALID_STATE
+        return "invalid buffer state"
+    if status == BUFFER_NOT_FOUND
+        return "not found"
+    return "unknown buffer error"
+
+# ============================================================
+# Validation
+# ============================================================
+
+proc buffer_capacity_is_valid(capacity: i32) -> Bool
+    return capacity >= 0
+
+proc buffer_length_is_valid(length: i32, capacity: i32) -> Bool
+    return capacity >= 0 and length >= 0 and length <= capacity
+
+proc buffer_position_is_valid(position: i32, length: i32) -> Bool
+    return length >= 0 and position >= 0 and position <= length
+
+proc buffer_index_is_valid(index: i32, length: i32) -> Bool
+    return length >= 0 and index >= 0 and index < length
+
+proc buffer_range_is_valid(start: i32, count: i32, length: i32) -> Bool
+    if start < 0 or count < 0 or length < 0
+        return false
+
+    if start > length
+        return false
+
+    return count <= length - start
+
+proc buffer_state_is_valid(length: i32, capacity: i32, position: i32) -> Bool
+    if not buffer_length_is_valid(length, capacity)
+        return false
+
+    return buffer_position_is_valid(position, length)
+
+proc buffer_byte_is_valid(value: u32) -> Bool
+    return value <= BUFFER_BYTE_MAX
+
+proc buffer_validate_bytes(data: *const u32, length: i32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    mut index: i32 = 0
+
+    while index < length
+        if not buffer_byte_is_valid(data[index])
+            return BUFFER_INVALID_BYTE
+
+        index += 1
+
+    return BUFFER_OK
+
+proc buffer_validate_range(data: *const u32, length: i32, start: i32, count: i32) -> i32
+    if not buffer_range_is_valid(start, count, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    mut index = start
+
+    while index < start + count
+        if not buffer_byte_is_valid(data[index])
+            return BUFFER_INVALID_BYTE
+
+        index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Capacity management
+# ============================================================
+
+proc buffer_available(length: i32, capacity: i32) -> i32
+    if not buffer_length_is_valid(length, capacity)
+        return -1
+
+    return capacity - length
+
+proc buffer_remaining(position: i32, length: i32) -> i32
+    if not buffer_position_is_valid(position, length)
+        return -1
+
+    return length - position
+
+proc buffer_is_empty(length: i32) -> Bool
+    return length == 0
+
+proc buffer_is_full(length: i32, capacity: i32) -> Bool
+    return buffer_length_is_valid(length, capacity) and length == capacity
+
+proc buffer_can_append(length: i32, capacity: i32, count: i32) -> Bool
+    if not buffer_length_is_valid(length, capacity)
+        return false
+
+    if count < 0
+        return false
+
+    return count <= capacity - length
+
+proc buffer_can_read(position: i32, length: i32, count: i32) -> Bool
+    return buffer_range_is_valid(position, count, length)
+
+proc buffer_required_capacity(length: i32, additional: i32) -> i32
+    if length < 0 or additional < 0
+        return -1
+
+    if additional > BUFFER_MAX_CAPACITY - length
+        return -1
+
+    return length + additional
+
+proc buffer_next_capacity(current: i32, required: i32) -> i32
+    if current < 0 or required < 0
+        return -1
+
+    if current >= required
+        return current
+
+    mut capacity = current
+
+    if capacity == 0
+        capacity = BUFFER_SMALL_CAPACITY
+
+    while capacity < required
+        if capacity > BUFFER_MAX_CAPACITY / 2
+            return required
+
+        capacity *= 2
+
+    return capacity
+
+proc buffer_capacity_for_alignment(capacity: i32, alignment: i32) -> i32
+    if capacity < 0 or alignment <= 0
+        return -1
+
+    const remainder = capacity % alignment
+
+    if remainder == 0
+        return capacity
+
+    const padding = alignment - remainder
+
+    if padding > BUFFER_MAX_CAPACITY - capacity
+        return -1
+
+    return capacity + padding
+
+# ============================================================
+# Initialization and reset
+# ============================================================
+
+proc buffer_initialize(data: *u32, capacity: i32, value: u32) -> i32
+    if capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    mut index: i32 = 0
+
+    while index < capacity
+        data[index] = value
+        index += 1
+
+    return BUFFER_OK
+
+proc buffer_initialize_zero(data: *u32, capacity: i32) -> i32
+    return buffer_initialize(data, capacity, 0)
+
+proc buffer_reset(length: *i32, position: *i32)
+    *length = 0
+    *position = 0
+
+proc buffer_clear(data: *u32, capacity: i32, length: *i32, position: *i32) -> i32
+    const status = buffer_initialize_zero(data, capacity)
+
+    if status != BUFFER_OK
+        return status
+
+    *length = 0
+    *position = 0
+
+    return BUFFER_OK
+
+# ============================================================
+# Element access
+# ============================================================
+
+proc buffer_get(data: *const u32, length: i32, index: i32, output: *u32) -> i32
+    if not buffer_index_is_valid(index, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if not buffer_byte_is_valid(data[index])
+        return BUFFER_INVALID_BYTE
+
+    *output = data[index]
+
+    return BUFFER_OK
+
+proc buffer_get_or(data: *const u32, length: i32, index: i32, fallback: u32) -> u32
+    mut value: u32 = 0
+
+    if buffer_get(data, length, index, &mut value) != BUFFER_OK
+        return fallback
+
+    return value
+
+proc buffer_set(data: *u32, length: i32, index: i32, value: u32) -> i32
+    if not buffer_index_is_valid(index, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    data[index] = value
+
+    return BUFFER_OK
+
+proc buffer_first(data: *const u32, length: i32, output: *u32) -> i32
+    if length == 0
+        return BUFFER_EMPTY
+
+    return buffer_get(data, length, 0, output)
+
+proc buffer_last(data: *const u32, length: i32, output: *u32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if length == 0
+        return BUFFER_EMPTY
+
+    return buffer_get(data, length, length - 1, output)
+
+# ============================================================
+# Fill operations
+# ============================================================
+
+proc buffer_fill(data: *u32, length: i32, value: u32) -> i32
+    return buffer_initialize(data, length, value)
+
+proc buffer_zero(data: *u32, length: i32) -> i32
+    return buffer_fill(data, length, 0)
+
+proc buffer_fill_range(data: *u32, length: i32, start: i32, count: i32, value: u32) -> i32
+    if not buffer_range_is_valid(start, count, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    mut index = start
+
+    while index < start + count
+        data[index] = value
+        index += 1
+
+    return BUFFER_OK
+
+proc buffer_zero_range(data: *u32, length: i32, start: i32, count: i32) -> i32
+    return buffer_fill_range(data, length, start, count, 0)
+
+# ============================================================
+# Copy operations
+# Source and destination must not overlap.
+# ============================================================
+
+proc buffer_copy(destination: *u32, capacity: i32, source: *const u32, count: i32) -> i32
+    if capacity < 0 or count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_validate_bytes(source, count)
+
+    if status != BUFFER_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return BUFFER_OK
+
+proc buffer_copy_range(destination: *u32, capacity: i32, destination_start: i32, source: *const u32, source_length: i32, source_start: i32, count: i32) -> i32
+    if not buffer_range_is_valid(destination_start, count, capacity)
+        return BUFFER_OUT_OF_BOUNDS
+
+    const status = buffer_validate_range(source, source_length, source_start, count)
+
+    if status != BUFFER_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < count
+        destination[destination_start + index] = source[source_start + index]
+        index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Overlap-safe movement inside a single buffer
+# ============================================================
+
+proc buffer_move(data: *u32, capacity: i32, destination: i32, source: i32, count: i32) -> i32
+    if not buffer_range_is_valid(destination, count, capacity)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if not buffer_range_is_valid(source, count, capacity)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if destination == source or count == 0
+        return BUFFER_OK
+
+    if destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+    else
+        mut index: i32 = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Append operations
+# ============================================================
+
+proc buffer_append_byte(data: *u32, capacity: i32, length: *i32, value: u32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    if *length == capacity
+        return BUFFER_FULL
+
+    data[*length] = value
+    *length = *length + 1
+
+    return BUFFER_OK
+
+proc buffer_append(data: *u32, capacity: i32, length: *i32, source: *const u32, count: i32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_can_append(*length, capacity, count)
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_copy_range(data, capacity, *length, source, count, 0, count)
+
+    if status != BUFFER_OK
+        return status
+
+    *length = *length + count
+
+    return BUFFER_OK
+
+proc buffer_append_repeat(data: *u32, capacity: i32, length: *i32, value: u32, count: i32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_can_append(*length, capacity, count)
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_fill_range(data, capacity, *length, count, value)
+
+    if status != BUFFER_OK
+        return status
+
+    *length = *length + count
+
+    return BUFFER_OK
+
+proc buffer_append_zero(data: *u32, capacity: i32, length: *i32, count: i32) -> i32
+    return buffer_append_repeat(data, capacity, length, 0, count)
+
+proc buffer_append_newline(data: *u32, capacity: i32, length: *i32) -> i32
+    return buffer_append_byte(data, capacity, length, 10)
+
+proc buffer_append_crlf(data: *u32, capacity: i32, length: *i32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_can_append(*length, capacity, 2)
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    data[*length] = 13
+    data[*length + 1] = 10
+
+    *length = *length + 2
+
+    return BUFFER_OK
+
+# ============================================================
+# Insert operations
+# ============================================================
+
+proc buffer_insert_byte(data: *u32, capacity: i32, length: *i32, index: i32, value: u32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_position_is_valid(index, *length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    if *length == capacity
+        return BUFFER_FULL
+
+    mut current = *length
+
+    while current > index
+        data[current] = data[current - 1]
+        current -= 1
+
+    data[index] = value
+
+    *length = *length + 1
+
+    return BUFFER_OK
+
+proc buffer_insert(data: *u32, capacity: i32, length: *i32, index: i32, source: *const u32, count: i32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_position_is_valid(index, *length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_can_append(*length, capacity, count)
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_validate_bytes(source, count)
+
+    if status != BUFFER_OK
+        return status
+
+    if count == 0
+        return BUFFER_OK
+
+    mut current = *length
+
+    while current > index
+        current -= 1
+        data[current + count] = data[current]
+
+    current = 0
+
+    while current < count
+        data[index + current] = source[current]
+        current += 1
+
+    *length = *length + count
+
+    return BUFFER_OK
+
+proc buffer_prepend_byte(data: *u32, capacity: i32, length: *i32, value: u32) -> i32
+    return buffer_insert_byte(data, capacity, length, 0, value)
+
+proc buffer_prepend(data: *u32, capacity: i32, length: *i32, source: *const u32, count: i32) -> i32
+    return buffer_insert(data, capacity, length, 0, source, count)
+
+# ============================================================
+# Removal operations
+# ============================================================
+
+proc buffer_remove_range(data: *u32, length: *i32, start: i32, count: i32) -> i32
+    if not buffer_range_is_valid(start, count, *length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if count == 0
+        return BUFFER_OK
+
+    mut index = start
+
+    while index < *length - count
+        data[index] = data[index + count]
+        index += 1
+
+    while index < *length
+        data[index] = 0
+        index += 1
+
+    *length = *length - count
+
+    return BUFFER_OK
+
+proc buffer_remove_byte(data: *u32, length: *i32, index: i32) -> i32
+    return buffer_remove_range(data, length, index, 1)
+
+proc buffer_pop(data: *u32, length: *i32, output: *u32) -> i32
+    if *length < 0
+        return BUFFER_INVALID_STATE
+
+    if *length == 0
+        return BUFFER_EMPTY
+
+    const index = *length - 1
+    const value = data[index]
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    data[index] = 0
+    *length = index
+    *output = value
+
+    return BUFFER_OK
+
+proc buffer_pop_front(data: *u32, length: *i32, output: *u32) -> i32
+    if *length < 0
+        return BUFFER_INVALID_STATE
+
+    if *length == 0
+        return BUFFER_EMPTY
+
+    const value = data[0]
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    const status = buffer_remove_range(data, length, 0, 1)
+
+    if status != BUFFER_OK
+        return status
+
+    *output = value
+
+    return BUFFER_OK
+
+proc buffer_truncate(data: *u32, length: *i32, new_length: i32) -> i32
+    if new_length < 0 or new_length > *length
+        return BUFFER_INVALID_ARGUMENT
+
+    return buffer_remove_range(data, length, new_length, *length - new_length)
+
+proc buffer_consume(data: *u32, length: *i32, count: i32) -> i32
+    return buffer_remove_range(data, length, 0, count)
+
+# ============================================================
+# Resize logical length
+# Does not allocate or reallocate memory.
+# ============================================================
+
+proc buffer_resize(data: *u32, capacity: i32, length: *i32, new_length: i32, fill_value: u32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if new_length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if new_length > capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    if not buffer_byte_is_valid(fill_value)
+        return BUFFER_INVALID_BYTE
+
+    if new_length < *length
+        return buffer_truncate(data, length, new_length)
+
+    if new_length == *length
+        return BUFFER_OK
+
+    return buffer_append_repeat(data, capacity, length, fill_value, new_length - *length)
+
+# ============================================================
+# Replacement
+# ============================================================
+
+proc buffer_replace_byte(data: *u32, length: i32, old_value: u32, new_value: u32, replaced: *i32) -> i32
+    if not buffer_byte_is_valid(old_value) or not buffer_byte_is_valid(new_value)
+        return BUFFER_INVALID_BYTE
+
+    const status = buffer_validate_bytes(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut count: i32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] == old_value
+            data[index] = new_value
+            count += 1
+
+        index += 1
+
+    *replaced = count
+
+    return BUFFER_OK
+
+proc buffer_replace_range(data: *u32, capacity: i32, length: *i32, start: i32, old_count: i32, source: *const u32, new_count: i32) -> i32
+    if not buffer_length_is_valid(*length, capacity)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_range_is_valid(start, old_count, *length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    if new_count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    const retained = *length - old_count
+
+    if new_count > capacity - retained
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_validate_bytes(source, new_count)
+
+    if status != BUFFER_OK
+        return status
+
+    const tail_start = start + old_count
+    const tail_count = *length - tail_start
+    const new_length = retained + new_count
+
+    if new_count != old_count
+        const moved = buffer_move(data, capacity, start + new_count, tail_start, tail_count)
+
+        if moved != BUFFER_OK
+            return moved
+
+    mut index: i32 = 0
+
+    while index < new_count
+        data[start + index] = source[index]
+        index += 1
+
+    index = new_length
+
+    while index < *length
+        data[index] = 0
+        index += 1
+
+    *length = new_length
+
+    return BUFFER_OK
+
+# ============================================================
+# Search operations
+# ============================================================
+
+proc buffer_find(data: *const u32, length: i32, value: u32) -> i32
+    if length < 0 or not buffer_byte_is_valid(value)
+        return BUFFER_NOT_FOUND
+
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] == value
+            return index
+
+        index += 1
+
+    return BUFFER_NOT_FOUND
+
+proc buffer_find_from(data: *const u32, length: i32, start: i32, value: u32) -> i32
+    if not buffer_position_is_valid(start, length)
+        return BUFFER_NOT_FOUND
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_NOT_FOUND
+
+    mut index = start
+
+    while index < length
+        if data[index] == value
+            return index
+
+        index += 1
+
+    return BUFFER_NOT_FOUND
+
+proc buffer_find_last(data: *const u32, length: i32, value: u32) -> i32
+    if length < 0 or not buffer_byte_is_valid(value)
+        return BUFFER_NOT_FOUND
+
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if data[index] == value
+            return index
+
+    return BUFFER_NOT_FOUND
+
+proc buffer_contains(data: *const u32, length: i32, value: u32) -> Bool
+    return buffer_find(data, length, value) != BUFFER_NOT_FOUND
+
+proc buffer_count(data: *const u32, length: i32, value: u32) -> i32
+    if length < 0 or not buffer_byte_is_valid(value)
+        return -1
+
+    mut result: i32 = 0
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] == value
+            result += 1
+
+        index += 1
+
+    return result
+
+proc buffer_find_sequence(data: *const u32, length: i32, pattern: *const u32, pattern_length: i32) -> i32
+    if length < 0 or pattern_length < 0
+        return BUFFER_NOT_FOUND
+
+    if pattern_length == 0
+        return 0
+
+    if pattern_length > length
+        return BUFFER_NOT_FOUND
+
+    mut index: i32 = 0
+
+    while index <= length - pattern_length
+        mut current: i32 = 0
+        mut matches: Bool = true
+
+        while current < pattern_length and matches
+            if data[index + current] != pattern[current]
+                matches = false
+
+            current += 1
+
+        if matches
+            return index
+
+        index += 1
+
+    return BUFFER_NOT_FOUND
+
+# ============================================================
+# Comparison
+# ============================================================
+
+proc buffer_equal(a: *const u32, a_length: i32, b: *const u32, b_length: i32) -> Bool
+    if a_length < 0 or b_length < 0
+        return false
+
+    if a_length != b_length
+        return false
+
+    mut index: i32 = 0
+
+    while index < a_length
+        if a[index] != b[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc buffer_compare(a: *const u32, a_length: i32, b: *const u32, b_length: i32, output: *i32) -> i32
+    if a_length < 0 or b_length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    mut index: i32 = 0
+
+    while index < a_length and index < b_length
+        if a[index] < b[index]
+            *output = -1
+            return BUFFER_OK
+
+        if a[index] > b[index]
+            *output = 1
+            return BUFFER_OK
+
+        index += 1
+
+    if a_length < b_length
+        *output = -1
+    elif a_length > b_length
+        *output = 1
+    else
+        *output = 0
+
+    return BUFFER_OK
+
+proc buffer_starts_with(data: *const u32, length: i32, prefix: *const u32, prefix_length: i32) -> Bool
+    if length < 0 or prefix_length < 0
+        return false
+
+    if prefix_length > length
+        return false
+
+    mut index: i32 = 0
+
+    while index < prefix_length
+        if data[index] != prefix[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc buffer_ends_with(data: *const u32, length: i32, suffix: *const u32, suffix_length: i32) -> Bool
+    if length < 0 or suffix_length < 0
+        return false
+
+    if suffix_length > length
+        return false
+
+    const start = length - suffix_length
+    mut index: i32 = 0
+
+    while index < suffix_length
+        if data[start + index] != suffix[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc buffer_common_prefix(a: *const u32, a_length: i32, b: *const u32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return -1
+
+    mut index: i32 = 0
+
+    while index < a_length and index < b_length
+        if a[index] != b[index]
+            return index
+
+        index += 1
+
+    return index
+
+proc buffer_common_suffix(a: *const u32, a_length: i32, b: *const u32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return -1
+
+    mut count: i32 = 0
+
+    while count < a_length and count < b_length
+        if a[a_length - count - 1] != b[b_length - count - 1]
+            return count
+
+        count += 1
+
+    return count
+
+# ============================================================
+# Reversal and rotation
+# ============================================================
+
+proc buffer_reverse_range(data: *u32, length: i32, start: i32, count: i32) -> i32
+    if not buffer_range_is_valid(start, count, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    mut left = start
+    mut right = start + count - 1
+
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return BUFFER_OK
+
+proc buffer_reverse(data: *u32, length: i32) -> i32
+    return buffer_reverse_range(data, length, 0, length)
+
+proc buffer_rotate_left(data: *u32, length: i32, count: i32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if length <= 1
+        return BUFFER_OK
+
+    mut rotation = count % length
+
+    if rotation < 0
+        rotation += length
+
+    if rotation == 0
+        return BUFFER_OK
+
+    const first = buffer_reverse_range(data, length, 0, rotation)
+
+    if first != BUFFER_OK
+        return first
+
+    const second = buffer_reverse_range(data, length, rotation, length - rotation)
+
+    if second != BUFFER_OK
+        return second
+
+    return buffer_reverse(data, length)
+
+proc buffer_rotate_right(data: *u32, length: i32, count: i32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if length <= 1
+        return BUFFER_OK
+
+    mut rotation = count % length
+
+    if rotation < 0
+        rotation += length
+
+    return buffer_rotate_left(data, length, length - rotation)
+
+# ============================================================
+# Shift operations
+# ============================================================
+
+proc buffer_shift_left(data: *u32, length: i32, count: i32, fill_value: u32) -> i32
+    if length < 0 or count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_byte_is_valid(fill_value)
+        return BUFFER_INVALID_BYTE
+
+    if count >= length
+        return buffer_fill(data, length, fill_value)
+
+    mut index: i32 = 0
+
+    while index < length - count
+        data[index] = data[index + count]
+        index += 1
+
+    while index < length
+        data[index] = fill_value
+        index += 1
+
+    return BUFFER_OK
+
+proc buffer_shift_right(data: *u32, length: i32, count: i32, fill_value: u32) -> i32
+    if length < 0 or count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_byte_is_valid(fill_value)
+        return BUFFER_INVALID_BYTE
+
+    if count >= length
+        return buffer_fill(data, length, fill_value)
+
+    mut index = length
+
+    while index > count
+        index -= 1
+        data[index] = data[index - count]
+
+    index = 0
+
+    while index < count
+        data[index] = fill_value
+        index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Cursor management
+# ============================================================
+
+proc buffer_cursor_reset(position: *i32)
+    *position = 0
+
+proc buffer_cursor_end(position: *i32, length: i32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    *position = length
+
+    return BUFFER_OK
+
+proc buffer_cursor_is_start(position: i32) -> Bool
+    return position == 0
+
+proc buffer_cursor_is_end(position: i32, length: i32) -> Bool
+    return length >= 0 and position == length
+
+proc buffer_cursor_seek(position: *i32, length: i32, target: i32) -> i32
+    if not buffer_position_is_valid(target, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    *position = target
+
+    return BUFFER_OK
+
+proc buffer_cursor_skip(position: *i32, length: i32, count: i32) -> i32
+    if not buffer_range_is_valid(*position, count, length)
+        return BUFFER_OUT_OF_BOUNDS
+
+    *position = *position + count
+
+    return BUFFER_OK
+
+proc buffer_cursor_rewind(position: *i32, length: i32, count: i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if count < 0 or count > *position
+        return BUFFER_OUT_OF_BOUNDS
+
+    *position = *position - count
+
+    return BUFFER_OK
+
+proc buffer_seek(position: *i32, length: i32, displacement: i32, origin: i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    mut base: i32 = 0
+
+    if origin == BUFFER_SEEK_START
+        base = 0
+    elif origin == BUFFER_SEEK_CURRENT
+        base = *position
+    elif origin == BUFFER_SEEK_END
+        base = length
+    else
+        return BUFFER_INVALID_ARGUMENT
+
+    if displacement < 0
+        if displacement < -base
+            return BUFFER_OUT_OF_BOUNDS
+    else
+        if displacement > length - base
+            return BUFFER_OUT_OF_BOUNDS
+
+    *position = base + displacement
+
+    return BUFFER_OK
+
+proc buffer_mark(position: i32, length: i32, mark: *i32) -> i32
+    if not buffer_position_is_valid(position, length)
+        return BUFFER_INVALID_ARGUMENT
+
+    *mark = position
+
+    return BUFFER_OK
+
+proc buffer_restore(position: *i32, length: i32, mark: i32) -> i32
+    return buffer_cursor_seek(position, length, mark)
+
+# ============================================================
+# Sequential reading
+# ============================================================
+
+proc buffer_read_byte(data: *const u32, length: i32, position: *i32, output: *u32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if *position == length
+        return BUFFER_UNDERFLOW
+
+    const status = buffer_get(data, length, *position, output)
+
+    if status != BUFFER_OK
+        return status
+
+    *position = *position + 1
+
+    return BUFFER_OK
+
+proc buffer_peek_byte(data: *const u32, length: i32, position: i32, output: *u32) -> i32
+    return buffer_get(data, length, position, output)
+
+proc buffer_peek_at(data: *const u32, length: i32, position: i32, distance: i32, output: *u32) -> i32
+    if not buffer_position_is_valid(position, length)
+        return BUFFER_INVALID_STATE
+
+    if distance < 0 or distance >= length - position
+        return BUFFER_OUT_OF_BOUNDS
+
+    return buffer_get(data, length, position + distance, output)
+
+proc buffer_read_exact(data: *const u32, length: i32, position: *i32, destination: *u32, capacity: i32, count: i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if count < 0 or capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    if count > length - *position
+        return BUFFER_UNDERFLOW
+
+    const status = buffer_copy_range(destination, capacity, 0, data, length, *position, count)
+
+    if status != BUFFER_OK
+        return status
+
+    *position = *position + count
+
+    return BUFFER_OK
+
+proc buffer_read_some(data: *const u32, length: i32, position: *i32, destination: *u32, capacity: i32, requested: i32, read_count: *i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if requested < 0 or capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    mut count = requested
+
+    if count > capacity
+        count = capacity
+
+    if count > length - *position
+        count = length - *position
+
+    const status = buffer_read_exact(data, length, position, destination, capacity, count)
+
+    if status != BUFFER_OK
+        return status
+
+    *read_count = count
+
+    return BUFFER_OK
+
+proc buffer_read_remaining(data: *const u32, length: i32, position: *i32, destination: *u32, capacity: i32, read_count: *i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    const count = length - *position
+
+    const status = buffer_read_exact(data, length, position, destination, capacity, count)
+
+    if status != BUFFER_OK
+        return status
+
+    *read_count = count
+
+    return BUFFER_OK
+
+# ============================================================
+# Sequential writing
+# ============================================================
+
+proc buffer_write_byte(data: *u32, capacity: i32, position: *i32, value: u32) -> i32
+    if not buffer_position_is_valid(*position, capacity)
+        return BUFFER_INVALID_STATE
+
+    if *position == capacity
+        return BUFFER_FULL
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    data[*position] = value
+    *position = *position + 1
+
+    return BUFFER_OK
+
+proc buffer_write_exact(data: *u32, capacity: i32, position: *i32, source: *const u32, count: i32) -> i32
+    if not buffer_position_is_valid(*position, capacity)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > capacity - *position
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_copy_range(data, capacity, *position, source, count, 0, count)
+
+    if status != BUFFER_OK
+        return status
+
+    *position = *position + count
+
+    return BUFFER_OK
+
+proc buffer_write_some(data: *u32, capacity: i32, position: *i32, source: *const u32, count: i32, written: *i32) -> i32
+    if not buffer_position_is_valid(*position, capacity)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    mut amount = count
+
+    if amount > capacity - *position
+        amount = capacity - *position
+
+    const status = buffer_write_exact(data, capacity, position, source, amount)
+
+    if status != BUFFER_OK
+        return status
+
+    *written = amount
+
+    return BUFFER_OK
+
+proc buffer_write_repeat(data: *u32, capacity: i32, position: *i32, value: u32, count: i32) -> i32
+    if not buffer_range_is_valid(*position, count, capacity)
+        return BUFFER_OUT_OF_BOUNDS
+
+    const status = buffer_fill_range(data, capacity, *position, count, value)
+
+    if status != BUFFER_OK
+        return status
+
+    *position = *position + count
+
+    return BUFFER_OK
+
+proc buffer_write_zero(data: *u32, capacity: i32, position: *i32, count: i32) -> i32
+    return buffer_write_repeat(data, capacity, position, 0, count)
+
+# ============================================================
+# Managed logical-length writing
+# ============================================================
+
+proc buffer_write_at(data: *u32, capacity: i32, length: *i32, position: *i32, source: *const u32, count: i32) -> i32
+    if not buffer_state_is_valid(*length, capacity, *position)
+        return BUFFER_INVALID_STATE
+
+    const status = buffer_write_exact(data, capacity, position, source, count)
+
+    if status != BUFFER_OK
+        return status
+
+    if *position > *length
+        *length = *position
+
+    return BUFFER_OK
+
+proc buffer_write_byte_at(data: *u32, capacity: i32, length: *i32, position: *i32, value: u32) -> i32
+    if not buffer_state_is_valid(*length, capacity, *position)
+        return BUFFER_INVALID_STATE
+
+    const status = buffer_write_byte(data, capacity, position, value)
+
+    if status != BUFFER_OK
+        return status
+
+    if *position > *length
+        *length = *position
+
+    return BUFFER_OK
+
+# ============================================================
+# Delimiter-based reading
+# ============================================================
+
+proc buffer_read_until(data: *const u32, length: i32, position: *i32, delimiter: u32, destination: *u32, capacity: i32, read_count: *i32, found: *Bool) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if not buffer_byte_is_valid(delimiter)
+        return BUFFER_INVALID_BYTE
+
+    mut current = *position
+    mut matched: Bool = false
+
+    while current < length and not matched
+        if data[current] == delimiter
+            matched = true
+        else
+            current += 1
+
+    const count = current - *position
+
+    if count > capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_copy_range(destination, capacity, 0, data, length, *position, count)
+
+    if status != BUFFER_OK
+        return status
+
+    if matched
+        current += 1
+
+    *position = current
+    *read_count = count
+    *found = matched
+
+    return BUFFER_OK
+
+proc buffer_read_line(data: *const u32, length: i32, position: *i32, destination: *u32, capacity: i32, read_count: *i32, terminated: *Bool) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    if capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    mut current = *position
+
+    while current < length
+        if data[current] == 10
+            break
+
+        current += 1
+
+    const found = current < length
+    mut count = current - *position
+
+    if found and count > 0
+        if data[current - 1] == 13
+            count -= 1
+
+    if count > capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_copy_range(destination, capacity, 0, data, length, *position, count)
+
+    if status != BUFFER_OK
+        return status
+
+    if found
+        current += 1
+
+    *position = current
+    *read_count = count
+    *terminated = found
+
+    return BUFFER_OK
+
+# ============================================================
+# Compaction
+# ============================================================
+
+proc buffer_compact(data: *u32, length: *i32, position: *i32) -> i32
+    if not buffer_position_is_valid(*position, *length)
+        return BUFFER_INVALID_STATE
+
+    const consumed = *position
+
+    const status = buffer_remove_range(data, length, 0, consumed)
+
+    if status != BUFFER_OK
+        return status
+
+    *position = 0
+
+    return BUFFER_OK
+
+proc buffer_remove_value(data: *u32, length: *i32, value: u32, removed: *i32) -> i32
+    if *length < 0
+        return BUFFER_INVALID_STATE
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    const status = buffer_validate_bytes(data, *length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut read_index: i32 = 0
+    mut write_index: i32 = 0
+
+    while read_index < *length
+        if data[read_index] != value
+            data[write_index] = data[read_index]
+            write_index += 1
+
+        read_index += 1
+
+    const count = *length - write_index
+    mut index = write_index
+
+    while index < *length
+        data[index] = 0
+        index += 1
+
+    *length = write_index
+    *removed = count
+
+    return BUFFER_OK
+
+# ============================================================
+# Whitespace operations
+# ASCII only.
+# ============================================================
+
+proc buffer_is_whitespace(value: u32) -> Bool
+    return value == 32 or (value >= 9 and value <= 13)
+
+proc buffer_trim_start_index(data: *const u32, length: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index: i32 = 0
+
+    while index < length
+        if not buffer_is_whitespace(data[index])
+            return index
+
+        index += 1
+
+    return length
+
+proc buffer_trim_end_index(data: *const u32, length: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index = length
+
+    while index > 0
+        if not buffer_is_whitespace(data[index - 1])
+            return index
+
+        index -= 1
+
+    return 0
+
+proc buffer_trim_start(data: *u32, length: *i32) -> i32
+    const count = buffer_trim_start_index(data, *length)
+
+    if count < 0
+        return BUFFER_INVALID_STATE
+
+    return buffer_remove_range(data, length, 0, count)
+
+proc buffer_trim_end(data: *u32, length: *i32) -> i32
+    const new_length = buffer_trim_end_index(data, *length)
+
+    if new_length < 0
+        return BUFFER_INVALID_STATE
+
+    return buffer_truncate(data, length, new_length)
+
+proc buffer_trim(data: *u32, length: *i32) -> i32
+    const status = buffer_trim_end(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    return buffer_trim_start(data, length)
+
+proc buffer_skip_whitespace(data: *const u32, length: i32, position: *i32) -> i32
+    if not buffer_position_is_valid(*position, length)
+        return BUFFER_INVALID_STATE
+
+    mut current = *position
+
+    while current < length
+        if not buffer_is_whitespace(data[current])
+            break
+
+        current += 1
+
+    *position = current
+
+    return BUFFER_OK
+
+# ============================================================
+# Padding and alignment
+# ============================================================
+
+proc buffer_padding_size(length: i32, alignment: i32) -> i32
+    if length < 0 or alignment <= 0
+        return -1
+
+    const remainder = length % alignment
+
+    if remainder == 0
+        return 0
+
+    return alignment - remainder
+
+proc buffer_pad(data: *u32, capacity: i32, length: *i32, alignment: i32, value: u32) -> i32
+    const count = buffer_padding_size(*length, alignment)
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    return buffer_append_repeat(data, capacity, length, value, count)
+
+proc buffer_pad_zero(data: *u32, capacity: i32, length: *i32, alignment: i32) -> i32
+    return buffer_pad(data, capacity, length, alignment, 0)
+
+proc buffer_is_aligned(length: i32, alignment: i32) -> Bool
+    if length < 0 or alignment <= 0
+        return false
+
+    return length % alignment == 0
+
+# ============================================================
+# Buffer statistics
+# ============================================================
+
+proc buffer_minimum(data: *const u32, length: i32, output: *u32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if length == 0
+        return BUFFER_EMPTY
+
+    const status = buffer_validate_bytes(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut result = data[0]
+    mut index: i32 = 1
+
+    while index < length
+        if data[index] < result
+            result = data[index]
+
+        index += 1
+
+    *output = result
+
+    return BUFFER_OK
+
+proc buffer_maximum(data: *const u32, length: i32, output: *u32) -> i32
+    if length < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if length == 0
+        return BUFFER_EMPTY
+
+    const status = buffer_validate_bytes(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut result = data[0]
+    mut index: i32 = 1
+
+    while index < length
+        if data[index] > result
+            result = data[index]
+
+        index += 1
+
+    *output = result
+
+    return BUFFER_OK
+
+proc buffer_sum(data: *const u32, length: i32, output: *u64) -> i32
+    const status = buffer_validate_bytes(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut result: u64 = 0
+    mut index: i32 = 0
+
+    while index < length
+        const value: u64 = data[index]
+        result += value
+        index += 1
+
+    *output = result
+
+    return BUFFER_OK
+
+proc buffer_all_equal(data: *const u32, length: i32, value: u32) -> Bool
+    if length < 0 or not buffer_byte_is_valid(value)
+        return false
+
+    mut index: i32 = 0
+
+    while index < length
+        if data[index] != value
+            return false
+
+        index += 1
+
+    return true
+
+proc buffer_is_zeroed(data: *const u32, length: i32) -> Bool
+    return buffer_all_equal(data, length, 0)
+
+proc buffer_histogram(data: *const u32, length: i32, frequencies: *i32, capacity: i32) -> i32
+    if capacity < 256
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_validate_bytes(data, length)
+
+    if status != BUFFER_OK
+        return status
+
+    mut index: i32 = 0
+
+    while index < 256
+        frequencies[index] = 0
+        index += 1
+
+    index = 0
+
+    while index < length
+        mut value: i32 = 0
+        if conversion_u32_to_i32_checked(data[index], &mut value) != CONVERSION_OK
+            return BUFFER_INVALID_BYTE
+
+        frequencies[value] += 1
+        index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Circular buffer validation
+# Head points to the next readable element.
+# Tail points to the next writable element.
+# ============================================================
+
+proc ring_buffer_advance(index: i32, capacity: i32, count: i32) -> i32
+    if capacity <= 0
+        return -1
+
+    if index < 0 or index >= capacity or count < 0
+        return -1
+
+    const step = count % capacity
+
+    if step >= capacity - index
+        return step - (capacity - index)
+
+    return index + step
+
+proc ring_buffer_state_is_valid(capacity: i32, head: i32, tail: i32, length: i32) -> Bool
+    if capacity <= 0
+        return false
+
+    if head < 0 or head >= capacity
+        return false
+
+    if tail < 0 or tail >= capacity
+        return false
+
+    if length < 0 or length > capacity
+        return false
+
+    return ring_buffer_advance(head, capacity, length) == tail
+
+proc ring_buffer_reset(head: *i32, tail: *i32, length: *i32)
+    *head = 0
+    *tail = 0
+    *length = 0
+
+proc ring_buffer_is_empty(length: i32) -> Bool
+    return length == 0
+
+proc ring_buffer_is_full(length: i32, capacity: i32) -> Bool
+    return capacity > 0 and length == capacity
+
+proc ring_buffer_available(length: i32, capacity: i32) -> i32
+    if capacity <= 0 or length < 0 or length > capacity
+        return -1
+
+    return capacity - length
+
+# ============================================================
+# Circular buffer writing
+# ============================================================
+
+proc ring_buffer_push(data: *u32, capacity: i32, head: i32, tail: *i32, length: *i32, value: u32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, *tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    if *length == capacity
+        return BUFFER_FULL
+
+    data[*tail] = value
+
+    *tail = ring_buffer_advance(*tail, capacity, 1)
+    *length = *length + 1
+
+    return BUFFER_OK
+
+proc ring_buffer_write(data: *u32, capacity: i32, head: i32, tail: *i32, length: *i32, source: *const u32, count: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, *tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > capacity - *length
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    const status = buffer_validate_bytes(source, count)
+
+    if status != BUFFER_OK
+        return status
+
+    mut current = *tail
+    mut index: i32 = 0
+
+    while index < count
+        data[current] = source[index]
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    *tail = current
+    *length = *length + count
+
+    return BUFFER_OK
+
+proc ring_buffer_push_overwrite(data: *u32, capacity: i32, head: *i32, tail: *i32, length: *i32, value: u32) -> i32
+    if not ring_buffer_state_is_valid(capacity, *head, *tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    data[*tail] = value
+
+    *tail = ring_buffer_advance(*tail, capacity, 1)
+
+    if *length == capacity
+        *head = ring_buffer_advance(*head, capacity, 1)
+    else
+        *length = *length + 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Circular buffer reading
+# ============================================================
+
+proc ring_buffer_peek(data: *const u32, capacity: i32, head: i32, tail: i32, length: i32, output: *u32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, tail, length)
+        return BUFFER_INVALID_STATE
+
+    if length == 0
+        return BUFFER_EMPTY
+
+    if not buffer_byte_is_valid(data[head])
+        return BUFFER_INVALID_BYTE
+
+    *output = data[head]
+
+    return BUFFER_OK
+
+proc ring_buffer_peek_at(data: *const u32, capacity: i32, head: i32, tail: i32, length: i32, index: i32, output: *u32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, tail, length)
+        return BUFFER_INVALID_STATE
+
+    if index < 0 or index >= length
+        return BUFFER_OUT_OF_BOUNDS
+
+    const current = ring_buffer_advance(head, capacity, index)
+
+    if not buffer_byte_is_valid(data[current])
+        return BUFFER_INVALID_BYTE
+
+    *output = data[current]
+
+    return BUFFER_OK
+
+proc ring_buffer_pop(data: *u32, capacity: i32, head: *i32, tail: i32, length: *i32, output: *u32) -> i32
+    if not ring_buffer_state_is_valid(capacity, *head, tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if *length == 0
+        return BUFFER_EMPTY
+
+    const value = data[*head]
+
+    if not buffer_byte_is_valid(value)
+        return BUFFER_INVALID_BYTE
+
+    data[*head] = 0
+
+    *head = ring_buffer_advance(*head, capacity, 1)
+    *length = *length - 1
+    *output = value
+
+    return BUFFER_OK
+
+proc ring_buffer_read(data: *u32, capacity: i32, head: *i32, tail: i32, length: *i32, destination: *u32, destination_capacity: i32, count: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, *head, tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if count < 0 or destination_capacity < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > *length
+        return BUFFER_UNDERFLOW
+
+    if count > destination_capacity
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    mut current = *head
+    mut index: i32 = 0
+
+    while index < count
+        if not buffer_byte_is_valid(data[current])
+            return BUFFER_INVALID_BYTE
+
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    current = *head
+    index = 0
+
+    while index < count
+        destination[index] = data[current]
+        data[current] = 0
+
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    *head = current
+    *length = *length - count
+
+    return BUFFER_OK
+
+proc ring_buffer_discard(data: *u32, capacity: i32, head: *i32, tail: i32, length: *i32, count: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, *head, tail, *length)
+        return BUFFER_INVALID_STATE
+
+    if count < 0
+        return BUFFER_INVALID_ARGUMENT
+
+    if count > *length
+        return BUFFER_UNDERFLOW
+
+    mut current = *head
+    mut index: i32 = 0
+
+    while index < count
+        data[current] = 0
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    *head = current
+    *length = *length - count
+
+    return BUFFER_OK
+
+# ============================================================
+# Circular buffer contiguous regions
+# ============================================================
+
+proc ring_buffer_contiguous_readable(capacity: i32, head: i32, tail: i32, length: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, tail, length)
+        return -1
+
+    const contiguous = capacity - head
+
+    if length < contiguous
+        return length
+
+    return contiguous
+
+proc ring_buffer_contiguous_writable(capacity: i32, head: i32, tail: i32, length: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, tail, length)
+        return -1
+
+    const available = capacity - length
+    const contiguous = capacity - tail
+
+    if available < contiguous
+        return available
+
+    return contiguous
+
+proc ring_buffer_copy_to(data: *const u32, capacity: i32, head: i32, tail: i32, length: i32, destination: *u32, destination_capacity: i32) -> i32
+    if not ring_buffer_state_is_valid(capacity, head, tail, length)
+        return BUFFER_INVALID_STATE
+
+    if destination_capacity < length
+        return BUFFER_INSUFFICIENT_CAPACITY
+
+    mut current = head
+    mut index: i32 = 0
+
+    while index < length
+        if not buffer_byte_is_valid(data[current])
+            return BUFFER_INVALID_BYTE
+
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    current = head
+    index = 0
+
+    while index < length
+        destination[index] = data[current]
+        current = ring_buffer_advance(current, capacity, 1)
+        index += 1
+
+    return BUFFER_OK
+
+# ============================================================
+# Circular buffer clearing
+# ============================================================
+
+proc ring_buffer_clear(data: *u32, capacity: i32, head: *i32, tail: *i32, length: *i32) -> i32
+    if capacity <= 0
+        return BUFFER_INVALID_ARGUMENT
+
+    const status = buffer_initialize_zero(data, capacity)
+
+    if status != BUFFER_OK
+        return status
+
+    ring_buffer_reset(head, tail, length)
+
+    return BUFFER_OK
+
+# ============================================================
+# Internal validation
+# ============================================================
+
+proc buffer_validate_capacity() -> Bool
+    if buffer_available(4, 16) != 12
+        return false
+
+    if buffer_available(17, 16) != -1
+        return false
+
+    if not buffer_can_append(4, 16, 12)
+        return false
+
+    if buffer_can_append(4, 16, 13)
+        return false
+
+    if buffer_next_capacity(16, 17) != 32
+        return false
+
+    return buffer_next_capacity(0, 1) == 256
+
+proc buffer_validate_ranges() -> Bool
+    if not buffer_range_is_valid(0, 8, 8)
+        return false
+
+    if not buffer_range_is_valid(8, 0, 8)
+        return false
+
+    if buffer_range_is_valid(8, 1, 8)
+        return false
+
+    if buffer_range_is_valid(-1, 1, 8)
+        return false
+
+    return not buffer_range_is_valid(0, -1, 8)
+
+proc buffer_validate_positions() -> Bool
+    mut position: i32 = 0
+
+    if buffer_cursor_skip(&mut position, 16, 8) != BUFFER_OK
+        return false
+
+    if position != 8
+        return false
+
+    if buffer_cursor_rewind(&mut position, 16, 3) != BUFFER_OK
+        return false
+
+    if position != 5
+        return false
+
+    if buffer_seek(&mut position, 16, -2, BUFFER_SEEK_END) != BUFFER_OK
+        return false
+
+    if position != 14
+        return false
+
+    if buffer_cursor_skip(&mut position, 16, 3) != BUFFER_OUT_OF_BOUNDS
+        return false
+
+    return position == 14
+
+proc buffer_validate_alignment() -> Bool
+    if buffer_padding_size(17, 8) != 7
+        return false
+
+    if buffer_padding_size(16, 8) != 0
+        return false
+
+    if buffer_capacity_for_alignment(17, 8) != 24
+        return false
+
+    return buffer_is_aligned(32, 8)
+
+proc ring_buffer_validate_indices() -> Bool
+    if ring_buffer_advance(7, 8, 1) != 0
+        return false
+
+    if ring_buffer_advance(6, 8, 4) != 2
+        return false
+
+    if ring_buffer_advance(3, 8, 8) != 3
+        return false
+
+    if not ring_buffer_state_is_valid(8, 6, 2, 4)
+        return false
+
+    if not ring_buffer_state_is_valid(8, 0, 0, 8)
+        return false
+
+    if ring_buffer_state_is_valid(8, 0, 0, 3)
+        return false
+
+    return true
+
+proc ring_buffer_validate_regions() -> Bool
+    if ring_buffer_contiguous_readable(8, 6, 2, 4) != 2
+        return false
+
+    if ring_buffer_contiguous_writable(8, 6, 2, 4) != 4
+        return false
+
+    if ring_buffer_contiguous_readable(8, 0, 0, 0) != 0
+        return false
+
+    return ring_buffer_contiguous_writable(8, 0, 0, 0) == 8
+
+proc buffer_validate_all() -> Bool
+    if not buffer_validate_capacity()
+        return false
+
+    if not buffer_validate_ranges()
+        return false
+
+    if not buffer_validate_positions()
+        return false
+
+    if not buffer_validate_alignment()
+        return false
+
+    if not ring_buffer_validate_indices()
+        return false
+
+    if not ring_buffer_validate_regions()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

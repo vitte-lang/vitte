@@ -1,0 +1,2106 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: types
+# File: types.vitl
+# ============================================================
+
+# ============================================================
+# Type identifiers
+# ============================================================
+
+const TYPE_UNKNOWN: i32 = 0
+const TYPE_UNIT: i32 = 1
+const TYPE_BOOL: i32 = 2
+const TYPE_I32: i32 = 3
+const TYPE_I64: i32 = 4
+const TYPE_U32: i32 = 5
+const TYPE_U64: i32 = 6
+const TYPE_F32: i32 = 7
+const TYPE_F64: i32 = 8
+const TYPE_STRING: i32 = 9
+
+const TYPE_POINTER: i32 = 10
+const TYPE_CONST_POINTER: i32 = 11
+const TYPE_NULLABLE_POINTER: i32 = 12
+const TYPE_NULLABLE_CONST_POINTER: i32 = 13
+
+const TYPE_ARRAY: i32 = 14
+const TYPE_STRUCT: i32 = 15
+const TYPE_GENERIC: i32 = 16
+const TYPE_PROCEDURE: i32 = 17
+const TYPE_EXTERNAL_PROCEDURE: i32 = 18
+
+const TYPE_COUNT: i32 = 18
+const TYPE_PRIMITIVE_COUNT: i32 = 9
+
+# ============================================================
+# Type categories
+# ============================================================
+
+const TYPE_CATEGORY_UNKNOWN: i32 = 0
+const TYPE_CATEGORY_UNIT: i32 = 1
+const TYPE_CATEGORY_BOOLEAN: i32 = 2
+const TYPE_CATEGORY_SIGNED_INTEGER: i32 = 3
+const TYPE_CATEGORY_UNSIGNED_INTEGER: i32 = 4
+const TYPE_CATEGORY_FLOAT: i32 = 5
+const TYPE_CATEGORY_STRING: i32 = 6
+const TYPE_CATEGORY_POINTER: i32 = 7
+const TYPE_CATEGORY_ARRAY: i32 = 8
+const TYPE_CATEGORY_STRUCT: i32 = 9
+const TYPE_CATEGORY_GENERIC: i32 = 10
+const TYPE_CATEGORY_PROCEDURE: i32 = 11
+
+# ============================================================
+# Type compatibility
+# ============================================================
+
+const TYPE_COMPATIBILITY_NONE: i32 = 0
+const TYPE_COMPATIBILITY_EXACT: i32 = 1
+const TYPE_COMPATIBILITY_WIDENING: i32 = 2
+const TYPE_COMPATIBILITY_CHECKED: i32 = 3
+const TYPE_COMPATIBILITY_LOSSY: i32 = 4
+const TYPE_COMPATIBILITY_UNRESOLVED: i32 = 5
+
+# ============================================================
+# Type status
+# ============================================================
+
+const TYPE_OK: i32 = 0
+const TYPE_ERROR: i32 = 1
+const TYPE_INVALID: i32 = 2
+const TYPE_UNSUPPORTED: i32 = 3
+const TYPE_OVERFLOW: i32 = 4
+const TYPE_INCOMPATIBLE: i32 = 5
+const TYPE_UNRESOLVED: i32 = 6
+
+const TYPE_SIZE_UNKNOWN: i32 = -1
+const TYPE_ALIGNMENT_UNKNOWN: i32 = -1
+
+# ============================================================
+# Architecture identifiers
+# ============================================================
+
+const TYPE_ARCH_UNKNOWN: i32 = 0
+const TYPE_ARCH_X86: i32 = 1
+const TYPE_ARCH_X86_64: i32 = 2
+const TYPE_ARCH_ARM: i32 = 3
+const TYPE_ARCH_AARCH64: i32 = 4
+const TYPE_ARCH_RISCV32: i32 = 5
+const TYPE_ARCH_RISCV64: i32 = 6
+const TYPE_ARCH_POWERPC: i32 = 7
+const TYPE_ARCH_POWERPC64: i32 = 8
+const TYPE_ARCH_WASM32: i32 = 9
+const TYPE_ARCH_WASM64: i32 = 10
+
+# ============================================================
+# Byte order
+# ============================================================
+
+const TYPE_ENDIAN_UNKNOWN: i32 = 0
+const TYPE_ENDIAN_LITTLE: i32 = 1
+const TYPE_ENDIAN_BIG: i32 = 2
+
+# ============================================================
+# Type metadata structures
+# ============================================================
+
+struct TypeInfo
+    identifier: i32
+    category: i32
+    name: String
+    byte_size: i32
+    alignment: i32
+    bit_width: i32
+    primitive: Bool
+    numeric: Bool
+    signed: Bool
+    is_nullable: Bool
+
+struct TypeLayout
+    byte_size: i64
+    alignment: i64
+    stride: i64
+
+struct TypeTarget
+    architecture: i32
+    pointer_size: i32
+    pointer_alignment: i32
+    byte_order: i32
+
+struct TypeArrayInfo
+    element_type: i32
+    element_size: i64
+    element_alignment: i64
+    length: i64
+    dimensions: i32
+
+struct TypePointerInfo
+    element_type: i32
+    writable: Bool
+    is_nullable: Bool
+    depth: i32
+
+struct TypeConversionInfo
+    source_type: i32
+    destination_type: i32
+    compatibility: i32
+    lossless: Bool
+    requires_check: Bool
+
+struct TypeFieldInfo
+    name: String
+    identifier: i32
+    displacement: i64
+    byte_size: i64
+    alignment: i64
+
+struct TypeValue<T>
+    value: T
+
+struct TypePair<T>
+    first: T
+    second: T
+
+struct TypeTriple<T>
+    first: T
+    second: T
+    third: T
+
+struct TypeOptional<T>
+    value: T
+    present: Bool
+
+struct TypeResult<T>
+    value: T
+    status: i32
+
+struct TypeRange<T>
+    minimum: T
+    maximum: T
+
+struct TypeReference<T>
+    value: *T
+
+struct TypeConstReference<T>
+    value: *const T
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc type_status_is_ok(status: i32) -> Bool
+    return status == TYPE_OK
+
+proc type_status_is_error(status: i32) -> Bool
+    return status != TYPE_OK
+
+proc type_status_string(status: i32) -> String
+    if status == TYPE_OK
+        return "success"
+    if status == TYPE_ERROR
+        return "type error"
+    if status == TYPE_INVALID
+        return "invalid type"
+    if status == TYPE_UNSUPPORTED
+        return "unsupported type"
+    if status == TYPE_OVERFLOW
+        return "type size overflow"
+    if status == TYPE_INCOMPATIBLE
+        return "incompatible types"
+    if status == TYPE_UNRESOLVED
+        return "unresolved type"
+    return "unknown type error"
+
+# ============================================================
+# Type identification
+# ============================================================
+
+proc type_is_valid(identifier: i32) -> Bool
+    return identifier >= TYPE_UNIT and identifier <= TYPE_EXTERNAL_PROCEDURE
+
+proc type_is_unknown(identifier: i32) -> Bool
+    return identifier == TYPE_UNKNOWN
+
+proc type_is_primitive(identifier: i32) -> Bool
+    return identifier >= TYPE_UNIT and identifier <= TYPE_STRING
+
+proc type_is_composite(identifier: i32) -> Bool
+    return identifier == TYPE_ARRAY or identifier == TYPE_STRUCT
+
+proc type_is_unit(identifier: i32) -> Bool
+    return identifier == TYPE_UNIT
+
+proc type_is_bool(identifier: i32) -> Bool
+    return identifier == TYPE_BOOL
+
+proc type_is_i32(identifier: i32) -> Bool
+    return identifier == TYPE_I32
+
+proc type_is_i64(identifier: i32) -> Bool
+    return identifier == TYPE_I64
+
+proc type_is_u32(identifier: i32) -> Bool
+    return identifier == TYPE_U32
+
+proc type_is_u64(identifier: i32) -> Bool
+    return identifier == TYPE_U64
+
+proc type_is_f32(identifier: i32) -> Bool
+    return identifier == TYPE_F32
+
+proc type_is_f64(identifier: i32) -> Bool
+    return identifier == TYPE_F64
+
+proc type_is_string(identifier: i32) -> Bool
+    return identifier == TYPE_STRING
+
+proc type_is_array(identifier: i32) -> Bool
+    return identifier == TYPE_ARRAY
+
+proc type_is_struct(identifier: i32) -> Bool
+    return identifier == TYPE_STRUCT
+
+proc type_is_generic(identifier: i32) -> Bool
+    return identifier == TYPE_GENERIC
+
+proc type_is_procedure(identifier: i32) -> Bool
+    return identifier == TYPE_PROCEDURE or identifier == TYPE_EXTERNAL_PROCEDURE
+
+proc type_is_external_procedure(identifier: i32) -> Bool
+    return identifier == TYPE_EXTERNAL_PROCEDURE
+
+# ============================================================
+# Numeric classification
+# ============================================================
+
+proc type_is_signed_integer(identifier: i32) -> Bool
+    return identifier == TYPE_I32 or identifier == TYPE_I64
+
+proc type_is_unsigned_integer(identifier: i32) -> Bool
+    return identifier == TYPE_U32 or identifier == TYPE_U64
+
+proc type_is_integer(identifier: i32) -> Bool
+    return type_is_signed_integer(identifier) or type_is_unsigned_integer(identifier)
+
+proc type_is_float(identifier: i32) -> Bool
+    return identifier == TYPE_F32 or identifier == TYPE_F64
+
+proc type_is_numeric(identifier: i32) -> Bool
+    return type_is_integer(identifier) or type_is_float(identifier)
+
+proc type_is_signed(identifier: i32) -> Bool
+    return type_is_signed_integer(identifier) or type_is_float(identifier)
+
+proc type_is_unsigned(identifier: i32) -> Bool
+    return type_is_unsigned_integer(identifier)
+
+proc type_is_32bit_numeric(identifier: i32) -> Bool
+    return identifier == TYPE_I32 or identifier == TYPE_U32 or identifier == TYPE_F32
+
+proc type_is_64bit_numeric(identifier: i32) -> Bool
+    return identifier == TYPE_I64 or identifier == TYPE_U64 or identifier == TYPE_F64
+
+proc type_is_integral(identifier: i32) -> Bool
+    return type_is_integer(identifier)
+
+proc type_is_fractional(identifier: i32) -> Bool
+    return type_is_float(identifier)
+
+# ============================================================
+# Pointer classification
+# ============================================================
+
+proc type_is_pointer(identifier: i32) -> Bool
+    return identifier >= TYPE_POINTER and identifier <= TYPE_NULLABLE_CONST_POINTER
+
+proc type_is_mutable_pointer(identifier: i32) -> Bool
+    return identifier == TYPE_POINTER or identifier == TYPE_NULLABLE_POINTER
+
+proc type_is_const_pointer(identifier: i32) -> Bool
+    return identifier == TYPE_CONST_POINTER or identifier == TYPE_NULLABLE_CONST_POINTER
+
+proc type_is_nullable(identifier: i32) -> Bool
+    return identifier == TYPE_NULLABLE_POINTER or identifier == TYPE_NULLABLE_CONST_POINTER
+
+proc type_is_nonnullable_pointer(identifier: i32) -> Bool
+    return identifier == TYPE_POINTER or identifier == TYPE_CONST_POINTER
+
+proc type_is_reference(identifier: i32) -> Bool
+    return type_is_pointer(identifier)
+
+proc type_pointer_is_writable(identifier: i32) -> Bool
+    return type_is_mutable_pointer(identifier)
+
+# ============================================================
+# Pointer qualifier transformations
+# Metadata transformations only.
+# ============================================================
+
+proc type_pointer_as_const(identifier: i32) -> i32
+    if identifier == TYPE_POINTER
+        return TYPE_CONST_POINTER
+    if identifier == TYPE_NULLABLE_POINTER
+        return TYPE_NULLABLE_CONST_POINTER
+    if type_is_const_pointer(identifier)
+        return identifier
+    return TYPE_UNKNOWN
+
+proc type_pointer_as_nullable(identifier: i32) -> i32
+    if identifier == TYPE_POINTER
+        return TYPE_NULLABLE_POINTER
+    if identifier == TYPE_CONST_POINTER
+        return TYPE_NULLABLE_CONST_POINTER
+    if type_is_nullable(identifier)
+        return identifier
+    return TYPE_UNKNOWN
+
+proc type_pointer_as_nonnullable(identifier: i32) -> i32
+    if identifier == TYPE_NULLABLE_POINTER
+        return TYPE_POINTER
+    if identifier == TYPE_NULLABLE_CONST_POINTER
+        return TYPE_CONST_POINTER
+    if type_is_nonnullable_pointer(identifier)
+        return identifier
+    return TYPE_UNKNOWN
+
+# ============================================================
+# Type categories
+# ============================================================
+
+proc type_category(identifier: i32) -> i32
+    if identifier == TYPE_UNIT
+        return TYPE_CATEGORY_UNIT
+
+    if identifier == TYPE_BOOL
+        return TYPE_CATEGORY_BOOLEAN
+
+    if type_is_signed_integer(identifier)
+        return TYPE_CATEGORY_SIGNED_INTEGER
+
+    if type_is_unsigned_integer(identifier)
+        return TYPE_CATEGORY_UNSIGNED_INTEGER
+
+    if type_is_float(identifier)
+        return TYPE_CATEGORY_FLOAT
+
+    if identifier == TYPE_STRING
+        return TYPE_CATEGORY_STRING
+
+    if type_is_pointer(identifier)
+        return TYPE_CATEGORY_POINTER
+
+    if identifier == TYPE_ARRAY
+        return TYPE_CATEGORY_ARRAY
+
+    if identifier == TYPE_STRUCT
+        return TYPE_CATEGORY_STRUCT
+
+    if identifier == TYPE_GENERIC
+        return TYPE_CATEGORY_GENERIC
+
+    if type_is_procedure(identifier)
+        return TYPE_CATEGORY_PROCEDURE
+
+    return TYPE_CATEGORY_UNKNOWN
+
+proc type_category_name(category: i32) -> String
+    if category == TYPE_CATEGORY_UNIT
+        return "unit"
+    if category == TYPE_CATEGORY_BOOLEAN
+        return "boolean"
+    if category == TYPE_CATEGORY_SIGNED_INTEGER
+        return "signed integer"
+    if category == TYPE_CATEGORY_UNSIGNED_INTEGER
+        return "unsigned integer"
+    if category == TYPE_CATEGORY_FLOAT
+        return "floating point"
+    if category == TYPE_CATEGORY_STRING
+        return "string"
+    if category == TYPE_CATEGORY_POINTER
+        return "pointer"
+    if category == TYPE_CATEGORY_ARRAY
+        return "array"
+    if category == TYPE_CATEGORY_STRUCT
+        return "structure"
+    if category == TYPE_CATEGORY_GENERIC
+        return "generic"
+    if category == TYPE_CATEGORY_PROCEDURE
+        return "procedure"
+    return "unknown"
+
+proc type_category_is_numeric(category: i32) -> Bool
+    return category == TYPE_CATEGORY_SIGNED_INTEGER or category == TYPE_CATEGORY_UNSIGNED_INTEGER or category == TYPE_CATEGORY_FLOAT
+
+proc type_category_is_integer(category: i32) -> Bool
+    return category == TYPE_CATEGORY_SIGNED_INTEGER or category == TYPE_CATEGORY_UNSIGNED_INTEGER
+
+proc type_same_category(a: i32, b: i32) -> Bool
+    if not type_is_valid(a) or not type_is_valid(b)
+        return false
+    return type_category(a) == type_category(b)
+
+# ============================================================
+# Type names
+# ============================================================
+
+proc type_name(identifier: i32) -> String
+    if identifier == TYPE_UNIT
+        return "Unit"
+    if identifier == TYPE_BOOL
+        return "Bool"
+    if identifier == TYPE_I32
+        return "i32"
+    if identifier == TYPE_I64
+        return "i64"
+    if identifier == TYPE_U32
+        return "u32"
+    if identifier == TYPE_U64
+        return "u64"
+    if identifier == TYPE_F32
+        return "f32"
+    if identifier == TYPE_F64
+        return "f64"
+    if identifier == TYPE_STRING
+        return "String"
+    if identifier == TYPE_POINTER
+        return "*T"
+    if identifier == TYPE_CONST_POINTER
+        return "*const T"
+    if identifier == TYPE_NULLABLE_POINTER
+        return "*T?"
+    if identifier == TYPE_NULLABLE_CONST_POINTER
+        return "*const T?"
+    if identifier == TYPE_ARRAY
+        return "array"
+    if identifier == TYPE_STRUCT
+        return "struct"
+    if identifier == TYPE_GENERIC
+        return "generic"
+    if identifier == TYPE_PROCEDURE
+        return "proc"
+    if identifier == TYPE_EXTERNAL_PROCEDURE
+        return "extern proc"
+    return "unknown"
+
+proc type_description(identifier: i32) -> String
+    if identifier == TYPE_UNIT
+        return "Type representing the absence of a result"
+
+    if identifier == TYPE_BOOL
+        return "Boolean truth value"
+
+    if identifier == TYPE_I32
+        return "32-bit signed integer"
+
+    if identifier == TYPE_I64
+        return "64-bit signed integer"
+
+    if identifier == TYPE_U32
+        return "32-bit unsigned integer"
+
+    if identifier == TYPE_U64
+        return "64-bit unsigned integer"
+
+    if identifier == TYPE_F32
+        return "32-bit floating-point number"
+
+    if identifier == TYPE_F64
+        return "64-bit floating-point number"
+
+    if identifier == TYPE_STRING
+        return "String value"
+
+    if identifier == TYPE_POINTER
+        return "Non-nullable mutable typed pointer"
+
+    if identifier == TYPE_CONST_POINTER
+        return "Non-nullable read-only typed pointer"
+
+    if identifier == TYPE_NULLABLE_POINTER
+        return "Nullable mutable typed pointer"
+
+    if identifier == TYPE_NULLABLE_CONST_POINTER
+        return "Nullable read-only typed pointer"
+
+    if identifier == TYPE_ARRAY
+        return "Fixed-size collection of homogeneous elements"
+
+    if identifier == TYPE_STRUCT
+        return "Aggregate of named fields"
+
+    if identifier == TYPE_GENERIC
+        return "Parameterized type"
+
+    if identifier == TYPE_PROCEDURE
+        return "Vitte procedure"
+
+    if identifier == TYPE_EXTERNAL_PROCEDURE
+        return "Externally defined procedure"
+
+    return "Unknown type"
+
+# ============================================================
+# Type name parsing
+# Case-sensitive, following Vitte primitive names.
+# ============================================================
+
+proc type_from_name(name: String) -> i32
+    if name == "Unit"
+        return TYPE_UNIT
+    if name == "Bool"
+        return TYPE_BOOL
+    if name == "i32"
+        return TYPE_I32
+    if name == "i64"
+        return TYPE_I64
+    if name == "u32"
+        return TYPE_U32
+    if name == "u64"
+        return TYPE_U64
+    if name == "f32"
+        return TYPE_F32
+    if name == "f64"
+        return TYPE_F64
+    if name == "String"
+        return TYPE_STRING
+    if name == "*T"
+        return TYPE_POINTER
+    if name == "*const T"
+        return TYPE_CONST_POINTER
+    if name == "*T?"
+        return TYPE_NULLABLE_POINTER
+    if name == "*const T?"
+        return TYPE_NULLABLE_CONST_POINTER
+    if name == "array"
+        return TYPE_ARRAY
+    if name == "struct"
+        return TYPE_STRUCT
+    if name == "generic"
+        return TYPE_GENERIC
+    if name == "proc"
+        return TYPE_PROCEDURE
+    if name == "extern proc"
+        return TYPE_EXTERNAL_PROCEDURE
+    return TYPE_UNKNOWN
+
+proc type_from_name_or(name: String, fallback: i32) -> i32
+    const identifier = type_from_name(name)
+
+    if identifier == TYPE_UNKNOWN
+        return fallback
+
+    return identifier
+
+proc type_try_from_name(name: String, output: *i32) -> Bool
+    const identifier = type_from_name(name)
+
+    if identifier == TYPE_UNKNOWN
+        return false
+
+    *output = identifier
+    return true
+
+proc type_name_is_valid(name: String) -> Bool
+    return type_from_name(name) != TYPE_UNKNOWN
+
+proc type_name_is_primitive(name: String) -> Bool
+    return type_is_primitive(type_from_name(name))
+
+proc type_name_is_numeric(name: String) -> Bool
+    return type_is_numeric(type_from_name(name))
+
+proc type_name_is_integer(name: String) -> Bool
+    return type_is_integer(type_from_name(name))
+
+proc type_name_is_float(name: String) -> Bool
+    return type_is_float(type_from_name(name))
+
+# ============================================================
+# Type identity
+# Composite identifiers represent categories, not full types.
+# ============================================================
+
+proc type_same_identifier(a: i32, b: i32) -> Bool
+    return type_is_valid(a) and type_is_valid(b) and a == b
+
+proc type_primitive_equal(a: i32, b: i32) -> Bool
+    return type_is_primitive(a) and type_is_primitive(b) and a == b
+
+proc type_numeric_equal(a: i32, b: i32) -> Bool
+    return type_is_numeric(a) and type_is_numeric(b) and a == b
+
+proc type_same_numeric_family(a: i32, b: i32) -> Bool
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return false
+
+    return type_category(a) == type_category(b)
+
+# ============================================================
+# Numeric bit width
+# ============================================================
+
+proc type_bit_width(identifier: i32) -> i32
+    if type_is_32bit_numeric(identifier)
+        return 32
+
+    if type_is_64bit_numeric(identifier)
+        return 64
+
+    if identifier == TYPE_BOOL
+        return 1
+
+    if identifier == TYPE_UNIT
+        return 0
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_numeric_bit_width(identifier: i32) -> i32
+    if not type_is_numeric(identifier)
+        return TYPE_SIZE_UNKNOWN
+
+    return type_bit_width(identifier)
+
+proc type_integer_value_bits(identifier: i32) -> i32
+    if type_is_signed_integer(identifier)
+        return type_bit_width(identifier) - 1
+
+    if type_is_unsigned_integer(identifier)
+        return type_bit_width(identifier)
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_precision_bits(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 24
+
+    if identifier == TYPE_F64
+        return 53
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_fraction_bits(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 23
+
+    if identifier == TYPE_F64
+        return 52
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_exponent_bits(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 8
+
+    if identifier == TYPE_F64
+        return 11
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_exponent_bias(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 127
+
+    if identifier == TYPE_F64
+        return 1023
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_decimal_precision(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 6
+
+    if identifier == TYPE_F64
+        return 15
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_float_roundtrip_digits(identifier: i32) -> i32
+    if identifier == TYPE_F32
+        return 9
+
+    if identifier == TYPE_F64
+        return 17
+
+    return TYPE_SIZE_UNKNOWN
+
+# ============================================================
+# Fixed numeric storage size
+# ============================================================
+
+proc type_numeric_size(identifier: i32) -> i32
+    if type_is_32bit_numeric(identifier)
+        return 4
+
+    if type_is_64bit_numeric(identifier)
+        return 8
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_fixed_size(identifier: i32) -> i32
+    if type_is_numeric(identifier)
+        return type_numeric_size(identifier)
+
+    return TYPE_SIZE_UNKNOWN
+
+proc type_has_fixed_numeric_size(identifier: i32) -> Bool
+    return type_numeric_size(identifier) > 0
+
+proc type_same_numeric_size(a: i32, b: i32) -> Bool
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return false
+
+    return type_numeric_size(a) == type_numeric_size(b)
+
+# ============================================================
+# Numeric size comparison
+# ============================================================
+
+proc type_is_narrower(a: i32, b: i32) -> Bool
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return false
+
+    return type_numeric_bit_width(a) < type_numeric_bit_width(b)
+
+proc type_is_wider(a: i32, b: i32) -> Bool
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return false
+
+    return type_numeric_bit_width(a) > type_numeric_bit_width(b)
+
+proc type_has_same_width(a: i32, b: i32) -> Bool
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return false
+
+    return type_numeric_bit_width(a) == type_numeric_bit_width(b)
+
+# ============================================================
+# Numeric type transformations
+# ============================================================
+
+proc type_signed_equivalent(identifier: i32) -> i32
+    if identifier == TYPE_I32 or identifier == TYPE_U32
+        return TYPE_I32
+
+    if identifier == TYPE_I64 or identifier == TYPE_U64
+        return TYPE_I64
+
+    return TYPE_UNKNOWN
+
+proc type_unsigned_equivalent(identifier: i32) -> i32
+    if identifier == TYPE_I32 or identifier == TYPE_U32
+        return TYPE_U32
+
+    if identifier == TYPE_I64 or identifier == TYPE_U64
+        return TYPE_U64
+
+    return TYPE_UNKNOWN
+
+proc type_float_equivalent(identifier: i32) -> i32
+    if type_is_32bit_numeric(identifier)
+        return TYPE_F32
+
+    if type_is_64bit_numeric(identifier)
+        return TYPE_F64
+
+    return TYPE_UNKNOWN
+
+proc type_widen(identifier: i32) -> i32
+    if identifier == TYPE_I32
+        return TYPE_I64
+
+    if identifier == TYPE_U32
+        return TYPE_U64
+
+    if identifier == TYPE_F32
+        return TYPE_F64
+
+    return TYPE_UNKNOWN
+
+proc type_narrow(identifier: i32) -> i32
+    if identifier == TYPE_I64
+        return TYPE_I32
+
+    if identifier == TYPE_U64
+        return TYPE_U32
+
+    if identifier == TYPE_F64
+        return TYPE_F32
+
+    return TYPE_UNKNOWN
+
+proc type_can_widen(identifier: i32) -> Bool
+    return type_widen(identifier) != TYPE_UNKNOWN
+
+proc type_can_narrow(identifier: i32) -> Bool
+    return type_narrow(identifier) != TYPE_UNKNOWN
+
+proc type_integer_for_width(width: i32, signed: Bool) -> i32
+    if width == 32
+        if signed
+            return TYPE_I32
+        return TYPE_U32
+
+    if width == 64
+        if signed
+            return TYPE_I64
+        return TYPE_U64
+
+    return TYPE_UNKNOWN
+
+proc type_float_for_width(width: i32) -> i32
+    if width == 32
+        return TYPE_F32
+
+    if width == 64
+        return TYPE_F64
+
+    return TYPE_UNKNOWN
+
+# ============================================================
+# Default literal type metadata
+# ============================================================
+
+proc type_default_integer() -> i32
+    return TYPE_I32
+
+proc type_default_large_integer() -> i32
+    return TYPE_I64
+
+proc type_default_float() -> i32
+    return TYPE_F64
+
+proc type_default_boolean() -> i32
+    return TYPE_BOOL
+
+proc type_default_string() -> i32
+    return TYPE_STRING
+
+proc type_default_procedure_result() -> i32
+    return TYPE_UNIT
+
+proc type_integer_literal_i64(value: i64) -> i32
+    const minimum: i64 = -2147483647 - 1
+    const maximum: i64 = 2147483647
+
+    if value >= minimum and value <= maximum
+        return TYPE_I32
+
+    return TYPE_I64
+
+# ============================================================
+# Default primitive values
+# ============================================================
+
+proc type_default_i32() -> i32
+    return 0
+
+proc type_default_i64() -> i64
+    return 0
+
+proc type_default_u32() -> u32
+    return 0
+
+proc type_default_u64() -> u64
+    return 0
+
+proc type_default_f32() -> f32
+    return 0.0
+
+proc type_default_f64() -> f64
+    return 0.0
+
+proc type_default_bool() -> Bool
+    return false
+
+proc type_default_string_value() -> String
+    return ""
+
+proc type_default_unit()
+    return
+
+# ============================================================
+# Typed identity procedures
+# ============================================================
+
+proc type_identity_i32(value: i32) -> i32
+    return value
+
+proc type_identity_i64(value: i64) -> i64
+    return value
+
+proc type_identity_u32(value: u32) -> u32
+    return value
+
+proc type_identity_u64(value: u64) -> u64
+    return value
+
+proc type_identity_f32(value: f32) -> f32
+    return value
+
+proc type_identity_f64(value: f64) -> f64
+    return value
+
+proc type_identity_bool(value: Bool) -> Bool
+    return value
+
+proc type_identity_string(value: String) -> String
+    return value
+
+# ============================================================
+# Primitive reset operations
+# ============================================================
+
+proc type_reset_i32(value: *i32)
+    *value = 0
+
+proc type_reset_i64(value: *i64)
+    *value = 0
+
+proc type_reset_u32(value: *u32)
+    *value = 0
+
+proc type_reset_u64(value: *u64)
+    *value = 0
+
+proc type_reset_f32(value: *f32)
+    *value = 0.0
+
+proc type_reset_f64(value: *f64)
+    *value = 0.0
+
+proc type_reset_bool(value: *Bool)
+    *value = false
+
+proc type_reset_string(value: *String)
+    *value = ""
+
+# ============================================================
+# Primitive default value predicates
+# ============================================================
+
+proc type_is_default_i32(value: i32) -> Bool
+    return value == 0
+
+proc type_is_default_i64(value: i64) -> Bool
+    return value == 0
+
+proc type_is_default_u32(value: u32) -> Bool
+    return value == 0
+
+proc type_is_default_u64(value: u64) -> Bool
+    return value == 0
+
+proc type_is_default_f32(value: f32) -> Bool
+    return value == 0.0
+
+proc type_is_default_f64(value: f64) -> Bool
+    return value == 0.0
+
+proc type_is_default_bool(value: Bool) -> Bool
+    return value == false
+
+proc type_is_default_string(value: String) -> Bool
+    return value == ""
+
+# ============================================================
+# Numeric conversion classification
+# Describes representable value domains.
+# Does not perform a conversion.
+# ============================================================
+
+proc type_numeric_compatibility(source: i32, destination: i32) -> i32
+    if not type_is_numeric(source)
+        return TYPE_COMPATIBILITY_NONE
+
+    if not type_is_numeric(destination)
+        return TYPE_COMPATIBILITY_NONE
+
+    if source == destination
+        return TYPE_COMPATIBILITY_EXACT
+
+    if source == TYPE_I32 and destination == TYPE_I64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if source == TYPE_U32 and destination == TYPE_U64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if source == TYPE_U32 and destination == TYPE_I64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if source == TYPE_F32 and destination == TYPE_F64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if source == TYPE_I32 and destination == TYPE_F64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if source == TYPE_U32 and destination == TYPE_F64
+        return TYPE_COMPATIBILITY_WIDENING
+
+    if type_is_integer(source) and type_is_integer(destination)
+        return TYPE_COMPATIBILITY_CHECKED
+
+    if type_is_float(source) and type_is_integer(destination)
+        return TYPE_COMPATIBILITY_CHECKED
+
+    if type_is_integer(source) and type_is_float(destination)
+        return TYPE_COMPATIBILITY_LOSSY
+
+    if source == TYPE_F64 and destination == TYPE_F32
+        return TYPE_COMPATIBILITY_LOSSY
+
+    return TYPE_COMPATIBILITY_NONE
+
+proc type_compatibility(source: i32, destination: i32) -> i32
+    if not type_is_valid(source)
+        return TYPE_COMPATIBILITY_NONE
+
+    if not type_is_valid(destination)
+        return TYPE_COMPATIBILITY_NONE
+
+    if type_is_numeric(source) and type_is_numeric(destination)
+        return type_numeric_compatibility(source, destination)
+
+    if type_is_primitive(source) and source == destination
+        return TYPE_COMPATIBILITY_EXACT
+
+    if type_is_pointer(source) and type_is_pointer(destination)
+        return TYPE_COMPATIBILITY_UNRESOLVED
+
+    if type_is_composite(source) and source == destination
+        return TYPE_COMPATIBILITY_UNRESOLVED
+
+    if type_is_procedure(source) and type_is_procedure(destination)
+        return TYPE_COMPATIBILITY_UNRESOLVED
+
+    if type_is_generic(source) or type_is_generic(destination)
+        return TYPE_COMPATIBILITY_UNRESOLVED
+
+    return TYPE_COMPATIBILITY_NONE
+
+proc type_compatibility_name(compatibility: i32) -> String
+    if compatibility == TYPE_COMPATIBILITY_NONE
+        return "incompatible"
+
+    if compatibility == TYPE_COMPATIBILITY_EXACT
+        return "exact"
+
+    if compatibility == TYPE_COMPATIBILITY_WIDENING
+        return "lossless widening"
+
+    if compatibility == TYPE_COMPATIBILITY_CHECKED
+        return "checked conversion"
+
+    if compatibility == TYPE_COMPATIBILITY_LOSSY
+        return "potentially lossy conversion"
+
+    if compatibility == TYPE_COMPATIBILITY_UNRESOLVED
+        return "unresolved compatibility"
+
+    return "unknown compatibility"
+
+proc type_conversion_is_lossless(source: i32, destination: i32) -> Bool
+    const compatibility = type_compatibility(source, destination)
+
+    return compatibility == TYPE_COMPATIBILITY_EXACT or compatibility == TYPE_COMPATIBILITY_WIDENING
+
+proc type_conversion_requires_check(source: i32, destination: i32) -> Bool
+    const compatibility = type_compatibility(source, destination)
+
+    return compatibility == TYPE_COMPATIBILITY_CHECKED
+
+proc type_conversion_may_lose_precision(source: i32, destination: i32) -> Bool
+    return type_compatibility(source, destination) == TYPE_COMPATIBILITY_LOSSY
+
+proc type_conversion_is_unresolved(source: i32, destination: i32) -> Bool
+    return type_compatibility(source, destination) == TYPE_COMPATIBILITY_UNRESOLVED
+
+# ============================================================
+# Pointer qualifier compatibility
+# Assumes identical pointee types.
+# ============================================================
+
+proc type_pointer_qualifiers_compatible(source: i32, destination: i32) -> Bool
+    if not type_is_pointer(source)
+        return false
+
+    if not type_is_pointer(destination)
+        return false
+
+    if type_is_const_pointer(source) and type_is_mutable_pointer(destination)
+        return false
+
+    if type_is_nullable(source) and type_is_nonnullable_pointer(destination)
+        return false
+
+    return true
+
+# ============================================================
+# Lossless common numeric type
+# Library policy, not compiler promotion rules.
+# ============================================================
+
+proc type_common_integer(a: i32, b: i32) -> i32
+    if not type_is_integer(a) or not type_is_integer(b)
+        return TYPE_UNKNOWN
+
+    if a == b
+        return a
+
+    if type_is_signed_integer(a) and type_is_signed_integer(b)
+        return TYPE_I64
+
+    if type_is_unsigned_integer(a) and type_is_unsigned_integer(b)
+        return TYPE_U64
+
+    if a == TYPE_U64 or b == TYPE_U64
+        return TYPE_UNKNOWN
+
+    return TYPE_I64
+
+proc type_common_float(a: i32, b: i32) -> i32
+    if not type_is_float(a) or not type_is_float(b)
+        return TYPE_UNKNOWN
+
+    if a == TYPE_F64 or b == TYPE_F64
+        return TYPE_F64
+
+    return TYPE_F32
+
+proc type_common_numeric(a: i32, b: i32) -> i32
+    if not type_is_numeric(a) or not type_is_numeric(b)
+        return TYPE_UNKNOWN
+
+    if a == b
+        return a
+
+    if type_is_integer(a) and type_is_integer(b)
+        return type_common_integer(a, b)
+
+    if type_is_float(a) and type_is_float(b)
+        return type_common_float(a, b)
+
+    if a == TYPE_I64 or b == TYPE_I64
+        return TYPE_UNKNOWN
+
+    if a == TYPE_U64 or b == TYPE_U64
+        return TYPE_UNKNOWN
+
+    return TYPE_F64
+
+proc type_has_common_numeric(a: i32, b: i32) -> Bool
+    return type_common_numeric(a, b) != TYPE_UNKNOWN
+
+# ============================================================
+# Operator category capabilities
+# Primitive metadata policy.
+# ============================================================
+
+proc type_supports_arithmetic(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_addition(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_subtraction(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_multiplication(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_division(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_integer_remainder(identifier: i32) -> Bool
+    return type_is_integer(identifier)
+
+proc type_supports_negation(identifier: i32) -> Bool
+    return type_is_signed(identifier)
+
+proc type_supports_logical_operations(identifier: i32) -> Bool
+    return identifier == TYPE_BOOL
+
+proc type_supports_numeric_ordering(identifier: i32) -> Bool
+    return type_is_numeric(identifier)
+
+proc type_supports_primitive_equality(identifier: i32) -> Bool
+    return type_is_numeric(identifier) or identifier == TYPE_BOOL or identifier == TYPE_STRING
+
+proc type_supports_dereference(identifier: i32) -> Bool
+    return type_is_nonnullable_pointer(identifier)
+
+proc type_supports_indirect_write(identifier: i32) -> Bool
+    return identifier == TYPE_POINTER
+
+proc type_requires_null_check(identifier: i32) -> Bool
+    return type_is_nullable(identifier)
+
+proc type_requires_element_metadata(identifier: i32) -> Bool
+    return type_is_pointer(identifier) or identifier == TYPE_ARRAY
+
+proc type_requires_field_metadata(identifier: i32) -> Bool
+    return identifier == TYPE_STRUCT
+
+proc type_requires_instantiation(identifier: i32) -> Bool
+    return identifier == TYPE_GENERIC
+
+proc type_requires_signature(identifier: i32) -> Bool
+    return type_is_procedure(identifier)
+
+# ============================================================
+# Architecture metadata
+# Architecture recognition is not backend support.
+# ============================================================
+
+proc type_arch_is_valid(architecture: i32) -> Bool
+    return architecture >= TYPE_ARCH_X86 and architecture <= TYPE_ARCH_WASM64
+
+proc type_arch_name(architecture: i32) -> String
+    if architecture == TYPE_ARCH_X86
+        return "i386"
+    if architecture == TYPE_ARCH_X86_64
+        return "x86_64"
+    if architecture == TYPE_ARCH_ARM
+        return "arm"
+    if architecture == TYPE_ARCH_AARCH64
+        return "aarch64"
+    if architecture == TYPE_ARCH_RISCV32
+        return "riscv32"
+    if architecture == TYPE_ARCH_RISCV64
+        return "riscv64"
+    if architecture == TYPE_ARCH_POWERPC
+        return "powerpc"
+    if architecture == TYPE_ARCH_POWERPC64
+        return "powerpc64"
+    if architecture == TYPE_ARCH_WASM32
+        return "wasm32"
+    if architecture == TYPE_ARCH_WASM64
+        return "wasm64"
+    return "unknown"
+
+proc type_arch_from_name(name: String) -> i32
+    if name == "i386" or name == "i686" or name == "x86"
+        return TYPE_ARCH_X86
+
+    if name == "x86_64" or name == "amd64"
+        return TYPE_ARCH_X86_64
+
+    if name == "arm" or name == "armv6" or name == "armv7"
+        return TYPE_ARCH_ARM
+
+    if name == "aarch64" or name == "arm64"
+        return TYPE_ARCH_AARCH64
+
+    if name == "riscv32"
+        return TYPE_ARCH_RISCV32
+
+    if name == "riscv64"
+        return TYPE_ARCH_RISCV64
+
+    if name == "powerpc" or name == "ppc"
+        return TYPE_ARCH_POWERPC
+
+    if name == "powerpc64" or name == "ppc64" or name == "ppc64le"
+        return TYPE_ARCH_POWERPC64
+
+    if name == "wasm32"
+        return TYPE_ARCH_WASM32
+
+    if name == "wasm64"
+        return TYPE_ARCH_WASM64
+
+    return TYPE_ARCH_UNKNOWN
+
+proc type_arch_is_32bit(architecture: i32) -> Bool
+    return architecture == TYPE_ARCH_X86 or architecture == TYPE_ARCH_ARM or architecture == TYPE_ARCH_RISCV32 or architecture == TYPE_ARCH_POWERPC or architecture == TYPE_ARCH_WASM32
+
+proc type_arch_is_64bit(architecture: i32) -> Bool
+    return architecture == TYPE_ARCH_X86_64 or architecture == TYPE_ARCH_AARCH64 or architecture == TYPE_ARCH_RISCV64 or architecture == TYPE_ARCH_POWERPC64 or architecture == TYPE_ARCH_WASM64
+
+proc type_arch_register_width(architecture: i32) -> i32
+    if type_arch_is_32bit(architecture)
+        return 32
+
+    if type_arch_is_64bit(architecture)
+        return 64
+
+    return TYPE_SIZE_UNKNOWN
+
+# ============================================================
+# Explicit target pointer model
+# Pointer width must be provided by the target ABI.
+# ============================================================
+
+proc type_pointer_size_is_valid(byte_size: i32) -> Bool
+    return byte_size == 4 or byte_size == 8
+
+proc type_pointer_width(byte_size: i32) -> i32
+    if not type_pointer_size_is_valid(byte_size)
+        return TYPE_SIZE_UNKNOWN
+
+    return byte_size * 8
+
+proc type_address_integer(pointer_size: i32) -> i32
+    if pointer_size == 4
+        return TYPE_U32
+
+    if pointer_size == 8
+        return TYPE_U64
+
+    return TYPE_UNKNOWN
+
+proc type_address_difference_integer(pointer_size: i32) -> i32
+    if pointer_size == 4
+        return TYPE_I32
+
+    if pointer_size == 8
+        return TYPE_I64
+
+    return TYPE_UNKNOWN
+
+proc type_size_for_target(identifier: i32, pointer_size: i32) -> i32
+    if type_is_numeric(identifier)
+        return type_numeric_size(identifier)
+
+    if type_is_pointer(identifier)
+        if type_pointer_size_is_valid(pointer_size)
+            return pointer_size
+
+    return TYPE_SIZE_UNKNOWN
+
+# ============================================================
+# Byte order metadata
+# ============================================================
+
+proc type_endian_is_valid(byte_order: i32) -> Bool
+    return byte_order == TYPE_ENDIAN_LITTLE or byte_order == TYPE_ENDIAN_BIG
+
+proc type_endian_name(byte_order: i32) -> String
+    if byte_order == TYPE_ENDIAN_LITTLE
+        return "little-endian"
+
+    if byte_order == TYPE_ENDIAN_BIG
+        return "big-endian"
+
+    return "unknown"
+
+proc type_endian_from_name(name: String) -> i32
+    if name == "little" or name == "little-endian"
+        return TYPE_ENDIAN_LITTLE
+
+    if name == "big" or name == "big-endian"
+        return TYPE_ENDIAN_BIG
+
+    return TYPE_ENDIAN_UNKNOWN
+
+proc type_endian_opposite(byte_order: i32) -> i32
+    if byte_order == TYPE_ENDIAN_LITTLE
+        return TYPE_ENDIAN_BIG
+
+    if byte_order == TYPE_ENDIAN_BIG
+        return TYPE_ENDIAN_LITTLE
+
+    return TYPE_ENDIAN_UNKNOWN
+
+# ============================================================
+# Type layout validation
+# ============================================================
+
+proc type_alignment_is_valid(alignment: i64) -> Bool
+    if alignment <= 0
+        return false
+
+    mut remaining = alignment
+
+    while remaining > 1
+        if remaining % 2 != 0
+            return false
+
+        remaining /= 2
+
+    return true
+
+proc type_layout_is_valid(byte_size: i64, alignment: i64) -> Bool
+    if byte_size < 0
+        return false
+
+    return type_alignment_is_valid(alignment)
+
+proc type_target_is_valid(architecture: i32, pointer_size: i32, pointer_alignment: i32, byte_order: i32) -> Bool
+    if not type_arch_is_valid(architecture)
+        return false
+
+    if not type_pointer_size_is_valid(pointer_size)
+        return false
+
+    if pointer_alignment != 1 and pointer_alignment != 2 and pointer_alignment != 4 and pointer_alignment != 8
+        return false
+
+    if pointer_size % pointer_alignment != 0
+        return false
+
+    return type_endian_is_valid(byte_order)
+
+# ============================================================
+# Checked layout arithmetic
+# ============================================================
+
+proc type_layout_add(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b < 0
+        return TYPE_INVALID
+
+    const maximum: i64 = 9223372036854775807
+
+    if a > maximum - b
+        return TYPE_OVERFLOW
+
+    *output = a + b
+    return TYPE_OK
+
+proc type_layout_multiply(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b < 0
+        return TYPE_INVALID
+
+    if a == 0 or b == 0
+        *output = 0
+        return TYPE_OK
+
+    const maximum: i64 = 9223372036854775807
+
+    if a > maximum / b
+        return TYPE_OVERFLOW
+
+    *output = a * b
+    return TYPE_OK
+
+proc type_layout_align(byte_size: i64, alignment: i64, output: *i64) -> i32
+    if not type_layout_is_valid(byte_size, alignment)
+        return TYPE_INVALID
+
+    const remainder = byte_size % alignment
+
+    if remainder == 0
+        *output = byte_size
+        return TYPE_OK
+
+    const padding = alignment - remainder
+
+    return type_layout_add(byte_size, padding, output)
+
+proc type_layout_padding(byte_size: i64, alignment: i64, output: *i64) -> i32
+    if not type_layout_is_valid(byte_size, alignment)
+        return TYPE_INVALID
+
+    const remainder = byte_size % alignment
+
+    if remainder == 0
+        *output = 0
+        return TYPE_OK
+
+    *output = alignment - remainder
+    return TYPE_OK
+
+proc type_layout_stride(byte_size: i64, alignment: i64, output: *i64) -> i32
+    return type_layout_align(byte_size, alignment, output)
+
+proc type_layout_is_aligned(displacement: i64, alignment: i64) -> Bool
+    if displacement < 0
+        return false
+
+    if not type_alignment_is_valid(alignment)
+        return false
+
+    return displacement % alignment == 0
+
+# ============================================================
+# Fixed array layout
+# ============================================================
+
+proc type_array_length_is_valid(length: i64) -> Bool
+    return length >= 0
+
+proc type_array_dimensions_are_valid(dimensions: i32) -> Bool
+    return dimensions > 0
+
+proc type_array_size(element_size: i64, length: i64, output: *i64) -> i32
+    return type_layout_multiply(element_size, length, output)
+
+proc type_array_storage_size(element_size: i64, alignment: i64, length: i64, output: *i64) -> i32
+    if length < 0
+        return TYPE_INVALID
+
+    mut stride: i64 = 0
+
+    const status = type_layout_stride(element_size, alignment, &mut stride)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_multiply(stride, length, output)
+
+proc type_array_element_displacement(element_size: i64, alignment: i64, length: i64, index: i64, output: *i64) -> i32
+    if length < 0 or index < 0 or index >= length
+        return TYPE_INVALID
+
+    mut stride: i64 = 0
+
+    const status = type_layout_stride(element_size, alignment, &mut stride)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_multiply(stride, index, output)
+
+proc type_array_count_2d(rows: i64, columns: i64, output: *i64) -> i32
+    return type_layout_multiply(rows, columns, output)
+
+proc type_array_count_3d(x: i64, y: i64, z: i64, output: *i64) -> i32
+    if x < 0 or y < 0 or z < 0
+        return TYPE_INVALID
+
+    if x == 0 or y == 0 or z == 0
+        *output = 0
+        return TYPE_OK
+
+    mut count: i64 = 0
+
+    const status = type_layout_multiply(x, y, &mut count)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_multiply(count, z, output)
+
+proc type_array_size_2d(element_size: i64, rows: i64, columns: i64, output: *i64) -> i32
+    if element_size < 0 or rows < 0 or columns < 0
+        return TYPE_INVALID
+
+    if element_size == 0 or rows == 0 or columns == 0
+        *output = 0
+        return TYPE_OK
+
+    mut count: i64 = 0
+
+    const status = type_array_count_2d(rows, columns, &mut count)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_multiply(element_size, count, output)
+
+proc type_array_size_3d(element_size: i64, x: i64, y: i64, z: i64, output: *i64) -> i32
+    if element_size < 0 or x < 0 or y < 0 or z < 0
+        return TYPE_INVALID
+
+    if element_size == 0 or x == 0 or y == 0 or z == 0
+        *output = 0
+        return TYPE_OK
+
+    mut count: i64 = 0
+
+    const status = type_array_count_3d(x, y, z, &mut count)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_multiply(element_size, count, output)
+
+# ============================================================
+# Row-major multidimensional indexing
+# ============================================================
+
+proc type_array_index_2d(rows: i64, columns: i64, row: i64, column: i64, output: *i64) -> i32
+    if rows <= 0 or columns <= 0
+        return TYPE_INVALID
+
+    if row < 0 or row >= rows
+        return TYPE_INVALID
+
+    if column < 0 or column >= columns
+        return TYPE_INVALID
+
+    mut displacement: i64 = 0
+
+    const status = type_layout_multiply(row, columns, &mut displacement)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_add(displacement, column, output)
+
+proc type_array_index_3d(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64, output: *i64) -> i32
+    if x <= 0 or y <= 0 or z <= 0
+        return TYPE_INVALID
+
+    if a < 0 or a >= x
+        return TYPE_INVALID
+
+    if b < 0 or b >= y
+        return TYPE_INVALID
+
+    if c < 0 or c >= z
+        return TYPE_INVALID
+
+    mut displacement: i64 = 0
+
+    mut status = type_layout_multiply(a, y, &mut displacement)
+
+    if status != TYPE_OK
+        return status
+
+    status = type_layout_add(displacement, b, &mut displacement)
+
+    if status != TYPE_OK
+        return status
+
+    status = type_layout_multiply(displacement, z, &mut displacement)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_add(displacement, c, output)
+
+# ============================================================
+# Structure layout calculations
+# Natural alignment model with explicit field alignments.
+# ============================================================
+
+proc type_struct_field_displacement(current_size: i64, field_alignment: i64, output: *i64) -> i32
+    return type_layout_align(current_size, field_alignment, output)
+
+proc type_struct_append_field(current_size: i64, field_size: i64, field_alignment: i64, output: *i64) -> i32
+    if field_size < 0
+        return TYPE_INVALID
+
+    mut displacement: i64 = 0
+
+    const status = type_layout_align(current_size, field_alignment, &mut displacement)
+
+    if status != TYPE_OK
+        return status
+
+    return type_layout_add(displacement, field_size, output)
+
+proc type_struct_max_alignment(current_alignment: i64, field_alignment: i64, output: *i64) -> i32
+    if not type_alignment_is_valid(current_alignment)
+        return TYPE_INVALID
+
+    if not type_alignment_is_valid(field_alignment)
+        return TYPE_INVALID
+
+    if current_alignment > field_alignment
+        *output = current_alignment
+    else
+        *output = field_alignment
+
+    return TYPE_OK
+
+proc type_struct_final_size(current_size: i64, maximum_alignment: i64, output: *i64) -> i32
+    return type_layout_align(current_size, maximum_alignment, output)
+
+proc type_struct_field_fits(struct_size: i64, field_displacement: i64, field_size: i64) -> Bool
+    if struct_size < 0 or field_displacement < 0 or field_size < 0
+        return false
+
+    if field_displacement > struct_size
+        return false
+
+    return field_size <= struct_size - field_displacement
+
+proc type_struct_fields_overlap(a_start: i64, a_size: i64, b_start: i64, b_size: i64, struct_size: i64) -> Bool
+    if not type_struct_field_fits(struct_size, a_start, a_size)
+        return false
+
+    if not type_struct_field_fits(struct_size, b_start, b_size)
+        return false
+
+    if a_size == 0 or b_size == 0
+        return false
+
+    return a_start < b_start + b_size and b_start < a_start + a_size
+
+# ============================================================
+# Metadata validation
+# ============================================================
+
+proc type_pointer_depth_is_valid(depth: i32) -> Bool
+    return depth > 0
+
+proc type_pointer_metadata_is_valid(element_type: i32, depth: i32) -> Bool
+    return type_is_valid(element_type) and type_pointer_depth_is_valid(depth)
+
+proc type_array_metadata_is_valid(element_type: i32, length: i64, dimensions: i32) -> Bool
+    if not type_is_valid(element_type)
+        return false
+
+    if element_type == TYPE_UNIT
+        return false
+
+    if length < 0
+        return false
+
+    return dimensions > 0
+
+proc type_field_metadata_is_valid(identifier: i32, displacement: i64, byte_size: i64, alignment: i64) -> Bool
+    if not type_is_valid(identifier)
+        return false
+
+    if not type_layout_is_valid(byte_size, alignment)
+        return false
+
+    return type_layout_is_aligned(displacement, alignment)
+
+# ============================================================
+# Internal validation procedures
+# ============================================================
+
+proc type_validate_identifiers() -> Bool
+    if type_is_valid(TYPE_UNKNOWN)
+        return false
+
+    if not type_is_valid(TYPE_I32)
+        return false
+
+    if not type_is_valid(TYPE_EXTERNAL_PROCEDURE)
+        return false
+
+    if type_is_valid(-1)
+        return false
+
+    return not type_is_valid(TYPE_COUNT + 1)
+
+proc type_validate_names() -> Bool
+    mut identifier: i32 = TYPE_UNIT
+
+    while identifier <= TYPE_EXTERNAL_PROCEDURE
+        const name = type_name(identifier)
+
+        if type_from_name(name) != identifier
+            return false
+
+        identifier += 1
+
+    if type_from_name("bool") != TYPE_UNKNOWN
+        return false
+
+    if type_from_name("string") != TYPE_UNKNOWN
+        return false
+
+    return true
+
+proc type_validate_categories() -> Bool
+    if not type_is_signed_integer(TYPE_I32)
+        return false
+
+    if not type_is_unsigned_integer(TYPE_U64)
+        return false
+
+    if not type_is_float(TYPE_F64)
+        return false
+
+    if type_is_numeric(TYPE_BOOL)
+        return false
+
+    if type_is_numeric(TYPE_STRING)
+        return false
+
+    return type_category(TYPE_ARRAY) == TYPE_CATEGORY_ARRAY
+
+proc type_validate_numeric_widths() -> Bool
+    if type_bit_width(TYPE_I32) != 32
+        return false
+
+    if type_bit_width(TYPE_U64) != 64
+        return false
+
+    if type_numeric_size(TYPE_F32) != 4
+        return false
+
+    if type_numeric_size(TYPE_F64) != 8
+        return false
+
+    if type_float_precision_bits(TYPE_F32) != 24
+        return false
+
+    return type_float_precision_bits(TYPE_F64) == 53
+
+proc type_validate_transformations() -> Bool
+    if type_widen(TYPE_I32) != TYPE_I64
+        return false
+
+    if type_widen(TYPE_U32) != TYPE_U64
+        return false
+
+    if type_narrow(TYPE_F64) != TYPE_F32
+        return false
+
+    if type_signed_equivalent(TYPE_U64) != TYPE_I64
+        return false
+
+    if type_unsigned_equivalent(TYPE_I32) != TYPE_U32
+        return false
+
+    return type_widen(TYPE_I64) == TYPE_UNKNOWN
+
+proc type_validate_compatibility() -> Bool
+    if not type_conversion_is_lossless(TYPE_I32, TYPE_I64)
+        return false
+
+    if not type_conversion_is_lossless(TYPE_U32, TYPE_I64)
+        return false
+
+    if not type_conversion_is_lossless(TYPE_I32, TYPE_F64)
+        return false
+
+    if not type_conversion_requires_check(TYPE_I64, TYPE_I32)
+        return false
+
+    if not type_conversion_may_lose_precision(TYPE_I64, TYPE_F64)
+        return false
+
+    if type_compatibility(TYPE_STRING, TYPE_I32) != TYPE_COMPATIBILITY_NONE
+        return false
+
+    return type_compatibility(TYPE_STRUCT, TYPE_STRUCT) == TYPE_COMPATIBILITY_UNRESOLVED
+
+proc type_validate_common_numeric() -> Bool
+    if type_common_numeric(TYPE_I32, TYPE_U32) != TYPE_I64
+        return false
+
+    if type_common_numeric(TYPE_F32, TYPE_I32) != TYPE_F64
+        return false
+
+    if type_common_numeric(TYPE_U32, TYPE_U64) != TYPE_U64
+        return false
+
+    if type_common_numeric(TYPE_I64, TYPE_U64) != TYPE_UNKNOWN
+        return false
+
+    return type_common_numeric(TYPE_I64, TYPE_F64) == TYPE_UNKNOWN
+
+proc type_validate_pointers() -> Bool
+    if not type_is_pointer(TYPE_POINTER)
+        return false
+
+    if not type_is_nullable(TYPE_NULLABLE_CONST_POINTER)
+        return false
+
+    if type_pointer_as_const(TYPE_POINTER) != TYPE_CONST_POINTER
+        return false
+
+    if type_pointer_as_nullable(TYPE_CONST_POINTER) != TYPE_NULLABLE_CONST_POINTER
+        return false
+
+    if type_pointer_qualifiers_compatible(TYPE_CONST_POINTER, TYPE_POINTER)
+        return false
+
+    if type_pointer_qualifiers_compatible(TYPE_NULLABLE_POINTER, TYPE_POINTER)
+        return false
+
+    return type_pointer_qualifiers_compatible(TYPE_POINTER, TYPE_NULLABLE_CONST_POINTER)
+
+proc type_validate_layout() -> Bool
+    mut result: i64 = 0
+
+    if type_layout_align(17, 8, &mut result) != TYPE_OK
+        return false
+
+    if result != 24
+        return false
+
+    if type_layout_padding(17, 8, &mut result) != TYPE_OK
+        return false
+
+    if result != 7
+        return false
+
+    if type_layout_align(16, 3, &mut result) != TYPE_INVALID
+        return false
+
+    return result == 7
+
+proc type_validate_overflow() -> Bool
+    const maximum: i64 = 9223372036854775807
+
+    mut result: i64 = 42
+
+    if type_layout_add(maximum, 1, &mut result) != TYPE_OVERFLOW
+        return false
+
+    if result != 42
+        return false
+
+    if type_layout_multiply(maximum, 2, &mut result) != TYPE_OVERFLOW
+        return false
+
+    if result != 42
+        return false
+
+    if type_layout_align(maximum, 8, &mut result) != TYPE_OVERFLOW
+        return false
+
+    return result == 42
+
+proc type_validate_arrays() -> Bool
+    mut result: i64 = 0
+
+    if type_array_size(4, 10, &mut result) != TYPE_OK
+        return false
+
+    if result != 40
+        return false
+
+    if type_array_size_2d(4, 3, 5, &mut result) != TYPE_OK
+        return false
+
+    if result != 60
+        return false
+
+    if type_array_size_3d(8, 2, 3, 4, &mut result) != TYPE_OK
+        return false
+
+    return result == 192
+
+proc type_validate_array_indexing() -> Bool
+    mut result: i64 = 0
+
+    if type_array_index_2d(3, 4, 2, 3, &mut result) != TYPE_OK
+        return false
+
+    if result != 11
+        return false
+
+    if type_array_index_3d(2, 3, 4, 1, 2, 3, &mut result) != TYPE_OK
+        return false
+
+    if result != 23
+        return false
+
+    if type_array_index_2d(3, 4, 3, 0, &mut result) != TYPE_INVALID
+        return false
+
+    return result == 23
+
+proc type_validate_structures() -> Bool
+    mut byte_size: i64 = 0
+
+    if type_struct_append_field(byte_size, 4, 4, &mut byte_size) != TYPE_OK
+        return false
+
+    if byte_size != 4
+        return false
+
+    if type_struct_append_field(byte_size, 8, 8, &mut byte_size) != TYPE_OK
+        return false
+
+    if byte_size != 16
+        return false
+
+    if type_struct_append_field(byte_size, 4, 4, &mut byte_size) != TYPE_OK
+        return false
+
+    if byte_size != 20
+        return false
+
+    if type_struct_final_size(byte_size, 8, &mut byte_size) != TYPE_OK
+        return false
+
+    return byte_size == 24
+
+proc type_validate_targets() -> Bool
+    if type_arch_from_name("arm64") != TYPE_ARCH_AARCH64
+        return false
+
+    if type_arch_from_name("amd64") != TYPE_ARCH_X86_64
+        return false
+
+    if type_arch_register_width(TYPE_ARCH_X86) != 32
+        return false
+
+    if type_arch_register_width(TYPE_ARCH_AARCH64) != 64
+        return false
+
+    if type_address_integer(8) != TYPE_U64
+        return false
+
+    if type_address_integer(4) != TYPE_U32
+        return false
+
+    return type_target_is_valid(TYPE_ARCH_AARCH64, 8, 8, TYPE_ENDIAN_LITTLE)
+
+proc type_validate_defaults() -> Bool
+    if not type_is_default_i32(type_default_i32())
+        return false
+
+    if not type_is_default_i64(type_default_i64())
+        return false
+
+    if not type_is_default_u32(type_default_u32())
+        return false
+
+    if not type_is_default_u64(type_default_u64())
+        return false
+
+    if not type_is_default_f32(type_default_f32())
+        return false
+
+    if not type_is_default_f64(type_default_f64())
+        return false
+
+    if not type_is_default_bool(type_default_bool())
+        return false
+
+    return type_is_default_string(type_default_string_value())
+
+proc type_validate_all() -> Bool
+    if not type_validate_identifiers()
+        return false
+
+    if not type_validate_names()
+        return false
+
+    if not type_validate_categories()
+        return false
+
+    if not type_validate_numeric_widths()
+        return false
+
+    if not type_validate_transformations()
+        return false
+
+    if not type_validate_compatibility()
+        return false
+
+    if not type_validate_common_numeric()
+        return false
+
+    if not type_validate_pointers()
+        return false
+
+    if not type_validate_layout()
+        return false
+
+    if not type_validate_overflow()
+        return false
+
+    if not type_validate_arrays()
+        return false
+
+    if not type_validate_array_indexing()
+        return false
+
+    if not type_validate_structures()
+        return false
+
+    if not type_validate_targets()
+        return false
+
+    if not type_validate_defaults()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

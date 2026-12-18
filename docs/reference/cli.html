@@ -1,0 +1,61 @@
+---
+title: CLI et diagnostics
+permalink: /reference/cli/
+section: Outils
+lead: La CLI expose les étapes du compilateur, les formats de diagnostic, la configuration du projet et des options de génération.
+source: README.md · src/bootstrap/cli/README.md · src/bootstrap/cli/command_spec.def
+support: "Les commandes sont présentes ; le pipeline natif ne couvre qu’un sous-ensemble, et certaines entrées passent par compatibilité."
+reference_order: 8
+summary: "Commandes, options principales, vérification et lecture des erreurs."
+keywords: "cli commandes check compile run install json package modules lex parse explain diagnostics sema stop-after-sema version global"
+---
+<h2>Commandes principales</h2>
+<div class="reference-callout warning"><strong>Limites du CLI</strong><p><code>vitte test</code> n’expose pas de découverte de tests ni de résultats structurés à Test Explorer. Le formateur natif <code>vitte fmt</code> est disponible pour les fichiers syntaxiquement valides ; il ne fournit pas de formatage de plage ou à la frappe. Voir le <a href="{{ '/tools/formatter/' | relative_url }}">guide du formateur</a> et la matrice <a href="{{ '/reference/capabilities/' | relative_url }}">des capacités</a>.</p></div>
+<table><thead><tr><th>Commande</th><th>Usage</th><th>Indication dans le dépôt</th></tr></thead><tbody>
+<tr><td><code>vitte --version</code></td><td>Afficher la version.</td><td>Vérification rapide de l’installation.</td></tr>
+<tr><td><code>vitte lex fichier.vit</code></td><td>Afficher les tokens.</td><td>Explorer le découpage lexical.</td></tr>
+<tr><td><code>vitte parse fichier.vit</code></td><td>Analyser la syntaxe.</td><td>Vérifier la structure d’un fichier.</td></tr>
+<tr><td><code>vitte check fichier.vit</code></td><td>Vérifier le fichier.</td><td>Le compilateur C17 vérifie les types, les contrats et les emprunts.</td></tr>
+<tr><td><code>vitte compile fichier.vit --stop-after-sema</code></td><td>Arrêter après l’analyse sémantique.</td><td>La suite <code>make test-bootstrap-semantics</code> couvre les procédures, les contrats et les emprunts.</td></tr>
+<tr><td><code>vitte compile fichier.vit</code></td><td>Compiler le programme.</td><td>Génère du C17 et produit un exécutable avec la chaîne d’outils C.</td></tr>
+<tr><td><code>vitte run fichier.vit</code></td><td>Compiler et exécuter.</td><td>Onze fixtures runtime du Makefile compilent et s’exécutent ; cette liste n’est pas une couverture complète du langage.</td></tr>
+<tr><td><code>vitte test</code></td><td>Non disponible dans Vitte 0.1.1.</td><td>Dans le dépôt source de Vitte, <code>make test</code> lance la suite du compilateur.</td></tr>
+<tr><td><code>vitte fmt</code></td><td>Formater un fichier ou un répertoire Vitte.</td><td><code>--check</code>, <code>--diff</code>, stdin et les extensions <code>.vit</code>/<code>.vitl</code> sont disponibles avec le binaire C <code>vitte-fmt</code>. Le formatage de plage et à la frappe ne sont pas fournis. <a href="{{ '/tools/formatter/' | relative_url }}">Guide du formateur</a>.</td></tr>
+<tr><td><code>vitte install json</code></td><td>Installer la dernière version stable compatible du paquet JSON.</td><td>Écrit la dépendance au projet et verrouille la version exacte et son SHA-256.</td></tr>
+<tr><td><code>vitte explain E0501</code></td><td>Expliquer un code de diagnostic public.</td><td>Les codes publics incluent des préfixes <code>E</code>, <code>W</code>, <code>N</code> et <code>H</code>.</td></tr>
+</tbody></table>
+
+<h2>Construire depuis le dépôt</h2>
+<pre><code>make
+build/bin/vitte --version
+build/bin/vitte check examples/hello.vit</code></pre>
+<p><code>make</code> construit le bootstrap C17 sous le nom <code>build/bin/vitte</code>. <code>build/bin/vitte-bootstrap</code> désigne le même compilateur.</p>
+
+<h2>Options utiles du CLI documenté</h2>
+<ul>
+  <li><code>vitte install json</code> choisit la dernière version stable compatible. Consultez la <a href="{{ '/module/json/' | relative_url }}#installer">fiche JSON</a> pour les prérequis, la version proposée et le résultat attendu.</li>
+  <li><code>--diagnostic=terminal|json|sarif|lsp</code> choisit le format du diagnostic.</li>
+  <li><code>--stop-after-lexer</code>, <code>--stop-after-parser</code>, <code>--stop-after-sema</code> arrêtent le pipeline à une étape.</li>
+  <li><code>--emit-tokens</code>, <code>--emit-ast</code>, <code>--emit-hir</code>, <code>--emit-ir</code>, <code>--emit-c</code> demandent des sorties intermédiaires lorsque l’étape est disponible.</li>
+  <li><code>--target</code>, <code>--backend</code>, <code>--profile</code> et <code>-o</code> configurent cible, backend, profil et fichier de sortie.</li>
+  <li><code>--manifest-path</code> et <code>--project-root</code> précisent le manifeste ou la racine du projet. <code>VITTE_MODULE_PATH</code> ajoute des chemins de recherche pour les modules.</li>
+</ul>
+<p>La présence d’une option dans l’aide ne garantit pas que chaque construction soit acceptée ou puisse produire un exécutable. Les tests runtime vérifient des programmes précis ; consulte les matrices par construction avant de dépendre d’une fonctionnalité.</p>
+
+<h2>Lire un diagnostic</h2>
+<p>Dans VS Code, la <a href="{{ '/reference/diagnostics-vscode/' | relative_url }}">fiche des diagnostics de l’éditeur</a> décrit la vue des problèmes, les liens d’aide et la vérification des changements non enregistrés.</p>
+<ol><li>Lis le code et le titre : ils identifient la classe du problème.</li><li>Vérifie la phase et l’emplacement dans la source.</li><li>Lis les notes et suggestions qui accompagnent le message.</li><li>Corrige d’abord l’erreur la plus proche de sa cause ; les erreurs suivantes peuvent en découler.</li></ol>
+<p>Pour une explication code par code et des conseils de correction, consulte le <a href="{{ '/guides/diagnostics/' | relative_url }}">guide des diagnostics et remédiations</a>. <code>vitte explain CODE</code> expose l’aide générale du code ; le diagnostic émis pendant la compilation ajoute son contexte de source.</p>
+<h2>Codes fréquents et reproductions</h2>
+<p>Les codes ci-dessous sont enregistrés dans le registre stable du compilateur et reproduits par les fixtures du dépôt avec Vitte 0.1.1. Le code public est destiné à être recherché ; le symbole interne permet de relier le cas au registre et aux tests.</p>
+<table><thead><tr><th>Code public</th><th>Symbole interne</th><th>Phase et sens</th></tr></thead><tbody>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#lexer"><code>E0102</code></a></td><td><code>VITTE_LEXER_E_UNTERMINATED_STRING</code></td><td>Lexer : littéral de chaîne non terminé.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#parser"><code>E0201</code></a></td><td><code>VITTE_PARSER_E_EXPECTED_TOKEN</code></td><td>Parser : token requis manquant, comme un point-virgule.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#import"><code>E0301</code></a></td><td><code>VITTE_IMPORT_E_MODULE_NOT_FOUND</code></td><td>Imports : chemin de module impossible à résoudre.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#noms"><code>E0401</code></a></td><td><code>VITTE_RESOLVE_E_UNKNOWN_SYMBOL</code></td><td>Résolution : nom absent de la portée ou des imports.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#types"><code>E0512</code></a></td><td><code>VITTE_TYPE_E_INVALID_OPERAND</code></td><td>Types : opérande incompatible avec l’opérateur.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#appels"><code>E0601</code></a></td><td><code>VITTE_CALL_E_ARITY</code></td><td>Appel : nombre d’arguments différent de la signature.</td></tr>
+<tr><td><a href="{{ '/guides/erreurs-courantes/' | relative_url }}#backend"><code>E0902</code></a></td><td><code>VITTE_BACKEND_E_CODEGEN</code></td><td>Backend C17 : génération impossible pour une construction atteinte.</td></tr>
+</tbody></table>
+<p>Les corrections, les commandes exactes et les sources négatives vérifiées figurent dans le <a href="{{ '/guides/erreurs-courantes/' | relative_url }}">guide des erreurs courantes</a>. Pour un code différent, utilisez <code>vitte explain CODE</code> ; ne déduisez pas qu’un code d’une phase donnée implique automatiquement un défaut dans votre logique métier.</p>
+<p><a href="https://github.com/vitte-lang/vitte/blob/main/src/bootstrap/cli/README.md">Documentation CLI détaillée</a> · <a href="https://github.com/vitte-lang/vitte/blob/main/README.md">README du dépôt</a>.</p>

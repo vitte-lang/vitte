@@ -1,0 +1,203 @@
+#!/bin/sh
+set -eu
+
+compiler=${1:-.bin/vittec}
+root=$(CDPATH= cd -- "$(dirname -- "$compiler")/.." && pwd)
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-diagnostics.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+expect_status() {
+	expected=$1
+	shift
+	set +e
+	"$@" >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	actual=$?
+	set -e
+	if [ "$actual" -ne "$expected" ]; then
+		cat "$tmpdir/stderr" >&2
+		printf 'diagnostic command returned %s, expected %s\n' "$actual" "$expected" >&2
+		exit 1
+	fi
+}
+
+expect_status 4 "$compiler" --check --diagnostic-format=json \
+	tests/vitte/negative/unknown_name.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+item = report["diagnostics"][0]
+assert item["code"] == "E0501", item
+assert item["category"] == "semantic", item
+assert item["range"]["start"] == {"line": 2, "column": 12}, item
+PY
+
+mkdir "$tmpdir/modules"
+cat >"$tmpdir/modules/diagnostic_module.vitl" <<'VITTE'
+proc broken() -> i32
+    return missing_from_module
+VITTE
+cat >"$tmpdir/importer.vit" <<'VITTE'
+#import <diagnostic_module>
+
+proc main()
+    return
+VITTE
+expect_status 4 env VITTE_PATH="$tmpdir/modules" "$compiler" --check \
+	--diagnostic-format=json "$tmpdir/importer.vit"
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+item = report["diagnostics"][0]
+assert item["file"].endswith("/diagnostic_module.vitl"), item
+assert item["range"]["start"]["line"] == 2, item
+PY
+
+expect_status 3 "$compiler" --check --diagnostic-format=json \
+	tests/vitte/negative/bad_while_block.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+item = report["diagnostics"][0]
+assert item["code"] == "E0201", item
+assert item["category"] == "parser", item
+PY
+
+expect_status 4 "$compiler" --check --diagnostic-format=json \
+	tests/vitte/negative/incompatible_argument.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+item = report["diagnostics"][0]
+assert item["code"] == "E0401", item
+assert "bool" in item["message"] and "i32" in item["message"], item
+PY
+
+expect_status 4 "$compiler" --check --diagnostic-format=json \
+	tests/vitte/negative/nullable_pointer_dereference.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert report["diagnostics"][0]["code"] == "E0701", report
+PY
+
+expect_status 4 "$compiler" --check --diagnostic-format=json \
+	tests/vitte/negative/missing_module.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert report["diagnostics"][0]["code"] == "E0801", report
+PY
+
+expect_status 4 "$compiler" --check --diagnostic-format=sarif \
+	tests/vitte/negative/unknown_name.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert report["version"] == "2.1.0"
+result = report["runs"][0]["results"][0]
+assert result["ruleId"] == "E0501", result
+assert result["locations"][0]["physicalLocation"]["region"]["startLine"] == 2
+PY
+
+expect_status 2 "$compiler" --check --diagnostic-format=jsonl \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    records = [json.loads(line) for line in source if line.strip()]
+assert records[0]["code"] == "E0102", records
+assert records[0]["category"] == "lexer", records
+PY
+
+cat >"$tmpdir/multiple-errors.vit" <<'VITTE'
+proc main()
+    return missing_first + missing_second
+VITTE
+expect_status 4 "$compiler" --check --max-errors=1 \
+	--diagnostic-format=json "$tmpdir/multiple-errors.vit"
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert len(report["diagnostics"]) == 1, report
+assert report["suppressedCount"] >= 1, report
+PY
+expect_status 4 "$compiler" --check --max-errors=1 \
+	--diagnostic-format=sarif "$tmpdir/multiple-errors.vit"
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+invocations = report["runs"][0]["invocations"]
+text = invocations[0]["toolExecutionNotifications"][0]["message"]["text"]
+assert "suppressed" in text, report
+PY
+
+expect_status 4 "$compiler" --check --diagnostic-format=simple \
+	tests/vitte/negative/unknown_name.vit
+grep -F 'error[E0501]' "$tmpdir/stderr" >/dev/null
+
+expect_status 2 env NO_COLOR=1 "$compiler" --check --color=auto \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import sys
+assert b"\x1b[" not in open(sys.argv[1], "rb").read()
+PY
+expect_status 2 env NO_COLOR= VITTEC_COLOR=always "$compiler" --check \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import sys
+assert b"\x1b[31m" in open(sys.argv[1], "rb").read()
+PY
+expect_status 2 env NO_COLOR=1 VITTEC_COLOR=always "$compiler" --check \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import sys
+assert b"\x1b[" not in open(sys.argv[1], "rb").read()
+PY
+expect_status 2 "$compiler" --check --color=always \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import sys
+assert b"\x1b[31m" in open(sys.argv[1], "rb").read()
+PY
+expect_status 2 "$compiler" --check --color=always --diagnostic-format=json \
+	tests/vitte/negative/bad_character.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+raw = open(sys.argv[1], "rb").read()
+assert b"\x1b[" not in raw
+assert json.loads(raw)["diagnostics"][0]["code"] == "E0102"
+PY
+
+"$compiler" explain E0501 >"$tmpdir/explain"
+grep -F 'E0501: a referenced symbol is not in scope' "$tmpdir/explain" >/dev/null
+driver=$(dirname "$compiler")/vitte
+"$driver" explain E0501 >"$tmpdir/explain-driver"
+grep -F 'E0501: a referenced symbol is not in scope' "$tmpdir/explain-driver" >/dev/null
+expect_status 4 env VITTE_ROOT="$root" "$driver" build --diagnostic-format=json \
+	tests/vitte/negative/unknown_name.vit
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert report["diagnostics"][0]["code"] == "E0501", report
+PY
+
+expect_status 255 "$compiler" --diagnostic-format=json \
+	"$tmpdir/no-such-input.vit"
+python3 - "$tmpdir/stderr" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+assert report["diagnostics"][0]["code"] == "E1401", report
+PY
+
+printf 'Vitte diagnostic tests passed\n'

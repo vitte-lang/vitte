@@ -1,0 +1,73 @@
+#!/bin/sh
+set -eu
+
+compiler=${1:-.bin/vittec}
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+for source in tests/vitte/*.vit; do
+	VITTE_PATH=tests/vitte/modules:package "$compiler" \
+		-o "$tmpdir/$(basename "$source").ssa" "$source" \
+		>"$tmpdir/stdout" 2>"$tmpdir/stderr" || {
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte positive test failed: $source" >&2
+		exit 1
+	}
+done
+
+if ! grep -F 'call $vitte_io_output_string' "$tmpdir/core.vit.ssa" >/dev/null; then
+	echo "Vitte output statements did not generate runtime calls" >&2
+	exit 1
+fi
+if ! grep -F 'call $vitte_strcmp' "$tmpdir/expressions.vit.ssa" >/dev/null; then
+	echo "Vitte string equality did not generate a runtime call" >&2
+	exit 1
+fi
+if ! grep -F '3-element array of i32' "$tmpdir/inference.vit.ssa" >/dev/null; then
+	echo "Inferred array literals did not produce a fixed i32 array type" >&2
+	exit 1
+fi
+if ! grep -F 'function w $child.child_value' "$tmpdir/local_imports.vit.ssa" >/dev/null ||
+	! grep -F 'function w $modules.relative.root.relative_value' "$tmpdir/local_imports.vit.ssa" >/dev/null; then
+	echo "Vitte imported module definitions were not emitted" >&2
+	exit 1
+fi
+
+for source in tests/vitte/negative/*.vit; do
+	case $(basename "$source") in
+		empty_array_statement.vit|empty_inferred_array.vit|generic_argument_mismatch.vit|generic_missing_argument.vit|generic_zero_sized_member.vit|immutable.vit|mixed_inferred_array.vit|non_generic_argument.vit|output_type.vit|recursive_generic.vit|unknown_name.vit|assignment_call_result.vit|assignment_expression.vit|duplicate_binding.vit|duplicate_parameter.vit|duplicate_struct_field.vit|global_const_array_assignment.vit|incompatible_argument.vit|incompatible_return.vit|non_boolean_condition.vit|no_arguments.vit|too_many_arguments.vit|non_numeric_operator.vit|logical_operand_type.vit|string_ordering.vit|invalid_unary_plus.vit|slice_length_non_array.vit) expected=4 ;;
+		missing_module.vit|legacy_module_import.vit|duplicate_module_symbols.vit) expected=4 ;;
+		semantic_*.vit|readonly_pointer_assignment.vit|nullable_pointer_dereference.vit|readonly_pointer_index.vit|nullable_pointer_index.vit) expected=4 ;;
+		bad_character.vit|bad_dedent.vit|bad_indent_jump.vit|bad_tab.vit|bad_mixed_indent.vit|bad_escape.vit|bad_exponent.vit|bad_import_path.vit|bad_number_overflow.vit|bad_number_suffix.vit|bad_binary_digit.vit|bad_octal_digit.vit|missing_hex_digits.vit|missing_import_path.vit|old_braces.vit|unicode_identifier.vit|unterminated_string.vit) expected=2 ;;
+		runtime_array_oob.vit|runtime_core_invalid_clamp.vit) expected=0 ;;
+		*) expected=3 ;;
+	esac
+	set +e
+	VITTE_PATH=tests/vitte/modules:package "$compiler" \
+		-o "$tmpdir/negative.ssa" "$source" \
+		>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	status=$?
+	set -e
+	if [ "$status" -ne "$expected" ]; then
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte negative test returned $status, expected $expected: $source" >&2
+		exit 1
+	fi
+done
+
+# A truncated multibyte sequence at EOF must be rejected as invalid UTF-8,
+# not mistaken for a clean end of input.
+printf 'proc main()\n    const text = "\303' >"$tmpdir/invalid-utf8.vit"
+set +e
+VITTE_PATH=tests/vitte/modules:package "$compiler" \
+	-o "$tmpdir/invalid-utf8.ssa" "$tmpdir/invalid-utf8.vit" \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+status=$?
+set -e
+if [ "$status" -ne 2 ]; then
+	cat "$tmpdir/stderr" >&2
+	echo "Truncated UTF-8 input returned $status, expected lexical error 2" >&2
+	exit 1
+fi
+
+echo "Vitte compiler tests passed"

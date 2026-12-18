@@ -1,0 +1,1123 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: algorithm
+# ============================================================
+
+const ALGORITHM_NOT_FOUND: i32 = -1
+const ALGORITHM_LESS: i32 = -1
+const ALGORITHM_EQUAL: i32 = 0
+const ALGORITHM_GREATER: i32 = 1
+
+# ============================================================
+# Scalar comparison
+# ============================================================
+
+proc algorithm_compare_i32(a: i32, b: i32) -> i32
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc algorithm_compare_i64(a: i64, b: i64) -> i32
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc algorithm_compare_u32(a: u32, b: u32) -> i32
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc algorithm_compare_u64(a: u64, b: u64) -> i32
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+# ============================================================
+# Minimum
+# ============================================================
+
+proc algorithm_min_i32(a: i32, b: i32) -> i32
+    if a < b
+        return a
+    return b
+
+proc algorithm_min_i64(a: i64, b: i64) -> i64
+    if a < b
+        return a
+    return b
+
+proc algorithm_min_u32(a: u32, b: u32) -> u32
+    if a < b
+        return a
+    return b
+
+proc algorithm_min_u64(a: u64, b: u64) -> u64
+    if a < b
+        return a
+    return b
+
+# ============================================================
+# Maximum
+# ============================================================
+
+proc algorithm_max_i32(a: i32, b: i32) -> i32
+    if a > b
+        return a
+    return b
+
+proc algorithm_max_i64(a: i64, b: i64) -> i64
+    if a > b
+        return a
+    return b
+
+proc algorithm_max_u32(a: u32, b: u32) -> u32
+    if a > b
+        return a
+    return b
+
+proc algorithm_max_u64(a: u64, b: u64) -> u64
+    if a > b
+        return a
+    return b
+
+# ============================================================
+# Clamp
+# Precondition: minimum <= maximum
+# ============================================================
+
+proc algorithm_clamp_i32(value: i32, minimum: i32, maximum: i32) -> i32
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+proc algorithm_clamp_i64(value: i64, minimum: i64, maximum: i64) -> i64
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+proc algorithm_clamp_u32(value: u32, minimum: u32, maximum: u32) -> u32
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+proc algorithm_clamp_u64(value: u64, minimum: u64, maximum: u64) -> u64
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+proc algorithm_clamp_f32(value: f32, minimum: f32, maximum: f32) -> f32
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+proc algorithm_clamp_f64(value: f64, minimum: f64, maximum: f64) -> f64
+    if value < minimum
+        return minimum
+    if value > maximum
+        return maximum
+    return value
+
+# ============================================================
+# Swap
+# ============================================================
+
+proc algorithm_swap_i32(a: *i32, b: *i32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_i64(a: *i64, b: *i64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_u32(a: *u32, b: *u32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_u64(a: *u64, b: *u64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_f32(a: *f32, b: *f32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_f64(a: *f64, b: *f64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc algorithm_swap_bool(a: *Bool, b: *Bool)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+# ============================================================
+# Linear search
+# ============================================================
+
+proc algorithm_find_i32(data: *const i32, length: i32, value: i32) -> i32
+    mut index = 0
+    while index < length
+        if data[index] == value
+            return index
+        index += 1
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_find_last_i32(data: *const i32, length: i32, value: i32) -> i32
+    if length <= 0
+        return ALGORITHM_NOT_FOUND
+    mut index = length - 1
+    while index >= 0
+        if data[index] == value
+            return index
+        index -= 1
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_contains_i32(data: *const i32, length: i32, value: i32) -> Bool
+    return algorithm_find_i32(data, length, value) != ALGORITHM_NOT_FOUND
+
+proc algorithm_count_i32(data: *const i32, length: i32, value: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] == value
+            count += 1
+        index += 1
+    return count
+
+proc algorithm_count_not_i32(data: *const i32, length: i32, value: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] != value
+            count += 1
+        index += 1
+    return count
+
+# ============================================================
+# Binary search
+# Precondition: ascending sorted sequence
+# ============================================================
+
+proc algorithm_lower_bound_i32(data: *const i32, length: i32, value: i32) -> i32
+    if length <= 0
+        return 0
+    mut left = 0
+    mut right = length
+    while left < right
+        const middle = left + (right - left) / 2
+        if data[middle] < value
+            left = middle + 1
+        else
+            right = middle
+    return left
+
+proc algorithm_upper_bound_i32(data: *const i32, length: i32, value: i32) -> i32
+    if length <= 0
+        return 0
+    mut left = 0
+    mut right = length
+    while left < right
+        const middle = left + (right - left) / 2
+        if data[middle] <= value
+            left = middle + 1
+        else
+            right = middle
+    return left
+
+proc algorithm_binary_search_i32(data: *const i32, length: i32, value: i32) -> i32
+    const index = algorithm_lower_bound_i32(data, length, value)
+    if index < length
+        if data[index] == value
+            return index
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_binary_contains_i32(data: *const i32, length: i32, value: i32) -> Bool
+    return algorithm_binary_search_i32(data, length, value) != ALGORITHM_NOT_FOUND
+
+proc algorithm_binary_count_i32(data: *const i32, length: i32, value: i32) -> i32
+    const lower = algorithm_lower_bound_i32(data, length, value)
+    const upper = algorithm_upper_bound_i32(data, length, value)
+    return upper - lower
+
+# ============================================================
+# Sequence comparison
+# ============================================================
+
+proc algorithm_equal_i32(a: *const i32, b: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 0
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+    return true
+
+proc algorithm_mismatch_i32(a: *const i32, b: *const i32, length: i32) -> i32
+    mut index = 0
+    while index < length
+        if a[index] != b[index]
+            return index
+        index += 1
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_lexicographical_compare_i32(a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    const length = algorithm_min_i32(a_length, b_length)
+    mut index = 0
+    while index < length
+        if a[index] < b[index]
+            return -1
+        if a[index] > b[index]
+            return 1
+        index += 1
+    return algorithm_compare_i32(a_length, b_length)
+
+# ============================================================
+# Sequence predicates
+# ============================================================
+
+proc algorithm_all_equal_i32(data: *const i32, length: i32, value: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 0
+    while index < length
+        if data[index] != value
+            return false
+        index += 1
+    return true
+
+proc algorithm_none_equal_i32(data: *const i32, length: i32, value: i32) -> Bool
+    return not algorithm_contains_i32(data, length, value)
+
+proc algorithm_all_positive_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 0
+    while index < length
+        if data[index] <= 0
+            return false
+        index += 1
+    return true
+
+proc algorithm_all_nonnegative_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 0
+    while index < length
+        if data[index] < 0
+            return false
+        index += 1
+    return true
+
+proc algorithm_any_negative_i32(data: *const i32, length: i32) -> Bool
+    mut index = 0
+    while index < length
+        if data[index] < 0
+            return true
+        index += 1
+    return false
+
+proc algorithm_any_zero_i32(data: *const i32, length: i32) -> Bool
+    return algorithm_contains_i32(data, length, 0)
+
+# ============================================================
+# Sorted sequence predicates
+# ============================================================
+
+proc algorithm_is_sorted_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 1
+    while index < length
+        if data[index - 1] > data[index]
+            return false
+        index += 1
+    return true
+
+proc algorithm_is_sorted_desc_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 1
+    while index < length
+        if data[index - 1] < data[index]
+            return false
+        index += 1
+    return true
+
+proc algorithm_is_strictly_sorted_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 1
+    while index < length
+        if data[index - 1] >= data[index]
+            return false
+        index += 1
+    return true
+
+proc algorithm_is_strictly_sorted_desc_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 1
+    while index < length
+        if data[index - 1] <= data[index]
+            return false
+        index += 1
+    return true
+
+proc algorithm_sorted_until_i32(data: *const i32, length: i32) -> i32
+    if length <= 0
+        return 0
+    mut index = 1
+    while index < length
+        if data[index - 1] > data[index]
+            return index
+        index += 1
+    return length
+
+# ============================================================
+# Minimum and maximum elements
+# ============================================================
+
+proc algorithm_min_index_i32(data: *const i32, length: i32) -> i32
+    if length <= 0
+        return ALGORITHM_NOT_FOUND
+    mut result = 0
+    mut index = 1
+    while index < length
+        if data[index] < data[result]
+            result = index
+        index += 1
+    return result
+
+proc algorithm_max_index_i32(data: *const i32, length: i32) -> i32
+    if length <= 0
+        return ALGORITHM_NOT_FOUND
+    mut result = 0
+    mut index = 1
+    while index < length
+        if data[index] > data[result]
+            result = index
+        index += 1
+    return result
+
+proc algorithm_min_element_or_i32(data: *const i32, length: i32, fallback: i32) -> i32
+    const index = algorithm_min_index_i32(data, length)
+    if index == ALGORITHM_NOT_FOUND
+        return fallback
+    return data[index]
+
+proc algorithm_max_element_or_i32(data: *const i32, length: i32, fallback: i32) -> i32
+    const index = algorithm_max_index_i32(data, length)
+    if index == ALGORITHM_NOT_FOUND
+        return fallback
+    return data[index]
+
+# ============================================================
+# Fill and replacement
+# ============================================================
+
+proc algorithm_fill_i32(data: *i32, length: i32, value: i32)
+    mut index = 0
+    while index < length
+        data[index] = value
+        index += 1
+
+proc algorithm_zero_i32(data: *i32, length: i32)
+    algorithm_fill_i32(data, length, 0)
+
+proc algorithm_replace_i32(data: *i32, length: i32, old_value: i32, new_value: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] == old_value
+            data[index] = new_value
+            count += 1
+        index += 1
+    return count
+
+proc algorithm_clamp_all_i32(data: *i32, length: i32, minimum: i32, maximum: i32)
+    mut index = 0
+    while index < length
+        data[index] = algorithm_clamp_i32(data[index], minimum, maximum)
+        index += 1
+
+# ============================================================
+# Copy
+# Precondition: source and destination do not overlap
+# ============================================================
+
+proc algorithm_copy_i32(destination: *i32, source: *const i32, length: i32)
+    mut index = 0
+    while index < length
+        destination[index] = source[index]
+        index += 1
+
+proc algorithm_copy_n_i32(destination: *i32, capacity: i32, source: *const i32, length: i32) -> i32
+    if capacity <= 0 or length <= 0
+        return 0
+    const count = algorithm_min_i32(capacity, length)
+    algorithm_copy_i32(destination, source, count)
+    return count
+
+proc algorithm_copy_reverse_i32(destination: *i32, source: *const i32, length: i32)
+    mut index = 0
+    while index < length
+        destination[index] = source[length - index - 1]
+        index += 1
+
+# ============================================================
+# Reverse
+# ============================================================
+
+proc algorithm_reverse_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    mut left = 0
+    mut right = length - 1
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+        left += 1
+        right -= 1
+
+proc algorithm_reverse_range_i32(data: *i32, start: i32, finish: i32)
+    if start < 0 or finish <= start
+        return
+    mut left = start
+    mut right = finish - 1
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+        left += 1
+        right -= 1
+
+# ============================================================
+# Rotation
+# ============================================================
+
+proc algorithm_rotate_left_i32(data: *i32, length: i32, count: i32)
+    if length <= 1
+        return
+    mut shift = count % length
+    if shift < 0
+        shift += length
+    if shift == 0
+        return
+    algorithm_reverse_range_i32(data, 0, shift)
+    algorithm_reverse_range_i32(data, shift, length)
+    algorithm_reverse_i32(data, length)
+
+proc algorithm_rotate_right_i32(data: *i32, length: i32, count: i32)
+    if length <= 1
+        return
+    mut shift = count % length
+    if shift < 0
+        shift += length
+    if shift == 0
+        return
+    algorithm_rotate_left_i32(data, length, length - shift)
+
+# ============================================================
+# Shift
+# ============================================================
+
+proc algorithm_shift_left_i32(data: *i32, length: i32, count: i32, fill: i32)
+    if length <= 0 or count <= 0
+        return
+    if count >= length
+        algorithm_fill_i32(data, length, fill)
+        return
+    mut index = 0
+    while index < length - count
+        data[index] = data[index + count]
+        index += 1
+    while index < length
+        data[index] = fill
+        index += 1
+
+proc algorithm_shift_right_i32(data: *i32, length: i32, count: i32, fill: i32)
+    if length <= 0 or count <= 0
+        return
+    if count >= length
+        algorithm_fill_i32(data, length, fill)
+        return
+    mut index = length - 1
+    while index >= count
+        data[index] = data[index - count]
+        index -= 1
+    while index >= 0
+        data[index] = fill
+        index -= 1
+
+# ============================================================
+# Bubble sort
+# Stable, O(n^2)
+# ============================================================
+
+proc algorithm_bubble_sort_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    mut limit = length
+    while limit > 1
+        mut changed = false
+        mut index = 1
+        while index < limit
+            if data[index - 1] > data[index]
+                const temporary = data[index - 1]
+                data[index - 1] = data[index]
+                data[index] = temporary
+                changed = true
+            index += 1
+        if not changed
+            return
+        limit -= 1
+
+# ============================================================
+# Selection sort
+# Unstable, O(n^2)
+# ============================================================
+
+proc algorithm_selection_sort_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    mut index = 0
+    while index < length - 1
+        mut minimum = index
+        mut current = index + 1
+        while current < length
+            if data[current] < data[minimum]
+                minimum = current
+            current += 1
+        if minimum != index
+            const temporary = data[index]
+            data[index] = data[minimum]
+            data[minimum] = temporary
+        index += 1
+
+# ============================================================
+# Insertion sort
+# Stable, O(n^2), efficient for small sequences
+# ============================================================
+
+proc algorithm_insertion_sort_i32(data: *i32, length: i32)
+    mut index = 1
+    while index < length
+        const value = data[index]
+        mut position = index
+        while position > 0
+            if data[position - 1] <= value
+                break
+            data[position] = data[position - 1]
+            position -= 1
+        data[position] = value
+        index += 1
+
+proc algorithm_insertion_sort_desc_i32(data: *i32, length: i32)
+    mut index = 1
+    while index < length
+        const value = data[index]
+        mut position = index
+        while position > 0
+            if data[position - 1] >= value
+                break
+            data[position] = data[position - 1]
+            position -= 1
+        data[position] = value
+        index += 1
+
+# ============================================================
+# Shell sort
+# In-place, unstable
+# ============================================================
+
+proc algorithm_shell_sort_i32(data: *i32, length: i32)
+    mut gap = length / 2
+    while gap > 0
+        mut index = gap
+        while index < length
+            const value = data[index]
+            mut position = index
+            while position >= gap
+                if data[position - gap] <= value
+                    break
+                data[position] = data[position - gap]
+                position -= gap
+            data[position] = value
+            index += 1
+        gap /= 2
+
+# ============================================================
+# Heap operations
+# ============================================================
+
+proc algorithm_heap_sift_down_i32(data: *i32, root_index: i32, length: i32)
+    mut root = root_index
+    while root < length / 2
+        const left = root * 2 + 1
+        mut largest = left
+        const right = left + 1
+        if right < length
+            if data[right] > data[left]
+                largest = right
+        if data[root] >= data[largest]
+            return
+        const temporary = data[root]
+        data[root] = data[largest]
+        data[largest] = temporary
+        root = largest
+
+proc algorithm_make_heap_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    mut index = length / 2
+    while index > 0
+        index -= 1
+        algorithm_heap_sift_down_i32(data, index, length)
+
+proc algorithm_is_heap_i32(data: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+    mut index = 1
+    while index < length
+        const parent = (index - 1) / 2
+        if data[parent] < data[index]
+            return false
+        index += 1
+    return true
+
+# ============================================================
+# Heap sort
+# O(n log n), in-place, unstable
+# ============================================================
+
+proc algorithm_heap_sort_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    algorithm_make_heap_i32(data, length)
+    mut remaining = length
+    while remaining > 1
+        remaining -= 1
+        const temporary = data[0]
+        data[0] = data[remaining]
+        data[remaining] = temporary
+        algorithm_heap_sift_down_i32(data, 0, remaining)
+
+# ============================================================
+# Default sorting interface
+# ============================================================
+
+proc algorithm_sort_i32(data: *i32, length: i32)
+    if length <= 1
+        return
+    if length <= 24
+        algorithm_insertion_sort_i32(data, length)
+    else
+        algorithm_heap_sort_i32(data, length)
+
+proc algorithm_sort_desc_i32(data: *i32, length: i32)
+    algorithm_sort_i32(data, length)
+    algorithm_reverse_i32(data, length)
+
+# ============================================================
+# Merge
+# Preconditions:
+# - Both input sequences are sorted.
+# - Destination does not overlap inputs.
+# - Destination capacity is at least a_length + b_length.
+# ============================================================
+
+proc algorithm_merge_i32(destination: *i32, a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return -1
+    if a_length > 2147483647 - b_length
+        return -1
+    mut left = 0
+    mut right = 0
+    mut output = 0
+    while left < a_length and right < b_length
+        if a[left] <= b[right]
+            destination[output] = a[left]
+            left += 1
+        else
+            destination[output] = b[right]
+            right += 1
+        output += 1
+    while left < a_length
+        destination[output] = a[left]
+        left += 1
+        output += 1
+    while right < b_length
+        destination[output] = b[right]
+        right += 1
+        output += 1
+    return output
+
+# ============================================================
+# Partition
+# ============================================================
+
+proc algorithm_partition_less_i32(data: *i32, length: i32, pivot: i32) -> i32
+    mut boundary = 0
+    mut index = 0
+    while index < length
+        if data[index] < pivot
+            const temporary = data[boundary]
+            data[boundary] = data[index]
+            data[index] = temporary
+            boundary += 1
+        index += 1
+    return boundary
+
+proc algorithm_partition_nonnegative_i32(data: *i32, length: i32) -> i32
+    mut boundary = 0
+    mut index = 0
+    while index < length
+        if data[index] >= 0
+            const temporary = data[boundary]
+            data[boundary] = data[index]
+            data[index] = temporary
+            boundary += 1
+        index += 1
+    return boundary
+
+# ============================================================
+# Remove and compact
+# Returns the new logical length.
+# ============================================================
+
+proc algorithm_remove_i32(data: *i32, length: i32, value: i32) -> i32
+    mut read_index = 0
+    mut write_index = 0
+    while read_index < length
+        if data[read_index] != value
+            data[write_index] = data[read_index]
+            write_index += 1
+        read_index += 1
+    return write_index
+
+proc algorithm_remove_negative_i32(data: *i32, length: i32) -> i32
+    mut read_index = 0
+    mut write_index = 0
+    while read_index < length
+        if data[read_index] >= 0
+            data[write_index] = data[read_index]
+            write_index += 1
+        read_index += 1
+    return write_index
+
+proc algorithm_remove_zero_i32(data: *i32, length: i32) -> i32
+    return algorithm_remove_i32(data, length, 0)
+
+# ============================================================
+# Unique
+# Removes consecutive duplicates.
+# ============================================================
+
+proc algorithm_unique_i32(data: *i32, length: i32) -> i32
+    if length <= 0
+        return 0
+    mut write_index = 1
+    mut read_index = 1
+    while read_index < length
+        if data[read_index] != data[write_index - 1]
+            data[write_index] = data[read_index]
+            write_index += 1
+        read_index += 1
+    return write_index
+
+proc algorithm_sort_unique_i32(data: *i32, length: i32) -> i32
+    algorithm_sort_i32(data, length)
+    return algorithm_unique_i32(data, length)
+
+# ============================================================
+# Adjacent search
+# ============================================================
+
+proc algorithm_adjacent_find_i32(data: *const i32, length: i32) -> i32
+    mut index = 1
+    while index < length
+        if data[index - 1] == data[index]
+            return index - 1
+        index += 1
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_has_adjacent_duplicates_i32(data: *const i32, length: i32) -> Bool
+    return algorithm_adjacent_find_i32(data, length) != ALGORITHM_NOT_FOUND
+
+# ============================================================
+# Subsequence search
+# ============================================================
+
+proc algorithm_search_i32(data: *const i32, length: i32, pattern: *const i32, pattern_length: i32) -> i32
+    if length < 0 or pattern_length < 0
+        return ALGORITHM_NOT_FOUND
+    if pattern_length == 0
+        return 0
+    if pattern_length > length
+        return ALGORITHM_NOT_FOUND
+    mut index = 0
+    while index <= length - pattern_length
+        mut matched = 0
+        while matched < pattern_length
+            if data[index + matched] != pattern[matched]
+                break
+            matched += 1
+        if matched == pattern_length
+            return index
+        index += 1
+    return ALGORITHM_NOT_FOUND
+
+proc algorithm_starts_with_i32(data: *const i32, length: i32, prefix: *const i32, prefix_length: i32) -> Bool
+    if length < 0 or prefix_length < 0
+        return false
+    if prefix_length > length
+        return false
+    return algorithm_equal_i32(data, prefix, prefix_length)
+
+proc algorithm_ends_with_i32(data: *const i32, length: i32, suffix: *const i32, suffix_length: i32) -> Bool
+    if length < 0 or suffix_length < 0
+        return false
+    if suffix_length > length
+        return false
+    const start = length - suffix_length
+    mut index = 0
+    while index < suffix_length
+        if data[start + index] != suffix[index]
+            return false
+        index += 1
+    return true
+
+# ============================================================
+# Aggregation
+# ============================================================
+
+proc algorithm_sum_i32(data: *const i32, length: i32) -> i64
+    mut result: i64 = 0
+    mut index = 0
+    while index < length
+        result += data[index]
+        index += 1
+    return result
+
+proc algorithm_count_positive_i32(data: *const i32, length: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] > 0
+            count += 1
+        index += 1
+    return count
+
+proc algorithm_count_negative_i32(data: *const i32, length: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] < 0
+            count += 1
+        index += 1
+    return count
+
+proc algorithm_count_even_i32(data: *const i32, length: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] % 2 == 0
+            count += 1
+        index += 1
+    return count
+
+proc algorithm_count_odd_i32(data: *const i32, length: i32) -> i32
+    mut count = 0
+    mut index = 0
+    while index < length
+        if data[index] % 2 != 0
+            count += 1
+        index += 1
+    return count
+
+# ============================================================
+# Prefix sum
+# Destination capacity must be at least length.
+# ============================================================
+
+proc algorithm_prefix_sum_i32(destination: *i64, source: *const i32, length: i32)
+    mut total: i64 = 0
+    mut index = 0
+    while index < length
+        total += source[index]
+        destination[index] = total
+        index += 1
+
+# ============================================================
+# Next lexicographical permutation
+# ============================================================
+
+proc algorithm_next_permutation_i32(data: *i32, length: i32) -> Bool
+    if length <= 1
+        return false
+    mut pivot = length - 2
+    while pivot >= 0
+        if data[pivot] < data[pivot + 1]
+            break
+        pivot -= 1
+    if pivot < 0
+        algorithm_reverse_i32(data, length)
+        return false
+    mut successor = length - 1
+    while data[successor] <= data[pivot]
+        successor -= 1
+    const temporary = data[pivot]
+    data[pivot] = data[successor]
+    data[successor] = temporary
+    algorithm_reverse_range_i32(data, pivot + 1, length)
+    return true
+
+# ============================================================
+# Previous lexicographical permutation
+# ============================================================
+
+proc algorithm_previous_permutation_i32(data: *i32, length: i32) -> Bool
+    if length <= 1
+        return false
+    mut pivot = length - 2
+    while pivot >= 0
+        if data[pivot] > data[pivot + 1]
+            break
+        pivot -= 1
+    if pivot < 0
+        algorithm_reverse_i32(data, length)
+        return false
+    mut successor = length - 1
+    while data[successor] >= data[pivot]
+        successor -= 1
+    const temporary = data[pivot]
+    data[pivot] = data[successor]
+    data[successor] = temporary
+    algorithm_reverse_range_i32(data, pivot + 1, length)
+    return true
+
+# ============================================================
+# Sorted set intersection
+# Destination must not overlap input sequences.
+# ============================================================
+
+proc algorithm_set_intersection_i32(destination: *i32, a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    mut left = 0
+    mut right = 0
+    mut output = 0
+    while left < a_length and right < b_length
+        if a[left] < b[right]
+            left += 1
+        elif a[left] > b[right]
+            right += 1
+        else
+            destination[output] = a[left]
+            output += 1
+            left += 1
+            right += 1
+    return output
+
+# ============================================================
+# Sorted set difference
+# ============================================================
+
+proc algorithm_set_difference_i32(destination: *i32, a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    mut left = 0
+    mut right = 0
+    mut output = 0
+    while left < a_length and right < b_length
+        if a[left] < b[right]
+            destination[output] = a[left]
+            output += 1
+            left += 1
+        elif a[left] > b[right]
+            right += 1
+        else
+            left += 1
+            right += 1
+    while left < a_length
+        destination[output] = a[left]
+        output += 1
+        left += 1
+    return output
+
+# ============================================================
+# Sorted set union
+# ============================================================
+
+proc algorithm_set_union_i32(destination: *i32, a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return -1
+    if a_length > 2147483647 - b_length
+        return -1
+    mut left = 0
+    mut right = 0
+    mut output = 0
+    while left < a_length and right < b_length
+        if a[left] < b[right]
+            destination[output] = a[left]
+            left += 1
+        elif a[left] > b[right]
+            destination[output] = b[right]
+            right += 1
+        else
+            destination[output] = a[left]
+            left += 1
+            right += 1
+        output += 1
+    while left < a_length
+        destination[output] = a[left]
+        left += 1
+        output += 1
+    while right < b_length
+        destination[output] = b[right]
+        right += 1
+        output += 1
+    return output
+
+# ============================================================
+# Sorted set inclusion
+# ============================================================
+
+proc algorithm_set_includes_i32(a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> Bool
+    if a_length < 0 or b_length < 0
+        return false
+    mut left = 0
+    mut right = 0
+    while left < a_length and right < b_length
+        if a[left] < b[right]
+            left += 1
+        elif a[left] > b[right]
+            return false
+        else
+            left += 1
+            right += 1
+    return right == b_length

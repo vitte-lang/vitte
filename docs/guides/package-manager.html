@@ -1,0 +1,72 @@
+---
+title: Gestionnaire de packages
+permalink: /guides/package-manager/
+section: Packages
+lead: Installer, verrouiller, mettre à jour et publier des modules Vitte sans exécuter de scripts provenant des packages téléchargés.
+description: Guide du gestionnaire de packages Vitte, du registre statique, des manifestes, du cache et des contrôles d’intégrité.
+summary: Commandes package, manifestes, SemVer, verrouillage, sécurité et processus de soumission.
+keywords: package registry add install update lock offline cache security publish
+---
+<article class="guide-page package-guide">
+  <div class="eyebrow"><span class="eyebrow-line"></span> GUIDE VITTE <span class="eyebrow-sep">/</span> PACKAGES</div>
+  <header class="lesson-header"><h1>Gestionnaire de packages</h1><p class="lesson-lead">Le registre publie des archives source versionnées. L’installateur vérifie les empreintes, la compatibilité et les chemins avant d’ajouter les modules au projet.</p></header>
+
+  <h2 id="rechercher">Rechercher et consulter</h2>
+  <pre><code>vitte search json
+vitte search --category serialization
+vitte package info json
+vitte package versions json
+vitte package dependencies json
+vitte package docs json</code></pre>
+  <p>Les recherches et fiches ne peuvent montrer que les champs présents dans le registre. Le site et l’index CLI sont générés depuis les fichiers <code>modules/*/registry.toml</code>. Les routes JSON versionnées sont décrites dans <a href="{{ '/api/v1/packages/index.json' | relative_url }}">l’index v1</a> et les schémas publiés.</p>
+
+  <h2 id="installer">Installer et supprimer</h2>
+  <pre><code>vitte add json
+vitte add json@0.1.1
+vitte add json --dev
+vitte remove json</code></pre>
+  <p><code>vitte install</code> reste un alias d’<code>add</code>. Les dépendances de développement sont écrites dans <code>[dev-dependencies]</code>; les dépendances d’application dans <code>[dependencies]</code>. L’installateur n’exécute pas de script fourni par le package. Il vérifie d’abord que la version annoncée est compatible avec le compilateur courant.</p>
+  <p>Pour une archive locale, fournissez une empreinte de confiance ou un fichier de somme adjacent :</p>
+  <pre><code>vitte add --archive ./json-0.1.1.tar.gz --sha256 SHA256_VERIFIEE</code></pre>
+  <p>Une archive locale ne résout pas automatiquement ses dépendances dans la version actuelle du gestionnaire. Ajoutez d’abord celles-ci depuis le registre.</p>
+
+  <h2 id="resolution">Versions et résolution</h2>
+  <p>Le gestionnaire accepte une version SemVer exacte (<code>1.2.3</code>), un caret (<code>^1.2.3</code>), un tilde (<code>~1.2.3</code>) et des comparaisons séparées par des virgules (<code>&gt;=1.0.0,&lt;2.0.0</code>). Le caret suit la prochaine frontière compatible non nulle : <code>^0.2.3</code> signifie <code>&lt;0.3.0</code>, et <code>^0.0.3</code> signifie <code>&lt;0.0.4</code>. Le tilde limite à la prochaine version mineure. Les versions alpha, bêta et RC ne sont sélectionnées que si la contrainte mentionne une préversion du même numéro majeur, mineur et correctif. Les métadonnées de build n’affectent pas l’ordre SemVer.</p>
+  <p>La résolution choisit la version stable compatible la plus récente, puis parcourt les dépendances transitives de façon déterministe. Une incompatibilité, un cycle ou un conflit bloque l’opération et indique le package en cause.</p>
+
+  <h2 id="lock">Reproductibilité et mode hors connexion</h2>
+  <p><code>vitte.lock</code> épingle chaque version, sa source, son SHA-256 et ses dépendances. Gardez-le dans le contrôle de version. Les commandes suivantes vérifient les pins sans les déplacer :</p>
+  <pre><code>vitte fetch --locked
+vitte build --locked
+vitte build --offline</code></pre>
+  <p><code>--locked</code> refuse un verrou manquant ou périmé. <code>--offline</code> n’ouvre pas de connexion réseau et échoue si une métadonnée ou une archive manque dans le cache. Le cache utilise <code>~/.cache/vitte</code> sous Linux, <code>~/Library/Caches/Vitte</code> sous macOS ou <code>%LOCALAPPDATA%\Vitte\Cache</code> sous Windows. <code>vitte cache clean</code> ne supprime que les sous-dossiers de cache appartenant à Vitte.</p>
+
+  <h2 id="manifeste">Créer et valider un package</h2>
+  <pre><code>vitte package init my-library
+vitte package validate
+vitte package pack</code></pre>
+  <p>Le manifeste de package décrit au minimum son nom et sa version, sa licence et la racine contenant les modules importables. Les dépendances sont des contraintes SemVer. Les archives prises en charge sont <code>.tar.gz</code> et <code>.zip</code>; le format ne transforme pas les sources <code>.vit</code> ou <code>.vitl</code>.</p>
+  <pre><code>[package]
+name = "my-library"
+version = "1.0.0"
+description = "Description factuelle de la bibliothèque"
+license = "MIT"
+module_root = "package"
+
+[dependencies]
+json = "^0.1.0"</code></pre>
+  <p>Le packager crée une archive locale et son SHA-256. La commande <code>vitte publish --dry-run</code> prépare et valide les éléments de soumission. Le site ne propose pas d’API d’envoi : la publication requiert une pull request examinée par les mainteneurs du registre.</p>
+
+  <h2 id="securite">Sécurité et validation des soumissions</h2>
+  <ul>
+    <li>Le client n’accepte que des URL HTTPS et conserve la validation TLS du système.</li>
+    <li>Chaque archive téléchargée doit correspondre au SHA-256 publié dans son manifeste de release.</li>
+    <li>L’extraction refuse les chemins absolus, les traversées de répertoire, les liens, les doublons et les archives dépassant les limites configurées.</li>
+    <li>Le dépôt officiel conserve une release immuable par version; une archive déjà publiée ne doit pas être remplacée sous le même numéro.</li>
+    <li>Une soumission doit inclure son manifeste, une release source vérifiable, une licence et une preuve de compatibilité. Les mainteneurs examinent l’intégrité, les dépendances et les tests avant l’ajout aux métadonnées du registre.</li>
+  </ul>
+  <p>Un SHA-256 confirme que le fichier correspond à l’empreinte déclarée; il ne prouve pas à lui seul l’identité de l’auteur. Pour une archive manuelle, vérifiez l’empreinte depuis une source de confiance indépendante.</p>
+
+  <h2 id="api">Index et API statique</h2>
+  <p>Le site génère l’index du catalogue et les routes <code>/api/v1/packages/…</code> depuis les mêmes métadonnées TOML. Les champs absents ne sont pas inventés. Le registre statique fournit les fichiers d’index, de métadonnées, de versions et de manifeste; les manifests pointent vers des archives immuables réellement accessibles. La génération et les liens internes sont vérifiés par le workflow Pages. L’API de publication et l’administration des retraits ne sont pas implémentées.</p>
+</article>

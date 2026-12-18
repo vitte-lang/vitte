@@ -1,0 +1,71 @@
+#import <io/writer>
+#import <io/descriptor>
+#import <io/standard>
+
+extern proc vitte_io_output_i64(descriptor: i32, value: i64, newline: i32) -> i64
+
+proc io_print(value: String) -> i64
+    return io_writer_write_string(IO_STDOUT, value)
+
+proc io_println(value: String) -> i64
+    mut written: i64 = io_print(value)
+    if written < 0
+        return written
+    if vitte_io_write_byte(IO_STDOUT, 10) < 0
+        return -1
+    written += 1
+    return written
+
+proc io_eprint(value: String) -> i64
+    return io_writer_write_string(IO_STDERR, value)
+
+proc io_eprintln(value: String) -> i64
+    mut written: i64 = io_eprint(value)
+    if written < 0
+        return written
+    if vitte_io_write_byte(IO_STDERR, 10) < 0
+        return -1
+    written += 1
+    return written
+
+# These names remain ordinary package procedures; no output keyword is added.
+proc print(value: String) -> i64
+    return io_print(value)
+
+proc eprint(value: String) -> i64
+    return io_eprint(value)
+
+proc eprintln(value: String) -> i64
+    return io_eprintln(value)
+
+proc io_eprint_i64_value(value: i64) -> i64
+    return vitte_io_output_i64(IO_STDERR, value, 0)
+
+# Retained names from the original two-procedure `io.vitl` module.
+proc write(value: String)
+    io_print(value)
+
+proc write_line(value: String)
+    io_println(value)
+
+proc io_stdout_flush() -> Bool
+    return io_writer_flush(IO_STDOUT)
+
+proc io_stderr_flush() -> Bool
+    return io_writer_flush(IO_STDERR)
+
+# Explicit standard-stream names for APIs that need a checked byte count.
+proc stdout_write(value: String) -> i64
+    return io_writer_write_string(IO_STDOUT, value)
+
+proc stderr_write(value: String) -> i64
+    return io_writer_write_string(IO_STDERR, value)
+
+proc stdout_flush() -> Bool
+    return io_writer_flush(IO_STDOUT)
+
+proc stderr_flush() -> Bool
+    return io_writer_flush(IO_STDERR)
+
+proc flush() -> Bool
+    return stdout_flush()

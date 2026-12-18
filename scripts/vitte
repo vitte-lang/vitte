@@ -1,0 +1,1094 @@
+#!/bin/sh
+set -eu
+
+usage() {
+	if [ -n "${helper:-}" ] && [ -f "$helper" ] && command -v python3 >/dev/null 2>&1; then
+		python3 "$helper" help
+		return
+	fi
+	cat <<'EOF'
+Vitte native compiler and development toolchain
+
+Usage: vitte [global options] <command> [options]
+
+Commands:
+	new NAME [--lib]       Create a project in ./NAME
+	init [NAME] [--lib]    Initialize the current directory
+	build [SOURCE ...]     Compile a program (uses vitte.toml when present)
+	build -g1 SOURCE       Include source lines and procedure names for debugging
+	run [SOURCE ...]       Build and run a program; pass program arguments after --
+	check [SOURCE ...]     Check source code (uses vitte.toml when present)
+	test [OPTIONS]         Run the repository test suites (source checkout only)
+	bench [io]              Run the runtime I/O microbenchmark
+	bench compiler [OPTIONS] Measure compiler phases (source checkout)
+	lint [SOURCE ...]      Run compiler semantic diagnostics; no style lints yet
+	clean [--release] [--dry-run] Remove only recorded project build outputs
+	info [--compiler|...]  Display detected toolchain information
+	doctor [--verbose]     Verify tools and run a temporary compile smoke test
+	debug [--backend NAME] PROGRAM [-- ARGS ...]
+	                       Start GDB or LLDB for a native program
+	debug --dap            Start the installed LLDB DAP adapter on stdio
+	explain CODE           Explain a compiler diagnostic
+	target host|list|info  Show host and configured target mappings
+	env [VITTE_VARIABLE]   Display Vitte environment settings
+	completion SHELL       Generate bash, zsh, fish, or PowerShell completion
+	emit-ir [OPTIONS]      Emit QBE intermediate representation
+	add NAME[@VERSION]     Add a dependency from the Vitte registry
+	remove NAME            Remove a project dependency
+	update [NAME]          Update locked package versions
+	fetch [--locked]       Download and install locked dependencies
+	download NAME[@VERSION] Download a verified package archive
+	search [QUERY]         Search the Vitte package registry
+	package ACTION         Validate, pack, or inspect a package
+	tree                   Show the locked dependency graph
+	outdated               Compare dependencies with registry versions
+	publish [--dry-run]    Prepare a package registry submission
+	cache clean            Remove the Vitte package cache
+	lsp [--stdio|--help|--version] Start the native Language Server
+	build --export NAME --static-lib|--shared-lib
+	                       Export a procedure as a native library
+	build --link-file PATH [-L PATH] [-l NAME]
+	                       Link native C objects or libraries
+	build --target TRIPLE  Select a target with a validated toolchain
+	build --cc PATH --sdk DIR|--sysroot DIR
+	                       Select the C compiler and target SDK/sysroot
+	build --main-symbol NAME
+	                       Select a custom exported Vitte entry procedure
+	build -g0|-g1|-g|--debug
+	                       Select the currently supported debug information level
+
+Global options:
+	-h, --help, -V, --version
+	--diagnostic-format text|simple|json|jsonl|sarif
+	--color auto|always|never
+	--max-errors N
+
+Use --target TRIPLE for explicit targets; VITTE_TARGET and VITTE_QBE_TARGET
+are low-level overrides and do not configure a complete cross toolchain.
+Project commands accept a minimal vitte.toml manifest; see CLI_SYSTEM.md.
+EOF
+}
+
+fail() {
+	printf 'vitte: %s\n' "$1" >&2
+	exit 1
+}
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+checkout_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+helper=$script_dir/vitte_cli.py
+if [ ! -f "$helper" ]; then
+	helper=$script_dir/../scripts/vitte_cli.py
+fi
+if [ ! -f "$helper" ]; then
+	helper=$script_dir/../lib/vitte/cli/vitte_cli.py
+fi
+
+if [ "$#" -eq 0 ]; then
+	usage
+	exit 0
+fi
+case $1 in
+-h|--help|help)
+	usage
+	exit 0
+	;;
+-V|--version|version)
+	if [ -x "$script_dir/vittec" ]; then
+		exec "$script_dir/vittec" -v
+	fi
+	if [ -n "${VITTEC:-}" ] && [ -x "$VITTEC" ]; then
+		exec "$VITTEC" -v
+	fi
+	if [ -x "$checkout_root/.bin/vittec" ]; then
+		exec "$checkout_root/.bin/vittec" -v
+	fi
+	printf 'vitte %s\n' "$(cat "$checkout_root/VERSION" 2>/dev/null || printf unknown)"
+	exit 0
+	;;
+esac
+
+# Parse global diagnostic flags before the command. Keep command-specific
+# parsing below so existing vittec options retain their established behavior.
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	--diagnostic-format|--color|--max-errors)
+		[ "$#" -ge 2 ] || fail "$1 needs a value"
+		case $1 in
+		--diagnostic-format)
+			case $2 in text|simple|json|jsonl|sarif) ;; *) fail "invalid diagnostic format: $2" ;; esac
+			VITTEC_DIAGNOSTIC_FORMAT=$2; export VITTEC_DIAGNOSTIC_FORMAT ;;
+		--color)
+			case $2 in auto|always|never) ;; *) fail "invalid color mode: $2" ;; esac
+			VITTE_COLOR=$2; export VITTE_COLOR ;;
+		--max-errors) VITTEC_MAX_ERRORS=$2; export VITTEC_MAX_ERRORS ;;
+		esac
+		shift 2
+		;;
+	--diagnostic-format=*|--color=*|--max-errors=*)
+		option=$1
+		value=${option#*=}
+		case $option in
+		--diagnostic-format=*)
+			case $value in text|simple|json|jsonl|sarif) ;; *) fail "invalid diagnostic format: $value" ;; esac
+			VITTEC_DIAGNOSTIC_FORMAT=$value; export VITTEC_DIAGNOSTIC_FORMAT ;;
+		--color=*)
+			case $value in auto|always|never) ;; *) fail "invalid color mode: $value" ;; esac
+			VITTE_COLOR=$value; export VITTE_COLOR ;;
+		--max-errors=*) VITTEC_MAX_ERRORS=$value; export VITTEC_MAX_ERRORS ;;
+		esac
+		shift
+		;;
+	*) break ;;
+	esac
+done
+[ "$#" -gt 0 ] || { usage; exit 2; }
+command_name=$1
+shift
+case $command_name in
+-h|--help|help)
+	usage
+	exit 0
+	;;
+-V|--version|version)
+	if [ -x "$script_dir/vittec" ]; then exec "$script_dir/vittec" -v; fi
+	if [ -n "${VITTEC:-}" ] && [ -x "$VITTEC" ]; then exec "$VITTEC" -v; fi
+	if [ -x "$checkout_root/.bin/vittec" ]; then exec "$checkout_root/.bin/vittec" -v; fi
+	printf 'vitte %s\n' "$(cat "$checkout_root/VERSION" 2>/dev/null || printf unknown)"
+	exit 0
+	;;
+esac
+case $command_name in
+new|init|test|bench|fmt|lint|clean|info|env|target|doctor|completion|check|build|run|emit-ir|debug|explain|add|install|remove|update|fetch|download|search|package|tree|outdated|publish|cache|lsp)
+	;;
+*) fail "unknown command: $command_name" ;;
+esac
+if [ "$command_name" = lsp ]; then
+	if [ -x "$script_dir/vitte-lsp" ]; then
+		lsp_server=$script_dir/vitte-lsp
+	elif [ -x "$checkout_root/.bin/vitte-lsp" ]; then
+		lsp_server=$checkout_root/.bin/vitte-lsp
+	else
+		lsp_server=$(command -v vitte-lsp || true)
+	fi
+	[ -n "$lsp_server" ] && [ -x "$lsp_server" ] || fail 'vitte-lsp is not installed; build it with make or install Vitte again'
+	if [ "$#" -eq 0 ]; then
+		exec "$lsp_server" --stdio
+	fi
+	exec "$lsp_server" "$@"
+fi
+if [ "$command_name" = fmt ]; then
+	if [ -n "${VITTE_FMT:-}" ] && [ -x "$VITTE_FMT" ]; then
+		formatter=$VITTE_FMT
+	elif [ -x "$script_dir/vitte-fmt" ]; then
+		formatter=$script_dir/vitte-fmt
+	elif [ -x "$checkout_root/.bin/vitte-fmt" ]; then
+		formatter=$checkout_root/.bin/vitte-fmt
+	else
+		formatter=$(command -v vitte-fmt || true)
+	fi
+	[ -n "$formatter" ] && [ -x "$formatter" ] || fail 'vitte-fmt is not installed; build it with make or install Vitte again'
+	exec "$formatter" "$@"
+fi
+if [ "$command_name" = debug ]; then
+	if [ -x "$script_dir/vitte-dbg" ]; then
+		debugger_frontend=$script_dir/vitte-dbg
+	elif [ -x "$checkout_root/.bin/vitte-dbg" ]; then
+		debugger_frontend=$checkout_root/.bin/vitte-dbg
+	else
+		debugger_frontend=$(command -v vitte-dbg || true)
+	fi
+	[ -n "$debugger_frontend" ] && [ -x "$debugger_frontend" ] || fail 'vitte-dbg is not installed; build it with make or install Vitte again'
+	debugger_backend=auto
+	debugger_dap=0
+	program_args_separator=0
+	while [ "$#" -gt 0 ]; do
+		case $1 in
+		--backend)
+			[ "$#" -ge 2 ] || fail '--backend needs auto, gdb, or lldb'
+			debugger_backend=$2
+			shift 2
+			;;
+		--backend=*) debugger_backend=${1#*=}; shift ;;
+		--dap) debugger_dap=1; shift ;;
+		--help|-h) exec "$debugger_frontend" --help ;;
+		--version|-V) exec "$debugger_frontend" --version ;;
+		--) program_args_separator=1; shift; break ;;
+		*) break ;;
+		esac
+	done
+	if [ "$debugger_dap" -eq 1 ]; then
+		exec "$debugger_frontend" --backend "$debugger_backend" --dap "$@"
+	fi
+	[ "$#" -gt 0 ] || { "$debugger_frontend" --help; exit 2; }
+	debug_target=$1
+	shift
+	if [ "${1:-}" = -- ]; then
+		program_args_separator=1
+		shift
+	fi
+	case $debug_target in
+	*.vit)
+		[ -f "$debug_target" ] || fail "Vitte source file not found: $debug_target"
+		if [ "$#" -gt 0 ] && [ "$program_args_separator" -eq 0 ]; then
+			fail 'use -- before program arguments when debugging a .vit source file'
+		fi
+		debug_workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-debug.XXXXXX")
+		trap 'rm -rf -- "$debug_workdir"' 0
+		trap 'exit 129' HUP
+		trap 'exit 130' INT
+		trap 'exit 143' TERM
+		debug_output=$debug_workdir/program
+		TMPDIR="$debug_workdir" "$0" build -g1 --output "$debug_output" "$debug_target"
+		printf '%s\n' 'vitte debug: source lines and procedure names are enabled; Vitte local-variable and type metadata are not emitted yet.' >&2
+		"$debugger_frontend" --backend "$debugger_backend" -- "$debug_output" "$@"
+		exit $?
+		;;
+	*.vitl) fail 'a .vitl module is not an executable; debug an importing .vit program instead' ;;
+	*) "$debugger_frontend" --backend "$debugger_backend" -- "$debug_target" "$@"; exit $? ;;
+	esac
+fi
+case ${1:-} in
+-h|--help)
+	usage
+	exit 0
+	;;
+esac
+
+# VITTE_ROOT is an installation/runtime root. Ignore stale paths that do not
+# contain the hosted runtime and fall back to this checkout or install layout.
+project_root=
+root_override=${VITTE_ROOT:-${VITTE_HOME:-}}
+if [ -n "$root_override" ]; then
+	if [ -f "$root_override/rt/vitte.c" ] || [ -f "$root_override/lib/vitte/vitte.c" ] || [ -f "$root_override/vitte.c" ]; then
+		project_root=$root_override
+	fi
+fi
+if [ -z "$project_root" ] && [ -f "$checkout_root/rt/vitte.c" ]; then
+	project_root=$checkout_root
+fi
+if [ -z "$project_root" ] && [ -f "$script_dir/../lib/vitte/vitte.c" ]; then
+	project_root=$(CDPATH= cd -- "$script_dir/../lib/vitte" && pwd)
+fi
+if [ -z "$project_root" ]; then
+	project_root=$checkout_root
+fi
+VITTE_ROOT=$project_root
+export VITTE_ROOT
+
+if [ -n "${VITTEC:-}" ]; then
+	compiler=$VITTEC
+elif [ -x "$script_dir/vittec" ]; then
+	compiler=$script_dir/vittec
+elif [ -x "$project_root/.bin/vittec" ]; then
+	compiler=$project_root/.bin/vittec
+elif [ -x "$project_root/vittec" ]; then
+	compiler=$project_root/vittec
+elif [ -x "$script_dir/../lib/vitte/vittec" ]; then
+	compiler=$script_dir/../lib/vitte/vittec
+else
+	compiler=$(command -v vittec || true)
+fi
+if [ -n "$compiler" ]; then
+	VITTEC=$compiler
+	export VITTEC
+fi
+if [ -n "${VITTE_COLOR:-}" ]; then
+	VITTEC_COLOR=$VITTE_COLOR
+	export VITTEC_COLOR
+fi
+
+if [ ! -f "$helper" ]; then
+	case $command_name in
+	new|init|info|env|target|doctor|completion|clean|test|bench|fmt|lint|add|install|remove|update|fetch|download|search|package|tree|outdated|publish|cache)
+		fail "CLI helper is missing: $helper" ;;
+	esac
+fi
+
+cli() {
+	python3 "$helper" "$@"
+}
+
+manifest_get() {
+	manifest_result=
+	[ -f "$PWD/vitte.toml" ] || return 0
+	if manifest_result=$(cli manifest --root "$PWD" --paths "$1" "$2"); then
+		return 0
+	else
+		manifest_status=$?
+		[ "$manifest_status" -eq 1 ] || exit "$manifest_status"
+		manifest_result=
+	fi
+}
+
+# Package operations run through the same command driver and standard-library
+# helper as the other project commands. They do not invoke package scripts.
+case $command_name in
+add|install|remove|update|fetch|download|search|package|tree|outdated|publish)
+	cli packages --root "$PWD" --paths "$command_name" "$@"
+	exit $?
+	;;
+cache)
+	[ "${1:-}" = clean ] || fail "usage: vitte cache clean [--dry-run]"
+	shift
+	cli packages --root "$PWD" --paths cache-clean "$@"
+	exit $?
+	;;
+esac
+
+case $command_name in
+new)
+	[ "$#" -ge 1 ] || fail "new needs a project name"
+	name=$1; shift
+	kind=bin
+	[ "${1:-}" != --lib ] || { kind=lib; shift; }
+	[ "$#" -eq 0 ] || fail "unsupported new option: $1"
+	cli new --root "$project_root" --name "$name" --kind "$kind" --path "$PWD/$name" --create-root
+	exit $?
+	;;
+init)
+	kind=bin
+	name=
+	while [ "$#" -gt 0 ]; do
+		case $1 in --lib) kind=lib ;; -*) fail "unsupported init option: $1" ;; *) [ -n "$name" ] && fail "init accepts at most one project name"; name=$1 ;; esac
+		shift
+	done
+	name=${name:-$(basename "$PWD")}
+	cli init --root "$project_root" --name "$name" --kind "$kind" --path "$PWD"
+	exit $?
+	;;
+test)
+	[ -f "$helper" ] || fail "test requires the CLI helper"
+	cli test --root "$project_root" --driver "$script_dir/vitte" --compiler "$compiler" --test-args "$@"
+	exit $?
+	;;
+bench)
+	cli bench --root "$project_root" --bench-args "$@"
+	exit $?
+	;;
+fmt)
+	cli fmt --root "$PWD" --fmt-args "$@"
+	exit $?
+	;;
+lint)
+	printf '%s\n' 'vitte lint: running compiler semantic diagnostics; style and ownership lints are not implemented yet.' >&2
+	cli check-all --root "$PWD" --driver "$script_dir/vitte" --paths "$@"
+	exit $?
+	;;
+clean)
+	dry_run=
+	release=
+	for option in "$@"; do
+		case $option in --dry-run) dry_run=--dry-run ;; --release) release=--release ;; *) fail "unsupported clean option: $option" ;; esac
+	done
+	cli clean --root "$PWD" ${release:+$release} ${dry_run:+$dry_run}
+	exit $?
+	;;
+info)
+	section=
+	format=text
+	for option in "$@"; do
+		case $option in
+		--compiler) section=compiler ;;
+		--runtime) section=runtime ;;
+		--packages) section=packages ;;
+		--backend) section=backend ;;
+		--format=json) format=json ;;
+		*) fail "unsupported info option: $option" ;;
+		esac
+	done
+	cli info --root "$project_root" --format "$format" ${section:+--section "$section"}
+	exit $?
+	;;
+env)
+	requested=${1:-}
+	[ "$#" -le 1 ] || fail "env accepts at most one Vitte variable"
+	if [ "$requested" = --format=json ]; then requested=; format=json; else format=text; fi
+	cli env --root "$project_root" --format "$format" ${requested:+--requested-env "$requested"}
+	exit $?
+	;;
+target)
+	action=${1:-list}; shift || true
+	target_name=
+	format=text
+	installed=
+	case $action in host|list|info) ;; *) fail "target expects host, list, or info" ;; esac
+	while [ "$#" -gt 0 ]; do
+		case $1 in --format=json) format=json ;; --installed) installed=--installed ;; -*) fail "unsupported target option: $1" ;; *) target_name=$1 ;; esac
+		shift
+	done
+	cli target --root "$project_root" --target-action "$action" ${target_name:+--target-name "$target_name"} --format "$format" ${installed:+$installed}
+	exit $?
+	;;
+doctor)
+	format=text; verbose=
+	for option in "$@"; do case $option in --verbose) verbose=--verbose ;; --format=json) format=json ;; *) fail "unsupported doctor option: $option" ;; esac; done
+	cli doctor --root "$project_root" --driver "$script_dir/vitte" --format "$format" ${verbose:+$verbose}
+	exit $?
+	;;
+completion)
+	[ "$#" -eq 1 ] || fail "completion needs bash, zsh, fish, or powershell"
+	cli completion --shell "$1"
+	exit $?
+	;;
+esac
+
+[ -n "$compiler" ] || fail "cannot find vittec; set VITTEC or build the compiler"
+
+if [ "$command_name" = explain ]; then
+	[ "$#" -eq 1 ] || fail "explain needs one diagnostic code, such as E0501"
+	exec "$compiler" explain "$1"
+fi
+
+# Keep the public driver options independent from the compiler subcommands.
+# Parse them before command-specific options, preserving all remaining paths.
+while [ "$#" -gt 0 ]; do
+	case $1 in
+	--diagnostic-format|--color|--max-errors)
+		[ "$#" -ge 2 ] || fail "$1 needs a value"
+		case $1 in
+		--diagnostic-format)
+			case $2 in text|simple|json|jsonl|sarif) ;; *) fail "invalid diagnostic format: $2" ;; esac
+			VITTEC_DIAGNOSTIC_FORMAT=$2; export VITTEC_DIAGNOSTIC_FORMAT
+			;;
+		--color)
+			case $2 in auto|always|never) ;; *) fail "invalid color mode: $2" ;; esac
+			VITTE_COLOR=$2; export VITTE_COLOR
+			;;
+		--max-errors) VITTEC_MAX_ERRORS=$2; export VITTEC_MAX_ERRORS ;;
+		esac
+		shift 2
+		;;
+	--diagnostic-format=*|--color=*|--max-errors=*)
+		option=$1
+		value=${option#*=}
+		case $option in
+		--diagnostic-format=*)
+			case $value in text|simple|json|jsonl|sarif) ;; *) fail "invalid diagnostic format: $value" ;; esac
+			VITTEC_DIAGNOSTIC_FORMAT=$value; export VITTEC_DIAGNOSTIC_FORMAT
+			;;
+		--color=*)
+			case $value in auto|always|never) ;; *) fail "invalid color mode: $value" ;; esac
+			VITTE_COLOR=$value; export VITTE_COLOR
+			;;
+		--max-errors=*) VITTEC_MAX_ERRORS=$value; export VITTEC_MAX_ERRORS ;;
+		esac
+		shift
+		;;
+	*) break ;;
+	esac
+done
+if [ -n "${VITTE_COLOR:-}" ]; then
+	VITTEC_COLOR=$VITTE_COLOR
+	export VITTEC_COLOR
+fi
+
+if [ -f "$project_root/vitte.c" ]; then
+	runtime_dir=$project_root
+elif [ -f "$project_root/rt/vitte.c" ]; then
+	runtime_dir=$project_root/rt
+elif [ -f "$project_root/lib/vitte/vitte.c" ]; then
+	runtime_dir=$project_root/lib/vitte
+elif [ -f "$script_dir/../lib/vitte/vitte.c" ]; then
+	runtime_dir=$script_dir/../lib/vitte
+else
+	runtime_dir=
+fi
+runtime_io_source=
+if [ -n "$runtime_dir" ] && [ -f "$runtime_dir/vitte_io.c" ]; then
+	runtime_io_source=$runtime_dir/vitte_io.c
+fi
+
+if [ -d "$project_root/package" ]; then
+	stdlib_dir=$project_root/package
+elif [ -d "$runtime_dir/package" ]; then
+	stdlib_dir=$runtime_dir/package
+elif [ -d "$project_root/std" ]; then
+	stdlib_dir=$project_root/std
+elif [ -d "$runtime_dir/std" ]; then
+	stdlib_dir=$runtime_dir/std
+else
+	stdlib_dir=$runtime_dir
+fi
+if [ -z "${VITTE_PATH:-}" ] && [ -n "${VITTE_PACKAGE_PATH:-}" ]; then
+	VITTE_PATH=$VITTE_PACKAGE_PATH
+fi
+project_packages=
+if [ -f "$PWD/.vitte/installed.json" ] && [ ! -L "$PWD/.vitte/installed.json" ]; then
+	project_packages=$(cli packages --root "$PWD" --paths module-paths)
+fi
+if [ -n "$project_packages" ] || [ -n "$stdlib_dir" ]; then
+	VITTE_PATH=${project_packages}${project_packages:+:}${stdlib_dir}${stdlib_dir:+:}${VITTE_PATH:-}
+	export VITTE_PATH
+fi
+
+workdir=
+run_output=
+source_args_file=
+link_args_file=
+export_args_file=
+compile_args_file=
+compiler_status_file=
+cleanup() {
+	if [ -n "$workdir" ]; then
+		rm -rf "$workdir"
+	fi
+	if [ -n "$run_output" ]; then
+		rm -f "$run_output"
+	fi
+	if [ -n "$source_args_file" ]; then
+		rm -f "$source_args_file"
+	fi
+	if [ -n "$link_args_file" ]; then
+		rm -f "$link_args_file"
+	fi
+	if [ -n "$export_args_file" ]; then
+		rm -f "$export_args_file"
+	fi
+	if [ -n "$compile_args_file" ]; then
+		rm -f "$compile_args_file"
+	fi
+	if [ -n "$compiler_status_file" ]; then
+		rm -f "$compiler_status_file"
+	fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+case $(uname -s) in
+Darwin)
+	target_system=Darwin
+	case ${VITTE_TARGET:-$(uname -m)} in
+	arm64|aarch64)
+		compiler_target=aarch64
+		default_qbe_target=arm64_apple
+		target_cc_arch=arm64
+		;;
+	amd64|x86_64)
+		compiler_target=x86_64
+		default_qbe_target=amd64_apple
+		target_cc_arch=x86_64
+		;;
+	*) fail "unsupported macOS architecture: $(uname -m)" ;;
+	esac
+	;;
+Linux)
+	target_system=Linux
+	case ${VITTE_TARGET:-$(uname -m)} in
+	arm64|aarch64)
+		compiler_target=aarch64
+		default_qbe_target=arm64
+		;;
+	amd64|x86_64)
+		compiler_target=x86_64
+		default_qbe_target=amd64_sysv
+		;;
+	riscv64)
+		compiler_target=riscv64
+		default_qbe_target=rv64
+		;;
+	*) fail "unsupported Linux architecture: $(uname -m)" ;;
+	esac
+	;;
+FreeBSD)
+	target_system=FreeBSD
+	case ${VITTE_TARGET:-$(uname -m)} in
+	arm64|aarch64)
+		compiler_target=aarch64
+		default_qbe_target=arm64
+		;;
+	amd64|x86_64)
+		compiler_target=x86_64
+		default_qbe_target=amd64_sysv
+		;;
+	*) fail "unsupported FreeBSD architecture: $(uname -m)" ;;
+	esac
+	;;
+NetBSD|OpenBSD)
+	target_system=$(uname -s)
+	case ${VITTE_TARGET:-$(uname -m)} in
+	arm64|aarch64)
+		compiler_target=aarch64
+		default_qbe_target=arm64
+		;;
+	amd64|x86_64)
+		compiler_target=x86_64
+		default_qbe_target=amd64_sysv
+		;;
+	*) fail "unsupported $(uname -s) architecture: $(uname -m)" ;;
+	esac
+	;;
+DragonFly)
+	target_system=DragonFly
+	case ${VITTE_TARGET:-$(uname -m)} in
+	amd64|x86_64)
+		compiler_target=x86_64
+		default_qbe_target=amd64_sysv
+		;;
+	*) fail "unsupported DragonFly architecture: $(uname -m)" ;;
+	esac
+	;;
+*) fail "native build commands currently support macOS, Linux, FreeBSD, NetBSD, OpenBSD, and DragonFly BSD" ;;
+esac
+
+qbe_target=${VITTE_QBE_TARGET:-$default_qbe_target}
+qbe_command=${VITTE_QBE:-${QBE:-qbe}}
+cc_command=${VITTE_CC:-${CC:-cc}}
+
+case $command_name in
+check)
+	if [ "${1:-}" = --all ]; then
+		shift
+		[ "$#" -eq 0 ] || fail "check --all does not accept additional paths"
+		cli check-all --root "$PWD" --driver "$script_dir/vitte"
+		exit $?
+	fi
+	if [ "$#" -eq 0 ]; then
+		manifest_entry=
+		if [ -f "$PWD/vitte.toml" ]; then
+			manifest_get build entry
+			manifest_entry=$manifest_result
+		fi
+		[ -n "$manifest_entry" ] || fail "check needs a source file or a vitte.toml build.entry"
+		set -- "$manifest_entry"
+	fi
+	[ -z "${link_file:-}" ] || fail "--link-file is only valid for build and run"
+	exec "$compiler" -a "$compiler_target" --check "$@"
+	;;
+emit-ir)
+	output=
+	while [ "$#" -gt 0 ]; do
+		case $1 in
+		-o|--output)
+			[ "$#" -ge 2 ] || fail "$1 needs a path"
+			output=$2
+			shift 2
+			;;
+		--)
+			shift
+			break
+			;;
+		-*) fail "unsupported emit-ir option: $1" ;;
+		*) break ;;
+		esac
+	done
+	[ "$#" -gt 0 ] || fail "emit-ir needs at least one .vit program or .vitl module"
+	if [ -n "$output" ]; then
+		exec "$compiler" -a "$compiler_target" --emit-ir -o "$output" "$@"
+	else
+		exec "$compiler" -a "$compiler_target" --emit-ir "$@"
+	fi
+	;;
+build|run)
+	output=
+	debug_level=0
+	export_arg_count=0
+	library_mode=
+	link_arg_count=0
+	locked=
+	offline=
+	manifest_output=
+	first_source=
+	source_count=0
+	requested_target=
+	cross_sysroot=
+	custom_linker=
+	main_symbol=
+	source_args_file=$(mktemp "${TMPDIR:-/tmp}/vitte-sources.XXXXXX")
+	link_args_file=$(mktemp "${TMPDIR:-/tmp}/vitte-link-args.XXXXXX")
+	export_args_file=$(mktemp "${TMPDIR:-/tmp}/vitte-exports.XXXXXX")
+	while [ "$#" -gt 0 ]; do
+		case $1 in
+		--debug|-g|-g1)
+			[ "$command_name" = build ] || fail "debug symbols are only valid for build; use 'vitte debug FILE.vit' to build and launch a debugger"
+			debug_level=1
+			shift
+			;;
+		-g0) debug_level=0; shift ;;
+		-g2|-g3)
+			fail "$1 is not supported: Vitte currently emits only source lines and procedure names (-g1)"
+			;;
+		--target)
+			[ "$#" -ge 2 ] || fail "--target needs a target triple"
+			[ -z "$requested_target" ] || fail "--target may only be specified once"
+			requested_target=$2
+			case $requested_target in
+			aarch64-apple-darwin)
+				[ "$(uname -s)" = Darwin ] || fail "cross target $requested_target currently requires a macOS host with Apple Clang and the macOS SDK"
+				compiler_target=aarch64; qbe_target=arm64_apple; target_cc_arch=arm64; target_system=Darwin
+				;;
+			x86_64-apple-darwin)
+				[ "$(uname -s)" = Darwin ] || fail "cross target $requested_target currently requires a macOS host with Apple Clang and the macOS SDK"
+				compiler_target=x86_64; qbe_target=amd64_apple; target_cc_arch=x86_64; target_system=Darwin
+				;;
+			*) fail "target $requested_target is registered for study but has no validated build toolchain; supported --target triples here are aarch64-apple-darwin and x86_64-apple-darwin from macOS" ;;
+			esac
+			if [ -n "${VITTE_QBE_TARGET:-}" ] && [ "$VITTE_QBE_TARGET" != "$qbe_target" ]; then
+				fail "VITTE_QBE_TARGET=$VITTE_QBE_TARGET conflicts with --target $requested_target (requires $qbe_target)"
+			fi
+			shift 2
+			;;
+		--cc)
+			[ "$#" -ge 2 ] || fail "--cc needs an executable path"
+			cc_command=$2
+			shift 2
+			;;
+		--sysroot|--sdk)
+			[ "$#" -ge 2 ] || fail "$1 needs a directory"
+			[ -z "$cross_sysroot" ] || fail "choose only one of --sysroot and --sdk"
+			[ -d "$2" ] || fail "$1 directory does not exist: $2"
+			cross_sysroot=$2
+			shift 2
+			;;
+		--linker)
+			[ "$#" -ge 2 ] || fail "--linker needs an executable path"
+			custom_linker=$2
+			shift 2
+			;;
+		--main-symbol)
+			[ "$command_name" = build ] || fail "--main-symbol is only valid for build"
+			[ "$#" -ge 2 ] || fail "--main-symbol needs a procedure name"
+			[ -z "$main_symbol" ] || fail "--main-symbol may only be specified once"
+			case $2 in ''|[!A-Za-z_]*|*[!A-Za-z0-9_]*) fail "invalid main symbol: $2" ;; esac
+			main_symbol=$2
+			shift 2
+			;;
+		-o|--output)
+			[ "$command_name" = run ] && \
+				fail "--output is only valid for build"
+			[ "$#" -ge 2 ] || fail "$1 needs a path"
+			output=$2
+			shift 2
+			;;
+		--link-file)
+			[ "$#" -ge 2 ] || fail "--link-file needs a path"
+			[ -f "$2" ] || fail "link input does not exist: $2"
+			link_path=$2
+			case $link_path in -*) link_path=./$link_path ;; esac
+			printf '%s\0' "$link_path" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift 2
+			;;
+		--link)
+			[ "$#" -ge 2 ] || fail "--link needs a library name"
+			case $2 in -*|*[!A-Za-z0-9_.+-]*) fail "invalid library name: $2" ;; esac
+			printf '%s\0' "-l$2" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift 2
+			;;
+		-L)
+			[ "$#" -ge 2 ] || fail "-L needs a directory"
+			link_path=$2
+			case $link_path in -*) link_path=./$link_path ;; esac
+			printf '%s\0' "-L$link_path" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift 2
+			;;
+		-L?*)
+			printf '%s\0' "$1" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift
+			;;
+		-l)
+			[ "$#" -ge 2 ] || fail "-l needs a library name"
+			case $2 in -*|*[!A-Za-z0-9_.+-]*) fail "invalid library name: $2" ;; esac
+			printf '%s\0' "-l$2" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift 2
+			;;
+		-l?*)
+			case $1 in -l-*|*[!A-Za-z0-9_.+-]*) fail "invalid library option: $1" ;; esac
+			printf '%s\0' "$1" >> "$link_args_file"
+			link_arg_count=$((link_arg_count + 1))
+			shift
+			;;
+		--export)
+			[ "$#" -ge 2 ] || fail "--export needs a procedure name"
+			case $2 in ''|[!A-Za-z_]*|*[!A-Za-z0-9_]*) fail "invalid exported procedure name: $2" ;; esac
+			printf '%s\0%s\0' -e "$2" >> "$export_args_file"
+			export_arg_count=$((export_arg_count + 1))
+			shift 2
+			;;
+		--static-lib)
+			[ -z "$library_mode" ] || fail "choose only one library output mode"
+			library_mode=static
+			shift
+			;;
+		--shared-lib)
+			[ -z "$library_mode" ] || fail "choose only one library output mode"
+			library_mode=shared
+			shift
+			;;
+		--locked) locked=--locked; shift ;;
+		--offline) offline=--offline; shift ;;
+		--)
+			shift
+			[ "$command_name" = run ] || fail "-- is only valid for run"
+			break
+			;;
+		-*) fail "unsupported build option: $1" ;;
+		*)
+			[ -n "$first_source" ] || first_source=$1
+			printf '%s\0' "$1" >> "$source_args_file"
+			source_count=$((source_count + 1))
+			shift
+			;;
+		esac
+	done
+	if [ -f "$PWD/vitte.toml" ]; then
+		if cli packages --root "$PWD" --paths has-dependencies >/dev/null 2>&1; then
+			cli packages --root "$PWD" --paths fetch ${locked:+$locked} ${offline:+$offline}
+			if [ -n "$locked" ] && [ ! -f "$PWD/vitte.lock" ]; then
+				fail "--locked requires vitte.lock"
+			fi
+		else
+			dependency_status=$?
+			[ "$dependency_status" -eq 3 ] || exit "$dependency_status"
+		fi
+	fi
+	manifest_get build output
+	manifest_output=$manifest_result
+	if [ "$source_count" -eq 0 ]; then
+		manifest_type=
+		manifest_get package type
+		manifest_type=$manifest_result
+		[ "$manifest_type" != lib ] || [ -n "$library_mode" ] || fail "$command_name cannot produce an executable from a library project; use a library output mode"
+		manifest_entry=
+		manifest_get build entry
+		manifest_entry=$manifest_result
+		[ -n "$manifest_entry" ] || fail "$command_name needs a source file or a vitte.toml build.entry"
+		first_source=$manifest_entry
+		printf '%s\0' "$manifest_entry" >> "$source_args_file"
+		source_count=1
+	fi
+	[ "$source_count" -gt 0 ] || fail "$command_name needs at least one .vit source"
+	[ -n "$runtime_dir" ] || fail "cannot locate the Vitte hosted runtime"
+	if [ -n "$library_mode" ]; then
+		[ "$command_name" = build ] || fail "library output is only valid for build"
+		[ "$export_arg_count" -gt 0 ] || fail "library output requires --export NAME"
+		[ "$link_arg_count" -eq 0 ] || fail "link native dependencies when consuming the Vitte library, not while archiving it"
+	fi
+	[ -z "$main_symbol" ] || [ -z "$library_mode" ] || fail "--main-symbol cannot be combined with a library output mode"
+	if [ -n "$requested_target" ] || [ -n "$cross_sysroot" ]; then
+		[ "$(uname -s)" = Darwin ] || fail "the current --target/--sysroot toolchain is implemented only on macOS"
+		[ "$(uname -m)" = arm64 ] || fail "explicit Darwin target builds are validated only from an Apple Silicon host"
+		command -v "$cc_command" >/dev/null 2>&1 || fail "C compiler not found: $cc_command"
+		"$cc_command" --version 2>&1 | grep -qi clang || fail "the validated Apple target requires Clang; incompatible --cc: $cc_command"
+	fi
+	if [ "$command_name" = run ] && [ -n "$requested_target" ]; then
+		case $(uname -m) in arm64|aarch64) host_cc_arch=arm64 ;; x86_64|amd64) host_cc_arch=x86_64 ;; *) host_cc_arch=unknown ;; esac
+		[ "$target_cc_arch" = "$host_cc_arch" ] || fail "run cannot execute cross target $requested_target; use build and run the binary on a matching macOS host"
+	fi
+	[ -z "$custom_linker" ] || fail "--linker is not supported by the validated macOS target driver; Apple Clang selects the SDK linker"
+	cc_wrapper_needed=
+	if [ -n "$requested_target" ] || [ -n "$cross_sysroot" ]; then
+		cc_wrapper_needed=1
+	elif [ "$(uname -s)" = Darwin ]; then
+		case $(uname -m) in arm64|aarch64) host_cc_arch=arm64 ;; x86_64|amd64) host_cc_arch=x86_64 ;; *) host_cc_arch=unknown ;; esac
+		[ "${target_cc_arch:-}" = "$host_cc_arch" ] || cc_wrapper_needed=1
+	fi
+	if [ "$command_name" = run ]; then
+		output=$(mktemp "${TMPDIR:-/tmp}/vitte-run.XXXXXX")
+		run_output=$output
+	elif [ -z "$output" ] && [ -n "$manifest_output" ]; then
+		output=$manifest_output
+	elif [ -z "$output" ]; then
+		base=${first_source##*/}
+		base=${base%.vit}
+		case $library_mode in
+		static) output=lib$base.a ;;
+		shared)
+			case $target_system in Darwin) output=lib$base.dylib ;; *) output=lib$base.so ;; esac
+			;;
+		*) output=$base ;;
+		esac
+	fi
+	if [ "$command_name" = build ]; then
+		output_parent=$(dirname -- "$output")
+		[ "$output_parent" = . ] || mkdir -p -- "$output_parent"
+	fi
+	if [ "$debug_level" -gt 0 ] && [ "$(uname -s)" = Darwin ] && [ "$library_mode" != static ]; then
+		command -v dsymutil >/dev/null 2>&1 || fail 'macOS debug builds require dsymutil from Xcode Command Line Tools'
+		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
+	fi
+	workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-build.XXXXXX")
+	if [ -n "$cc_wrapper_needed" ]; then
+		cc_real=$(command -v "$cc_command") || fail "C compiler not found: $cc_command"
+		cc_wrapper=$workdir/vitte-cc
+		cat > "$cc_wrapper" <<'EOF'
+#!/bin/sh
+set -eu
+if [ -n "${VITTE_INTERNAL_ARCH:-}" ]; then
+	set -- -arch "$VITTE_INTERNAL_ARCH" "$@"
+fi
+if [ -n "${VITTE_INTERNAL_SYSROOT:-}" ]; then
+	set -- -isysroot "$VITTE_INTERNAL_SYSROOT" "$@"
+fi
+exec "$VITTE_INTERNAL_CC" "$@"
+EOF
+		chmod 700 "$cc_wrapper"
+		VITTE_INTERNAL_CC=$cc_real
+		VITTE_INTERNAL_ARCH=${target_cc_arch:-}
+		VITTE_INTERNAL_SYSROOT=$cross_sysroot
+		export VITTE_INTERNAL_CC VITTE_INTERNAL_ARCH VITTE_INTERNAL_SYSROOT
+		cc_command=$cc_wrapper
+	fi
+	compiler_status_file=$workdir/compiler.status
+	compile_args_file=$workdir/compiler.args
+	cat "$export_args_file" "$source_args_file" > "$compile_args_file"
+	if ! xargs -0 sh -c '
+		compiler=$1
+		target=$2
+		output=$3
+		status_file=$4
+		main_symbol=$5
+		shift 5
+		if [ -n "$main_symbol" ]; then
+			"$compiler" -a "$target" -m "$main_symbol" -o "$output" "$@"
+		else
+			"$compiler" -a "$target" -o "$output" "$@"
+		fi
+		status=$?
+		printf "%s\\n" "$status" > "$status_file"
+		exit 0
+	' vitte "$compiler" "$compiler_target" "$workdir/program.ssa" "$compiler_status_file" "$main_symbol" < "$compile_args_file"; then
+		fail "could not pass source paths to vittec (xargs failed)"
+	fi
+	compiler_status=$(cat "$compiler_status_file")
+	[ "$compiler_status" -eq 0 ] || exit "$compiler_status"
+	"$qbe_command" -t "$qbe_target" -o "$workdir/program.s" "$workdir/program.ssa"
+	assembly=$workdir/program.s
+	if [ "$debug_level" -gt 0 ]; then
+		if [ -x "$script_dir/vitte-dbg" ]; then
+			debugger_tool=$script_dir/vitte-dbg
+		elif [ -x "$checkout_root/.bin/vitte-dbg" ]; then
+			debugger_tool=$checkout_root/.bin/vitte-dbg
+		else
+			debugger_tool=$(command -v vitte-dbg || true)
+		fi
+		[ -n "$debugger_tool" ] && [ -x "$debugger_tool" ] || fail 'debug builds require the vitte-dbg assembly helper'
+		case $(uname -s) in
+		Darwin)
+			debug_format=mach-o
+			command -v dsymutil >/dev/null 2>&1 || fail 'macOS debug builds require dsymutil from Xcode Command Line Tools'
+			;;
+		Linux|FreeBSD|NetBSD|OpenBSD|DragonFly) debug_format=elf ;;
+		*) fail "debug information generation is not supported on $(uname -s)" ;;
+		esac
+		"$debugger_tool" --emit-dwarf-assembly "$workdir/program.s" "$workdir/program.debug.s" "$debug_format"
+		assembly=$workdir/program.debug.s
+	fi
+	if [ "$target_system" = Darwin ]; then
+		# QBE's Apple targets use generic ELF-style section names. Translate
+		# those names to Mach-O sections for Apple's integrated assembler.
+		# QBE does not preserve a const/mutable distinction in its data
+		# section names, so keep all data writable: globals may be mutated.
+		sed -E \
+			-e 's/^\.section "\.data\.[^"]*"$/.section __DATA,__data/' \
+			-e 's/^\.section "\.bss\.[^"]*"$/.section __DATA,__data/' \
+			-e 's/^\.section "\.text\.[^"]*","ax"$/.section __TEXT,__text,regular,pure_instructions/' \
+			-e 's/^\.section "\.init_array"$/.section __DATA,__mod_init_func/' \
+			-e 's/^\.section "\.fini_array"$/.section __DATA,__mod_term_func/' \
+			-e 's/^\.section "\.test_array","aw"$/.section __DATA,__vitte_tests/' \
+			"$assembly" > "$workdir/program.macho.s"
+		assembly=$workdir/program.macho.s
+	fi
+	compile_native_object() {
+		if [ "$debug_level" -gt 0 ]; then
+			"$cc_command" -g "$@"
+		else
+			"$cc_command" "$@"
+		fi
+	}
+	create_debug_bundle() {
+		[ "$debug_level" -gt 0 ] || return 0
+		[ "$target_system" = Darwin ] || return 0
+		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
+		dsymutil "$output" -o "$output.dSYM"
+	}
+	# Keep xargs from suppressing the linker invocation when the project has no
+	# extra native dependencies; this also retains the existing libm link.
+	printf '%s\0' -lm >> "$link_args_file"
+	case $library_mode in
+	static)
+		ar_command=${AR:-ar}
+		command -v "$ar_command" >/dev/null 2>&1 || fail "static library output requires ar"
+		compile_native_object -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
+		compile_native_object -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
+		set -- "$workdir/vitte.o" "$workdir/runtime.o"
+		if [ -n "$runtime_io_source" ]; then
+			compile_native_object -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
+			set -- "$@" "$workdir/runtime_io.o"
+		fi
+		archive_tmp=$workdir/libvitte.a
+		"$ar_command" rcs "$archive_tmp" "$@"
+		mv -f "$archive_tmp" "$output"
+		;;
+	shared)
+		case $target_system in Darwin) shared_flag=-dynamiclib ;; *) shared_flag=-shared ;; esac
+		if [ "$debug_level" -gt 0 ]; then
+			compile_native_object -fPIC -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
+			compile_native_object -fPIC -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
+			set -- "$workdir/vitte.o" "$workdir/runtime.o"
+			if [ -n "$runtime_io_source" ]; then
+				compile_native_object -fPIC -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
+				set -- "$@" "$workdir/runtime_io.o"
+			fi
+			xargs -0 sh -c '
+				cc=$1; flag=$2; output=$3; shift 3
+				"$cc" -g -fPIC "$flag" "$@" -o "$output"
+			' vitte-link "$cc_command" "$shared_flag" "$output" "$@" < "$link_args_file"
+			create_debug_bundle
+		else
+			xargs -0 sh -c '
+			cc=$1; flag=$2; assembly=$3; runtime=$4; io=$5; output=$6
+			shift 6
+			if [ -n "$io" ]; then
+				"$cc" -fPIC "$flag" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$io" "$@" -o "$output"
+			else
+				"$cc" -fPIC "$flag" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
+			fi
+			' vitte-link "$cc_command" "$shared_flag" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$output" < "$link_args_file"
+		fi
+		;;
+	*)
+		if [ "$debug_level" -gt 0 ]; then
+			compile_native_object -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
+			compile_native_object -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
+			set -- "$workdir/vitte.o" "$workdir/runtime.o"
+			if [ -n "$runtime_io_source" ]; then
+				compile_native_object -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
+				set -- "$@" "$workdir/runtime_io.o"
+			fi
+			xargs -0 sh -c '
+				cc=$1; output=$2; shift 2
+				"$cc" -g "$@" -o "$output"
+			' vitte-link "$cc_command" "$output" "$@" < "$link_args_file"
+			create_debug_bundle
+		else
+			xargs -0 sh -c '
+			cc=$1; assembly=$2; runtime=$3; io=$4; output=$5
+			shift 5
+			if [ -n "$io" ]; then
+				"$cc" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$io" "$@" -o "$output"
+			else
+				"$cc" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
+			fi
+			' vitte-link "$cc_command" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$output" < "$link_args_file"
+		fi
+		;;
+	esac
+	if [ "$command_name" = run ]; then
+		unset VITTE_INTERNAL_CC VITTE_INTERNAL_ARCH VITTE_INTERNAL_SYSROOT
+		"$output" "$@"
+	elif [ -n "$manifest_output" ] && [ "$output" = "$manifest_output" ]; then
+		cli record-artifact --root "$PWD" --output "$output"
+	fi
+	;;
+*)
+	usage
+	exit 1
+	;;
+esac

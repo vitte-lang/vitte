@@ -1,0 +1,42 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package
+      Name="Vitte"
+      Manufacturer="VitteFoundation"
+      Version="$(var.MsiVersion)"
+      UpgradeCode="{4E86E9BC-0E8A-46B6-895A-A25377156E31}"
+      Scope="perMachine"
+      InstallerVersion="500"
+      Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Vitte version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Vitte" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="VITTEPROGRAMMENU" Name="Vitte" />
+    </StandardDirectory>
+
+    <Feature Id="VitteFeature" Title="Vitte" Level="1">
+      <ComponentGroupRef Id="VittePayload" />
+      <ComponentRef Id="VitteIntegration" />
+      <ComponentRef Id="VitteStartMenu" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <Component Id="VitteIntegration" Directory="INSTALLFOLDER" Guid="{7C40F34D-773D-4D9C-93BF-25596E4A15C0}">
+      <Environment Id="VittePath" Name="Path" Value="[INSTALLFOLDER]bin" Part="last" Action="set" System="yes" Permanent="no" />
+      <RegistryValue Root="HKLM" Key="Software\Vitte" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="VitteStartMenu" Directory="VITTEPROGRAMMENU" Guid="{09ECBA34-6384-42D9-B178-A1E2612F0C1E}">
+      <Shortcut Id="VitteHelpShortcut" Name="Vitte Documentation" Target="[System64Folder]explorer.exe" Arguments="&quot;[INSTALLFOLDER]share\vitte\README.md&quot;" WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveVitteStartMenu" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\Vitte" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

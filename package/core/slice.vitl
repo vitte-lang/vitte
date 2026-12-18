@@ -1,0 +1,39 @@
+# Non-owning slice descriptors. The language can pass slices directly; these
+# helpers make bounds and output-preservation contracts explicit for i32 data.
+
+struct Slice<T>
+    data: *T?
+    length: size
+
+struct ConstSlice<T>
+    data: *const T?
+    length: size
+
+proc slice_i32_length(data: i32[]) -> size
+    return core_slice_length(data)
+
+proc slice_i32_is_empty(data: i32[]) -> Bool
+    return core_slice_length(data) == 0
+
+proc slice_i32_is_valid(data: i32[], length: size) -> Bool
+    return length <= core_slice_length(data)
+
+proc slice_i32_get(data: i32[], length: size, index: size, output: *i32) -> Bool
+    if length > core_slice_length(data) or index >= length
+        return false
+    *output = data[index]
+    return true
+
+proc slice_i32_set(data: i32[], length: size, index: size, value: i32) -> Bool
+    if length > core_slice_length(data) or index >= length
+        return false
+    data[index] = value
+    return true
+
+proc slice_i32_first(data: i32[], length: size, output: *i32) -> Bool
+    return slice_i32_get(data, length, 0, output)
+
+proc slice_i32_last(data: i32[], length: size, output: *i32) -> Bool
+    if length == 0 or length > core_slice_length(data)
+        return false
+    return slice_i32_get(data, length, length - 1, output)

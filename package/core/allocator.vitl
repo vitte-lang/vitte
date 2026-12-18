@@ -1,0 +1,1973 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: allocator
+# File: allocator.vitl
+# ============================================================
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const ALLOCATOR_OK: i32 = 0
+const ALLOCATOR_ERROR: i32 = 1
+const ALLOCATOR_OUT_OF_MEMORY: i32 = 2
+const ALLOCATOR_INVALID_SIZE: i32 = 3
+const ALLOCATOR_INVALID_ALIGNMENT: i32 = 4
+const ALLOCATOR_INVALID_ARGUMENT: i32 = 5
+const ALLOCATOR_INVALID_STATE: i32 = 6
+const ALLOCATOR_OVERFLOW: i32 = 7
+const ALLOCATOR_INVALID_BLOCK: i32 = 8
+const ALLOCATOR_DOUBLE_FREE: i32 = 9
+const ALLOCATOR_UNSUPPORTED: i32 = 10
+const ALLOCATOR_INVALID_CHECKPOINT: i32 = 11
+const ALLOCATOR_LIMIT_REACHED: i32 = 12
+const ALLOCATOR_BUSY: i32 = 13
+const ALLOCATOR_NOT_FOUND: i32 = 14
+const ALLOCATOR_CORRUPTED: i32 = 15
+
+# ============================================================
+# Allocator kinds
+# ============================================================
+
+const ALLOCATOR_KIND_UNKNOWN: i32 = 0
+const ALLOCATOR_KIND_SYSTEM: i32 = 1
+const ALLOCATOR_KIND_LINEAR: i32 = 2
+const ALLOCATOR_KIND_ARENA: i32 = 3
+const ALLOCATOR_KIND_STACK: i32 = 4
+const ALLOCATOR_KIND_POOL: i32 = 5
+const ALLOCATOR_KIND_FIXED: i32 = 6
+const ALLOCATOR_KIND_FREELIST: i32 = 7
+const ALLOCATOR_KIND_BUDDY: i32 = 8
+const ALLOCATOR_KIND_SLAB: i32 = 9
+const ALLOCATOR_KIND_CUSTOM: i32 = 10
+
+# ============================================================
+# Constants
+# ============================================================
+
+const ALLOCATOR_I32_MAX: i32 = 2147483647
+const ALLOCATOR_I64_MAX: i64 = 9223372036854775807
+
+const ALLOCATOR_ALIGNMENT_1: i64 = 1
+const ALLOCATOR_ALIGNMENT_2: i64 = 2
+const ALLOCATOR_ALIGNMENT_4: i64 = 4
+const ALLOCATOR_ALIGNMENT_8: i64 = 8
+const ALLOCATOR_ALIGNMENT_16: i64 = 16
+const ALLOCATOR_ALIGNMENT_32: i64 = 32
+const ALLOCATOR_ALIGNMENT_64: i64 = 64
+const ALLOCATOR_ALIGNMENT_128: i64 = 128
+
+const ALLOCATOR_DEFAULT_ALIGNMENT: i64 = 8
+const ALLOCATOR_CACHE_LINE_ALIGNMENT: i64 = 64
+
+const ALLOCATOR_KIB: i64 = 1024
+const ALLOCATOR_MIB: i64 = 1048576
+const ALLOCATOR_GIB: i64 = 1073741824
+
+const ALLOCATOR_SMALL_CAPACITY: i64 = 4096
+const ALLOCATOR_DEFAULT_CAPACITY: i64 = 65536
+const ALLOCATOR_LARGE_CAPACITY: i64 = 1048576
+
+const ALLOCATOR_INVALID_POSITION: i64 = -1
+const ALLOCATOR_INVALID_INDEX: i32 = -1
+
+const ALLOCATOR_BLOCK_FREE: i32 = 0
+const ALLOCATOR_BLOCK_USED: i32 = 1
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct AllocatorLayout
+    byte_size: i64
+    alignment: i64
+
+struct AllocatorBlock
+    position: i64
+    byte_size: i64
+    alignment: i64
+    active: Bool
+
+struct AllocatorResult<T>
+    value: T
+    status: i32
+
+struct AllocatorMemory<T>
+    data: *T?
+    count: i64
+    capacity: i64
+
+struct AllocatorConfiguration
+    kind: i32
+    capacity: i64
+    alignment: i64
+    limit: i64
+
+struct AllocatorStatistics
+    capacity: i64
+    used: i64
+    peak: i64
+    allocations: i64
+    deallocations: i64
+    failures: i64
+
+struct LinearAllocator
+    capacity: i64
+    position: i64
+    peak: i64
+
+struct ArenaAllocator
+    capacity: i64
+    position: i64
+    peak: i64
+    generation: i64
+
+struct ArenaCheckpoint
+    position: i64
+    generation: i64
+    valid: Bool
+
+struct StackAllocator
+    capacity: i64
+    position: i64
+    depth: i32
+
+struct StackAllocation
+    previous_position: i64
+    position: i64
+    byte_size: i64
+    final_position: i64
+
+struct PoolAllocator
+    block_size: i64
+    block_count: i32
+    free_count: i32
+    used_count: i32
+
+struct FixedAllocator
+    capacity: i64
+    byte_size: i64
+    occupied: Bool
+
+struct FreeListBlock
+    position: i64
+    byte_size: i64
+    active: Bool
+
+struct AllocatorBudget
+    limit: i64
+    used: i64
+    peak: i64
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc allocator_is_ok(status: i32) -> Bool
+    return status == ALLOCATOR_OK
+
+proc allocator_is_error(status: i32) -> Bool
+    return status != ALLOCATOR_OK
+
+proc allocator_is_out_of_memory(status: i32) -> Bool
+    return status == ALLOCATOR_OUT_OF_MEMORY
+
+proc allocator_status_string(status: i32) -> String
+    if status == ALLOCATOR_OK
+        return "success"
+    if status == ALLOCATOR_ERROR
+        return "allocator error"
+    if status == ALLOCATOR_OUT_OF_MEMORY
+        return "out of memory"
+    if status == ALLOCATOR_INVALID_SIZE
+        return "invalid allocation size"
+    if status == ALLOCATOR_INVALID_ALIGNMENT
+        return "invalid alignment"
+    if status == ALLOCATOR_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == ALLOCATOR_INVALID_STATE
+        return "invalid allocator state"
+    if status == ALLOCATOR_OVERFLOW
+        return "allocation overflow"
+    if status == ALLOCATOR_INVALID_BLOCK
+        return "invalid memory block"
+    if status == ALLOCATOR_DOUBLE_FREE
+        return "double free"
+    if status == ALLOCATOR_UNSUPPORTED
+        return "unsupported allocator operation"
+    if status == ALLOCATOR_INVALID_CHECKPOINT
+        return "invalid checkpoint"
+    if status == ALLOCATOR_LIMIT_REACHED
+        return "allocation limit reached"
+    if status == ALLOCATOR_BUSY
+        return "allocator busy"
+    if status == ALLOCATOR_NOT_FOUND
+        return "allocation not found"
+    if status == ALLOCATOR_CORRUPTED
+        return "allocator metadata corrupted"
+
+    return "unknown allocator status"
+
+# ============================================================
+# Allocator kind identification
+# ============================================================
+
+proc allocator_kind_is_valid(kind: i32) -> Bool
+    return kind >= ALLOCATOR_KIND_SYSTEM and kind <= ALLOCATOR_KIND_CUSTOM
+
+proc allocator_kind_string(kind: i32) -> String
+    if kind == ALLOCATOR_KIND_SYSTEM
+        return "system"
+    if kind == ALLOCATOR_KIND_LINEAR
+        return "linear"
+    if kind == ALLOCATOR_KIND_ARENA
+        return "arena"
+    if kind == ALLOCATOR_KIND_STACK
+        return "stack"
+    if kind == ALLOCATOR_KIND_POOL
+        return "pool"
+    if kind == ALLOCATOR_KIND_FIXED
+        return "fixed"
+    if kind == ALLOCATOR_KIND_FREELIST
+        return "freelist"
+    if kind == ALLOCATOR_KIND_BUDDY
+        return "buddy"
+    if kind == ALLOCATOR_KIND_SLAB
+        return "slab"
+    if kind == ALLOCATOR_KIND_CUSTOM
+        return "custom"
+
+    return "unknown"
+
+proc allocator_kind_from_string(name: String) -> i32
+    if name == "system"
+        return ALLOCATOR_KIND_SYSTEM
+    if name == "linear"
+        return ALLOCATOR_KIND_LINEAR
+    if name == "arena"
+        return ALLOCATOR_KIND_ARENA
+    if name == "stack"
+        return ALLOCATOR_KIND_STACK
+    if name == "pool"
+        return ALLOCATOR_KIND_POOL
+    if name == "fixed"
+        return ALLOCATOR_KIND_FIXED
+    if name == "freelist"
+        return ALLOCATOR_KIND_FREELIST
+    if name == "buddy"
+        return ALLOCATOR_KIND_BUDDY
+    if name == "slab"
+        return ALLOCATOR_KIND_SLAB
+    if name == "custom"
+        return ALLOCATOR_KIND_CUSTOM
+
+    return ALLOCATOR_KIND_UNKNOWN
+
+# ============================================================
+# Checked arithmetic
+# ============================================================
+
+proc allocator_size_is_valid(byte_size: i64) -> Bool
+    return byte_size >= 0
+
+proc allocator_request_is_valid(byte_size: i64) -> Bool
+    return byte_size > 0
+
+proc allocator_can_add(left: i64, right: i64) -> Bool
+    if left < 0 or right < 0
+        return false
+
+    return right <= ALLOCATOR_I64_MAX - left
+
+proc allocator_can_subtract(left: i64, right: i64) -> Bool
+    return left >= 0 and right >= 0 and right <= left
+
+proc allocator_can_multiply(left: i64, right: i64) -> Bool
+    if left < 0 or right < 0
+        return false
+
+    if left == 0 or right == 0
+        return true
+
+    return left <= ALLOCATOR_I64_MAX / right
+
+proc allocator_checked_add(left: i64, right: i64, output: *i64) -> i32
+    if left < 0 or right < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_can_add(left, right)
+        return ALLOCATOR_OVERFLOW
+
+    *output = left + right
+
+    return ALLOCATOR_OK
+
+proc allocator_checked_subtract(left: i64, right: i64, output: *i64) -> i32
+    if not allocator_can_subtract(left, right)
+        return ALLOCATOR_INVALID_SIZE
+
+    *output = left - right
+
+    return ALLOCATOR_OK
+
+proc allocator_checked_multiply(left: i64, right: i64, output: *i64) -> i32
+    if left < 0 or right < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_can_multiply(left, right)
+        return ALLOCATOR_OVERFLOW
+
+    *output = left * right
+
+    return ALLOCATOR_OK
+
+proc allocator_array_size(count: i64, element_size: i64, output: *i64) -> i32
+    if count < 0 or element_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    return allocator_checked_multiply(count, element_size, output)
+
+proc allocator_max_elements(element_size: i64) -> i64
+    if element_size <= 0
+        return 0
+
+    return ALLOCATOR_I64_MAX / element_size
+
+proc allocator_elements_in_capacity(capacity: i64, element_size: i64) -> i64
+    if capacity < 0 or element_size <= 0
+        return -1
+
+    return capacity / element_size
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc allocator_is_power_of_two(value: i64) -> Bool
+    if value <= 0
+        return false
+
+    mut current = value
+
+    while current > 1
+        if current % 2 != 0
+            return false
+
+        current /= 2
+
+    return true
+
+proc allocator_alignment_is_valid(alignment: i64) -> Bool
+    return allocator_is_power_of_two(alignment)
+
+proc allocator_is_aligned(position: i64, alignment: i64) -> Bool
+    if position < 0
+        return false
+
+    if not allocator_alignment_is_valid(alignment)
+        return false
+
+    return position % alignment == 0
+
+proc allocator_alignment_padding(position: i64, alignment: i64) -> i64
+    if position < 0
+        return -1
+
+    if not allocator_alignment_is_valid(alignment)
+        return -1
+
+    const remainder = position % alignment
+
+    if remainder == 0
+        return 0
+
+    return alignment - remainder
+
+proc allocator_align_down(position: i64, alignment: i64, output: *i64) -> i32
+    if position < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_alignment_is_valid(alignment)
+        return ALLOCATOR_INVALID_ALIGNMENT
+
+    *output = position - position % alignment
+
+    return ALLOCATOR_OK
+
+proc allocator_align_up(position: i64, alignment: i64, output: *i64) -> i32
+    if position < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_alignment_is_valid(alignment)
+        return ALLOCATOR_INVALID_ALIGNMENT
+
+    const padding = allocator_alignment_padding(position, alignment)
+
+    return allocator_checked_add(position, padding, output)
+
+proc allocator_max_alignment(left: i64, right: i64) -> i64
+    if not allocator_alignment_is_valid(left)
+        return -1
+
+    if not allocator_alignment_is_valid(right)
+        return -1
+
+    if left > right
+        return left
+
+    return right
+
+proc allocator_next_power_of_two(value: i64, output: *i64) -> i32
+    if value <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut result: i64 = 1
+
+    while result < value
+        if result > ALLOCATOR_I64_MAX / 2
+            return ALLOCATOR_OVERFLOW
+
+        result *= 2
+
+    *output = result
+
+    return ALLOCATOR_OK
+
+proc allocator_previous_power_of_two(value: i64) -> i64
+    if value <= 0
+        return 0
+
+    mut result: i64 = 1
+
+    while result <= value / 2
+        result *= 2
+
+    return result
+
+# ============================================================
+# Memory layout
+# ============================================================
+
+proc allocator_layout_is_valid(byte_size: i64, alignment: i64) -> Bool
+    return allocator_size_is_valid(byte_size) and allocator_alignment_is_valid(alignment)
+
+proc allocator_layout_stride(byte_size: i64, alignment: i64, output: *i64) -> i32
+    return allocator_align_up(byte_size, alignment, output)
+
+proc allocator_layout_array(count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    if count < 0 or element_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut stride: i64 = 0
+
+    const status = allocator_layout_stride(element_size, alignment, &mut stride)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    return allocator_checked_multiply(count, stride, output)
+
+proc allocator_layout_extend(current_size: i64, field_size: i64, field_alignment: i64, field_position: *i64, new_size: *i64) -> i32
+    if current_size < 0 or field_size < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut aligned: i64 = 0
+
+    const status = allocator_align_up(current_size, field_alignment, &mut aligned)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    if not allocator_can_add(aligned, field_size)
+        return ALLOCATOR_OVERFLOW
+
+    *field_position = aligned
+    *new_size = aligned + field_size
+
+    return ALLOCATOR_OK
+
+proc allocator_layout_finalize(byte_size: i64, alignment: i64, output: *i64) -> i32
+    return allocator_align_up(byte_size, alignment, output)
+
+# ============================================================
+# Capacity and growth
+# ============================================================
+
+proc allocator_capacity_is_valid(capacity: i64, used: i64) -> Bool
+    return capacity >= 0 and used >= 0 and used <= capacity
+
+proc allocator_remaining(capacity: i64, used: i64) -> i64
+    if not allocator_capacity_is_valid(capacity, used)
+        return -1
+
+    return capacity - used
+
+proc allocator_can_reserve(capacity: i64, used: i64, requested: i64) -> Bool
+    if requested < 0
+        return false
+
+    return allocator_remaining(capacity, used) >= requested
+
+proc allocator_is_empty(used: i64) -> Bool
+    return used == 0
+
+proc allocator_is_full(capacity: i64, used: i64) -> Bool
+    return capacity >= 0 and used == capacity
+
+proc allocator_growth_double(capacity: i64, output: *i64) -> i32
+    if capacity < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if capacity == 0
+        *output = 1
+        return ALLOCATOR_OK
+
+    return allocator_checked_multiply(capacity, 2, output)
+
+proc allocator_growth_half(capacity: i64, output: *i64) -> i32
+    if capacity < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut increment = capacity / 2
+
+    if increment == 0
+        increment = 1
+
+    return allocator_checked_add(capacity, increment, output)
+
+proc allocator_growth_for(current: i64, required: i64, limit: i64, output: *i64) -> i32
+    if current < 0 or required < 0 or limit < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if current > limit or required > limit
+        return ALLOCATOR_LIMIT_REACHED
+
+    if current >= required
+        *output = current
+        return ALLOCATOR_OK
+
+    mut result = current
+
+    if result == 0
+        result = 1
+
+    while result < required
+        mut increment = result / 2
+
+        if increment == 0
+            increment = 1
+
+        if increment > limit - result
+            result = limit
+        else
+            result += increment
+
+    *output = result
+
+    return ALLOCATOR_OK
+
+proc allocator_capacity_for_append(capacity: i64, used: i64, count: i64, limit: i64, output: *i64) -> i32
+    if not allocator_capacity_is_valid(capacity, used)
+        return ALLOCATOR_INVALID_STATE
+
+    mut required: i64 = 0
+
+    const status = allocator_checked_add(used, count, &mut required)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    return allocator_growth_for(capacity, required, limit, output)
+
+proc allocator_shrink_capacity(capacity: i64, used: i64, minimum: i64, output: *i64) -> i32
+    if not allocator_capacity_is_valid(capacity, used)
+        return ALLOCATOR_INVALID_STATE
+
+    if minimum < 0 or minimum > capacity
+        return ALLOCATOR_INVALID_ARGUMENT
+
+    mut result = capacity / 2
+
+    if result < used
+        result = used
+
+    if result < minimum
+        result = minimum
+
+    *output = result
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Memory range validation
+# ============================================================
+
+proc allocator_range_is_valid(position: i64, byte_size: i64, capacity: i64) -> Bool
+    if position < 0 or byte_size < 0 or capacity < 0
+        return false
+
+    if position > capacity
+        return false
+
+    return byte_size <= capacity - position
+
+proc allocator_range_end(position: i64, byte_size: i64, output: *i64) -> i32
+    return allocator_checked_add(position, byte_size, output)
+
+proc allocator_range_contains(position: i64, byte_size: i64, value: i64) -> Bool
+    if not allocator_can_add(position, byte_size)
+        return false
+
+    return value >= position and value < position + byte_size
+
+proc allocator_ranges_overlap(first: i64, first_size: i64, second: i64, second_size: i64) -> Bool
+    if not allocator_can_add(first, first_size)
+        return false
+
+    if not allocator_can_add(second, second_size)
+        return false
+
+    if first_size == 0 or second_size == 0
+        return false
+
+    return first < second + second_size and second < first + first_size
+
+proc allocator_range_contains_range(position: i64, byte_size: i64, other: i64, other_size: i64) -> Bool
+    if not allocator_can_add(position, byte_size)
+        return false
+
+    if not allocator_can_add(other, other_size)
+        return false
+
+    return other >= position and other + other_size <= position + byte_size
+
+# ============================================================
+# Linear allocator
+# ============================================================
+
+proc allocator_linear_initialize(capacity: i64, position: *i64, peak: *i64) -> i32
+    if capacity < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    *position = 0
+    *peak = 0
+
+    return ALLOCATOR_OK
+
+proc allocator_linear_state_is_valid(capacity: i64, position: i64, peak: i64) -> Bool
+    return position >= 0 and peak >= position and peak <= capacity
+
+proc allocator_linear_required(position: i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut aligned: i64 = 0
+
+    const status = allocator_align_up(position, alignment, &mut aligned)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    return allocator_checked_add(aligned, byte_size, output)
+
+proc allocator_linear_can_allocate(capacity: i64, position: i64, byte_size: i64, alignment: i64) -> Bool
+    if not allocator_capacity_is_valid(capacity, position)
+        return false
+
+    mut required: i64 = 0
+
+    const status = allocator_linear_required(position, byte_size, alignment, &mut required)
+
+    if status != ALLOCATOR_OK
+        return false
+
+    return required <= capacity
+
+proc allocator_linear_allocate(capacity: i64, position: *i64, peak: *i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if not allocator_linear_state_is_valid(capacity, *position, *peak)
+        return ALLOCATOR_INVALID_STATE
+
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut aligned: i64 = 0
+
+    const status = allocator_align_up(*position, alignment, &mut aligned)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    if not allocator_range_is_valid(aligned, byte_size, capacity)
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    *output = aligned
+    *position = aligned + byte_size
+
+    if *position > *peak
+        *peak = *position
+
+    return ALLOCATOR_OK
+
+proc allocator_linear_allocate_array(capacity: i64, position: *i64, peak: *i64, count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    mut byte_size: i64 = 0
+
+    const status = allocator_layout_array(count, element_size, alignment, &mut byte_size)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    return allocator_linear_allocate(capacity, position, peak, byte_size, alignment, output)
+
+proc allocator_linear_remaining(capacity: i64, position: i64) -> i64
+    return allocator_remaining(capacity, position)
+
+proc allocator_linear_reset(position: *i64)
+    *position = 0
+
+proc allocator_linear_reset_peak(position: i64, peak: *i64) -> i32
+    if position < 0
+        return ALLOCATOR_INVALID_STATE
+
+    *peak = position
+
+    return ALLOCATOR_OK
+
+proc allocator_linear_rewind(position: *i64, target: i64) -> i32
+    if target < 0 or target > *position
+        return ALLOCATOR_INVALID_ARGUMENT
+
+    *position = target
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Arena allocator
+# ============================================================
+
+proc allocator_arena_initialize(capacity: i64, position: *i64, peak: *i64, generation: *i64) -> i32
+    if capacity < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    *position = 0
+    *peak = 0
+    *generation = 1
+
+    return ALLOCATOR_OK
+
+proc allocator_arena_allocate(capacity: i64, position: *i64, peak: *i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    return allocator_linear_allocate(capacity, position, peak, byte_size, alignment, output)
+
+proc allocator_arena_allocate_array(capacity: i64, position: *i64, peak: *i64, count: i64, element_size: i64, alignment: i64, output: *i64) -> i32
+    return allocator_linear_allocate_array(capacity, position, peak, count, element_size, alignment, output)
+
+proc allocator_arena_checkpoint(position: i64, generation: i64, saved_position: *i64, saved_generation: *i64) -> i32
+    if position < 0 or generation <= 0
+        return ALLOCATOR_INVALID_STATE
+
+    *saved_position = position
+    *saved_generation = generation
+
+    return ALLOCATOR_OK
+
+proc allocator_arena_checkpoint_is_valid(position: i64, generation: i64, saved_position: i64, saved_generation: i64) -> Bool
+    if generation <= 0 or generation != saved_generation
+        return false
+
+    return saved_position >= 0 and saved_position <= position
+
+proc allocator_arena_restore(position: *i64, generation: *i64, saved_position: i64, saved_generation: i64) -> i32
+    if not allocator_arena_checkpoint_is_valid(*position, *generation, saved_position, saved_generation)
+        return ALLOCATOR_INVALID_CHECKPOINT
+
+    if *generation == ALLOCATOR_I64_MAX
+        return ALLOCATOR_OVERFLOW
+
+    *position = saved_position
+    *generation += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_arena_reset(position: *i64, generation: *i64) -> i32
+    if *generation <= 0
+        return ALLOCATOR_INVALID_STATE
+
+    if *generation == ALLOCATOR_I64_MAX
+        return ALLOCATOR_OVERFLOW
+
+    *position = 0
+    *generation += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_arena_contains(position: i64, block_position: i64, block_size: i64) -> Bool
+    return allocator_range_is_valid(block_position, block_size, position)
+
+proc allocator_arena_remaining(capacity: i64, position: i64) -> i64
+    return allocator_remaining(capacity, position)
+
+# ============================================================
+# Stack allocator
+# ============================================================
+
+proc allocator_stack_initialize(capacity: i64, position: *i64, depth: *i32) -> i32
+    if capacity < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    *position = 0
+    *depth = 0
+
+    return ALLOCATOR_OK
+
+proc allocator_stack_allocate(capacity: i64, position: *i64, depth: *i32, history: *i64, history_capacity: i32, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if not allocator_capacity_is_valid(capacity, *position)
+        return ALLOCATOR_INVALID_STATE
+
+    if history_capacity < 0 or *depth < 0 or *depth > history_capacity
+        return ALLOCATOR_INVALID_STATE
+
+    if *depth == history_capacity
+        return ALLOCATOR_LIMIT_REACHED
+
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut aligned: i64 = 0
+
+    const status = allocator_align_up(*position, alignment, &mut aligned)
+
+    if status != ALLOCATOR_OK
+        return status
+
+    if not allocator_range_is_valid(aligned, byte_size, capacity)
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    history[*depth] = *position
+
+    *position = aligned + byte_size
+    *depth += 1
+    *output = aligned
+
+    return ALLOCATOR_OK
+
+proc allocator_stack_pop(position: *i64, depth: *i32, history: *const i64, history_capacity: i32) -> i32
+    if *position < 0
+        return ALLOCATOR_INVALID_STATE
+
+    if *depth < 0 or *depth > history_capacity
+        return ALLOCATOR_INVALID_STATE
+
+    if *depth == 0
+        return ALLOCATOR_INVALID_BLOCK
+
+    const previous = history[*depth - 1]
+
+    if previous < 0 or previous >= *position
+        return ALLOCATOR_CORRUPTED
+
+    *position = previous
+    *depth -= 1
+
+    return ALLOCATOR_OK
+
+proc allocator_stack_can_pop(depth: i32) -> Bool
+    return depth > 0
+
+proc allocator_stack_depth(depth: i32) -> i32
+    return depth
+
+proc allocator_stack_reset(position: *i64, depth: *i32)
+    *position = 0
+    *depth = 0
+
+# ============================================================
+# Fixed allocator
+# ============================================================
+
+proc allocator_fixed_initialize(capacity: i64, byte_size: *i64, occupied: *Bool) -> i32
+    if capacity <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    *byte_size = 0
+    *occupied = false
+
+    return ALLOCATOR_OK
+
+proc allocator_fixed_allocate(capacity: i64, byte_size: *i64, occupied: *Bool, requested: i64) -> i32
+    if capacity <= 0
+        return ALLOCATOR_INVALID_STATE
+
+    if requested <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if *occupied
+        return ALLOCATOR_BUSY
+
+    if requested > capacity
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    *byte_size = requested
+    *occupied = true
+
+    return ALLOCATOR_OK
+
+proc allocator_fixed_resize(capacity: i64, byte_size: *i64, occupied: Bool, requested: i64) -> i32
+    if not occupied
+        return ALLOCATOR_INVALID_BLOCK
+
+    if requested <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if requested > capacity
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    *byte_size = requested
+
+    return ALLOCATOR_OK
+
+proc allocator_fixed_release(byte_size: *i64, occupied: *Bool) -> i32
+    if not *occupied
+        return ALLOCATOR_DOUBLE_FREE
+
+    *byte_size = 0
+    *occupied = false
+
+    return ALLOCATOR_OK
+
+proc allocator_fixed_available(occupied: Bool) -> Bool
+    return not occupied
+
+# ============================================================
+# Pool allocator
+# ============================================================
+
+proc allocator_pool_required_size(block_size: i64, block_count: i32, output: *i64) -> i32
+    if block_size <= 0 or block_count <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    const count: i64 = block_count
+
+    return allocator_checked_multiply(block_size, count, output)
+
+proc allocator_pool_block_is_valid(index: i32, block_count: i32) -> Bool
+    return index >= 0 and index < block_count
+
+proc allocator_pool_initialize(states: *i32, block_count: i32, free_count: *i32) -> i32
+    if block_count <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < block_count
+        states[index] = ALLOCATOR_BLOCK_FREE
+        index += 1
+
+    *free_count = block_count
+
+    return ALLOCATOR_OK
+
+proc allocator_pool_validate(states: *const i32, block_count: i32, free_count: i32) -> Bool
+    if block_count <= 0
+        return false
+
+    if free_count < 0 or free_count > block_count
+        return false
+
+    mut actual: i32 = 0
+    mut index: i32 = 0
+
+    while index < block_count
+        if states[index] == ALLOCATOR_BLOCK_FREE
+            actual += 1
+        elif states[index] != ALLOCATOR_BLOCK_USED
+            return false
+
+        index += 1
+
+    return actual == free_count
+
+proc allocator_pool_find_free(states: *const i32, block_count: i32) -> i32
+    if block_count <= 0
+        return ALLOCATOR_INVALID_INDEX
+
+    mut index: i32 = 0
+
+    while index < block_count
+        if states[index] == ALLOCATOR_BLOCK_FREE
+            return index
+
+        index += 1
+
+    return ALLOCATOR_INVALID_INDEX
+
+proc allocator_pool_allocate(states: *i32, block_count: i32, free_count: *i32, output: *i32) -> i32
+    if block_count <= 0
+        return ALLOCATOR_INVALID_STATE
+
+    if *free_count < 0 or *free_count > block_count
+        return ALLOCATOR_INVALID_STATE
+
+    if *free_count == 0
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    const index = allocator_pool_find_free(states, block_count)
+
+    if index < 0
+        return ALLOCATOR_CORRUPTED
+
+    states[index] = ALLOCATOR_BLOCK_USED
+
+    *free_count -= 1
+    *output = index
+
+    return ALLOCATOR_OK
+
+proc allocator_pool_allocate_at(states: *i32, block_count: i32, free_count: *i32, index: i32) -> i32
+    if not allocator_pool_block_is_valid(index, block_count)
+        return ALLOCATOR_INVALID_BLOCK
+
+    if *free_count < 0 or *free_count > block_count
+        return ALLOCATOR_INVALID_STATE
+
+    if states[index] == ALLOCATOR_BLOCK_USED
+        return ALLOCATOR_BUSY
+
+    if states[index] != ALLOCATOR_BLOCK_FREE
+        return ALLOCATOR_CORRUPTED
+
+    if *free_count == 0
+        return ALLOCATOR_CORRUPTED
+
+    states[index] = ALLOCATOR_BLOCK_USED
+    *free_count -= 1
+
+    return ALLOCATOR_OK
+
+proc allocator_pool_release(states: *i32, block_count: i32, free_count: *i32, index: i32) -> i32
+    if not allocator_pool_block_is_valid(index, block_count)
+        return ALLOCATOR_INVALID_BLOCK
+
+    if *free_count < 0 or *free_count > block_count
+        return ALLOCATOR_INVALID_STATE
+
+    if states[index] == ALLOCATOR_BLOCK_FREE
+        return ALLOCATOR_DOUBLE_FREE
+
+    if states[index] != ALLOCATOR_BLOCK_USED
+        return ALLOCATOR_CORRUPTED
+
+    if *free_count == block_count
+        return ALLOCATOR_CORRUPTED
+
+    states[index] = ALLOCATOR_BLOCK_FREE
+    *free_count += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_pool_is_allocated(states: *const i32, block_count: i32, index: i32) -> Bool
+    if not allocator_pool_block_is_valid(index, block_count)
+        return false
+
+    return states[index] == ALLOCATOR_BLOCK_USED
+
+proc allocator_pool_block_position(block_size: i64, block_count: i32, index: i32, output: *i64) -> i32
+    if block_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_pool_block_is_valid(index, block_count)
+        return ALLOCATOR_INVALID_BLOCK
+
+    const wide_index: i64 = index
+
+    return allocator_checked_multiply(block_size, wide_index, output)
+
+proc allocator_pool_used_count(block_count: i32, free_count: i32) -> i32
+    if free_count < 0 or free_count > block_count
+        return -1
+
+    return block_count - free_count
+
+proc allocator_pool_is_full(free_count: i32) -> Bool
+    return free_count == 0
+
+proc allocator_pool_is_empty(block_count: i32, free_count: i32) -> Bool
+    return block_count > 0 and block_count == free_count
+
+proc allocator_pool_reset(states: *i32, block_count: i32, free_count: *i32) -> i32
+    return allocator_pool_initialize(states, block_count, free_count)
+
+# ============================================================
+# Contiguous block allocator
+# First-fit allocation over fixed-size blocks.
+# Metadata stores the run length at its first block.
+# Continuation blocks contain -1.
+# ============================================================
+
+const ALLOCATOR_RUN_FREE: i32 = 0
+const ALLOCATOR_RUN_CONTINUATION: i32 = -1
+
+proc allocator_run_initialize(states: *i32, block_count: i32) -> i32
+    if block_count <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < block_count
+        states[index] = ALLOCATOR_RUN_FREE
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_run_validate(states: *const i32, block_count: i32) -> Bool
+    if block_count <= 0
+        return false
+
+    mut index: i32 = 0
+
+    while index < block_count
+        const value = states[index]
+
+        if value == ALLOCATOR_RUN_FREE
+            index += 1
+        elif value > 0
+            if value > block_count - index
+                return false
+
+            mut current: i32 = 1
+
+            while current < value
+                if states[index + current] != ALLOCATOR_RUN_CONTINUATION
+                    return false
+
+                current += 1
+
+            index += value
+        else
+            return false
+
+    return true
+
+proc allocator_run_find(states: *const i32, block_count: i32, requested: i32) -> i32
+    if requested <= 0 or requested > block_count
+        return ALLOCATOR_INVALID_INDEX
+
+    mut index: i32 = 0
+    mut consecutive: i32 = 0
+
+    while index < block_count
+        if states[index] == ALLOCATOR_RUN_FREE
+            consecutive += 1
+
+            if consecutive == requested
+                return index - requested + 1
+        else
+            consecutive = 0
+
+        index += 1
+
+    return ALLOCATOR_INVALID_INDEX
+
+proc allocator_run_allocate(states: *i32, block_count: i32, requested: i32, output: *i32) -> i32
+    if requested <= 0 or block_count <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_run_validate(states, block_count)
+        return ALLOCATOR_CORRUPTED
+
+    const start = allocator_run_find(states, block_count, requested)
+
+    if start < 0
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    states[start] = requested
+
+    mut index: i32 = 1
+
+    while index < requested
+        states[start + index] = ALLOCATOR_RUN_CONTINUATION
+        index += 1
+
+    *output = start
+
+    return ALLOCATOR_OK
+
+proc allocator_run_release(states: *i32, block_count: i32, start: i32) -> i32
+    if start < 0 or start >= block_count
+        return ALLOCATOR_INVALID_BLOCK
+
+    if states[start] == ALLOCATOR_RUN_FREE
+        return ALLOCATOR_DOUBLE_FREE
+
+    if not allocator_run_validate(states, block_count)
+        return ALLOCATOR_CORRUPTED
+
+    const count = states[start]
+
+    if count <= 0
+        return ALLOCATOR_INVALID_BLOCK
+
+    mut index: i32 = 0
+
+    while index < count
+        states[start + index] = ALLOCATOR_RUN_FREE
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_run_resize(states: *i32, block_count: i32, start: i32, requested: i32) -> i32
+    if start < 0 or start >= block_count
+        return ALLOCATOR_INVALID_BLOCK
+
+    if requested <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if not allocator_run_validate(states, block_count)
+        return ALLOCATOR_CORRUPTED
+
+    const previous = states[start]
+
+    if previous <= 0
+        return ALLOCATOR_INVALID_BLOCK
+
+    if requested == previous
+        return ALLOCATOR_OK
+
+    if requested > block_count - start
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    if requested < previous
+        mut index = requested
+
+        while index < previous
+            states[start + index] = ALLOCATOR_RUN_FREE
+            index += 1
+
+        states[start] = requested
+
+        return ALLOCATOR_OK
+
+    mut index = previous
+
+    while index < requested
+        if states[start + index] != ALLOCATOR_RUN_FREE
+            return ALLOCATOR_OUT_OF_MEMORY
+
+        index += 1
+
+    index = previous
+
+    while index < requested
+        states[start + index] = ALLOCATOR_RUN_CONTINUATION
+        index += 1
+
+    states[start] = requested
+
+    return ALLOCATOR_OK
+
+proc allocator_run_free_count(states: *const i32, block_count: i32) -> i32
+    if block_count <= 0
+        return -1
+
+    mut count: i32 = 0
+    mut index: i32 = 0
+
+    while index < block_count
+        if states[index] == ALLOCATOR_RUN_FREE
+            count += 1
+
+        index += 1
+
+    return count
+
+proc allocator_run_largest_free(states: *const i32, block_count: i32) -> i32
+    if block_count <= 0
+        return -1
+
+    mut largest: i32 = 0
+    mut consecutive: i32 = 0
+    mut index: i32 = 0
+
+    while index < block_count
+        if states[index] == ALLOCATOR_RUN_FREE
+            consecutive += 1
+
+            if consecutive > largest
+                largest = consecutive
+        else
+            consecutive = 0
+
+        index += 1
+
+    return largest
+
+proc allocator_run_allocation_count(states: *const i32, block_count: i32) -> i32
+    if not allocator_run_validate(states, block_count)
+        return -1
+
+    mut count: i32 = 0
+    mut index: i32 = 0
+
+    while index < block_count
+        if states[index] > 0
+            count += 1
+
+        index += 1
+
+    return count
+
+proc allocator_run_required_blocks(byte_size: i64, block_size: i64, output: *i64) -> i32
+    if byte_size <= 0 or block_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut count = byte_size / block_size
+
+    if byte_size % block_size != 0
+        count += 1
+
+    *output = count
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Allocation budget
+# ============================================================
+
+proc allocator_budget_initialize(limit: i64, used: *i64, peak: *i64) -> i32
+    if limit < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    *used = 0
+    *peak = 0
+
+    return ALLOCATOR_OK
+
+proc allocator_budget_can_acquire(limit: i64, used: i64, byte_size: i64) -> Bool
+    return allocator_can_reserve(limit, used, byte_size)
+
+proc allocator_budget_acquire(limit: i64, used: *i64, peak: *i64, byte_size: i64) -> i32
+    if not allocator_linear_state_is_valid(limit, *used, *peak)
+        return ALLOCATOR_INVALID_STATE
+
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if byte_size > limit - *used
+        return ALLOCATOR_LIMIT_REACHED
+
+    *used += byte_size
+
+    if *used > *peak
+        *peak = *used
+
+    return ALLOCATOR_OK
+
+proc allocator_budget_release(used: *i64, byte_size: i64) -> i32
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if byte_size > *used
+        return ALLOCATOR_INVALID_STATE
+
+    *used -= byte_size
+
+    return ALLOCATOR_OK
+
+proc allocator_budget_resize(limit: i64, used: *i64, peak: *i64, previous: i64, requested: i64) -> i32
+    if not allocator_linear_state_is_valid(limit, *used, *peak)
+        return ALLOCATOR_INVALID_STATE
+
+    if previous < 0 or requested < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if previous > *used
+        return ALLOCATOR_INVALID_BLOCK
+
+    const base = *used - previous
+
+    if requested > limit - base
+        return ALLOCATOR_LIMIT_REACHED
+
+    *used = base + requested
+
+    if *used > *peak
+        *peak = *used
+
+    return ALLOCATOR_OK
+
+proc allocator_budget_remaining(limit: i64, used: i64) -> i64
+    return allocator_remaining(limit, used)
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc allocator_statistics_initialize(used: *i64, peak: *i64, allocations: *i64, deallocations: *i64, failures: *i64)
+    *used = 0
+    *peak = 0
+    *allocations = 0
+    *deallocations = 0
+    *failures = 0
+
+proc allocator_statistics_record_allocation(capacity: i64, used: *i64, peak: *i64, allocations: *i64, byte_size: i64) -> i32
+    if not allocator_linear_state_is_valid(capacity, *used, *peak)
+        return ALLOCATOR_INVALID_STATE
+
+    if *allocations < 0
+        return ALLOCATOR_INVALID_STATE
+
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if byte_size > capacity - *used
+        return ALLOCATOR_OUT_OF_MEMORY
+
+    if *allocations == ALLOCATOR_I64_MAX
+        return ALLOCATOR_OVERFLOW
+
+    *used += byte_size
+    *allocations += 1
+
+    if *used > *peak
+        *peak = *used
+
+    return ALLOCATOR_OK
+
+proc allocator_statistics_record_release(used: *i64, deallocations: *i64, byte_size: i64) -> i32
+    if byte_size <= 0
+        return ALLOCATOR_INVALID_SIZE
+
+    if byte_size > *used or *deallocations < 0
+        return ALLOCATOR_INVALID_STATE
+
+    if *deallocations == ALLOCATOR_I64_MAX
+        return ALLOCATOR_OVERFLOW
+
+    *used -= byte_size
+    *deallocations += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_statistics_record_failure(failures: *i64) -> i32
+    if *failures < 0
+        return ALLOCATOR_INVALID_STATE
+
+    if *failures == ALLOCATOR_I64_MAX
+        return ALLOCATOR_OVERFLOW
+
+    *failures += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_statistics_active_allocations(allocations: i64, deallocations: i64) -> i64
+    if allocations < 0 or deallocations < 0
+        return -1
+
+    if deallocations > allocations
+        return -1
+
+    return allocations - deallocations
+
+proc allocator_statistics_average_size(used: i64, active: i64) -> i64
+    if used < 0 or active < 0
+        return -1
+
+    if active == 0
+        if used == 0
+            return 0
+
+        return -1
+
+    return used / active
+
+proc allocator_statistics_has_outstanding_allocations(allocations: i64, deallocations: i64) -> Bool
+    return allocator_statistics_active_allocations(allocations, deallocations) > 0
+
+proc allocator_statistics_reset_peak(used: i64, peak: *i64) -> i32
+    if used < 0
+        return ALLOCATOR_INVALID_STATE
+
+    *peak = used
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Utilization
+# ============================================================
+
+proc allocator_utilization_percent(capacity: i64, used: i64) -> i32
+    if not allocator_capacity_is_valid(capacity, used)
+        return -1
+
+    if capacity == 0
+        return 0
+
+    if used == capacity
+        return 100
+
+    const quotient = capacity / 100
+    const remainder = capacity % 100
+
+    mut percentage: i32 = 0
+
+    while percentage < 100
+        const next: i64 = percentage + 1
+
+        mut threshold = quotient * next
+        const fraction = remainder * next
+
+        threshold += fraction / 100
+
+        if fraction % 100 != 0
+            threshold += 1
+
+        if used < threshold
+            return percentage
+
+        percentage += 1
+
+    return percentage
+
+proc allocator_fragmentation_percent(free_size: i64, largest_free: i64) -> i32
+    if free_size < 0 or largest_free < 0
+        return -1
+
+    if largest_free > free_size
+        return -1
+
+    if free_size == 0
+        return 0
+
+    return allocator_utilization_percent(free_size, free_size - largest_free)
+
+# ============================================================
+# Typed memory initialization
+# Caller owns the backing storage.
+# ============================================================
+
+proc allocator_zero_i32(data: *i32, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_i64(data: *i64, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_u32(data: *u32, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_u64(data: *u64, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_f32(data: *f32, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0.0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_f64(data: *f64, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = 0.0
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_zero_bool(data: *Bool, count: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = false
+        index += 1
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Typed memory filling
+# ============================================================
+
+proc allocator_fill_i32(data: *i32, count: i32, value: i32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_i64(data: *i64, count: i32, value: i64) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_u32(data: *u32, count: i32, value: u32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_u64(data: *u64, count: i32, value: u64) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_f32(data: *f32, count: i32, value: f32) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_f64(data: *f64, count: i32, value: f64) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+proc allocator_fill_bool(data: *Bool, count: i32, value: Bool) -> i32
+    if count < 0
+        return ALLOCATOR_INVALID_SIZE
+
+    mut index: i32 = 0
+
+    while index < count
+        data[index] = value
+        index += 1
+
+    return ALLOCATOR_OK
+
+# ============================================================
+# Internal validation
+# ============================================================
+
+proc allocator_validate_arithmetic() -> Bool
+    mut result: i64 = 0
+
+    if allocator_checked_add(32, 64, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 96
+        return false
+
+    if allocator_can_add(ALLOCATOR_I64_MAX, 1)
+        return false
+
+    if allocator_can_multiply(ALLOCATOR_I64_MAX, 2)
+        return false
+
+    if allocator_array_size(128, 8, &mut result) != ALLOCATOR_OK
+        return false
+
+    return result == 1024
+
+proc allocator_validate_alignment() -> Bool
+    mut result: i64 = 0
+
+    if allocator_align_up(17, 16, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 32
+        return false
+
+    if allocator_align_down(31, 16, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 16
+        return false
+
+    if allocator_alignment_is_valid(3)
+        return false
+
+    return allocator_alignment_padding(17, 16) == 15
+
+proc allocator_validate_layout() -> Bool
+    mut result: i64 = 0
+
+    if allocator_layout_stride(12, 8, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 16
+        return false
+
+    if allocator_layout_array(4, 12, 8, &mut result) != ALLOCATOR_OK
+        return false
+
+    return result == 64
+
+proc allocator_validate_growth() -> Bool
+    mut result: i64 = 0
+
+    if allocator_growth_double(64, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 128
+        return false
+
+    if allocator_growth_half(64, &mut result) != ALLOCATOR_OK
+        return false
+
+    if result != 96
+        return false
+
+    if allocator_growth_for(16, 100, 1024, &mut result) != ALLOCATOR_OK
+        return false
+
+    return result >= 100 and result <= 1024
+
+proc allocator_validate_linear() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut first: i64 = 0
+    mut second: i64 = 0
+
+    if allocator_linear_initialize(1024, &mut position, &mut peak) != ALLOCATOR_OK
+        return false
+
+    if allocator_linear_allocate(1024, &mut position, &mut peak, 13, 8, &mut first) != ALLOCATOR_OK
+        return false
+
+    if allocator_linear_allocate(1024, &mut position, &mut peak, 32, 16, &mut second) != ALLOCATOR_OK
+        return false
+
+    if first != 0 or second != 16
+        return false
+
+    if position != 48 or peak != 48
+        return false
+
+    allocator_linear_reset(&mut position)
+
+    return position == 0 and peak == 48
+
+proc allocator_validate_arena() -> Bool
+    mut position: i64 = 0
+    mut peak: i64 = 0
+    mut generation: i64 = 0
+    mut saved_position: i64 = 0
+    mut saved_generation: i64 = 0
+    mut block: i64 = 0
+
+    if allocator_arena_initialize(1024, &mut position, &mut peak, &mut generation) != ALLOCATOR_OK
+        return false
+
+    if allocator_arena_allocate(1024, &mut position, &mut peak, 64, 8, &mut block) != ALLOCATOR_OK
+        return false
+
+    if allocator_arena_checkpoint(position, generation, &mut saved_position, &mut saved_generation) != ALLOCATOR_OK
+        return false
+
+    if allocator_arena_allocate(1024, &mut position, &mut peak, 128, 8, &mut block) != ALLOCATOR_OK
+        return false
+
+    if position != 192
+        return false
+
+    if allocator_arena_restore(&mut position, &mut generation, saved_position, saved_generation) != ALLOCATOR_OK
+        return false
+
+    if position != 64 or peak != 192
+        return false
+
+    if allocator_arena_checkpoint_is_valid(position, generation, saved_position, saved_generation)
+        return false
+
+    return true
+
+proc allocator_validate_fixed() -> Bool
+    mut byte_size: i64 = 0
+    mut occupied: Bool = false
+
+    if allocator_fixed_initialize(128, &mut byte_size, &mut occupied) != ALLOCATOR_OK
+        return false
+
+    if allocator_fixed_allocate(128, &mut byte_size, &mut occupied, 64) != ALLOCATOR_OK
+        return false
+
+    if byte_size != 64 or not occupied
+        return false
+
+    if allocator_fixed_resize(128, &mut byte_size, occupied, 96) != ALLOCATOR_OK
+        return false
+
+    if byte_size != 96
+        return false
+
+    if allocator_fixed_release(&mut byte_size, &mut occupied) != ALLOCATOR_OK
+        return false
+
+    if allocator_fixed_release(&mut byte_size, &mut occupied) != ALLOCATOR_DOUBLE_FREE
+        return false
+
+    return byte_size == 0 and not occupied
+
+proc allocator_validate_budget() -> Bool
+    mut used: i64 = 0
+    mut peak: i64 = 0
+
+    if allocator_budget_initialize(1024, &mut used, &mut peak) != ALLOCATOR_OK
+        return false
+
+    if allocator_budget_acquire(1024, &mut used, &mut peak, 256) != ALLOCATOR_OK
+        return false
+
+    if allocator_budget_acquire(1024, &mut used, &mut peak, 512) != ALLOCATOR_OK
+        return false
+
+    if used != 768 or peak != 768
+        return false
+
+    if allocator_budget_acquire(1024, &mut used, &mut peak, 512) != ALLOCATOR_LIMIT_REACHED
+        return false
+
+    if allocator_budget_release(&mut used, 256) != ALLOCATOR_OK
+        return false
+
+    return used == 512 and peak == 768
+
+proc allocator_validate_ranges() -> Bool
+    if not allocator_range_is_valid(16, 32, 64)
+        return false
+
+    if allocator_range_is_valid(48, 32, 64)
+        return false
+
+    if not allocator_ranges_overlap(0, 16, 8, 16)
+        return false
+
+    if allocator_ranges_overlap(0, 16, 16, 16)
+        return false
+
+    return allocator_range_contains_range(0, 64, 16, 32)
+
+proc allocator_validate_utilization() -> Bool
+    if allocator_utilization_percent(1024, 512) != 50
+        return false
+
+    if allocator_utilization_percent(100, 75) != 75
+        return false
+
+    if allocator_utilization_percent(3, 1) != 33
+        return false
+
+    if allocator_utilization_percent(ALLOCATOR_I64_MAX, ALLOCATOR_I64_MAX) != 100
+        return false
+
+    return allocator_fragmentation_percent(100, 75) == 25
+
+proc allocator_validate_all() -> Bool
+    if not allocator_validate_arithmetic()
+        return false
+
+    if not allocator_validate_alignment()
+        return false
+
+    if not allocator_validate_layout()
+        return false
+
+    if not allocator_validate_growth()
+        return false
+
+    if not allocator_validate_linear()
+        return false
+
+    if not allocator_validate_arena()
+        return false
+
+    if not allocator_validate_fixed()
+        return false
+
+    if not allocator_validate_budget()
+        return false
+
+    if not allocator_validate_ranges()
+        return false
+
+    if not allocator_validate_utilization()
+        return false
+
+    return true
+
+# ============================================================
+# End of module
+# ============================================================

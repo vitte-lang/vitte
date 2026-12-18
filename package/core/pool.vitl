@@ -1,0 +1,40 @@
+# Fixed-size pool backed by caller-owned storage and an i32 occupancy table.
+# The storage must be aligned for the objects the caller places in each block.
+
+#import <core/memory>
+
+proc pool_initialize(occupancy: *i32, block_count: i32) -> i32
+    return memory_pool_initialize(occupancy, block_count)
+
+proc pool_acquire(storage: *u8, occupancy: *i32, storage_capacity: i64, block_size: i64, block_count: i32, output_index: *i32) -> *u8?
+    if storage == null or occupancy == null or output_index == null
+        return null
+    mut required: i64 = 0
+    const size_status = memory_pool_size(block_size, block_count, &mut required)
+    if size_status != MEMORY_OK or required > storage_capacity
+        return null
+    mut index: i32 = -1
+    const status = memory_pool_acquire(occupancy, block_count, &mut index)
+    if status != MEMORY_OK
+        return null
+    mut position: i64 = 0
+    const position_status = memory_pool_block_position(index, block_count, block_size, &mut position)
+    if position_status != MEMORY_OK
+        const release_status = memory_pool_release(occupancy, block_count, index)
+        if release_status != MEMORY_OK
+            return null
+        return null
+    *output_index = index
+    return &mut storage[position]
+
+proc pool_release_index(occupancy: *i32, block_count: i32, index: i32) -> i32
+    return memory_pool_release(occupancy, block_count, index)
+
+proc pool_used(occupancy: *const i32, block_count: i32) -> i32
+    return memory_pool_used(occupancy, block_count)
+
+proc pool_available(occupancy: *const i32, block_count: i32) -> i32
+    return memory_pool_available(occupancy, block_count)
+
+proc pool_reset(occupancy: *i32, block_count: i32) -> i32
+    return memory_pool_reset(occupancy, block_count)

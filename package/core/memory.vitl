@@ -1,0 +1,1939 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: memory
+# File: memory.vitl
+# ============================================================
+
+#import <core/limits>
+
+# ============================================================
+# Memory status codes
+# ============================================================
+
+const MEMORY_OK: i32 = 0
+const MEMORY_ERROR: i32 = 1
+const MEMORY_INVALID_SIZE: i32 = 2
+const MEMORY_INVALID_ALIGNMENT: i32 = 3
+const MEMORY_OUT_OF_BOUNDS: i32 = 4
+const MEMORY_OVERFLOW: i32 = 5
+const MEMORY_OUT_OF_MEMORY: i32 = 6
+const MEMORY_NULL_POINTER: i32 = 7
+const MEMORY_INVALID_ARGUMENT: i32 = 8
+const MEMORY_INSUFFICIENT_CAPACITY: i32 = 9
+const MEMORY_OVERLAP: i32 = 10
+const MEMORY_UNSUPPORTED: i32 = 11
+const MEMORY_NOT_FOUND: i32 = 12
+
+# ============================================================
+# Memory constants
+# ============================================================
+
+const MEMORY_BYTE_BITS: i32 = 8
+
+const MEMORY_SIZE_I32: i64 = 4
+const MEMORY_SIZE_I64: i64 = 8
+const MEMORY_SIZE_U32: i64 = 4
+const MEMORY_SIZE_U64: i64 = 8
+const MEMORY_SIZE_F32: i64 = 4
+const MEMORY_SIZE_F64: i64 = 8
+
+const MEMORY_KB: i64 = 1000
+const MEMORY_MB: i64 = 1000000
+const MEMORY_GB: i64 = 1000000000
+const MEMORY_TB: i64 = 1000000000000
+
+const MEMORY_KIB: i64 = 1024
+const MEMORY_MIB: i64 = 1048576
+const MEMORY_GIB: i64 = 1073741824
+const MEMORY_TIB: i64 = 1099511627776
+
+# ============================================================
+# Hosted allocation and byte operations
+#
+# These declarations bind the checked C runtime primitives. Sizes are bytes;
+# allocation outputs are cleared on failure and owner pointers are nulled on
+# successful release.
+# ============================================================
+
+extern proc vitte_mem_alloc(byte_size: u64, output: **u8?) -> i32
+extern proc vitte_mem_alloc_zeroed(count: u64, element_bytes: u64, output: **u8?) -> i32
+extern proc vitte_mem_alloc_aligned(byte_size: u64, alignment: u64, output: **u8?) -> i32
+extern proc vitte_mem_realloc(owner: **u8?, new_byte_size: u64) -> i32
+extern proc vitte_mem_free(owner: **u8?) -> i32
+extern proc vitte_mem_free_aligned(owner: **u8?) -> i32
+extern proc vitte_mem_copy(destination: *u8?, source: *const u8?, byte_count: u64) -> i32
+extern proc vitte_mem_move(destination: *u8?, source: *const u8?, byte_count: u64) -> i32
+extern proc vitte_mem_set(destination: *u8?, value: u8, byte_count: u64) -> i32
+extern proc vitte_mem_zero(destination: *u8?, byte_count: u64) -> i32
+extern proc vitte_mem_compare(left: *const u8?, right: *const u8?, byte_count: u64, order: *i32) -> i32
+extern proc vitte_mem_search(data: *const u8?, byte_count: u64, value: u8, index: *u64) -> i32
+extern proc vitte_mem_swap(left: *u8?, right: *u8?, byte_count: u64) -> i32
+extern proc vitte_mem_pointer_is_aligned(pointer: *const u8?, alignment: u64) -> Bool
+extern proc vitte_mem_alignment_padding(base: *const u8?, byte_offset: u64, alignment: u64, padding: *u64) -> i32
+
+proc memory_allocate(byte_size: u64, output: **u8?) -> i32
+    return vitte_mem_alloc(byte_size, output)
+
+proc memory_allocate_zeroed(count: u64, element_bytes: u64, output: **u8?) -> i32
+    return vitte_mem_alloc_zeroed(count, element_bytes, output)
+
+proc memory_allocate_aligned(byte_size: u64, alignment: u64, output: **u8?) -> i32
+    return vitte_mem_alloc_aligned(byte_size, alignment, output)
+
+proc memory_reallocate(owner: **u8?, new_byte_size: u64) -> i32
+    return vitte_mem_realloc(owner, new_byte_size)
+
+proc memory_free(owner: **u8?) -> i32
+    return vitte_mem_free(owner)
+
+proc memory_free_aligned(owner: **u8?) -> i32
+    return vitte_mem_free_aligned(owner)
+
+proc memory_copy_bytes(destination: *u8?, source: *const u8?, byte_count: u64) -> i32
+    return vitte_mem_copy(destination, source, byte_count)
+
+proc memory_move_bytes(destination: *u8?, source: *const u8?, byte_count: u64) -> i32
+    return vitte_mem_move(destination, source, byte_count)
+
+proc memory_set_bytes(destination: *u8?, value: u8, byte_count: u64) -> i32
+    return vitte_mem_set(destination, value, byte_count)
+
+proc memory_zero_bytes(destination: *u8?, byte_count: u64) -> i32
+    return vitte_mem_zero(destination, byte_count)
+
+proc memory_compare_bytes(left: *const u8?, right: *const u8?, byte_count: u64, order: *i32) -> i32
+    return vitte_mem_compare(left, right, byte_count, order)
+
+proc memory_search_byte(data: *const u8?, byte_count: u64, value: u8, index: *u64) -> i32
+    return vitte_mem_search(data, byte_count, value, index)
+
+proc memory_swap_bytes(left: *u8?, right: *u8?, byte_count: u64) -> i32
+    return vitte_mem_swap(left, right, byte_count)
+
+proc memory_pointer_is_aligned(pointer: *const u8?, alignment: u64) -> Bool
+    return vitte_mem_pointer_is_aligned(pointer, alignment)
+
+proc memory_pointer_alignment_padding(base: *const u8?, byte_offset: u64, alignment: u64, padding: *u64) -> i32
+    return vitte_mem_alignment_padding(base, byte_offset, alignment, padding)
+
+const MEMORY_ALIGNMENT_8: i64 = 8
+const MEMORY_ALIGNMENT_16: i64 = 16
+const MEMORY_ALIGNMENT_32: i64 = 32
+const MEMORY_ALIGNMENT_64: i64 = 64
+const MEMORY_ALIGNMENT_128: i64 = 128
+const MEMORY_ALIGNMENT_256: i64 = 256
+const MEMORY_ALIGNMENT_512: i64 = 512
+const MEMORY_ALIGNMENT_1024: i64 = 1024
+const MEMORY_ALIGNMENT_4096: i64 = 4096
+
+# ============================================================
+# Memory structures
+# ============================================================
+
+struct MemoryLayout
+    byte_size: i64
+    alignment: i64
+
+struct MemoryRange
+    start: i64
+    length: i64
+
+struct MemoryBlock<T>
+    data: *T?
+    length: i64
+    capacity: i64
+
+struct MemorySlice<T>
+    data: *T?
+    length: i64
+
+struct MemoryConstSlice<T>
+    data: *const T?
+    length: i64
+
+struct MemoryResult<T>
+    data: *T?
+    status: i32
+
+struct MemoryStatistics
+    allocated_bytes: i64
+    peak_bytes: i64
+    allocation_count: i64
+    deallocation_count: i64
+    reallocation_count: i64
+    failed_allocations: i64
+
+struct MemoryArenaState
+    capacity: i64
+    used: i64
+    peak: i64
+
+struct MemoryPoolState
+    block_size: i64
+    block_count: i64
+    used_blocks: i64
+
+struct MemoryCursor
+    position: i64
+    length: i64
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc memory_is_ok(status: i32) -> Bool
+    return status == MEMORY_OK
+
+proc memory_is_error(status: i32) -> Bool
+    return status != MEMORY_OK
+
+proc memory_status_string(status: i32) -> String
+    if status == MEMORY_OK
+        return "success"
+    if status == MEMORY_ERROR
+        return "memory error"
+    if status == MEMORY_INVALID_SIZE
+        return "invalid memory byte_size"
+    if status == MEMORY_INVALID_ALIGNMENT
+        return "invalid alignment"
+    if status == MEMORY_OUT_OF_BOUNDS
+        return "memory access out of bounds"
+    if status == MEMORY_OVERFLOW
+        return "memory byte_size overflow"
+    if status == MEMORY_OUT_OF_MEMORY
+        return "out of memory"
+    if status == MEMORY_NULL_POINTER
+        return "null pointer"
+    if status == MEMORY_INVALID_ARGUMENT
+        return "invalid argument"
+    if status == MEMORY_INSUFFICIENT_CAPACITY
+        return "insufficient capacity"
+    if status == MEMORY_OVERLAP
+        return "overlapping memory ranges"
+    if status == MEMORY_UNSUPPORTED
+        return "unsupported memory operation"
+    return "unknown memory error"
+
+# ============================================================
+# Size validation
+# ============================================================
+
+proc memory_size_is_valid(byte_size: i64) -> Bool
+    return byte_size >= 0
+
+proc memory_count_is_valid(count: i64) -> Bool
+    return count >= 0
+
+proc memory_element_size_is_valid(byte_size: i64) -> Bool
+    return byte_size > 0
+
+proc memory_allocation_is_valid(count: i64, element_size: i64) -> Bool
+    return limits_allocation_i64_is_valid(count, element_size)
+
+proc memory_can_add_size(a: i64, b: i64) -> Bool
+    if a < 0 or b < 0
+        return false
+    return limits_i64_can_add(a, b)
+
+proc memory_can_subtract_size(a: i64, b: i64) -> Bool
+    return a >= 0 and b >= 0 and a >= b
+
+proc memory_can_multiply_size(a: i64, b: i64) -> Bool
+    if a < 0 or b < 0
+        return false
+    return limits_i64_can_multiply(a, b)
+
+# ============================================================
+# Checked byte_size arithmetic
+# Output remains unchanged on failure.
+# ============================================================
+
+proc memory_size_add(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b < 0
+        return MEMORY_INVALID_SIZE
+    if not limits_i64_can_add(a, b)
+        return MEMORY_OVERFLOW
+    *output = a + b
+    return MEMORY_OK
+
+proc memory_size_subtract(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b < 0
+        return MEMORY_INVALID_SIZE
+    if b > a
+        return MEMORY_OUT_OF_BOUNDS
+    *output = a - b
+    return MEMORY_OK
+
+proc memory_size_multiply(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b < 0
+        return MEMORY_INVALID_SIZE
+    if not limits_i64_can_multiply(a, b)
+        return MEMORY_OVERFLOW
+    *output = a * b
+    return MEMORY_OK
+
+proc memory_size_divide(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b <= 0
+        return MEMORY_INVALID_SIZE
+    *output = a / b
+    return MEMORY_OK
+
+proc memory_size_ceil_divide(a: i64, b: i64, output: *i64) -> i32
+    if a < 0 or b <= 0
+        return MEMORY_INVALID_SIZE
+    mut result = a / b
+    if a % b != 0
+        result += 1
+    *output = result
+    return MEMORY_OK
+
+proc memory_allocation_size(count: i64, element_size: i64, output: *i64) -> i32
+    if count < 0 or element_size <= 0
+        return MEMORY_INVALID_SIZE
+    return memory_size_multiply(count, element_size, output)
+
+proc memory_max_elements(element_size: i64) -> i64
+    if element_size <= 0
+        return 0
+    return LIMIT_I64_MAX / element_size
+
+# ============================================================
+# Memory unit conversions
+# ============================================================
+
+proc memory_bytes_to_kb(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_KB
+
+proc memory_bytes_to_mb(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_MB
+
+proc memory_bytes_to_gb(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_GB
+
+proc memory_bytes_to_tb(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_TB
+
+proc memory_bytes_to_kib(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_KIB
+
+proc memory_bytes_to_mib(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_MIB
+
+proc memory_bytes_to_gib(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_GIB
+
+proc memory_bytes_to_tib(value: i64) -> i64
+    if value < 0
+        return -1
+    return value / MEMORY_TIB
+
+proc memory_kb_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_KB, output)
+
+proc memory_mb_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_MB, output)
+
+proc memory_gb_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_GB, output)
+
+proc memory_tb_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_TB, output)
+
+proc memory_kib_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_KIB, output)
+
+proc memory_mib_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_MIB, output)
+
+proc memory_gib_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_GIB, output)
+
+proc memory_tib_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, MEMORY_TIB, output)
+
+proc memory_bytes_to_bits(value: i64, output: *i64) -> i32
+    return memory_size_multiply(value, 8, output)
+
+proc memory_bits_to_bytes(value: i64, output: *i64) -> i32
+    return memory_size_ceil_divide(value, 8, output)
+
+# ============================================================
+# Power-of-two operations
+# ============================================================
+
+proc memory_is_power_of_two(value: i64) -> Bool
+    if value <= 0
+        return false
+
+    mut remaining = value
+
+    while remaining > 1
+        if remaining % 2 != 0
+            return false
+        remaining /= 2
+
+    return true
+
+proc memory_next_power_of_two(value: i64, output: *i64) -> i32
+    if value <= 0
+        return MEMORY_INVALID_SIZE
+
+    mut result: i64 = 1
+
+    while result < value
+        if result > LIMIT_I64_MAX / 2
+            return MEMORY_OVERFLOW
+        result *= 2
+
+    *output = result
+    return MEMORY_OK
+
+proc memory_previous_power_of_two(value: i64, output: *i64) -> i32
+    if value <= 0
+        return MEMORY_INVALID_SIZE
+
+    mut result: i64 = 1
+
+    while result <= value / 2
+        result *= 2
+
+    *output = result
+    return MEMORY_OK
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc memory_alignment_is_valid(alignment: i64) -> Bool
+    return memory_is_power_of_two(alignment)
+
+proc memory_is_aligned(value: i64, alignment: i64) -> Bool
+    if value < 0
+        return false
+    if not memory_alignment_is_valid(alignment)
+        return false
+    return value % alignment == 0
+
+proc memory_alignment_padding(value: i64, alignment: i64, output: *i64) -> i32
+    if value < 0
+        return MEMORY_INVALID_SIZE
+    if not memory_alignment_is_valid(alignment)
+        return MEMORY_INVALID_ALIGNMENT
+
+    const remainder = value % alignment
+
+    if remainder == 0
+        *output = 0
+    else
+        *output = alignment - remainder
+
+    return MEMORY_OK
+
+proc memory_align_up(value: i64, alignment: i64, output: *i64) -> i32
+    mut padding: i64 = 0
+
+    const status = memory_alignment_padding(value, alignment, &mut padding)
+
+    if status != MEMORY_OK
+        return status
+
+    return memory_size_add(value, padding, output)
+
+proc memory_align_down(value: i64, alignment: i64, output: *i64) -> i32
+    if value < 0
+        return MEMORY_INVALID_SIZE
+    if not memory_alignment_is_valid(alignment)
+        return MEMORY_INVALID_ALIGNMENT
+
+    *output = value - value % alignment
+
+    return MEMORY_OK
+
+proc memory_alignment_max(a: i64, b: i64) -> i64
+    if not memory_alignment_is_valid(a)
+        return -1
+    if not memory_alignment_is_valid(b)
+        return -1
+    if a > b
+        return a
+    return b
+
+# ============================================================
+# Layout calculations
+# ============================================================
+
+proc memory_layout_is_valid(byte_size: i64, alignment: i64) -> Bool
+    return byte_size >= 0 and memory_alignment_is_valid(alignment)
+
+proc memory_layout_stride(byte_size: i64, alignment: i64, output: *i64) -> i32
+    return memory_align_up(byte_size, alignment, output)
+
+proc memory_layout_array_size(count: i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if count < 0 or byte_size <= 0
+        return MEMORY_INVALID_SIZE
+
+    mut stride: i64 = 0
+
+    const status = memory_layout_stride(byte_size, alignment, &mut stride)
+
+    if status != MEMORY_OK
+        return status
+
+    return memory_size_multiply(count, stride, output)
+
+proc memory_layout_field_position(current: i64, alignment: i64, output: *i64) -> i32
+    return memory_align_up(current, alignment, output)
+
+proc memory_layout_extend(current: i64, field_size: i64, alignment: i64, output: *i64) -> i32
+    if field_size < 0
+        return MEMORY_INVALID_SIZE
+
+    mut position: i64 = 0
+
+    const status = memory_align_up(current, alignment, &mut position)
+
+    if status != MEMORY_OK
+        return status
+
+    return memory_size_add(position, field_size, output)
+
+proc memory_layout_finalize(byte_size: i64, alignment: i64, output: *i64) -> i32
+    return memory_align_up(byte_size, alignment, output)
+
+# ============================================================
+# Bounds checking
+# ============================================================
+
+proc memory_index_is_valid(index: i64, length: i64) -> Bool
+    return index >= 0 and index < length
+
+proc memory_position_is_valid(position: i64, length: i64) -> Bool
+    return position >= 0 and position <= length
+
+proc memory_range_is_valid(start: i64, count: i64, length: i64) -> Bool
+    return limits_slice64_is_valid(start, count, length)
+
+proc memory_capacity_is_valid(length: i64, capacity: i64) -> Bool
+    return length >= 0 and capacity >= length
+
+proc memory_available_capacity(length: i64, capacity: i64) -> i64
+    if not memory_capacity_is_valid(length, capacity)
+        return -1
+    return capacity - length
+
+proc memory_capacity_can_append(length: i64, capacity: i64, count: i64) -> Bool
+    if not memory_capacity_is_valid(length, capacity)
+        return false
+    if count < 0
+        return false
+    return count <= capacity - length
+
+proc memory_element_position(index: i64, element_size: i64, output: *i64) -> i32
+    return memory_allocation_size(index, element_size, output)
+
+proc memory_element_position_checked(index: i64, length: i64, element_size: i64, output: *i64) -> i32
+    if not memory_index_is_valid(index, length)
+        return MEMORY_OUT_OF_BOUNDS
+    return memory_element_position(index, element_size, output)
+
+# ============================================================
+# Logical memory ranges
+# Ranges belong to the same address space or buffer.
+# ============================================================
+
+proc memory_range_end(start: i64, length: i64, output: *i64) -> i32
+    return memory_size_add(start, length, output)
+
+proc memory_ranges_overlap(a_start: i64, a_length: i64, b_start: i64, b_length: i64) -> Bool
+    if a_start < 0 or b_start < 0
+        return false
+    if a_length <= 0 or b_length <= 0
+        return false
+    if not memory_can_add_size(a_start, a_length)
+        return false
+    if not memory_can_add_size(b_start, b_length)
+        return false
+
+    const a_end = a_start + a_length
+    const b_end = b_start + b_length
+
+    return a_start < b_end and b_start < a_end
+
+proc memory_range_contains(start: i64, length: i64, position: i64) -> Bool
+    if start < 0 or length < 0
+        return false
+    if not memory_can_add_size(start, length)
+        return false
+    if position < start
+        return false
+
+    return position - start < length
+
+proc memory_range_contains_range(a_start: i64, a_length: i64, b_start: i64, b_length: i64) -> Bool
+    if a_start < 0 or a_length < 0
+        return false
+    if b_start < 0 or b_length < 0
+        return false
+    if not memory_can_add_size(a_start, a_length)
+        return false
+    if not memory_can_add_size(b_start, b_length)
+        return false
+    if b_start < a_start
+        return false
+
+    const relative = b_start - a_start
+
+    if relative > a_length
+        return false
+
+    return b_length <= a_length - relative
+
+# ============================================================
+# Capacity growth
+# ============================================================
+
+proc memory_capacity_double(current: i64, required: i64, output: *i64) -> i32
+    if current < 0 or required < 0
+        return MEMORY_INVALID_SIZE
+
+    mut capacity = current
+
+    if capacity >= required
+        *output = capacity
+        return MEMORY_OK
+
+    if capacity == 0
+        capacity = 1
+
+    while capacity < required
+        if capacity > LIMIT_I64_MAX / 2
+            capacity = required
+        else
+            capacity *= 2
+
+    *output = capacity
+
+    return MEMORY_OK
+
+proc memory_capacity_grow(current: i64, required: i64, output: *i64) -> i32
+    if current < 0 or required < 0
+        return MEMORY_INVALID_SIZE
+
+    mut capacity = current
+
+    if capacity >= required
+        *output = capacity
+        return MEMORY_OK
+
+    if capacity == 0
+        capacity = 1
+
+    while capacity < required
+        mut growth = capacity / 2
+
+        if growth == 0
+            growth = 1
+
+        if not memory_can_add_size(capacity, growth)
+            capacity = required
+        else
+            capacity += growth
+
+    *output = capacity
+
+    return MEMORY_OK
+
+proc memory_capacity_shrink(length: i64, capacity: i64, output: *i64) -> i32
+    if not memory_capacity_is_valid(length, capacity)
+        return MEMORY_INVALID_SIZE
+
+    *output = length
+
+    return MEMORY_OK
+
+proc memory_capacity_for_append(length: i64, capacity: i64, count: i64, output: *i64) -> i32
+    if not memory_capacity_is_valid(length, capacity)
+        return MEMORY_INVALID_SIZE
+
+    mut required: i64 = 0
+
+    const status = memory_size_add(length, count, &mut required)
+
+    if status != MEMORY_OK
+        return status
+
+    return memory_capacity_grow(capacity, required, output)
+
+# ============================================================
+# Typed scalar access
+# Non-null pointers must reference valid initialized objects.
+# ============================================================
+
+proc memory_read_i32(data: *const i32) -> i32
+    return *data
+
+proc memory_read_i64(data: *const i64) -> i64
+    return *data
+
+proc memory_read_u32(data: *const u32) -> u32
+    return *data
+
+proc memory_read_u64(data: *const u64) -> u64
+    return *data
+
+proc memory_read_f32(data: *const f32) -> f32
+    return *data
+
+proc memory_read_f64(data: *const f64) -> f64
+    return *data
+
+proc memory_read_bool(data: *const Bool) -> Bool
+    return *data
+
+proc memory_write_i32(data: *i32, value: i32)
+    *data = value
+
+proc memory_write_i64(data: *i64, value: i64)
+    *data = value
+
+proc memory_write_u32(data: *u32, value: u32)
+    *data = value
+
+proc memory_write_u64(data: *u64, value: u64)
+    *data = value
+
+proc memory_write_f32(data: *f32, value: f32)
+    *data = value
+
+proc memory_write_f64(data: *f64, value: f64)
+    *data = value
+
+proc memory_write_bool(data: *Bool, value: Bool)
+    *data = value
+
+# ============================================================
+# Typed scalar exchange
+# ============================================================
+
+proc memory_exchange_i32(data: *i32, value: i32) -> i32
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_i64(data: *i64, value: i64) -> i64
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_u32(data: *u32, value: u32) -> u32
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_u64(data: *u64, value: u64) -> u64
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_f32(data: *f32, value: f32) -> f32
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_f64(data: *f64, value: f64) -> f64
+    const previous = *data
+    *data = value
+    return previous
+
+proc memory_exchange_bool(data: *Bool, value: Bool) -> Bool
+    const previous = *data
+    *data = value
+    return previous
+
+# ============================================================
+# Typed scalar swap
+# ============================================================
+
+proc memory_swap_i32(a: *i32, b: *i32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_i64(a: *i64, b: *i64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_u32(a: *u32, b: *u32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_u64(a: *u64, b: *u64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_f32(a: *f32, b: *f32)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_f64(a: *f64, b: *f64)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+proc memory_swap_bool(a: *Bool, b: *Bool)
+    const temporary = *a
+    *a = *b
+    *b = temporary
+
+# ============================================================
+# Checked indexed reads
+# Length must match the actual readable allocation.
+# ============================================================
+
+proc memory_get_i32(data: *const i32, length: i32, index: i32, output: *i32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_i64(data: *const i64, length: i32, index: i32, output: *i64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_u32(data: *const u32, length: i32, index: i32, output: *u32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_u64(data: *const u64, length: i32, index: i32, output: *u64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_f32(data: *const f32, length: i32, index: i32, output: *f32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_f64(data: *const f64, length: i32, index: i32, output: *f64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+proc memory_get_bool(data: *const Bool, length: i32, index: i32, output: *Bool) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    *output = data[index]
+
+    return MEMORY_OK
+
+# ============================================================
+# Checked indexed writes
+# ============================================================
+
+proc memory_set_i32(data: *i32, length: i32, index: i32, value: i32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_i64(data: *i64, length: i32, index: i32, value: i64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_u32(data: *u32, length: i32, index: i32, value: u32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_u64(data: *u64, length: i32, index: i32, value: u64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_f32(data: *f32, length: i32, index: i32, value: f32) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_f64(data: *f64, length: i32, index: i32, value: f64) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+proc memory_set_bool(data: *Bool, length: i32, index: i32, value: Bool) -> i32
+    if index < 0 or index >= length
+        return MEMORY_OUT_OF_BOUNDS
+
+    data[index] = value
+
+    return MEMORY_OK
+
+# ============================================================
+# Typed memory fill
+# ============================================================
+
+proc memory_fill_i32(data: *i32, length: i32, value: i32) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_i64(data: *i64, length: i32, value: i64) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_u32(data: *u32, length: i32, value: u32) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_u64(data: *u64, length: i32, value: u64) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_f32(data: *f32, length: i32, value: f32) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_f64(data: *f64, length: i32, value: f64) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_fill_bool(data: *Bool, length: i32, value: Bool) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < length
+        data[index] = value
+        index += 1
+
+    return MEMORY_OK
+
+# ============================================================
+# Typed memory initialization
+# Not guaranteed to be secure erasure.
+# ============================================================
+
+proc memory_zero_i32(data: *i32, length: i32) -> i32
+    return memory_fill_i32(data, length, 0)
+
+proc memory_zero_i64(data: *i64, length: i32) -> i32
+    return memory_fill_i64(data, length, 0)
+
+proc memory_zero_u32(data: *u32, length: i32) -> i32
+    return memory_fill_u32(data, length, 0)
+
+proc memory_zero_u64(data: *u64, length: i32) -> i32
+    return memory_fill_u64(data, length, 0)
+
+proc memory_zero_f32(data: *f32, length: i32) -> i32
+    return memory_fill_f32(data, length, 0.0)
+
+proc memory_zero_f64(data: *f64, length: i32) -> i32
+    return memory_fill_f64(data, length, 0.0)
+
+proc memory_zero_bool(data: *Bool, length: i32) -> i32
+    return memory_fill_bool(data, length, false)
+
+# ============================================================
+# Typed memory copy
+# Source and destination must not overlap.
+# ============================================================
+
+proc memory_copy_i32(destination: *i32, capacity: i32, source: *const i32, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_i64(destination: *i64, capacity: i32, source: *const i64, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_u32(destination: *u32, capacity: i32, source: *const u32, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_u64(destination: *u64, capacity: i32, source: *const u64, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_f32(destination: *f32, capacity: i32, source: *const f32, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_f64(destination: *f64, capacity: i32, source: *const f64, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+proc memory_copy_bool(destination: *Bool, capacity: i32, source: *const Bool, count: i32) -> i32
+    if count < 0 or capacity < 0
+        return MEMORY_INVALID_SIZE
+    if count > capacity
+        return MEMORY_INSUFFICIENT_CAPACITY
+
+    mut index = 0
+
+    while index < count
+        destination[index] = source[index]
+        index += 1
+
+    return MEMORY_OK
+
+# ============================================================
+# Overlap-safe movement within a single buffer
+# ============================================================
+
+proc memory_move_i32(data: *i32, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if count == 0 or destination == source
+        return MEMORY_OK
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    else
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_i64(data: *i64, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if count == 0 or destination == source
+        return MEMORY_OK
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    else
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_u32(data: *u32, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    elif destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_u64(data: *u64, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    elif destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_f32(data: *f32, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    elif destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_f64(data: *f64, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    elif destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+proc memory_move_bool(data: *Bool, length: i32, destination: i32, source: i32, count: i32) -> i32
+    if not limits_slice_is_valid(source, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if not limits_slice_is_valid(destination, count, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    if destination < source
+        mut index = 0
+
+        while index < count
+            data[destination + index] = data[source + index]
+            index += 1
+
+    elif destination > source
+        mut index = count
+
+        while index > 0
+            index -= 1
+            data[destination + index] = data[source + index]
+
+    return MEMORY_OK
+
+# ============================================================
+# Typed equality
+# Floating-point equality is numeric, not bitwise.
+# ============================================================
+
+proc memory_equal_i32(a: *const i32, b: *const i32, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_i64(a: *const i64, b: *const i64, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_u32(a: *const u32, b: *const u32, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_u64(a: *const u64, b: *const u64, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_f32(a: *const f32, b: *const f32, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_f64(a: *const f64, b: *const f64, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+proc memory_equal_bool(a: *const Bool, b: *const Bool, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if a[index] != b[index]
+            return false
+        index += 1
+
+    return true
+
+# ============================================================
+# Lexicographical comparison
+# -1: less, 0: equal, 1: greater, 2: invalid length.
+# ============================================================
+
+proc memory_compare_i32(a: *const i32, a_length: i32, b: *const i32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return 2
+
+    mut length = a_length
+
+    if b_length < length
+        length = b_length
+
+    mut index = 0
+
+    while index < length
+        if a[index] < b[index]
+            return -1
+        if a[index] > b[index]
+            return 1
+        index += 1
+
+    if a_length < b_length
+        return -1
+    if a_length > b_length
+        return 1
+
+    return 0
+
+proc memory_compare_i64(a: *const i64, a_length: i32, b: *const i64, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return 2
+
+    mut length = a_length
+
+    if b_length < length
+        length = b_length
+
+    mut index = 0
+
+    while index < length
+        if a[index] < b[index]
+            return -1
+        if a[index] > b[index]
+            return 1
+        index += 1
+
+    if a_length < b_length
+        return -1
+    if a_length > b_length
+        return 1
+
+    return 0
+
+proc memory_compare_u32(a: *const u32, a_length: i32, b: *const u32, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return 2
+
+    mut length = a_length
+
+    if b_length < length
+        length = b_length
+
+    mut index = 0
+
+    while index < length
+        if a[index] < b[index]
+            return -1
+        if a[index] > b[index]
+            return 1
+        index += 1
+
+    if a_length < b_length
+        return -1
+    if a_length > b_length
+        return 1
+
+    return 0
+
+proc memory_compare_u64(a: *const u64, a_length: i32, b: *const u64, b_length: i32) -> i32
+    if a_length < 0 or b_length < 0
+        return 2
+
+    mut length = a_length
+
+    if b_length < length
+        length = b_length
+
+    mut index = 0
+
+    while index < length
+        if a[index] < b[index]
+            return -1
+        if a[index] > b[index]
+            return 1
+        index += 1
+
+    if a_length < b_length
+        return -1
+    if a_length > b_length
+        return 1
+
+    return 0
+
+# ============================================================
+# Memory search
+# -1 indicates not found or invalid length.
+# ============================================================
+
+proc memory_find_i32(data: *const i32, length: i32, value: i32) -> i32
+    mut index = 0
+
+    while index < length
+        if data[index] == value
+            return index
+        index += 1
+
+    return -1
+
+proc memory_find_i64(data: *const i64, length: i32, value: i64) -> i32
+    mut index = 0
+
+    while index < length
+        if data[index] == value
+            return index
+        index += 1
+
+    return -1
+
+proc memory_find_u32(data: *const u32, length: i32, value: u32) -> i32
+    mut index = 0
+
+    while index < length
+        if data[index] == value
+            return index
+        index += 1
+
+    return -1
+
+proc memory_find_u64(data: *const u64, length: i32, value: u64) -> i32
+    mut index = 0
+
+    while index < length
+        if data[index] == value
+            return index
+        index += 1
+
+    return -1
+
+proc memory_find_last_i32(data: *const i32, length: i32, value: i32) -> i32
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if data[index] == value
+            return index
+
+    return -1
+
+proc memory_find_last_i64(data: *const i64, length: i32, value: i64) -> i32
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if data[index] == value
+            return index
+
+    return -1
+
+# ============================================================
+# Memory counting
+# ============================================================
+
+proc memory_count_i32(data: *const i32, length: i32, value: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if data[index] == value
+            count += 1
+        index += 1
+
+    return count
+
+proc memory_count_i64(data: *const i64, length: i32, value: i64) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if data[index] == value
+            count += 1
+        index += 1
+
+    return count
+
+# ============================================================
+# Memory replacement
+# ============================================================
+
+proc memory_replace_i32(data: *i32, length: i32, previous: i32, value: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if data[index] == previous
+            data[index] = value
+            count += 1
+        index += 1
+
+    return count
+
+proc memory_replace_i64(data: *i64, length: i32, previous: i64, value: i64) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if data[index] == previous
+            data[index] = value
+            count += 1
+        index += 1
+
+    return count
+
+# ============================================================
+# Memory reversal
+# ============================================================
+
+proc memory_reverse_i32(data: *i32, length: i32) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut left = 0
+    mut right = length - 1
+
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return MEMORY_OK
+
+proc memory_reverse_i64(data: *i64, length: i32) -> i32
+    if length < 0
+        return MEMORY_INVALID_SIZE
+
+    mut left = 0
+    mut right = length - 1
+
+    while left < right
+        const temporary = data[left]
+        data[left] = data[right]
+        data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return MEMORY_OK
+
+# ============================================================
+# Memory cursor operations
+# ============================================================
+
+proc memory_cursor_is_valid(position: i64, length: i64) -> Bool
+    return position >= 0 and length >= 0 and position <= length
+
+proc memory_cursor_remaining(position: i64, length: i64) -> i64
+    if not memory_cursor_is_valid(position, length)
+        return -1
+    return length - position
+
+proc memory_cursor_can_read(position: i64, length: i64, count: i64) -> Bool
+    if not memory_cursor_is_valid(position, length)
+        return false
+    if count < 0
+        return false
+    return count <= length - position
+
+proc memory_cursor_advance(position: *i64, length: i64, count: i64) -> i32
+    if not memory_cursor_can_read(*position, length, count)
+        return MEMORY_OUT_OF_BOUNDS
+
+    *position = *position + count
+
+    return MEMORY_OK
+
+proc memory_cursor_rewind(position: *i64, length: i64, count: i64) -> i32
+    if not memory_cursor_is_valid(*position, length)
+        return MEMORY_OUT_OF_BOUNDS
+    if count < 0 or count > *position
+        return MEMORY_OUT_OF_BOUNDS
+
+    *position = *position - count
+
+    return MEMORY_OK
+
+proc memory_cursor_seek(position: *i64, length: i64, target: i64) -> i32
+    if not memory_cursor_is_valid(target, length)
+        return MEMORY_OUT_OF_BOUNDS
+
+    *position = target
+
+    return MEMORY_OK
+
+proc memory_cursor_reset(position: *i64)
+    *position = 0
+
+proc memory_cursor_is_end(position: i64, length: i64) -> Bool
+    return memory_cursor_is_valid(position, length) and position == length
+
+# ============================================================
+# Arena bookkeeping
+# Does not allocate backing storage.
+# Base address must satisfy the requested alignment.
+# ============================================================
+
+proc memory_arena_is_valid(used: i64, capacity: i64) -> Bool
+    return used >= 0 and capacity >= used
+
+proc memory_arena_remaining(used: i64, capacity: i64) -> i64
+    if not memory_arena_is_valid(used, capacity)
+        return -1
+    return capacity - used
+
+proc memory_arena_reserve(used: *i64, capacity: i64, byte_size: i64, alignment: i64, output: *i64) -> i32
+    if not memory_arena_is_valid(*used, capacity)
+        return MEMORY_INVALID_SIZE
+
+    if byte_size <= 0
+        return MEMORY_INVALID_SIZE
+
+    mut position: i64 = 0
+
+    const status = memory_align_up(*used, alignment, &mut position)
+
+    if status != MEMORY_OK
+        return status
+
+    if position > capacity
+        return MEMORY_OUT_OF_MEMORY
+
+    if byte_size > capacity - position
+        return MEMORY_OUT_OF_MEMORY
+
+    *used = position + byte_size
+    *output = position
+
+    return MEMORY_OK
+
+proc memory_arena_checkpoint(used: i64, capacity: i64) -> i64
+    if not memory_arena_is_valid(used, capacity)
+        return -1
+    return used
+
+proc memory_arena_restore(used: *i64, capacity: i64, checkpoint: i64) -> i32
+    if not memory_arena_is_valid(*used, capacity)
+        return MEMORY_INVALID_SIZE
+
+    if checkpoint < 0 or checkpoint > *used
+        return MEMORY_OUT_OF_BOUNDS
+
+    *used = checkpoint
+
+    return MEMORY_OK
+
+proc memory_arena_reset(used: *i64)
+    *used = 0
+
+proc memory_arena_is_empty(used: i64) -> Bool
+    return used == 0
+
+proc memory_arena_is_full(used: i64, capacity: i64) -> Bool
+    return memory_arena_is_valid(used, capacity) and used == capacity
+
+# ============================================================
+# Fixed-block pool bookkeeping
+# Occupancy table uses 0 for free and 1 for occupied.
+# ============================================================
+
+proc memory_pool_size(block_size: i64, block_count: i64, output: *i64) -> i32
+    if block_size <= 0 or block_count < 0
+        return MEMORY_INVALID_SIZE
+
+    return memory_size_multiply(block_size, block_count, output)
+
+proc memory_pool_initialize(occupancy: *i32, block_count: i32) -> i32
+    return memory_zero_i32(occupancy, block_count)
+
+proc memory_pool_acquire(occupancy: *i32, block_count: i32, output: *i32) -> i32
+    if block_count < 0
+        return MEMORY_INVALID_SIZE
+
+    mut index = 0
+
+    while index < block_count
+        if occupancy[index] == 0
+            occupancy[index] = 1
+            *output = index
+            return MEMORY_OK
+
+        index += 1
+
+    return MEMORY_OUT_OF_MEMORY
+
+proc memory_pool_release(occupancy: *i32, block_count: i32, index: i32) -> i32
+    if index < 0 or index >= block_count
+        return MEMORY_OUT_OF_BOUNDS
+
+    if occupancy[index] != 1
+        return MEMORY_INVALID_ARGUMENT
+
+    occupancy[index] = 0
+
+    return MEMORY_OK
+
+proc memory_pool_used(occupancy: *const i32, block_count: i32) -> i32
+    return memory_count_i32(occupancy, block_count, 1)
+
+proc memory_pool_available(occupancy: *const i32, block_count: i32) -> i32
+    return memory_count_i32(occupancy, block_count, 0)
+
+proc memory_pool_is_occupied(occupancy: *const i32, block_count: i32, index: i32) -> Bool
+    if index < 0 or index >= block_count
+        return false
+
+    return occupancy[index] == 1
+
+proc memory_pool_block_position(index: i64, block_count: i64, block_size: i64, output: *i64) -> i32
+    if not memory_index_is_valid(index, block_count)
+        return MEMORY_OUT_OF_BOUNDS
+
+    return memory_allocation_size(index, block_size, output)
+
+proc memory_pool_reset(occupancy: *i32, block_count: i32) -> i32
+    return memory_zero_i32(occupancy, block_count)
+
+# ============================================================
+# Allocation statistics bookkeeping
+# ============================================================
+
+proc memory_statistics_add(allocated: *i64, peak: *i64, byte_size: i64) -> i32
+    if *allocated < 0 or *peak < *allocated
+        return MEMORY_INVALID_ARGUMENT
+
+    mut result: i64 = 0
+
+    const status = memory_size_add(*allocated, byte_size, &mut result)
+
+    if status != MEMORY_OK
+        return status
+
+    *allocated = result
+
+    if result > *peak
+        *peak = result
+
+    return MEMORY_OK
+
+proc memory_statistics_remove(allocated: *i64, byte_size: i64) -> i32
+    if *allocated < 0 or byte_size < 0
+        return MEMORY_INVALID_SIZE
+
+    if byte_size > *allocated
+        return MEMORY_INVALID_ARGUMENT
+
+    *allocated = *allocated - byte_size
+
+    return MEMORY_OK
+
+proc memory_statistics_resize(allocated: *i64, peak: *i64, previous: i64, byte_size: i64) -> i32
+    if *allocated < 0 or *peak < *allocated
+        return MEMORY_INVALID_ARGUMENT
+
+    if previous < 0 or byte_size < 0
+        return MEMORY_INVALID_SIZE
+
+    if previous > *allocated
+        return MEMORY_INVALID_ARGUMENT
+
+    const remaining = *allocated - previous
+
+    mut result: i64 = 0
+
+    const status = memory_size_add(remaining, byte_size, &mut result)
+
+    if status != MEMORY_OK
+        return status
+
+    *allocated = result
+
+    if result > *peak
+        *peak = result
+
+    return MEMORY_OK
+
+proc memory_statistics_increment(counter: *i64) -> i32
+    if *counter < 0
+        return MEMORY_INVALID_ARGUMENT
+
+    if *counter == LIMIT_I64_MAX
+        return MEMORY_OVERFLOW
+
+    *counter = *counter + 1
+
+    return MEMORY_OK
+
+proc memory_statistics_reset(allocated: *i64, peak: *i64) -> i32
+    if *allocated != 0
+        return MEMORY_INVALID_ARGUMENT
+
+    *peak = 0
+
+    return MEMORY_OK
+
+# ============================================================
+# End of module
+# ============================================================

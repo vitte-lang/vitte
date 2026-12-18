@@ -1,0 +1,45 @@
+---
+title: Diagnostics du compilateur dans VS Code
+permalink: /reference/diagnostics-vscode/
+section: VS Code
+reference_order: 19
+lead: Comprenez l’origine d’un diagnostic, ouvrez la bonne référence et vérifiez la correction dans votre projet.
+summary: Problèmes, diagnostics sur les changements non enregistrés, liens par code et corrections proposées.
+keywords: IntelliSense diagnostics Problems erreurs VS Code Quick Fix code E0601 vitte explain JSON console lint code actions aide
+source: vscode/VitteLangVsCode-main/src/extension.ts · diagnosticsView.ts · providers/advancedCodeActions.ts
+support: Les diagnostics de compilation dépendent du CLI local et de son format de sortie structuré.
+---
+<h2 id="origine">Identifier la source du diagnostic</h2>
+<table><thead><tr><th>Source</th><th>Quand elle intervient</th><th>Ce que vous pouvez examiner</th></tr></thead><tbody>
+<tr><td>Analyse du serveur de langage</td><td>À l’édition, lorsque <code>vitte.features.lint</code> est activé.</td><td>Règles de style et informations fondées sur le texte.</td></tr>
+<tr><td>Compilateur local pendant l’édition</td><td>Lorsque <code>vitte.syntax.liveDiagnostics</code> est activé et que le CLI compatible répond.</td><td>Codes, emplacements et informations structurées du frontend pour le fichier actif.</td></tr>
+<tr><td>Tâche VS Code</td><td>Lorsque vous lancez <strong>Vitte: Check</strong>, <strong>Vitte: Build</strong> ou <strong>Vitte: Run</strong>.</td><td>Sortie de la commande et diagnostics associés avec les réglages du dossier.</td></tr>
+</tbody></table>
+<p>Ouvrez <strong>View: Problems</strong> pour repérer le fichier, le code et la gravité. Le survol du diagnostic donne son message et ses informations associées. Pour le CLI, vérifiez le compilateur sélectionné et la racine du dossier avant de comparer les résultats entre la tâche et le terminal.</p>
+
+<h2 id="exemple">Reproduire une erreur d’appel</h2>
+<ol>
+  <li>Dans le <a href="{{ '/reference/edition-vscode/#exemple' | relative_url }}">projet à deux fichiers</a>, remplacez <code>math::sum(point.x, point.y)</code> par <code>math::sum(point.x)</code>.</li>
+  <li>Enregistrez <code>main.vit</code>, lancez <strong>Vitte: Check</strong> et examinez le diagnostic. Le nombre d’arguments fourni diffère de la signature.</li>
+  <li>Demandez l’aide à la signature après la parenthèse ouvrante pour retrouver les deux paramètres. Rétablissez <code>point.y</code> puis vérifiez de nouveau le fichier.</li>
+</ol>
+<p>Dans un terminal POSIX, vous pouvez comparer la sortie du CLI avec la vue <strong>Problems</strong>. Le premier appel en erreur renvoie un code de sortie non nul. Pour un code public effectivement affiché, utilisez <code>vitte explain CODE</code>.</p>
+<pre><code class="language-sh">VITTE_MODULE_PATH="$PWD/lib" vitte check main.vit --diagnostic=json
+vitte explain E0601</code></pre>
+<p>La fiche d’erreur <code>E0601</code> donne une reproduction du contrôle d’arité et les corrections possibles selon l’intention du programme. <a href="{{ '/guides/erreurs-courantes/#appels' | relative_url }}">Erreurs courantes sur les appels</a>.</p>
+
+<h2 id="actions">Ouvrir l’aide ou appliquer une correction</h2>
+<ul>
+  <li><strong>Vitte: Explain This Diagnostic</strong> affiche l’aide disponible pour le code sélectionné. <strong>Vitte: Open Diagnostics Doc</strong> peut ouvrir le cas reproduit sur le site lorsque le code est documenté. Le guide général indique comment expliquer les autres codes reconnus. <a href="{{ '/guides/diagnostics/#commandes' | relative_url }}">Guide des diagnostics</a>.</li>
+  <li><strong>Quick Fix</strong> présente les modifications applicables au contexte. Vérifiez la plage, le remplacement et le fichier concernés avant de valider une action.</li>
+  <li>Pour interpréter les emplacements et les étiquettes, comparez le diagnostic de l’éditeur avec la sortie <code>--diagnostic=json</code> du même CLI. <a href="{{ '/reference/cli/' | relative_url }}">CLI et diagnostics</a>.</li>
+</ul>
+
+<h2 id="diagnostics-live">Diagnostiquer les erreurs manquantes ou en retard</h2>
+<ol>
+  <li>Vérifiez que <code>vitte.syntax.liveDiagnostics</code> est actif. Si <code>vitte.syntax.liveDiagnosticsOnSaveOnly</code> est activé, sauvegardez avant de comparer les résultats.</li>
+  <li>Au-delà de <code>vitte.syntax.maxLiveFileLines</code> lignes, la vérification pendant l’édition est suspendue. La valeur par défaut est 5 000. Lancez <strong>Vitte: Check</strong> pour vérifier un fichier enregistré.</li>
+  <li>Pour analyser un tampon non enregistré, l’extension peut écrire une copie temporaire à côté du fichier, ce qui conserve le dossier des imports relatifs. Si le projet déduit l’identité du module du nom de fichier, déclarez explicitement <code>space</code>.</li>
+  <li>Vérifiez <strong>Vitte: Show Server Log</strong> en cas de sortie inattendue. Un CLI qui ne fournit pas le format structuré attendu peut laisser la vue sans diagnostic. Exécutez la même commande dans le terminal avec la racine et les chemins de modules affichés par l’extension.</li>
+</ol>
+<p>Pour vérifier la toolchain et interpréter les traces, consultez la <a href="{{ '/reference/configuration-vscode/#depannage' | relative_url }}">configuration de VS Code</a>.</p>

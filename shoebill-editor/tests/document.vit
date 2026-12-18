@@ -1,0 +1,55 @@
+#import <core/assert>
+#import <vfd_editor/core/gap_buffer>
+#import <vfd_editor/platform/native>
+#import <io/output>
+
+mut shoebill_test_source_path: u8[4096]
+mut shoebill_test_copy_path: u8[4096]
+mut shoebill_test_existing_path: u8[4096]
+mut shoebill_test_buffer: u8[1048576]
+
+extern proc vfd_arguments_count() -> i32
+extern proc vfd_argument_copy(index: i32, destination: *u8, capacity: i32) -> i32
+extern proc vfd_set_exit_status(status: i32)
+
+proc shoebill_document_test_entry()
+    if vfd_arguments_count() < 4
+        vfd_set_exit_status(2)
+        return
+    const source_length = vfd_argument_copy(1, &mut shoebill_test_source_path[0], 4096)
+    const copy_length = vfd_argument_copy(2, &mut shoebill_test_copy_path[0], 4096)
+    const existing_length = vfd_argument_copy(3, &mut shoebill_test_existing_path[0], 4096)
+    core_assert(source_length > 0 and copy_length > 0 and existing_length > 0)
+
+    vfd_gap_initialize()
+    mut loaded_length: i32 = 0
+    const load_status = vfd_document_load(&shoebill_test_source_path[0],
+        source_length, &mut vfd_gap_data[0], VFD_GAP_CAPACITY, &mut loaded_length)
+    core_assert(load_status == 0)
+    core_assert(vfd_gap_set_loaded_length(loaded_length) == VFD_GAP_OK)
+    core_assert(vfd_gap_move_to(0))
+    core_assert(vfd_gap_insert_byte(88))
+    const save_status = vfd_document_save_atomic(&shoebill_test_source_path[0],
+        source_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+        vfd_gap_start, vfd_gap_end)
+    core_assert(save_status == 0)
+
+    const copy_status = vfd_document_save_as_atomic(&shoebill_test_copy_path[0],
+        copy_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+        vfd_gap_start, vfd_gap_end)
+    core_assert(copy_status == 0)
+    const existing_status = vfd_document_save_as_atomic(&shoebill_test_existing_path[0],
+        existing_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+        vfd_gap_start, vfd_gap_end)
+    core_assert(existing_status == 1)
+
+    mut verify_length: i32 = 0
+    const verify_status = vfd_document_load(&shoebill_test_copy_path[0],
+        copy_length, &mut shoebill_test_buffer[0], VFD_GAP_CAPACITY,
+        &mut verify_length)
+    core_assert(verify_status == 0)
+    core_assert(verify_length == loaded_length + 1)
+    core_assert(shoebill_test_buffer[0] == 88)
+    core_assert(shoebill_test_buffer[1] == 97)
+    println("shoebill-file-operations-ok")
+    vfd_set_exit_status(0)

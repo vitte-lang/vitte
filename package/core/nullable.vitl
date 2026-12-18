@@ -1,0 +1,1695 @@
+
+# ============================================================
+# Vitte Standard Library
+# Package: core
+# Module: nullable
+# File: nullable.vitl
+# ============================================================
+
+extern proc vitte_core_abort()
+
+# ============================================================
+# Nullable status codes
+# ============================================================
+
+const NULLABLE_OK: i32 = 0
+const NULLABLE_ERROR: i32 = 1
+const NULLABLE_EMPTY: i32 = 2
+const NULLABLE_INVALID: i32 = 3
+const NULLABLE_NULL_POINTER: i32 = 4
+
+# ============================================================
+# Nullable state constants
+# ============================================================
+
+const NULLABLE_NONE: Bool = false
+const NULLABLE_SOME: Bool = true
+
+# ============================================================
+# Generic nullable structures
+# ============================================================
+
+struct Nullable<T>
+    present: Bool
+    value: T
+
+struct NullablePointer<T>
+    data: *T?
+
+struct NullableConstPointer<T>
+    data: *const T?
+
+# ============================================================
+# Specialized nullable structures
+# ============================================================
+
+struct NullableI32
+    present: Bool
+    value: i32
+
+struct NullableI64
+    present: Bool
+    value: i64
+
+struct NullableU32
+    present: Bool
+    value: u32
+
+struct NullableU64
+    present: Bool
+    value: u64
+
+struct NullableF32
+    present: Bool
+    value: f32
+
+struct NullableF64
+    present: Bool
+    value: f64
+
+struct NullableBool
+    present: Bool
+    value: Bool
+
+struct NullableString
+    present: Bool
+    value: String
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc nullable_status_is_ok(status: i32) -> Bool
+    return status == NULLABLE_OK
+
+proc nullable_status_is_error(status: i32) -> Bool
+    return status != NULLABLE_OK
+
+proc nullable_status_is_empty(status: i32) -> Bool
+    return status == NULLABLE_EMPTY
+
+proc nullable_status_string(status: i32) -> String
+    if status == NULLABLE_OK
+        return "success"
+    if status == NULLABLE_ERROR
+        return "nullable error"
+    if status == NULLABLE_EMPTY
+        return "value is absent"
+    if status == NULLABLE_INVALID
+        return "invalid nullable value"
+    if status == NULLABLE_NULL_POINTER
+        return "null pointer"
+    return "unknown nullable error"
+
+# ============================================================
+# Failure handling
+# ============================================================
+
+proc nullable_fail()
+    println("Nullable error: value is absent")
+    vitte_core_abort()
+
+proc nullable_fail_message(message: String)
+    println(message)
+    vitte_core_abort()
+
+# ============================================================
+# Presence predicates
+# ============================================================
+
+proc nullable_is_some(present: Bool) -> Bool
+    return present
+
+proc nullable_is_none(present: Bool) -> Bool
+    return not present
+
+proc nullable_has_value(present: Bool) -> Bool
+    return present
+
+proc nullable_is_empty(present: Bool) -> Bool
+    return not present
+
+proc nullable_is_present(present: Bool) -> Bool
+    return present
+
+proc nullable_is_absent(present: Bool) -> Bool
+    return not present
+
+# ============================================================
+# State operations
+# ============================================================
+
+proc nullable_mark_some(present: *Bool)
+    *present = true
+
+proc nullable_mark_none(present: *Bool)
+    *present = false
+
+proc nullable_reset(present: *Bool)
+    *present = false
+
+proc nullable_clear(present: *Bool)
+    *present = false
+
+proc nullable_state_equal(a: Bool, b: Bool) -> Bool
+    return a == b
+
+proc nullable_state_not_equal(a: Bool, b: Bool) -> Bool
+    return a != b
+
+proc nullable_state_string(present: Bool) -> String
+    if present
+        return "some"
+    return "none"
+
+# ============================================================
+# Presence combinators
+# ============================================================
+
+proc nullable_and(a: Bool, b: Bool) -> Bool
+    return a and b
+
+proc nullable_or(a: Bool, b: Bool) -> Bool
+    return a or b
+
+proc nullable_xor(a: Bool, b: Bool) -> Bool
+    return a != b
+
+proc nullable_not(present: Bool) -> Bool
+    return not present
+
+proc nullable_all2(a: Bool, b: Bool) -> Bool
+    return a and b
+
+proc nullable_all3(a: Bool, b: Bool, c: Bool) -> Bool
+    return a and b and c
+
+proc nullable_all4(a: Bool, b: Bool, c: Bool, d: Bool) -> Bool
+    return a and b and c and d
+
+proc nullable_any2(a: Bool, b: Bool) -> Bool
+    return a or b
+
+proc nullable_any3(a: Bool, b: Bool, c: Bool) -> Bool
+    return a or b or c
+
+proc nullable_any4(a: Bool, b: Bool, c: Bool, d: Bool) -> Bool
+    return a or b or c or d
+
+proc nullable_none2(a: Bool, b: Bool) -> Bool
+    return not a and not b
+
+proc nullable_none3(a: Bool, b: Bool, c: Bool) -> Bool
+    return not a and not b and not c
+
+proc nullable_none4(a: Bool, b: Bool, c: Bool, d: Bool) -> Bool
+    return not a and not b and not c and not d
+
+# ============================================================
+# Presence counting
+# ============================================================
+
+proc nullable_count2(a: Bool, b: Bool) -> i32
+    mut count = 0
+
+    if a
+        count += 1
+    if b
+        count += 1
+
+    return count
+
+proc nullable_count3(a: Bool, b: Bool, c: Bool) -> i32
+    mut count = nullable_count2(a, b)
+
+    if c
+        count += 1
+
+    return count
+
+proc nullable_count4(a: Bool, b: Bool, c: Bool, d: Bool) -> i32
+    mut count = nullable_count3(a, b, c)
+
+    if d
+        count += 1
+
+    return count
+
+proc nullable_exactly_one2(a: Bool, b: Bool) -> Bool
+    return nullable_count2(a, b) == 1
+
+proc nullable_exactly_one3(a: Bool, b: Bool, c: Bool) -> Bool
+    return nullable_count3(a, b, c) == 1
+
+proc nullable_exactly_one4(a: Bool, b: Bool, c: Bool, d: Bool) -> Bool
+    return nullable_count4(a, b, c, d) == 1
+
+# ============================================================
+# Presence filtering
+# ============================================================
+
+proc nullable_filter(present: Bool, condition: Bool) -> Bool
+    return present and condition
+
+proc nullable_reject(present: Bool, condition: Bool) -> Bool
+    return present and not condition
+
+proc nullable_require(present: Bool) -> i32
+    if present
+        return NULLABLE_OK
+    return NULLABLE_EMPTY
+
+proc nullable_assert_some(present: Bool)
+    if not present
+        nullable_fail()
+
+proc nullable_assert_none(present: Bool)
+    if present
+        nullable_fail_message("Expected absent value")
+
+# ============================================================
+# Default extraction: i32
+# ============================================================
+
+proc nullable_i32_or(present: Bool, value: i32, fallback: i32) -> i32
+    if present
+        return value
+    return fallback
+
+proc nullable_i32_or_zero(present: Bool, value: i32) -> i32
+    return nullable_i32_or(present, value, 0)
+
+proc nullable_i32_unwrap(present: Bool, value: i32) -> i32
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_i32_expect(present: Bool, value: i32, message: String) -> i32
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: i64
+# ============================================================
+
+proc nullable_i64_or(present: Bool, value: i64, fallback: i64) -> i64
+    if present
+        return value
+    return fallback
+
+proc nullable_i64_or_zero(present: Bool, value: i64) -> i64
+    return nullable_i64_or(present, value, 0)
+
+proc nullable_i64_unwrap(present: Bool, value: i64) -> i64
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_i64_expect(present: Bool, value: i64, message: String) -> i64
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: u32
+# ============================================================
+
+proc nullable_u32_or(present: Bool, value: u32, fallback: u32) -> u32
+    if present
+        return value
+    return fallback
+
+proc nullable_u32_or_zero(present: Bool, value: u32) -> u32
+    return nullable_u32_or(present, value, 0)
+
+proc nullable_u32_unwrap(present: Bool, value: u32) -> u32
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_u32_expect(present: Bool, value: u32, message: String) -> u32
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: u64
+# ============================================================
+
+proc nullable_u64_or(present: Bool, value: u64, fallback: u64) -> u64
+    if present
+        return value
+    return fallback
+
+proc nullable_u64_or_zero(present: Bool, value: u64) -> u64
+    return nullable_u64_or(present, value, 0)
+
+proc nullable_u64_unwrap(present: Bool, value: u64) -> u64
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_u64_expect(present: Bool, value: u64, message: String) -> u64
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: f32
+# ============================================================
+
+proc nullable_f32_or(present: Bool, value: f32, fallback: f32) -> f32
+    if present
+        return value
+    return fallback
+
+proc nullable_f32_or_zero(present: Bool, value: f32) -> f32
+    return nullable_f32_or(present, value, 0.0)
+
+proc nullable_f32_unwrap(present: Bool, value: f32) -> f32
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_f32_expect(present: Bool, value: f32, message: String) -> f32
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: f64
+# ============================================================
+
+proc nullable_f64_or(present: Bool, value: f64, fallback: f64) -> f64
+    if present
+        return value
+    return fallback
+
+proc nullable_f64_or_zero(present: Bool, value: f64) -> f64
+    return nullable_f64_or(present, value, 0.0)
+
+proc nullable_f64_unwrap(present: Bool, value: f64) -> f64
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_f64_expect(present: Bool, value: f64, message: String) -> f64
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: Bool
+# ============================================================
+
+proc nullable_bool_or(present: Bool, value: Bool, fallback: Bool) -> Bool
+    if present
+        return value
+    return fallback
+
+proc nullable_bool_or_false(present: Bool, value: Bool) -> Bool
+    return nullable_bool_or(present, value, false)
+
+proc nullable_bool_or_true(present: Bool, value: Bool) -> Bool
+    return nullable_bool_or(present, value, true)
+
+proc nullable_bool_unwrap(present: Bool, value: Bool) -> Bool
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_bool_expect(present: Bool, value: Bool, message: String) -> Bool
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Default extraction: String
+# ============================================================
+
+proc nullable_string_or(present: Bool, value: String, fallback: String) -> String
+    if present
+        return value
+    return fallback
+
+proc nullable_string_or_empty(present: Bool, value: String) -> String
+    return nullable_string_or(present, value, "")
+
+proc nullable_string_unwrap(present: Bool, value: String) -> String
+    if not present
+        nullable_fail()
+    return value
+
+proc nullable_string_expect(present: Bool, value: String, message: String) -> String
+    if not present
+        nullable_fail_message(message)
+    return value
+
+# ============================================================
+# Checked extraction
+# Output remains unchanged when the value is absent.
+# ============================================================
+
+proc nullable_i32_get(present: Bool, value: i32, output: *i32) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_i64_get(present: Bool, value: i64, output: *i64) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_u32_get(present: Bool, value: u32, output: *u32) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_u64_get(present: Bool, value: u64, output: *u64) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_f32_get(present: Bool, value: f32, output: *f32) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_f64_get(present: Bool, value: f64, output: *f64) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_bool_get(present: Bool, value: Bool, output: *Bool) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+proc nullable_string_get(present: Bool, value: String, output: *String) -> i32
+    if not present
+        return NULLABLE_EMPTY
+    *output = value
+    return NULLABLE_OK
+
+# ============================================================
+# Value insertion
+# Presence and storage must not overlap.
+# ============================================================
+
+proc nullable_i32_set(present: *Bool, storage: *i32, value: i32)
+    *storage = value
+    *present = true
+
+proc nullable_i64_set(present: *Bool, storage: *i64, value: i64)
+    *storage = value
+    *present = true
+
+proc nullable_u32_set(present: *Bool, storage: *u32, value: u32)
+    *storage = value
+    *present = true
+
+proc nullable_u64_set(present: *Bool, storage: *u64, value: u64)
+    *storage = value
+    *present = true
+
+proc nullable_f32_set(present: *Bool, storage: *f32, value: f32)
+    *storage = value
+    *present = true
+
+proc nullable_f64_set(present: *Bool, storage: *f64, value: f64)
+    *storage = value
+    *present = true
+
+proc nullable_bool_set(present: *Bool, storage: *Bool, value: Bool)
+    *storage = value
+    *present = true
+
+proc nullable_string_set(present: *Bool, storage: *String, value: String)
+    *storage = value
+    *present = true
+
+# ============================================================
+# Value removal and storage reset
+# Does not release resources owned by the stored value.
+# ============================================================
+
+proc nullable_i32_clear(present: *Bool, storage: *i32)
+    *present = false
+    *storage = 0
+
+proc nullable_i64_clear(present: *Bool, storage: *i64)
+    *present = false
+    *storage = 0
+
+proc nullable_u32_clear(present: *Bool, storage: *u32)
+    *present = false
+    *storage = 0
+
+proc nullable_u64_clear(present: *Bool, storage: *u64)
+    *present = false
+    *storage = 0
+
+proc nullable_f32_clear(present: *Bool, storage: *f32)
+    *present = false
+    *storage = 0.0
+
+proc nullable_f64_clear(present: *Bool, storage: *f64)
+    *present = false
+    *storage = 0.0
+
+proc nullable_bool_clear(present: *Bool, storage: *Bool)
+    *present = false
+    *storage = false
+
+proc nullable_string_clear(present: *Bool, storage: *String)
+    *present = false
+    *storage = ""
+
+# ============================================================
+# Take operations
+# Extract value and mark storage as absent.
+# Output and storage must not overlap.
+# ============================================================
+
+proc nullable_i32_take(present: *Bool, storage: *i32, output: *i32) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_i32_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_i64_take(present: *Bool, storage: *i64, output: *i64) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_i64_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_u32_take(present: *Bool, storage: *u32, output: *u32) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_u32_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_u64_take(present: *Bool, storage: *u64, output: *u64) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_u64_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_f32_take(present: *Bool, storage: *f32, output: *f32) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_f32_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_f64_take(present: *Bool, storage: *f64, output: *f64) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_f64_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_bool_take(present: *Bool, storage: *Bool, output: *Bool) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_bool_clear(present, storage)
+
+    return NULLABLE_OK
+
+proc nullable_string_take(present: *Bool, storage: *String, output: *String) -> i32
+    if not *present
+        return NULLABLE_EMPTY
+
+    *output = *storage
+    nullable_string_clear(present, storage)
+
+    return NULLABLE_OK
+
+# ============================================================
+# Get or insert
+# Existing values are preserved.
+# ============================================================
+
+proc nullable_i32_get_or_insert(present: *Bool, storage: *i32, fallback: i32) -> i32
+    if not *present
+        nullable_i32_set(present, storage, fallback)
+    return *storage
+
+proc nullable_i64_get_or_insert(present: *Bool, storage: *i64, fallback: i64) -> i64
+    if not *present
+        nullable_i64_set(present, storage, fallback)
+    return *storage
+
+proc nullable_u32_get_or_insert(present: *Bool, storage: *u32, fallback: u32) -> u32
+    if not *present
+        nullable_u32_set(present, storage, fallback)
+    return *storage
+
+proc nullable_u64_get_or_insert(present: *Bool, storage: *u64, fallback: u64) -> u64
+    if not *present
+        nullable_u64_set(present, storage, fallback)
+    return *storage
+
+proc nullable_f32_get_or_insert(present: *Bool, storage: *f32, fallback: f32) -> f32
+    if not *present
+        nullable_f32_set(present, storage, fallback)
+    return *storage
+
+proc nullable_f64_get_or_insert(present: *Bool, storage: *f64, fallback: f64) -> f64
+    if not *present
+        nullable_f64_set(present, storage, fallback)
+    return *storage
+
+proc nullable_bool_get_or_insert(present: *Bool, storage: *Bool, fallback: Bool) -> Bool
+    if not *present
+        nullable_bool_set(present, storage, fallback)
+    return *storage
+
+proc nullable_string_get_or_insert(present: *Bool, storage: *String, fallback: String) -> String
+    if not *present
+        nullable_string_set(present, storage, fallback)
+    return *storage
+
+# ============================================================
+# Replacement
+# Returns whether a previous value existed.
+# Previous output is unchanged when absent.
+# ============================================================
+
+proc nullable_i32_replace(present: *Bool, storage: *i32, value: i32, previous: *i32) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_i64_replace(present: *Bool, storage: *i64, value: i64, previous: *i64) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_u32_replace(present: *Bool, storage: *u32, value: u32, previous: *u32) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_u64_replace(present: *Bool, storage: *u64, value: u64, previous: *u64) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_f32_replace(present: *Bool, storage: *f32, value: f32, previous: *f32) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_f64_replace(present: *Bool, storage: *f64, value: f64, previous: *f64) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_bool_replace(present: *Bool, storage: *Bool, value: Bool, previous: *Bool) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+proc nullable_string_replace(present: *Bool, storage: *String, value: String, previous: *String) -> Bool
+    const existed = *present
+
+    if existed
+        *previous = *storage
+
+    *storage = value
+    *present = true
+
+    return existed
+
+# ============================================================
+# Nullable equality
+# None equals None.
+# Some equals Some when their values compare equal.
+# ============================================================
+
+proc nullable_i32_equal(a_present: Bool, a: i32, b_present: Bool, b: i32) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_i64_equal(a_present: Bool, a: i64, b_present: Bool, b: i64) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_u32_equal(a_present: Bool, a: u32, b_present: Bool, b: u32) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_u64_equal(a_present: Bool, a: u64, b_present: Bool, b: u64) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_f32_equal(a_present: Bool, a: f32, b_present: Bool, b: f32) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_f64_equal(a_present: Bool, a: f64, b_present: Bool, b: f64) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_bool_equal(a_present: Bool, a: Bool, b_present: Bool, b: Bool) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+proc nullable_string_equal(a_present: Bool, a: String, b_present: Bool, b: String) -> Bool
+    if a_present != b_present
+        return false
+    if not a_present
+        return true
+    return a == b
+
+# ============================================================
+# Nullable inequality
+# ============================================================
+
+proc nullable_i32_not_equal(a_present: Bool, a: i32, b_present: Bool, b: i32) -> Bool
+    return not nullable_i32_equal(a_present, a, b_present, b)
+
+proc nullable_i64_not_equal(a_present: Bool, a: i64, b_present: Bool, b: i64) -> Bool
+    return not nullable_i64_equal(a_present, a, b_present, b)
+
+proc nullable_u32_not_equal(a_present: Bool, a: u32, b_present: Bool, b: u32) -> Bool
+    return not nullable_u32_equal(a_present, a, b_present, b)
+
+proc nullable_u64_not_equal(a_present: Bool, a: u64, b_present: Bool, b: u64) -> Bool
+    return not nullable_u64_equal(a_present, a, b_present, b)
+
+proc nullable_f32_not_equal(a_present: Bool, a: f32, b_present: Bool, b: f32) -> Bool
+    return not nullable_f32_equal(a_present, a, b_present, b)
+
+proc nullable_f64_not_equal(a_present: Bool, a: f64, b_present: Bool, b: f64) -> Bool
+    return not nullable_f64_equal(a_present, a, b_present, b)
+
+proc nullable_bool_not_equal(a_present: Bool, a: Bool, b_present: Bool, b: Bool) -> Bool
+    return not nullable_bool_equal(a_present, a, b_present, b)
+
+proc nullable_string_not_equal(a_present: Bool, a: String, b_present: Bool, b: String) -> Bool
+    return not nullable_string_equal(a_present, a, b_present, b)
+
+# ============================================================
+# Contains predicates
+# ============================================================
+
+proc nullable_i32_contains(present: Bool, value: i32, expected: i32) -> Bool
+    return present and value == expected
+
+proc nullable_i64_contains(present: Bool, value: i64, expected: i64) -> Bool
+    return present and value == expected
+
+proc nullable_u32_contains(present: Bool, value: u32, expected: u32) -> Bool
+    return present and value == expected
+
+proc nullable_u64_contains(present: Bool, value: u64, expected: u64) -> Bool
+    return present and value == expected
+
+proc nullable_f32_contains(present: Bool, value: f32, expected: f32) -> Bool
+    return present and value == expected
+
+proc nullable_f64_contains(present: Bool, value: f64, expected: f64) -> Bool
+    return present and value == expected
+
+proc nullable_bool_contains(present: Bool, value: Bool, expected: Bool) -> Bool
+    return present and value == expected
+
+proc nullable_string_contains(present: Bool, value: String, expected: String) -> Bool
+    return present and value == expected
+
+# ============================================================
+# Nullable ordering
+# None is ordered before Some.
+# ============================================================
+
+const NULLABLE_ORDER_LESS: i32 = -1
+const NULLABLE_ORDER_EQUAL: i32 = 0
+const NULLABLE_ORDER_GREATER: i32 = 1
+const NULLABLE_ORDER_UNORDERED: i32 = 2
+
+proc nullable_compare_presence(a: Bool, b: Bool) -> i32
+    if a == b
+        return NULLABLE_ORDER_EQUAL
+    if a
+        return NULLABLE_ORDER_GREATER
+    return NULLABLE_ORDER_LESS
+
+proc nullable_i32_compare(a_present: Bool, a: i32, b_present: Bool, b: i32) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_i64_compare(a_present: Bool, a: i64, b_present: Bool, b: i64) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_u32_compare(a_present: Bool, a: u32, b_present: Bool, b: u32) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_u64_compare(a_present: Bool, a: u64, b_present: Bool, b: u64) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_f32_compare(a_present: Bool, a: f32, b_present: Bool, b: f32) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a != a or b != b
+        return NULLABLE_ORDER_UNORDERED
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_f64_compare(a_present: Bool, a: f64, b_present: Bool, b: f64) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    if a != a or b != b
+        return NULLABLE_ORDER_UNORDERED
+
+    if a < b
+        return NULLABLE_ORDER_LESS
+    if a > b
+        return NULLABLE_ORDER_GREATER
+
+    return NULLABLE_ORDER_EQUAL
+
+proc nullable_bool_compare(a_present: Bool, a: Bool, b_present: Bool, b: Bool) -> i32
+    if not a_present or not b_present
+        return nullable_compare_presence(a_present, b_present)
+
+    return nullable_compare_presence(a, b)
+
+# ============================================================
+# Coalescing
+# Select first present value, otherwise use fallback.
+# ============================================================
+
+proc nullable_i32_coalesce(a_present: Bool, a: i32, b_present: Bool, b: i32, fallback: i32) -> i32
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_i64_coalesce(a_present: Bool, a: i64, b_present: Bool, b: i64, fallback: i64) -> i64
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_u32_coalesce(a_present: Bool, a: u32, b_present: Bool, b: u32, fallback: u32) -> u32
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_u64_coalesce(a_present: Bool, a: u64, b_present: Bool, b: u64, fallback: u64) -> u64
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_f32_coalesce(a_present: Bool, a: f32, b_present: Bool, b: f32, fallback: f32) -> f32
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_f64_coalesce(a_present: Bool, a: f64, b_present: Bool, b: f64, fallback: f64) -> f64
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_bool_coalesce(a_present: Bool, a: Bool, b_present: Bool, b: Bool, fallback: Bool) -> Bool
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+proc nullable_string_coalesce(a_present: Bool, a: String, b_present: Bool, b: String, fallback: String) -> String
+    if a_present
+        return a
+    if b_present
+        return b
+    return fallback
+
+# ============================================================
+# Three-value coalescing
+# ============================================================
+
+proc nullable_i32_coalesce3(a_present: Bool, a: i32, b_present: Bool, b: i32, c_present: Bool, c: i32, fallback: i32) -> i32
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_i64_coalesce3(a_present: Bool, a: i64, b_present: Bool, b: i64, c_present: Bool, c: i64, fallback: i64) -> i64
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_u32_coalesce3(a_present: Bool, a: u32, b_present: Bool, b: u32, c_present: Bool, c: u32, fallback: u32) -> u32
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_u64_coalesce3(a_present: Bool, a: u64, b_present: Bool, b: u64, c_present: Bool, c: u64, fallback: u64) -> u64
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_f32_coalesce3(a_present: Bool, a: f32, b_present: Bool, b: f32, c_present: Bool, c: f32, fallback: f32) -> f32
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_f64_coalesce3(a_present: Bool, a: f64, b_present: Bool, b: f64, c_present: Bool, c: f64, fallback: f64) -> f64
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_bool_coalesce3(a_present: Bool, a: Bool, b_present: Bool, b: Bool, c_present: Bool, c: Bool, fallback: Bool) -> Bool
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+proc nullable_string_coalesce3(a_present: Bool, a: String, b_present: Bool, b: String, c_present: Bool, c: String, fallback: String) -> String
+    if a_present
+        return a
+    if b_present
+        return b
+    if c_present
+        return c
+    return fallback
+
+# ============================================================
+# Nullable numeric filtering
+# ============================================================
+
+proc nullable_i32_is_positive(present: Bool, value: i32) -> Bool
+    return present and value > 0
+
+proc nullable_i64_is_positive(present: Bool, value: i64) -> Bool
+    return present and value > 0
+
+proc nullable_i32_is_negative(present: Bool, value: i32) -> Bool
+    return present and value < 0
+
+proc nullable_i64_is_negative(present: Bool, value: i64) -> Bool
+    return present and value < 0
+
+proc nullable_i32_is_zero(present: Bool, value: i32) -> Bool
+    return present and value == 0
+
+proc nullable_i64_is_zero(present: Bool, value: i64) -> Bool
+    return present and value == 0
+
+proc nullable_u32_is_zero(present: Bool, value: u32) -> Bool
+    return present and value == 0
+
+proc nullable_u64_is_zero(present: Bool, value: u64) -> Bool
+    return present and value == 0
+
+proc nullable_f32_is_zero(present: Bool, value: f32) -> Bool
+    return present and value == 0.0
+
+proc nullable_f64_is_zero(present: Bool, value: f64) -> Bool
+    return present and value == 0.0
+
+proc nullable_i32_is_nonzero(present: Bool, value: i32) -> Bool
+    return present and value != 0
+
+proc nullable_i64_is_nonzero(present: Bool, value: i64) -> Bool
+    return present and value != 0
+
+proc nullable_u32_is_nonzero(present: Bool, value: u32) -> Bool
+    return present and value != 0
+
+proc nullable_u64_is_nonzero(present: Bool, value: u64) -> Bool
+    return present and value != 0
+
+proc nullable_f32_is_nan(present: Bool, value: f32) -> Bool
+    return present and value != value
+
+proc nullable_f64_is_nan(present: Bool, value: f64) -> Bool
+    return present and value != value
+
+# ============================================================
+# Nullable range filtering
+# ============================================================
+
+proc nullable_i32_in_range(present: Bool, value: i32, minimum: i32, maximum: i32) -> Bool
+    return present and value >= minimum and value <= maximum
+
+proc nullable_i64_in_range(present: Bool, value: i64, minimum: i64, maximum: i64) -> Bool
+    return present and value >= minimum and value <= maximum
+
+proc nullable_u32_in_range(present: Bool, value: u32, minimum: u32, maximum: u32) -> Bool
+    return present and value >= minimum and value <= maximum
+
+proc nullable_u64_in_range(present: Bool, value: u64, minimum: u64, maximum: u64) -> Bool
+    return present and value >= minimum and value <= maximum
+
+proc nullable_f32_in_range(present: Bool, value: f32, minimum: f32, maximum: f32) -> Bool
+    return present and value >= minimum and value <= maximum
+
+proc nullable_f64_in_range(present: Bool, value: f64, minimum: f64, maximum: f64) -> Bool
+    return present and value >= minimum and value <= maximum
+
+# ============================================================
+# Nullable Boolean predicates
+# ============================================================
+
+proc nullable_bool_is_true(present: Bool, value: Bool) -> Bool
+    return present and value
+
+proc nullable_bool_is_false(present: Bool, value: Bool) -> Bool
+    return present and not value
+
+proc nullable_bool_is_unknown(present: Bool) -> Bool
+    return not present
+
+proc nullable_bool_is_known(present: Bool) -> Bool
+    return present
+
+# ============================================================
+# Three-valued Boolean logic
+# ============================================================
+
+const NULLABLE_LOGIC_UNKNOWN: i32 = -1
+const NULLABLE_LOGIC_FALSE: i32 = 0
+const NULLABLE_LOGIC_TRUE: i32 = 1
+const NULLABLE_LOGIC_INVALID: i32 = 2
+
+proc nullable_logic_is_valid(value: i32) -> Bool
+    return value >= -1 and value <= 1
+
+proc nullable_logic_from_bool(present: Bool, value: Bool) -> i32
+    if not present
+        return NULLABLE_LOGIC_UNKNOWN
+    if value
+        return NULLABLE_LOGIC_TRUE
+    return NULLABLE_LOGIC_FALSE
+
+proc nullable_logic_is_known(value: i32) -> Bool
+    return value == NULLABLE_LOGIC_TRUE or value == NULLABLE_LOGIC_FALSE
+
+proc nullable_logic_is_unknown(value: i32) -> Bool
+    return value == NULLABLE_LOGIC_UNKNOWN
+
+proc nullable_logic_not(value: i32) -> i32
+    if not nullable_logic_is_valid(value)
+        return NULLABLE_LOGIC_INVALID
+    if value == NULLABLE_LOGIC_TRUE
+        return NULLABLE_LOGIC_FALSE
+    if value == NULLABLE_LOGIC_FALSE
+        return NULLABLE_LOGIC_TRUE
+    return NULLABLE_LOGIC_UNKNOWN
+
+proc nullable_logic_and(a: i32, b: i32) -> i32
+    if not nullable_logic_is_valid(a)
+        return NULLABLE_LOGIC_INVALID
+    if not nullable_logic_is_valid(b)
+        return NULLABLE_LOGIC_INVALID
+
+    if a == NULLABLE_LOGIC_FALSE or b == NULLABLE_LOGIC_FALSE
+        return NULLABLE_LOGIC_FALSE
+
+    if a == NULLABLE_LOGIC_UNKNOWN or b == NULLABLE_LOGIC_UNKNOWN
+        return NULLABLE_LOGIC_UNKNOWN
+
+    return NULLABLE_LOGIC_TRUE
+
+proc nullable_logic_or(a: i32, b: i32) -> i32
+    if not nullable_logic_is_valid(a)
+        return NULLABLE_LOGIC_INVALID
+    if not nullable_logic_is_valid(b)
+        return NULLABLE_LOGIC_INVALID
+
+    if a == NULLABLE_LOGIC_TRUE or b == NULLABLE_LOGIC_TRUE
+        return NULLABLE_LOGIC_TRUE
+
+    if a == NULLABLE_LOGIC_UNKNOWN or b == NULLABLE_LOGIC_UNKNOWN
+        return NULLABLE_LOGIC_UNKNOWN
+
+    return NULLABLE_LOGIC_FALSE
+
+proc nullable_logic_xor(a: i32, b: i32) -> i32
+    if not nullable_logic_is_valid(a)
+        return NULLABLE_LOGIC_INVALID
+    if not nullable_logic_is_valid(b)
+        return NULLABLE_LOGIC_INVALID
+
+    if a == NULLABLE_LOGIC_UNKNOWN or b == NULLABLE_LOGIC_UNKNOWN
+        return NULLABLE_LOGIC_UNKNOWN
+
+    if a == b
+        return NULLABLE_LOGIC_FALSE
+
+    return NULLABLE_LOGIC_TRUE
+
+proc nullable_logic_nand(a: i32, b: i32) -> i32
+    return nullable_logic_not(nullable_logic_and(a, b))
+
+proc nullable_logic_nor(a: i32, b: i32) -> i32
+    return nullable_logic_not(nullable_logic_or(a, b))
+
+proc nullable_logic_xnor(a: i32, b: i32) -> i32
+    return nullable_logic_not(nullable_logic_xor(a, b))
+
+proc nullable_logic_implies(a: i32, b: i32) -> i32
+    return nullable_logic_or(nullable_logic_not(a), b)
+
+proc nullable_logic_get(value: i32, output: *Bool) -> i32
+    if not nullable_logic_is_valid(value)
+        return NULLABLE_INVALID
+
+    if value == NULLABLE_LOGIC_UNKNOWN
+        return NULLABLE_EMPTY
+
+    *output = value == NULLABLE_LOGIC_TRUE
+
+    return NULLABLE_OK
+
+proc nullable_logic_string(value: i32) -> String
+    if value == NULLABLE_LOGIC_TRUE
+        return "true"
+    if value == NULLABLE_LOGIC_FALSE
+        return "false"
+    if value == NULLABLE_LOGIC_UNKNOWN
+        return "unknown"
+    return "invalid"
+
+# ============================================================
+# Nullable String predicates
+# ============================================================
+
+proc nullable_string_is_empty(present: Bool, value: String) -> Bool
+    return present and value == ""
+
+proc nullable_string_is_not_empty(present: Bool, value: String) -> Bool
+    return present and value != ""
+
+proc nullable_string_is_none_or_empty(present: Bool, value: String) -> Bool
+    return not present or value == ""
+
+proc nullable_string_has_content(present: Bool, value: String) -> Bool
+    return present and value != ""
+
+# ============================================================
+# Presence collection operations
+# Caller guarantees the validity of the buffer.
+# ============================================================
+
+proc nullable_count_present(data: *const Bool, length: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if data[index]
+            count += 1
+        index += 1
+
+    return count
+
+proc nullable_count_absent(data: *const Bool, length: i32) -> i32
+    if length < 0
+        return -1
+
+    mut index = 0
+    mut count = 0
+
+    while index < length
+        if not data[index]
+            count += 1
+        index += 1
+
+    return count
+
+proc nullable_all_present(data: *const Bool, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if not data[index]
+            return false
+        index += 1
+
+    return true
+
+proc nullable_all_absent(data: *const Bool, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if data[index]
+            return false
+        index += 1
+
+    return true
+
+proc nullable_any_present(data: *const Bool, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if data[index]
+            return true
+        index += 1
+
+    return false
+
+proc nullable_any_absent(data: *const Bool, length: i32) -> Bool
+    if length < 0
+        return false
+
+    mut index = 0
+
+    while index < length
+        if not data[index]
+            return true
+        index += 1
+
+    return false
+
+# ============================================================
+# Presence searching
+# ============================================================
+
+proc nullable_find_first_present(data: *const Bool, length: i32) -> i32
+    mut index = 0
+
+    while index < length
+        if data[index]
+            return index
+        index += 1
+
+    return -1
+
+proc nullable_find_first_absent(data: *const Bool, length: i32) -> i32
+    mut index = 0
+
+    while index < length
+        if not data[index]
+            return index
+        index += 1
+
+    return -1
+
+proc nullable_find_last_present(data: *const Bool, length: i32) -> i32
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if data[index]
+            return index
+
+    return -1
+
+proc nullable_find_last_absent(data: *const Bool, length: i32) -> i32
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        if not data[index]
+            return index
+
+    return -1
+
+# ============================================================
+# Presence buffer initialization
+# ============================================================
+
+proc nullable_clear_all(data: *Bool, length: i32) -> i32
+    if length < 0
+        return NULLABLE_INVALID
+
+    mut index = 0
+
+    while index < length
+        data[index] = false
+        index += 1
+
+    return NULLABLE_OK
+
+proc nullable_mark_all_present(data: *Bool, length: i32) -> i32
+    if length < 0
+        return NULLABLE_INVALID
+
+    mut index = 0
+
+    while index < length
+        data[index] = true
+        index += 1
+
+    return NULLABLE_OK
+
+proc nullable_set_presence(data: *Bool, length: i32, index: i32, present: Bool) -> i32
+    if index < 0 or index >= length
+        return NULLABLE_INVALID
+
+    data[index] = present
+
+    return NULLABLE_OK
+
+# ============================================================
+# Nullable pointer pass-through
+# No dereference, allocation or ownership transfer.
+# ============================================================
+
+proc nullable_pointer_i32(data: *i32?) -> *i32?
+    return data
+
+proc nullable_pointer_i64(data: *i64?) -> *i64?
+    return data
+
+proc nullable_pointer_u32(data: *u32?) -> *u32?
+    return data
+
+proc nullable_pointer_u64(data: *u64?) -> *u64?
+    return data
+
+proc nullable_pointer_f32(data: *f32?) -> *f32?
+    return data
+
+proc nullable_pointer_f64(data: *f64?) -> *f64?
+    return data
+
+proc nullable_pointer_bool(data: *Bool?) -> *Bool?
+    return data
+
+proc nullable_pointer_string(data: *String?) -> *String?
+    return data
+
+# ============================================================
+# Read-only nullable pointer pass-through
+# ============================================================
+
+proc nullable_const_pointer_i32(data: *const i32?) -> *const i32?
+    return data
+
+proc nullable_const_pointer_i64(data: *const i64?) -> *const i64?
+    return data
+
+proc nullable_const_pointer_u32(data: *const u32?) -> *const u32?
+    return data
+
+proc nullable_const_pointer_u64(data: *const u64?) -> *const u64?
+    return data
+
+proc nullable_const_pointer_f32(data: *const f32?) -> *const f32?
+    return data
+
+proc nullable_const_pointer_f64(data: *const f64?) -> *const f64?
+    return data
+
+proc nullable_const_pointer_bool(data: *const Bool?) -> *const Bool?
+    return data
+
+proc nullable_const_pointer_string(data: *const String?) -> *const String?
+    return data
+
+# ============================================================
+# Internal consistency checks
+# ============================================================
+
+proc nullable_validate_presence() -> Bool
+    if not nullable_is_some(true)
+        return false
+
+    if not nullable_is_none(false)
+        return false
+
+    if nullable_is_some(false)
+        return false
+
+    if nullable_is_none(true)
+        return false
+
+    return true
+
+proc nullable_validate_defaults() -> Bool
+    if nullable_i32_or(false, 42, 100) != 100
+        return false
+
+    if nullable_i32_or(true, 42, 100) != 42
+        return false
+
+    if nullable_i32_or(true, 0, 100) != 0
+        return false
+
+    if nullable_bool_or(true, false, true)
+        return false
+
+    if nullable_string_or(true, "", "fallback") != ""
+        return false
+
+    return true
+
+proc nullable_validate_equality() -> Bool
+    if not nullable_i32_equal(false, 10, false, 20)
+        return false
+
+    if nullable_i32_equal(true, 10, false, 10)
+        return false
+
+    if not nullable_i32_equal(true, 10, true, 10)
+        return false
+
+    if nullable_i32_equal(true, 10, true, 20)
+        return false
+
+    return true
+
+proc nullable_validate_ordering() -> Bool
+    if nullable_compare_presence(false, true) != -1
+        return false
+
+    if nullable_compare_presence(true, false) != 1
+        return false
+
+    if nullable_compare_presence(false, false) != 0
+        return false
+
+    if nullable_i32_compare(true, 10, true, 20) != -1
+        return false
+
+    return true
+
+proc nullable_validate_mutation() -> Bool
+    mut present = false
+    mut value: i32 = 0
+    mut output: i32 = 0
+
+    nullable_i32_set(&mut present, &mut value, 42)
+
+    if not present or value != 42
+        return false
+
+    if nullable_i32_take(&mut present, &mut value, &mut output) != NULLABLE_OK
+        return false
+
+    if present or value != 0 or output != 42
+        return false
+
+    if nullable_i32_take(&mut present, &mut value, &mut output) != NULLABLE_EMPTY
+        return false
+
+    if output != 42
+        return false
+
+    return true
+
+proc nullable_validate_logic() -> Bool
+    if nullable_logic_not(NULLABLE_LOGIC_UNKNOWN) != NULLABLE_LOGIC_UNKNOWN
+        return false
+
+    if nullable_logic_and(NULLABLE_LOGIC_FALSE, NULLABLE_LOGIC_UNKNOWN) != NULLABLE_LOGIC_FALSE
+        return false
+
+    if nullable_logic_or(NULLABLE_LOGIC_TRUE, NULLABLE_LOGIC_UNKNOWN) != NULLABLE_LOGIC_TRUE
+        return false
+
+    if nullable_logic_xor(NULLABLE_LOGIC_TRUE, NULLABLE_LOGIC_UNKNOWN) != NULLABLE_LOGIC_UNKNOWN
+        return false
+
+    if nullable_logic_and(42, NULLABLE_LOGIC_FALSE) != NULLABLE_LOGIC_INVALID
+        return false
+
+    return true
+
+proc nullable_validate_all() -> Bool
+    return nullable_validate_presence() and nullable_validate_defaults() and nullable_validate_equality() and nullable_validate_ordering() and nullable_validate_mutation() and nullable_validate_logic()
+
+# ============================================================
+# End of module
+# ============================================================

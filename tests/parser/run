@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+parser=${1:-.bin/vitte-parser-test}
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+for source in tests/vitte/*.vit tests/vitte/modules/*.vitl \
+	tests/vitte/modules/relative/*.vitl \
+	tests/vitte/modules/semantic_cycle/*.vitl \
+	tests/vitte/modules/directory_pkg/*.vitl tests/parser/*.vit; do
+	"$parser" "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr" || {
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte parser positive test failed: $source" >&2
+		exit 1
+	}
+done
+
+for source in tests/parser/negative/*.vit; do
+	set +e
+	"$parser" "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	actual=$?
+	set -e
+	if [ "$actual" -ne 3 ]; then
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte parser negative test returned $actual, expected 3: $source" >&2
+		exit 1
+	fi
+done
+
+for source in tests/vitte/negative/*.vit; do
+	case $(basename "$source") in
+		bad_character.vit|bad_dedent.vit|bad_indent_jump.vit|bad_tab.vit|bad_mixed_indent.vit|bad_escape.vit|bad_exponent.vit|bad_import_path.vit|bad_number_overflow.vit|bad_number_suffix.vit|bad_binary_digit.vit|bad_octal_digit.vit|missing_hex_digits.vit|missing_import_path.vit|old_braces.vit|unicode_identifier.vit|unterminated_string.vit) expected=2 ;;
+		bad_array_syntax.vit|bad_call_syntax.vit|bad_external_body.vit|bad_for_range.vit|bad_parameters.vit|bad_struct_field.vit|bad_while_block.vit|colon_block.vit|mismatched_delimiter.vit|old_syntax.vit|old_hare_match.vit|old_hare_switch.vit|reserved_fn.vit|reserved_struct.vit|uninitialized_const.vit|uninitialized_global_const.vit|untyped_mut.vit|unexpected_indent.vit) expected=3 ;;
+		*) expected=0 ;;
+	esac
+	set +e
+	"$parser" "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	actual=$?
+	set -e
+	if [ "$actual" -ne "$expected" ]; then
+		cat "$tmpdir/stderr" >&2
+		echo "Vitte parser negative test returned $actual, expected $expected: $source" >&2
+		exit 1
+	fi
+done
+
+echo "Vitte parser tests passed"

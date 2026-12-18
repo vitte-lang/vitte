@@ -1,0 +1,461 @@
+#import <vfd_editor/core/gap_buffer>
+#import <vfd_editor/platform/native>
+#import <shoebill/platform/native>
+#import <shoebill/version>
+#import <io/output>
+
+const SB_EVENT_QUIT: i32 = 1
+const SB_EVENT_RESIZE: i32 = 2
+const SB_EVENT_TEXT: i32 = 3
+const SB_EVENT_SAVE: i32 = 4
+const SB_EVENT_QUIT_KEY: i32 = 5
+const SB_EVENT_LEFT: i32 = 6
+const SB_EVENT_RIGHT: i32 = 7
+const SB_EVENT_UP: i32 = 8
+const SB_EVENT_DOWN: i32 = 9
+const SB_EVENT_BACKSPACE: i32 = 10
+const SB_EVENT_DELETE: i32 = 11
+const SB_EVENT_ENTER: i32 = 12
+const SB_EVENT_TAB: i32 = 13
+const SB_EVENT_HOME: i32 = 14
+const SB_EVENT_END: i32 = 15
+const SB_EVENT_SAVE_AS: i32 = 16
+const SB_EVENT_ESCAPE: i32 = 17
+
+const SB_STATUS_NONE: i32 = 0
+const SB_STATUS_SAVED: i32 = 1
+const SB_STATUS_READ_ONLY: i32 = 2
+const SB_STATUS_SAVE_AS: i32 = 3
+const SB_STATUS_SAVE_CONFLICT: i32 = 4
+const SB_STATUS_SAVE_ERROR: i32 = 5
+const SB_STATUS_BUFFER_FULL: i32 = 6
+const SB_STATUS_UNSAVED: i32 = 7
+const SB_STATUS_SAVE_TARGET_EXISTS: i32 = 8
+
+const SB_HEADER_HEIGHT: i32 = 58
+const SB_FOOTER_HEIGHT: i32 = 34
+const SB_SIDEBAR_WIDTH: i32 = 236
+
+mut shoebill_document_path: u8[4096]
+mut shoebill_save_path: u8[4096]
+mut shoebill_render_line: u8[8192]
+mut shoebill_renderer_name: u8[64]
+mut shoebill_save_path_length: i32 = 0
+mut shoebill_scroll_line: i32 = 1
+mut shoebill_renderer_name_length: i32 = 0
+mut vfd_application_path_length: i32 = 0
+mut vfd_application_has_path = false
+mut vfd_application_modified = false
+mut vfd_application_read_only = false
+mut vfd_application_save_prompt = false
+mut vfd_application_status: i32 = SB_STATUS_NONE
+
+proc shoebill_usage()
+    println(SHOEBILL_VERSION)
+    println("Usage: shoebill [--readonly] [--line N] [FILE]")
+    println("Shortcuts: Cmd/Ctrl-S save, Cmd/Ctrl-Shift-S save as, Cmd/Ctrl-Q quit")
+
+proc shoebill_draw()
+    mut width: i32 = 1180
+    mut height: i32 = 780
+    mut cell_width: i32 = 10
+    mut line_height: i32 = 20
+    shoebill_native_window_size(&mut width, &mut height)
+    shoebill_native_font_metrics(&mut cell_width, &mut line_height)
+    if cell_width < 1
+        cell_width = 10
+    if line_height < 1
+        line_height = 20
+
+    shoebill_native_begin_frame()
+    shoebill_native_fill_rect(0, 0, width, SB_HEADER_HEIGHT, 29, 35, 48, 255)
+    shoebill_native_fill_rect(0, SB_HEADER_HEIGHT, SB_SIDEBAR_WIDTH,
+        height - SB_HEADER_HEIGHT - SB_FOOTER_HEIGHT, 24, 30, 42, 255)
+    shoebill_native_fill_rect(SB_SIDEBAR_WIDTH, SB_HEADER_HEIGHT,
+        width - SB_SIDEBAR_WIDTH, height - SB_HEADER_HEIGHT - SB_FOOTER_HEIGHT,
+        20, 24, 34, 255)
+    shoebill_native_fill_rect(0, height - SB_FOOTER_HEIGHT,
+        width, SB_FOOTER_HEIGHT, 29, 35, 48, 255)
+    shoebill_native_fill_rect(SB_SIDEBAR_WIDTH - 1, SB_HEADER_HEIGHT,
+        1, height - SB_HEADER_HEIGHT - SB_FOOTER_HEIGHT, 50, 59, 74, 255)
+
+    shoebill_native_draw_logo(18, 12, 34)
+    const app_title = "SHOEBILL"
+    const app_subtitle = "EDITOR"
+    shoebill_native_draw_string(&app_title, 62, 12, 230, 238, 244, 255)
+    shoebill_native_draw_string(&app_subtitle, 62, 32, 111, 226, 190, 255)
+    if vfd_application_has_path
+        shoebill_native_draw_bytes_clipped(&shoebill_document_path[0],
+            vfd_application_path_length, 270, 19, width - 290, 186, 197, 211, 255)
+    else
+        const untitled_label = "Untitled"
+        shoebill_native_draw_string(&untitled_label, 270, 19, 186, 197, 211, 255)
+
+    const panel_title = "DOCUMENT"
+    shoebill_native_draw_string(&panel_title, 22, 82, 111, 226, 190, 255)
+    if vfd_application_has_path
+        shoebill_native_draw_bytes_clipped(&shoebill_document_path[0],
+            vfd_application_path_length, 22, 118, SB_SIDEBAR_WIDTH - 42,
+            213, 220, 230, 255)
+    else
+        const new_document = "Unsaved document"
+        shoebill_native_draw_string(&new_document, 22, 118, 145, 158, 177, 255)
+    const workspace_title = "WORKSPACE"
+    shoebill_native_draw_string(&workspace_title, 22, 166, 111, 226, 190, 255)
+    const no_workspace = "Open via CLI"
+    shoebill_native_draw_string(&no_workspace, 22, 198, 145, 158, 177, 255)
+
+    mut view_height = (height - SB_HEADER_HEIGHT - SB_FOOTER_HEIGHT - 112) / line_height
+    if view_height < 1
+        view_height = 1
+    const cursor_line = vfd_gap_line_of_cursor()
+    const cursor_column = vfd_gap_column_of_cursor()
+    if cursor_line < shoebill_scroll_line
+        shoebill_scroll_line = cursor_line
+    if cursor_line >= shoebill_scroll_line + view_height
+        shoebill_scroll_line = cursor_line - view_height + 1
+
+    const editor_top = SB_HEADER_HEIGHT + 14
+    const text_x = SB_SIDEBAR_WIDTH + 54
+    mut position = vfd_gap_line_start(shoebill_scroll_line)
+    const document_length = vfd_gap_length()
+    mut row: i32 = 0
+    while row < view_height
+        const line_y = editor_top + row * line_height
+        const current_line = shoebill_scroll_line + row
+        if current_line == cursor_line
+            shoebill_native_fill_rect(SB_SIDEBAR_WIDTH, line_y - 2,
+                width - SB_SIDEBAR_WIDTH, line_height, 27, 33, 45, 255)
+        shoebill_native_draw_number(current_line, SB_SIDEBAR_WIDTH + 14,
+            line_y, 93, 107, 126, 255)
+
+        mut line_length: i32 = 0
+        mut columns: i32 = 0
+        mut line_done = false
+        const max_columns = (width - text_x - 20) / cell_width
+        while position < document_length and not line_done and columns < max_columns
+            const value = vfd_gap_byte(position)
+            if value == 10
+                position += 1
+                line_done = true
+            elif value == 13
+                position += 1
+            elif value == 9
+                mut spaces: i32 = 0
+                while spaces < 4 and columns < max_columns and line_length < 8192
+                    shoebill_render_line[line_length] = 32
+                    line_length += 1
+                    columns += 1
+                    spaces += 1
+                position += 1
+            else
+                if line_length < 8192
+                    if value < 32 or value == 127
+                        shoebill_render_line[line_length] = 46
+                    else
+                        shoebill_render_line[line_length] = value
+                    line_length += 1
+                position += 1
+                columns += 1
+        if line_length > 0
+            shoebill_native_draw_bytes(&shoebill_render_line[0], line_length,
+                text_x, line_y, 218, 226, 235, 255)
+        if current_line == cursor_line and cursor_column <= max_columns
+            shoebill_native_fill_rect(text_x + cursor_column * cell_width,
+                line_y - 1, 2, line_height - 2, 111, 226, 190, 255)
+        row += 1
+
+    shoebill_native_fill_rect(0, height - SB_FOOTER_HEIGHT,
+        width, 1, 50, 59, 74, 255)
+    const status_brand = "VITTE"
+    shoebill_native_draw_string(&status_brand, 18, height - 23, 111, 226, 190, 255)
+    if shoebill_renderer_name_length > 0
+        shoebill_native_draw_bytes(&shoebill_renderer_name[0],
+            shoebill_renderer_name_length, 82, height - 23, 145, 158, 177, 255)
+    const status_line = "Ln"
+    shoebill_native_draw_string(&status_line, width - 260, height - 23, 145, 158, 177, 255)
+    shoebill_native_draw_number(cursor_line, width - 238, height - 23,
+        213, 220, 230, 255)
+    const status_column = "Col"
+    shoebill_native_draw_string(&status_column, width - 185, height - 23, 145, 158, 177, 255)
+    shoebill_native_draw_number(cursor_column + 1, width - 150, height - 23,
+        213, 220, 230, 255)
+    if vfd_application_modified
+        const dirty_status = "Modified"
+        shoebill_native_draw_string(&dirty_status, width - 88, height - 23,
+            245, 196, 110, 255)
+    else
+        const clean_status = "Saved"
+        shoebill_native_draw_string(&clean_status, width - 88, height - 23,
+            111, 226, 190, 255)
+
+    mut notice: String = ""
+    if vfd_application_save_prompt
+        notice = "Save as:"
+    elif vfd_application_status == SB_STATUS_SAVED
+        notice = "Saved atomically"
+    elif vfd_application_status == SB_STATUS_READ_ONLY
+        notice = "Read-only mode"
+    elif vfd_application_status == SB_STATUS_SAVE_CONFLICT
+        notice = "File changed externally; save refused"
+    elif vfd_application_status == SB_STATUS_SAVE_ERROR
+        notice = "Save failed; inspect permissions and path"
+    elif vfd_application_status == SB_STATUS_BUFFER_FULL
+        notice = "Document limit: 1 MiB"
+    elif vfd_application_status == SB_STATUS_UNSAVED
+        notice = "Unsaved changes: quit again to discard"
+    elif vfd_application_status == SB_STATUS_SAVE_TARGET_EXISTS
+        notice = "Target exists; choose another path"
+    elif vfd_application_status == SB_STATUS_SAVE_AS
+        notice = "Cmd/Ctrl-Shift-S to choose a save path"
+    else
+        notice = "Cmd/Ctrl-S Save    Cmd/Ctrl-Q Quit    Cmd/Ctrl-Shift-S Save As"
+    shoebill_native_draw_string_clipped(&notice, SB_SIDEBAR_WIDTH + 16,
+        height - 80, width - SB_SIDEBAR_WIDTH - 32, 159, 173, 191, 255)
+    if vfd_application_save_prompt and shoebill_save_path_length > 0
+        shoebill_native_draw_bytes_clipped(&shoebill_save_path[0],
+            shoebill_save_path_length, SB_SIDEBAR_WIDTH + 16, height - 52,
+            width - SB_SIDEBAR_WIDTH - 32, 230, 238, 244, 255)
+
+    shoebill_native_present()
+
+proc shoebill_save_document()
+    if vfd_application_read_only
+        vfd_application_status = SB_STATUS_READ_ONLY
+    elif not vfd_application_has_path
+        vfd_application_save_prompt = true
+        shoebill_save_path_length = 0
+        vfd_application_status = SB_STATUS_SAVE_AS
+    else
+        const result = vfd_document_save_atomic(&shoebill_document_path[0],
+            vfd_application_path_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+            vfd_gap_start, vfd_gap_end)
+        if result == 0
+            vfd_application_modified = false
+            vfd_application_status = SB_STATUS_SAVED
+        elif result == 1
+            vfd_application_status = SB_STATUS_SAVE_CONFLICT
+        else
+            vfd_application_status = SB_STATUS_SAVE_ERROR
+
+proc shoebill_commit_save_as()
+    if shoebill_save_path_length <= 0
+        vfd_application_status = SB_STATUS_SAVE_ERROR
+        return
+    const result = vfd_document_save_as_atomic(&shoebill_save_path[0],
+        shoebill_save_path_length, &vfd_gap_data[0], VFD_GAP_CAPACITY,
+        vfd_gap_start, vfd_gap_end)
+    if result == 0
+        mut index: i32 = 0
+        while index < shoebill_save_path_length
+            shoebill_document_path[index] = shoebill_save_path[index]
+            index += 1
+        vfd_application_path_length = shoebill_save_path_length
+        vfd_application_has_path = true
+        vfd_application_modified = false
+        vfd_application_save_prompt = false
+        vfd_application_status = SB_STATUS_SAVED
+    elif result == 1
+        vfd_application_status = SB_STATUS_SAVE_TARGET_EXISTS
+    else
+        vfd_application_status = SB_STATUS_SAVE_ERROR
+
+proc shoebill_application_run()
+    const help_option = "--help"
+    const version_option = "--version"
+    const readonly_option = "--readonly"
+    const line_option = "--line"
+    const separator_option = "--"
+    mut readonly = false
+    mut options_enabled = true
+    mut filename_index: i32 = -1
+    mut initial_line: i32 = 1
+    mut index: i32 = 1
+    const argument_count = vfd_arguments_count()
+
+    while index < argument_count
+        if options_enabled and vfd_argument_matches(index, &help_option)
+            shoebill_usage()
+            vfd_set_exit_status(0)
+            return
+        elif options_enabled and vfd_argument_matches(index, &version_option)
+            println(SHOEBILL_VERSION)
+            vfd_set_exit_status(0)
+            return
+        elif options_enabled and vfd_argument_matches(index, &readonly_option)
+            readonly = true
+        elif options_enabled and vfd_argument_matches(index, &separator_option)
+            options_enabled = false
+        elif options_enabled and vfd_argument_matches(index, &line_option)
+            if index + 1 >= argument_count or not vfd_argument_parse_line(index + 1, &mut initial_line)
+                eprintln("shoebill: --line requires a positive decimal line number")
+                vfd_set_exit_status(2)
+                return
+            index += 1
+        elif options_enabled and vfd_argument_starts_with_dash(index)
+            eprintln("shoebill: unsupported option; use --help")
+            vfd_set_exit_status(2)
+            return
+        else
+            if filename_index >= 0
+                eprintln("shoebill: open one document per process in this build")
+                vfd_set_exit_status(2)
+                return
+            filename_index = index
+        index += 1
+
+    vfd_gap_initialize()
+    vfd_application_has_path = false
+    vfd_application_path_length = 0
+    vfd_application_modified = false
+    vfd_application_read_only = readonly
+    vfd_application_save_prompt = false
+    vfd_application_status = SB_STATUS_NONE
+    if filename_index >= 0
+        vfd_application_path_length = vfd_argument_copy(filename_index,
+            &mut shoebill_document_path[0], 4096)
+        if vfd_application_path_length <= 0
+            eprintln("shoebill: file path is empty or longer than 4096 bytes")
+            vfd_set_exit_status(2)
+            return
+        vfd_application_has_path = true
+        mut loaded_length: i32 = 0
+        const load_status = vfd_document_load(&shoebill_document_path[0],
+            vfd_application_path_length, &mut vfd_gap_data[0],
+            VFD_GAP_CAPACITY, &mut loaded_length)
+        if load_status < 0
+            eprintln("shoebill: unable to open the document")
+            vfd_set_exit_status(1)
+            return
+        if vfd_gap_set_loaded_length(loaded_length) != VFD_GAP_OK
+            eprintln("shoebill: document exceeds the 1 MiB limit")
+            vfd_set_exit_status(1)
+            return
+
+    vfd_gap_move_to(vfd_gap_line_start(initial_line))
+    const native_status = shoebill_native_init()
+    if native_status != 0
+        eprintln("shoebill: SDL3 window or system font initialization failed")
+        vfd_set_exit_status(1)
+        return
+
+    shoebill_renderer_name_length = shoebill_native_renderer_name(
+        &mut shoebill_renderer_name[0], 64)
+    if shoebill_renderer_name_length < 0
+        shoebill_renderer_name_length = 0
+    mut running = true
+    mut quit_confirmation = false
+    mut event_text: u8[64]
+    mut event_text_length: i32 = 0
+    mut event: i32 = 0
+
+    shoebill_draw()
+    while running
+        const event_status = shoebill_native_wait_event(&mut event,
+            &mut event_text[0], 64, &mut event_text_length)
+        if event_status != 0
+            vfd_application_status = SB_STATUS_SAVE_ERROR
+            running = false
+        elif event == SB_EVENT_QUIT or event == SB_EVENT_QUIT_KEY
+            if vfd_application_modified and not quit_confirmation
+                quit_confirmation = true
+                vfd_application_status = SB_STATUS_UNSAVED
+            else
+                running = false
+        elif event == SB_EVENT_RESIZE
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_SAVE
+            quit_confirmation = false
+            shoebill_save_document()
+        elif event == SB_EVENT_SAVE_AS
+            quit_confirmation = false
+            vfd_application_save_prompt = true
+            shoebill_save_path_length = 0
+            vfd_application_status = SB_STATUS_SAVE_AS
+        elif event == SB_EVENT_ESCAPE and vfd_application_save_prompt
+            vfd_application_save_prompt = false
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_TEXT
+            quit_confirmation = false
+            if vfd_application_save_prompt
+                if shoebill_save_path_length + event_text_length > 4096
+                    vfd_application_status = SB_STATUS_BUFFER_FULL
+                else
+                    mut text_index: i32 = 0
+                    while text_index < event_text_length
+                        shoebill_save_path[shoebill_save_path_length] = event_text[text_index]
+                        shoebill_save_path_length += 1
+                        text_index += 1
+                    vfd_application_status = SB_STATUS_NONE
+            elif not readonly
+                if VFD_GAP_CAPACITY - (vfd_gap_end - vfd_gap_start) + event_text_length > VFD_GAP_CAPACITY
+                    vfd_application_status = SB_STATUS_BUFFER_FULL
+                elif vfd_gap_end - vfd_gap_start < event_text_length
+                    vfd_application_status = SB_STATUS_BUFFER_FULL
+                else
+                    mut text_index: i32 = 0
+                    while text_index < event_text_length
+                        vfd_gap_insert_byte(event_text[text_index])
+                        text_index += 1
+                    vfd_application_modified = true
+                    vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_ENTER
+            quit_confirmation = false
+            if vfd_application_save_prompt
+                shoebill_commit_save_as()
+            elif not readonly and vfd_gap_insert_byte(10)
+                vfd_application_modified = true
+                mut spaces = vfd_gap_indent_before_cursor()
+                if spaces > 128
+                    spaces = 128
+                mut space_index: i32 = 0
+                while space_index < spaces and vfd_gap_insert_byte(32)
+                    space_index += 1
+                vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_TAB and not readonly and not vfd_application_save_prompt
+            mut tab_index: i32 = 0
+            while tab_index < 4 and vfd_gap_insert_byte(32)
+                tab_index += 1
+            if tab_index > 0
+                vfd_application_modified = true
+                vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_BACKSPACE
+            quit_confirmation = false
+            if vfd_application_save_prompt
+                if shoebill_save_path_length > 0
+                    mut path_start = shoebill_save_path_length - 1
+                    while path_start > 0
+                        const path_byte = shoebill_save_path[path_start]
+                        if path_byte < 128 or path_byte >= 192
+                            break
+                        path_start -= 1
+                    shoebill_save_path_length = path_start
+            elif not readonly and vfd_gap_delete_previous()
+                vfd_application_modified = true
+                vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_DELETE and not readonly and not vfd_application_save_prompt
+            if vfd_gap_delete_next()
+                vfd_application_modified = true
+                vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_LEFT and not vfd_application_save_prompt
+            vfd_gap_move_left()
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_RIGHT and not vfd_application_save_prompt
+            vfd_gap_move_right()
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_UP and not vfd_application_save_prompt
+            vfd_gap_move_vertical(-1)
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_DOWN and not vfd_application_save_prompt
+            vfd_gap_move_vertical(1)
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_HOME and not vfd_application_save_prompt
+            vfd_gap_move_home()
+            vfd_application_status = SB_STATUS_NONE
+        elif event == SB_EVENT_END and not vfd_application_save_prompt
+            vfd_gap_move_end()
+            vfd_application_status = SB_STATUS_NONE
+        shoebill_draw()
+
+    shoebill_native_shutdown()
+    vfd_set_exit_status(0)

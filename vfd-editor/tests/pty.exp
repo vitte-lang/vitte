@@ -1,0 +1,66 @@
+set timeout 10
+set env(TERM) xterm-256color
+if {[info exists env(VFD_TEST_READONLY)]} {
+    spawn -noecho $env(VFD_EDITOR) --readonly $env(VFD_FILE)
+} else {
+    spawn -noecho $env(VFD_EDITOR) $env(VFD_FILE)
+}
+expect {
+    -re {VFD Editor} {}
+    timeout { puts stderr "editor did not draw its terminal screen"; exit 1 }
+    eof { puts stderr "editor exited before drawing its terminal screen"; exit 1 }
+}
+if {[info exists env(VFD_TEST_CONFLICT)]} {
+    send "x"
+    set channel [open $env(VFD_FILE) w]
+    puts -nonewline $channel "external-after"
+    close $channel
+    send "\023"
+    expect {
+        -re {File changed outside VFD; save refused} {}
+        timeout { puts stderr "editor did not detect the external file change"; exit 1 }
+        eof { puts stderr "editor exited before reporting a save conflict"; exit 1 }
+    }
+    send "\021\021"
+} elseif {[info exists env(VFD_TEST_READONLY)]} {
+    send "x\023"
+    expect {
+        -re {Read-only document} {}
+        timeout { puts stderr "read-only mode did not report blocked saving"; exit 1 }
+        eof { puts stderr "editor exited before reporting read-only mode"; exit 1 }
+    }
+    send "\021"
+} elseif {[info exists env(VFD_TEST_UNSAVED)]} {
+    send "x\021"
+    expect {
+        -re {Unsaved changes:} {}
+        timeout { puts stderr "editor did not warn about unsaved changes"; exit 1 }
+        eof { puts stderr "editor exited without warning about unsaved changes"; exit 1 }
+    }
+    send "\021"
+} elseif {[info exists env(VFD_TEST_SIGNAL)]} {
+    exec kill -TERM [exp_pid]
+    expect {
+        eof {}
+        timeout { puts stderr "editor did not exit after SIGTERM"; exit 1 }
+    }
+    set result [wait]
+    if {[lindex $result 2] != 0 || [lindex $result 3] != 1} {
+        puts stderr "editor returned an unexpected status after SIGTERM: $result"
+        exit 1
+    }
+    exit 0
+} elseif {[info exists env(VFD_TEST_SANITIZE)]} {
+    send "\021"
+} else {
+    send "x\023\021"
+}
+expect {
+    eof {}
+    timeout { puts stderr "editor did not exit after Ctrl-Q"; exit 1 }
+}
+set result [wait]
+if {[lindex $result 2] != 0 || [lindex $result 3] != 0} {
+    puts stderr "editor process failed: $result"
+    exit 1
+}

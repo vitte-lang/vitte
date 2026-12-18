@@ -1,0 +1,778 @@
+#!/usr/bin/env python3
+"""Standard-library helpers for the POSIX Vitte driver."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+SUPPORTED_ENV = (
+    "VITTE_ROOT", "VITTE_HOME", "VITTE_PATH", "VITTE_PACKAGE_PATH",
+    "VITTE_CC", "VITTE_QBE", "VITTE_TARGET", "VITTE_PROFILE",
+    "VITTE_CACHE_DIR", "VITTE_CONFIG_DIR", "VITTE_JOBS",
+    "VITTE_QBE_TARGET", "VITTE_COLOR", "VITTEC_COLOR", "VITTEC_DIAGNOSTIC_FORMAT",
+    "VITTEC_MAX_ERRORS", "VITTE_TEST_TIMEOUT", "VITTE_TEST_SEED",
+)
+_TARGET_SPECS = (
+    ("x86_64-unknown-linux-gnu", "Linux", "x86_64", "gnu", "ELF", "amd64_sysv", True),
+    ("aarch64-unknown-linux-gnu", "Linux", "aarch64", "gnu", "ELF", "arm64", True),
+    ("riscv64-unknown-linux-gnu", "Linux", "riscv64", "gnu", "ELF", "rv64", True),
+    ("x86_64-unknown-linux-musl", "Linux", "x86_64", "musl", "ELF", "amd64_sysv", True),
+    ("aarch64-unknown-linux-musl", "Linux", "aarch64", "musl", "ELF", "arm64", True),
+    ("x86_64-apple-darwin", "Darwin", "x86_64", "darwin", "Mach-O", "amd64_apple", True),
+    ("aarch64-apple-darwin", "Darwin", "aarch64", "darwin", "Mach-O", "arm64_apple", True),
+    ("x86_64-unknown-freebsd", "FreeBSD", "x86_64", "freebsd", "ELF", "amd64_sysv", True),
+    ("aarch64-unknown-freebsd", "FreeBSD", "aarch64", "freebsd", "ELF", "arm64", True),
+    ("x86_64-unknown-netbsd", "NetBSD", "x86_64", "netbsd", "ELF", "amd64_sysv", True),
+    ("aarch64-unknown-netbsd", "NetBSD", "aarch64", "netbsd", "ELF", "arm64", True),
+    ("x86_64-unknown-openbsd", "OpenBSD", "x86_64", "openbsd", "ELF", "amd64_sysv", True),
+    ("aarch64-unknown-openbsd", "OpenBSD", "aarch64", "openbsd", "ELF", "arm64", True),
+    ("x86_64-unknown-dragonfly", "DragonFly", "x86_64", "dragonfly", "ELF", "amd64_sysv", True),
+    ("x86_64-w64-mingw32", "Windows", "x86_64", "mingw", "PE/COFF", "amd64_win", False),
+)
+TARGETS = {
+    triple: {
+        "triple": triple,
+        "system": system,
+        "architecture": architecture,
+        "abi": abi,
+        "objectFormat": object_format,
+        "qbeTarget": qbe_target,
+        "pointerWidth": 64,
+        "endianness": "little",
+        "configuredInDriver": driver_configured,
+        "backendOnly": not driver_configured,
+        "crossCompilationValidated": triple == "x86_64-apple-darwin",
+        "status": (
+            "backend-only; hosted Windows driver/runtime unavailable"
+            if not driver_configured else
+            "cross-built, linked, inspected and executed under Rosetta from macOS ARM64"
+            if triple == "x86_64-apple-darwin" else
+            "configured mapping; target toolchain and runtime not validated"
+        ),
+    }
+    for (triple, system, architecture, abi, object_format, qbe_target, driver_configured)
+    in _TARGET_SPECS
+}
+COMMANDS = {
+    "help": "help [COMMAND]           Show CLI usage",
+    "version": "version                 Display compiler version",
+    "new": "new NAME [--lib]         Create a project in ./NAME",
+    "init": "init [NAME] [--lib]      Initialize the current directory",
+    "build": "build [SOURCE ...]      Compile or link Vitte programs",
+    "run": "run [SOURCE ...]        Build and run; pass program args after --",
+    "check": "check [SOURCE ...]      Check source (uses vitte.toml); check --all",
+    "test": "test [OPTIONS]          Run tests (source checkout only)",
+    "bench": "bench [compiler]         Benchmark compiler phases or the runtime",
+    "fmt": "fmt [OPTIONS] [PATH ...] Format Vitte .vit and .vitl source",
+    "lint": "lint [SOURCE ...]       Run compiler semantic diagnostics",
+    "clean": "clean [--release] [--dry-run] Remove recorded project build outputs",
+    "info": "info [--compiler|...]   Display detected toolchain information",
+    "doctor": "doctor [--verbose]      Verify installation and run a smoke test",
+    "debug": "debug [--backend NAME] [--dap]  Launch an installed debugger",
+    "explain": "explain CODE            Explain a compiler diagnostic",
+    "target": "target host|list|info   Show host and configured target mappings",
+    "env": "env [VITTE_VARIABLE]    Display Vitte environment settings",
+    "completion": "completion SHELL        Generate shell command completions",
+    "emit-ir": "emit-ir [OPTIONS]       Emit QBE intermediate representation",
+    "add": "add NAME[@VERSION]     Add a registry dependency to this project",
+    "remove": "remove NAME             Remove a project dependency",
+    "update": "update [NAME]           Update locked package versions",
+    "fetch": "fetch [--locked]        Download and install locked dependencies",
+    "download": "download NAME[@VERSION] Download a verified package archive",
+    "search": "search [QUERY]          Search the configured Vitte registry",
+    "package": "package ACTION          Validate, pack, or inspect a package",
+    "tree": "tree                    Show the locked dependency graph",
+    "outdated": "outdated                Compare locked packages with the registry",
+    "publish": "publish [--dry-run]     Prepare a package registry submission",
+    "cache": "cache clean             Remove the Vitte package cache",
+    "lsp": "lsp [--stdio]            Start the native Language Server",
+}
+
+
+def command_help() -> int:
+    print("Vitte native compiler and development toolchain")
+    print("\nUsage: vitte [global options] <command> [options]\n\nCommands:")
+    for description in COMMANDS.values():
+        print(f"  {description}")
+    print("\nBuild options:\n  -g0, -g1, -g, --debug  Select available source-debug information\n  --target TRIPLE        Select a target triple (currently validated macOS targets only)\n  --cc PATH              Select the target C compiler\n  --sysroot DIR / --sdk DIR  Select a target SDK/sysroot\n  --link-file PATH       Add a native object or linker input (repeatable)\n  -L DIR -l NAME         Search for and link a native library\n  --export NAME          Export a Vitte procedure as a C symbol\n  --static-lib            Create a static archive\n  --shared-lib            Create a shared library")
+    print("\nGlobal options:\n  -h, --help, -V, --version\n  --diagnostic-format text|simple|json|jsonl|sarif\n  --color auto|always|never\n  --max-errors N")
+    print("\nUse --target TRIPLE for the validated macOS target path; VITTE_TARGET and VITTE_QBE_TARGET are low-level overrides.")
+    print("Project commands accept a minimal vitte.toml manifest; see CLI_SYSTEM.md.")
+    print("Package commands use the static official registry by default; see PACKAGE_MANAGER.md.")
+    return 0
+
+
+def manifest_value(manifest: Path, section: str, key: str) -> str | None:
+    """Read a simple string from Vitte's documented minimal TOML subset."""
+    if not manifest.is_file():
+        return None
+    contents = manifest.read_text(encoding="utf-8")
+    schema = re.search(r"(?m)^schema-version\s*=\s*(\d+)\s*(?:#.*)?$", contents)
+    if schema is None or schema.group(1) != "1":
+        raise ValueError("expected schema-version = 1")
+    current = ""
+    for raw in contents.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        section_match = re.fullmatch(r"\[([A-Za-z0-9_.-]+)\]", line)
+        if section_match:
+            current = section_match.group(1)
+            continue
+        if current == section:
+            match = re.fullmatch(re.escape(key) + r"\s*=\s*\"([^\"\r\n]*)\"\s*(?:#.*)?", line)
+            if match:
+                return match.group(1)
+    return None
+
+
+def safe_project_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}", name))
+
+
+def create_project(path: Path, name: str, kind: str, create_root: bool, version: str) -> int:
+    path = path.expanduser().absolute()
+    if create_root:
+        if path.exists():
+            print(f"vitte new: destination already exists: {path}", file=sys.stderr)
+            return 2
+        path.mkdir(parents=True)
+    else:
+        if not path.is_dir():
+            print(f"vitte init: directory does not exist: {path}", file=sys.stderr)
+            return 2
+
+    source = "src/main.vit" if kind == "bin" else "src/lib.vitl"
+    output = name if kind == "bin" else ""
+    manifest = (
+        "# Vitte project manifest, schema version 1\n"
+        "schema-version = 1\n\n"
+        "[package]\n"
+        f'name = "{name}"\n'
+        f'version = "{version}"\n'
+        f'type = "{kind}"\n\n'
+        "[build]\n"
+        f'entry = "{source}"\n'
+        + (f'output = "build/debug/bin/{output}"\n' if output else "")
+    )
+    source_text = (
+        'proc main()\n    println("Hello, Vitte!")\n'
+        if kind == "bin"
+        else "proc library_version() -> i32\n    return 1\n"
+    )
+    files = {
+        "vitte.toml": manifest,
+        source: source_text,
+        "README.md": f"# {name}\n\nA Vitte {'program' if kind == 'bin' else 'library'} project.\n",
+        ".gitignore": "build/\n.vitte/\n*.ssa\n*.s\n*.o\n",
+    }
+    root_real = path.resolve()
+    created, preserved = [], []
+    for relative, content in files.items():
+        destination = path / relative
+        if destination.exists() or destination.is_symlink():
+            preserved.append(relative)
+            continue
+        parent = destination.parent
+        cursor = path
+        unsafe_parent = False
+        for component in Path(relative).parent.parts:
+            cursor = cursor / component
+            if cursor.is_symlink():
+                unsafe_parent = True
+                break
+        if unsafe_parent:
+            preserved.append(relative)
+            continue
+        parent.mkdir(parents=True, exist_ok=True)
+        try:
+            parent.resolve(strict=True).relative_to(root_real)
+        except (OSError, ValueError):
+            preserved.append(relative)
+            continue
+        with destination.open("x", encoding="utf-8", newline="") as output_stream:
+            output_stream.write(content)
+        created.append(relative)
+    print(f"Initialized Vitte {kind} project '{name}' in {path}")
+    for relative in created:
+        print(f"  created {relative}")
+    for relative in preserved:
+        print(f"  kept existing {relative}")
+    if preserved:
+        print("Existing files were preserved; review the generated files before building.")
+    return 0
+
+
+def root_sources(root: Path) -> list[Path]:
+    ignored = {".git", ".cache", ".bin", ".vitte", "build", "dist", "target", "node_modules"}
+    found = []
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in ignored and not d.startswith("."))
+        for filename in sorted(files):
+            candidate = Path(directory, filename)
+            if candidate.suffix in {".vit", ".vitl"}:
+                found.append(candidate)
+    return found
+
+
+def run_check_all(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    driver = str(args.driver)
+    paths = [path.resolve() for path in args.paths] if args.paths else root_sources(root)
+    if not paths:
+        print(f"No .vit or .vitl sources found under {root}", file=sys.stderr)
+        return 2
+    status = 0
+    env = dict(os.environ, VITTE_ROOT=str(root))
+    for source in paths:
+        if source.suffix not in {".vit", ".vitl"} or not source.is_file():
+            print(f"vitte check: not a Vitte source file: {source}", file=sys.stderr)
+            status = max(status, 2)
+            continue
+        print(f"Checking {source}", flush=True)
+        result = subprocess.run([driver, "check", str(source)], cwd=root, env=env, check=False)
+        if result.returncode:
+            status = max(status, 1)
+    return status
+
+
+def qbe_targets(qbe: str | None) -> list[str]:
+    if not qbe:
+        return []
+    try:
+        output = subprocess.run([qbe, "-h"], capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return re.findall(r"\b(?:amd64_sysv|amd64_apple|amd64_win|arm64|arm64_apple|rv64)\b", output.stdout + output.stderr)
+
+
+def tool_paths(root: Path) -> dict[str, str | None]:
+    runtime_candidates = [root, root / "rt", root / "lib/vitte", root / "share/vitte/runtime"]
+    runtime = next((p for p in runtime_candidates if (p / "vitte.c").is_file()), None)
+    package_candidates = [root / "package", root / "lib/vitte/package", root / "share/vitte/package", root / "share/vitte/modules"]
+    packages = next((p for p in package_candidates if p.is_dir()), None)
+    compiler = os.environ.get("VITTEC")
+    if not compiler:
+        for candidate in [root / ".bin/vittec", root / "bin/vittec"]:
+            if candidate.is_file():
+                compiler = str(candidate)
+                break
+    if not compiler:
+        compiler = shutil.which("vittec")
+    return {
+        "compiler": compiler,
+        "runtime": str(runtime) if runtime else None,
+        "packages": str(packages) if packages else None,
+        "qbe": shutil.which(os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe"))),
+        "cCompiler": shutil.which(os.environ.get("VITTE_CC", os.environ.get("CC", "cc"))),
+        "assembler": shutil.which(os.environ.get("AS", "as")),
+        "linker": shutil.which(os.environ.get("LD", "ld")),
+    }
+
+
+def vitte_version(root: Path) -> str:
+    for candidate in [root / "VERSION", root / "share/vitte/VERSION", root / "scripts/version"]:
+        if candidate.is_file():
+            if candidate.name == "version":
+                try:
+                    result = subprocess.run([str(candidate)], capture_output=True, text=True, timeout=5, check=False)
+                    if result.returncode == 0:
+                        return result.stdout.strip()
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            else:
+                return candidate.read_text(encoding="utf-8").strip()
+    detected = compiler_version(tool_paths(root)["compiler"])
+    if detected:
+        match = re.search(r"\bvittec\s+(\S+)", detected)
+        if match:
+            return match.group(1)
+    return "unknown"
+
+
+def compiler_version(path: str | None) -> str | None:
+    if not path:
+        return None
+    try:
+        result = subprocess.run([path, "-v"], capture_output=True, text=True, timeout=5, check=False)
+        if result.returncode != 0:
+            return None
+        return (result.stdout or result.stderr).strip().splitlines()[0]
+    except (OSError, subprocess.TimeoutExpired, IndexError):
+        return None
+
+
+def print_info(root: Path, output_format: str, section: str | None) -> int:
+    paths = tool_paths(root)
+    values = {
+        "version": vitte_version(root),
+        "installationDirectory": str(root),
+        "system": platform.system(),
+        "architecture": platform.machine(),
+        **paths,
+        "compilerVersion": compiler_version(paths["compiler"]),
+        "runtimeVersion": None,
+        "qbeVersion": None,
+        "qbeTargets": qbe_targets(paths["qbe"]),
+        "cacheDirectory": os.environ.get("VITTE_CACHE_DIR", "not active; compilation cache is not implemented"),
+        "configurationDirectory": (os.environ.get("VITTE_CONFIG_DIR", "") + " (unused; configuration is not implemented)") if os.environ.get("VITTE_CONFIG_DIR") else "not active; configuration is not implemented",
+    }
+    if output_format == "json":
+        if section:
+            print("vitte info: section selectors cannot be combined with --format=json", file=sys.stderr)
+            return 2
+        print(json.dumps(values, indent=2, ensure_ascii=False))
+        return 0
+    sections = {
+        "compiler": ("compiler", "compilerVersion"),
+        "runtime": ("runtime", "runtimeVersion"),
+        "packages": ("packages",),
+        "backend": ("qbe", "qbeVersion", "qbeTargets", "assembler", "linker"),
+    }
+    keys = sections.get(section, tuple(values)) if section else tuple(values)
+    for key in keys:
+        value = values.get(key)
+        if value is None:
+            value = "not detected"
+        print(f"{key}: {value}")
+    return 0
+
+
+def print_env(root: Path, output_format: str, requested: str | None) -> int:
+    actual = {
+        "VITTE_ROOT": str(root),
+        "VITTE_HOME": os.environ.get("VITTE_HOME", str(root)),
+        "VITTE_PATH": os.environ.get("VITTE_PATH", str(root / "package") if (root / "package").is_dir() else ""),
+        "VITTE_PACKAGE_PATH": os.environ.get("VITTE_PACKAGE_PATH", os.environ.get("VITTE_PATH", str(root / "package") if (root / "package").is_dir() else "")),
+        "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
+        "VITTE_QBE": os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe")),
+        "VITTE_TARGET": os.environ.get("VITTE_TARGET", "host default"),
+        "VITTE_QBE_TARGET": os.environ.get("VITTE_QBE_TARGET", "host default"),
+        "VITTE_PROFILE": os.environ.get("VITTE_PROFILE", "not used; profile selection is not implemented"),
+        "VITTE_CACHE_DIR": (os.environ.get("VITTE_CACHE_DIR", "") + " (unused; compilation cache is not implemented)") if os.environ.get("VITTE_CACHE_DIR") else "not active; compilation cache is not implemented",
+        "VITTE_CONFIG_DIR": os.environ.get("VITTE_CONFIG_DIR", "not used by this CLI"),
+        "VITTE_JOBS": os.environ.get("VITTE_JOBS", "1 (test runner default)"),
+        "VITTE_COLOR": os.environ.get("VITTE_COLOR", "auto"),
+        "VITTEC_COLOR": os.environ.get("VITTEC_COLOR", os.environ.get("VITTE_COLOR", "auto")),
+        "VITTEC_DIAGNOSTIC_FORMAT": os.environ.get("VITTEC_DIAGNOSTIC_FORMAT", "text"),
+        "VITTEC_MAX_ERRORS": os.environ.get("VITTEC_MAX_ERRORS", "unlimited"),
+        "VITTE_TEST_TIMEOUT": os.environ.get("VITTE_TEST_TIMEOUT", "600 seconds"),
+        "VITTE_TEST_SEED": os.environ.get("VITTE_TEST_SEED", "20261217"),
+    }
+    if requested:
+        if requested not in SUPPORTED_ENV:
+            print(f"vitte env: unsupported Vitte variable: {requested}", file=sys.stderr)
+            return 2
+        print(actual[requested])
+        return 0
+    if output_format == "json":
+        print(json.dumps(actual, indent=2, ensure_ascii=False))
+    else:
+        for key, value in actual.items():
+            print(f"{key}={value}")
+    return 0
+
+
+def detected_host_target() -> dict[str, object]:
+    system = platform.system()
+    machine = platform.machine().lower()
+    architecture = {
+        "amd64": "x86_64", "x64": "x86_64", "x86_64": "x86_64",
+        "arm64": "aarch64", "aarch64": "aarch64", "armv8l": "aarch64",
+        "riscv64": "riscv64",
+    }.get(machine, machine)
+    if system == "Darwin":
+        triple = f"{architecture}-apple-darwin"
+        abi, object_format, qbe = "darwin", "Mach-O", {
+            "x86_64": "amd64_apple", "aarch64": "arm64_apple",
+        }.get(architecture)
+    elif system == "Linux":
+        libc_name = platform.libc_ver()[0].lower()
+        if libc_name not in {"glibc", "gnu", "musl"}:
+            libc_name = "musl" if any(Path(path).exists() for path in (
+                "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-aarch64.so.1",
+                "/lib/ld-musl-riscv64.so.1",
+            )) else "gnu"
+        abi = "musl" if libc_name == "musl" else "gnu"
+        triple = f"{architecture}-unknown-linux-{abi}"
+        object_format = "ELF"
+        qbe = {"x86_64": "amd64_sysv", "aarch64": "arm64", "riscv64": "rv64"}.get(architecture)
+    else:
+        names = {"FreeBSD": "freebsd", "NetBSD": "netbsd", "OpenBSD": "openbsd",
+                 "DragonFly": "dragonfly", "Windows": "w64-mingw32"}
+        suffix = names.get(system, system.lower())
+        triple = f"{architecture}-unknown-{suffix}"
+        abi = suffix
+        object_format = "PE/COFF" if system == "Windows" else "ELF"
+        qbe = {"x86_64": "amd64_win" if system == "Windows" else "amd64_sysv",
+               "aarch64": "arm64"}.get(architecture)
+    return {
+        "triple": triple, "system": system, "architecture": architecture,
+        "abi": abi, "objectFormat": object_format, "qbeTarget": qbe,
+        "pointerWidth": 64 if architecture in {"x86_64", "aarch64", "riscv64"} else None,
+        "endianness": sys.byteorder, "isHost": True,
+        "configuredInDriver": system in {"Darwin", "Linux", "FreeBSD", "NetBSD", "OpenBSD", "DragonFly"},
+        "backendOnly": system == "Windows",
+        "crossCompilationValidated": False,
+        "status": "host detected; this does not certify target runtime support",
+    }
+
+
+def print_targets(root: Path, action: str, target: str | None, output_format: str, installed_only: bool = False) -> int:
+    if action not in {"host", "list", "info"}:
+        print("usage: vitte target host|list|info [TARGET] [--format=json]", file=sys.stderr)
+        return 2
+    if action == "host":
+        records = [detected_host_target()]
+    elif target == "host":
+        records = [detected_host_target()]
+    else:
+        records = list(TARGETS.values())
+    if installed_only:
+        qbe_path = shutil.which(os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe")))
+        available = set(qbe_targets(qbe_path))
+        records = [record for record in records if record["qbeTarget"] in available]
+    if target and target != "host":
+        record = TARGETS.get(target)
+        if record is None:
+            print(f"vitte target: target triple is not in the registry: {target}", file=sys.stderr)
+            return 2
+        records = [record]
+    if output_format == "json":
+        print(json.dumps(records, indent=2))
+    else:
+        for record in records:
+            print(f"{record['triple']}: QBE {record['qbeTarget'] or 'unavailable'}; {record['status']}")
+    return 0
+
+
+def command_doctor(root: Path, driver: str, output_format: str, verbose: bool) -> int:
+    paths = tool_paths(root)
+    checks = []
+
+    def add(name: str, ok: bool, detail: str, required: bool = True) -> None:
+        checks.append({"name": name, "status": "PASS" if ok else ("FAIL" if required else "SKIP"), "detail": detail})
+
+    add("vittec", bool(paths["compiler"]), str(paths["compiler"] or "not found"))
+    add("QBE", bool(paths["qbe"]), str(paths["qbe"] or "not found"))
+    add("C compiler", bool(paths["cCompiler"]), str(paths["cCompiler"] or "not found"))
+    add("hosted C runtime", bool(paths["runtime"]), str(paths["runtime"] or "not found"))
+    add("Vitte packages", bool(paths["packages"]), str(paths["packages"] or "not found"))
+    driver_path = shutil.which(driver) or (str(Path(driver).resolve()) if Path(driver).is_file() else None)
+    add("vitte driver", driver_path is not None, str(driver_path or "not found"))
+    frontend_candidates = [root / ".bin/vitte-dbg", root / "bin/vitte-dbg"]
+    debugger_frontend = next((str(path) for path in frontend_candidates if path.is_file() and os.access(path, os.X_OK)), None)
+    debugger_frontend = debugger_frontend or shutil.which("vitte-dbg")
+    add("vitte-dbg frontend", debugger_frontend is not None,
+        str(debugger_frontend or "not found"), required=False)
+    native_debuggers = [f"{name}={path}" for name in ("gdb", "lldb") if (path := shutil.which(name))]
+    add("native debugger", bool(native_debuggers), ", ".join(native_debuggers) or "GDB and LLDB not found", required=False)
+    dap_adapter = shutil.which("lldb-dap") or shutil.which("lldb-vscode")
+    if debugger_frontend:
+        try:
+            backend_result = subprocess.run([debugger_frontend, "--list-backends"],
+                                            capture_output=True, text=True, timeout=5, check=False)
+            if backend_result.returncode == 0:
+                for line in backend_result.stdout.splitlines():
+                    name, separator, path = line.partition(":")
+                    if separator and name.strip() == "lldb-dap" and path.strip() != "unavailable":
+                        dap_adapter = path.strip()
+                        break
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    add("LLDB DAP adapter", dap_adapter is not None, dap_adapter or "not found", required=False)
+    path_command = shutil.which("vitte")
+    add("PATH command lookup", path_command is not None, path_command or "vitte is not on PATH; explicit driver path is available", required=False)
+    if all(paths[key] for key in ("compiler", "qbe", "cCompiler", "runtime")):
+        with tempfile.TemporaryDirectory(prefix="vitte-doctor-") as temporary:
+            source = Path(temporary) / "smoke.vit"
+            source.write_text("proc main()\n    return\n", encoding="utf-8")
+            env = dict(os.environ, VITTE_ROOT=str(root))
+            try:
+                result = subprocess.run([driver, "run", str(source)], cwd=temporary, env=env,
+                                        capture_output=True, text=True, timeout=30, check=False)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                add("native compile and run", False, str(error))
+            else:
+                add("native compile and run", result.returncode == 0,
+                    "QBE, assembler, linker and runtime smoke test" if result.returncode == 0 else result.stderr.strip())
+                if verbose and result.stdout:
+                    checks[-1]["output"] = result.stdout
+    else:
+        add("native compile and run", False, "not attempted; install the missing compiler/backend/runtime first", required=False)
+    if output_format == "json":
+        print(json.dumps({"version": vitte_version(root), "checks": checks}, indent=2, ensure_ascii=False))
+    else:
+        for item in checks:
+            print(f"[{item['status']}] {item['name']}: {item['detail']}")
+    return 1 if any(item["status"] == "FAIL" for item in checks) else 0
+
+
+def command_completion(shell: str) -> int:
+    commands = " ".join(COMMANDS)
+    if shell == "bash":
+        print(f'_vitte() {{\n    local cur="${{COMP_WORDS[COMP_CWORD]}}"\n    COMPREPLY=( $(compgen -W "{commands}" -- "$cur") )\n}}\ncomplete -F _vitte vitte')
+    elif shell == "zsh":
+        print(f"#compdef vitte\n_arguments '1:command:({commands})' '*::argument:->args'")
+    elif shell == "fish":
+        for command in COMMANDS:
+            print(f"complete -c vitte -f -a {command}")
+    elif shell == "powershell":
+        print(f"$vitteCommands = @({', '.join(repr(command) for command in COMMANDS)})\nRegister-ArgumentCompleter -Native -CommandName vitte -ScriptBlock {{ param($wordToComplete) $vitteCommands | Where-Object {{ $_ -like \"$wordToComplete*\" }} }}")
+    else:
+        print("usage: vitte completion bash|zsh|fish|powershell", file=sys.stderr)
+        return 2
+    return 0
+
+
+def command_test(args: argparse.Namespace) -> int:
+    runner = args.root / "tests/infrastructure/run.py"
+    if not runner.is_file():
+        print("vitte test: this distribution does not include the repository test suite; run `make check` from a source checkout", file=sys.stderr)
+        return 2
+    command = [sys.executable, str(runner), "--root", str(args.root), "--driver", args.driver]
+    if args.compiler:
+        command.extend(("--compiler", args.compiler))
+    test_args = ["--jobs" if item == "-j" else item for item in args.test_args]
+    if os.environ.get("VITTE_JOBS") and "--jobs" not in test_args:
+        command.extend(("--jobs", os.environ["VITTE_JOBS"]))
+    command.extend(test_args)
+    return subprocess.run(command, check=False).returncode
+
+
+def command_bench(args: argparse.Namespace) -> int:
+    bench_args = list(args.bench_args)
+    if bench_args and bench_args[0] == "compiler":
+        benchmark = args.root / "benchmarks/compiler/measure.py"
+        if not benchmark.is_file():
+            print("vitte bench compiler: compiler benchmarks are available from a source checkout", file=sys.stderr)
+            return 2
+        command = [sys.executable, str(benchmark), "--root", str(args.root), *bench_args[1:]]
+        return subprocess.run(command, cwd=args.root, check=False).returncode
+    if bench_args and bench_args[0] == "io":
+        bench_args.pop(0)
+    if bench_args:
+        print("usage: vitte bench [io] | vitte bench compiler [--source FILE] [--iterations N] [--json FILE]", file=sys.stderr)
+        return 2
+    benchmark = args.root / "tests/io/benchmark.sh"
+    if not benchmark.is_file():
+        print("vitte bench: benchmark source is not installed; run this command from a source checkout", file=sys.stderr)
+        return 2
+    env = dict(os.environ, CC=os.environ.get("VITTE_CC", os.environ.get("CC", "cc")))
+    return subprocess.run(["sh", str(benchmark)], cwd=args.root, env=env, check=False).returncode
+
+
+def command_fmt(args: argparse.Namespace) -> int:
+    candidates = [os.environ.get("VITTE_FMT", ""), str(args.root / ".bin/vitte-fmt")]
+    formatter = next((candidate for candidate in candidates if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK)), None)
+    formatter = formatter or shutil.which("vitte-fmt")
+    if not formatter:
+        print("vitte fmt: vitte-fmt is not installed; build it with make or install Vitte again", file=sys.stderr)
+        return 2
+    return subprocess.run([formatter, *args.fmt_args], cwd=args.root, check=False).returncode
+
+
+def command_clean(root: Path, dry_run: bool, release_only: bool = False) -> int:
+    manifest = root / ".vitte/artifacts.json"
+    if not manifest.is_file():
+        print("No Vitte build artifacts are registered for this project.")
+        return 0
+    if manifest.is_symlink() or manifest.parent.is_symlink():
+        print("vitte clean: refusing a symlinked artifact manifest or directory", file=sys.stderr)
+        return 1
+    try:
+        records = json.loads(manifest.read_text(encoding="utf-8"))
+        if records.get("schemaVersion") != 1 or not isinstance(records.get("files"), list):
+            raise ValueError("unsupported artifact manifest schema")
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        print(f"vitte clean: refusing invalid artifact manifest: {error}", file=sys.stderr)
+        return 1
+    root_real = root.resolve()
+    safe_files = []
+    remaining_files = []
+    for value in records["files"]:
+        if not isinstance(value, str):
+            print("vitte clean: refusing non-string artifact path", file=sys.stderr)
+            return 1
+        relative = Path(value)
+        if relative.is_absolute() or ".." in relative.parts or relative.parts[:1] == (".vitte",):
+            print(f"vitte clean: refusing unsafe artifact path: {value}", file=sys.stderr)
+            return 1
+        if relative.parts[:1] != ("build",):
+            print(f"vitte clean: refusing unowned path outside build/: {value}", file=sys.stderr)
+            return 1
+        candidate = root / relative
+        try:
+            parent_real = candidate.parent.resolve(strict=True)
+            parent_real.relative_to(root_real)
+        except (OSError, ValueError):
+            print(f"vitte clean: refusing path outside the project or missing parent: {value}", file=sys.stderr)
+            return 1
+        if candidate.is_symlink() or (candidate.exists() and not candidate.is_file()):
+            print(f"vitte clean: refusing symlink or non-file artifact: {value}", file=sys.stderr)
+            return 1
+        if release_only and "release" not in relative.parts:
+            remaining_files.append(value)
+            continue
+        safe_files.append(candidate)
+    for candidate in safe_files:
+        print(f"{'Would remove' if dry_run else 'Removing'} {candidate}")
+        if not dry_run and candidate.exists():
+            candidate.unlink()
+    if not dry_run:
+        if release_only and remaining_files:
+            payload = json.dumps({"schemaVersion": 1, "files": remaining_files}, indent=2) + "\n"
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=manifest.parent, delete=False) as stream:
+                stream.write(payload)
+                temporary = Path(stream.name)
+            temporary.replace(manifest)
+        else:
+            manifest.unlink()
+            try:
+                manifest.parent.rmdir()
+            except OSError:
+                pass
+    return 0
+
+
+def record_artifact(root: Path, output: Path) -> int:
+    manifest_file = root / "vitte.toml"
+    if not manifest_file.is_file():
+        return 0
+    root_real = root.resolve()
+    try:
+        output_real = output.absolute().resolve(strict=True)
+        relative = output_real.relative_to(root_real)
+        if not output_real.is_file() or output.is_symlink() or relative.parts[:1] == (".vitte",):
+            return 0
+    except (OSError, ValueError):
+        return 0
+    manifest = root / ".vitte/artifacts.json"
+    if manifest.parent.is_symlink() or manifest.is_symlink():
+        print("vitte: refusing symlinked artifact manifest storage", file=sys.stderr)
+        return 1
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    files = []
+    if manifest.exists():
+        try:
+            parsed = json.loads(manifest.read_text(encoding="utf-8"))
+            if parsed.get("schemaVersion") == 1 and isinstance(parsed.get("files"), list):
+                files = [item for item in parsed["files"] if isinstance(item, str)]
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 1
+    value = relative.as_posix()
+    if relative.parts[:1] != ("build",):
+        return 0
+    current = root_real
+    for component in relative.parts[:-1]:
+        current = current / component
+        if current.is_symlink():
+            return 0
+    if value not in files:
+        files.append(value)
+    payload = json.dumps({"schemaVersion": 1, "files": files}, indent=2) + "\n"
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=manifest.parent, delete=False) as stream:
+        stream.write(payload)
+        temporary = Path(stream.name)
+    temporary.replace(manifest)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("help", "init", "new", "manifest", "check-all", "test", "bench", "fmt", "clean", "record-artifact", "info", "env", "target", "doctor", "completion", "packages"))
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--driver", default=shutil.which("vitte") or "vitte")
+    parser.add_argument("--compiler", default=os.environ.get("VITTEC"))
+    parser.add_argument("--kind", choices=("bin", "lib"), default="bin")
+    parser.add_argument("--name")
+    parser.add_argument("--path", type=Path, default=None)
+    parser.add_argument("--create-root", action="store_true")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--section", choices=("compiler", "runtime", "packages", "backend"))
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--installed", action="store_true")
+    parser.add_argument("--shell")
+    parser.add_argument("--target-action", choices=("host", "list", "info"))
+    parser.add_argument("--target-name")
+    parser.add_argument("--requested-env")
+    parser.add_argument("--output")
+    parser.add_argument("--test-args", nargs=argparse.REMAINDER, default=[])
+    parser.add_argument("--bench-args", nargs=argparse.REMAINDER, default=[])
+    parser.add_argument("--fmt-args", nargs=argparse.REMAINDER, default=[])
+    parser.add_argument("--paths", nargs=argparse.REMAINDER, default=[])
+    args = parser.parse_args()
+    root = args.root.expanduser().resolve()
+
+    if args.command == "help":
+        return command_help()
+    if args.command == "packages":
+        from vitte_packages import main as package_main
+        return package_main(root, args.paths)
+    if args.command in {"new", "init"}:
+        if not args.name or not safe_project_name(args.name):
+            print("vitte: project name must match [A-Za-z0-9][A-Za-z0-9_-]{0,62}", file=sys.stderr)
+            return 2
+        if args.path is None:
+            print("vitte: missing project path", file=sys.stderr)
+            return 2
+        return create_project(args.path, args.name, args.kind, args.create_root, vitte_version(root))
+    if args.command == "manifest":
+        section, key = args.paths[:2] if len(args.paths) >= 2 else ("build", "entry")
+        try:
+            value = manifest_value(root / "vitte.toml", section, key)
+        except (OSError, UnicodeError, ValueError) as error:
+            print(f"vitte.toml: {error}", file=sys.stderr)
+            return 7
+        if value is None:
+            return 1
+        print(value)
+        return 0
+    if args.command == "check-all":
+        return run_check_all(args)
+    if args.command == "test":
+        args.root = root
+        args.test_args = args.test_args or args.paths
+        args.paths = []
+        return command_test(args)
+    if args.command == "bench":
+        args.root = root
+        args.bench_args = args.bench_args or args.paths
+        return command_bench(args)
+    if args.command == "fmt":
+        args.root = root
+        args.fmt_args = args.fmt_args or args.paths
+        return command_fmt(args)
+    if args.command == "clean":
+        return command_clean(root, args.dry_run, args.release)
+    if args.command == "record-artifact":
+        if not args.output:
+            return 2
+        return record_artifact(root, Path(args.output))
+    if args.command == "info":
+        return print_info(root, args.format, args.section)
+    if args.command == "env":
+        return print_env(root, args.format, args.requested_env)
+    if args.command == "target":
+        return print_targets(root, args.target_action or "list", args.target_name, args.format, args.installed)
+    if args.command == "doctor":
+        return command_doctor(root, args.driver, args.format, args.verbose)
+    if args.command == "completion":
+        return command_completion(args.shell or "")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

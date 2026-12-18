@@ -1,0 +1,96 @@
+#import <io/descriptor>
+#import <io/standard>
+
+extern proc vitte_io_format_i32(value: i32, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_i64(value: i64, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_hex_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_u64_base(value: u64, base: u32, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_f64(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_format_f64_scientific(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+extern proc vitte_io_write_formatted(descriptor: i32, buffer: *const u8, length: i64) -> i64
+
+proc io_format_i32(value: i32, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_i32(value, buffer, capacity)
+
+proc io_format_i64(value: i64, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_i64(value, buffer, capacity)
+
+proc io_format_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_u64(value, buffer, capacity)
+
+proc io_format_hex_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_hex_u64(value, buffer, capacity)
+
+proc io_format_base_u64(value: u64, base: u32, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_u64_base(value, base, buffer, capacity)
+
+proc io_format_f64(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_f64(value, precision, buffer, capacity)
+
+proc io_format_f64_scientific(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+    return vitte_io_format_f64_scientific(value, precision, buffer, capacity)
+
+proc io_write_i32(descriptor: i32, value: i32, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_i32(value, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_print_i32(value: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_i32(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_i64(value: i64, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_i64(value, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(IO_STDOUT, scratch, length)
+
+proc io_print_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_u64(value, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(IO_STDOUT, scratch, length)
+
+proc io_write_i64(descriptor: i32, value: i64, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_i64(value, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_u64(value, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_f64(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    mut length: i64 = io_format_f64(value, precision, scratch, capacity)
+    if length < 0
+        return length
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_print_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_eprint_i32(value: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_i32(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_i64(value: i64, scratch: *u8, capacity: u64) -> i64
+    return io_write_i64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_u64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(IO_STDERR, value, precision, scratch, capacity)
+
+proc io_print_bool(value: Bool) -> i64
+    if value
+        return vitte_io_write_string(IO_STDOUT, "true")
+    return vitte_io_write_string(IO_STDOUT, "false")
+
+proc io_eprint_bool(value: Bool) -> i64
+    if value
+        return vitte_io_write_string(IO_STDERR, "true")
+    return vitte_io_write_string(IO_STDERR, "false")

@@ -1,0 +1,21 @@
+{% assign category = site.data.package_registry.categories | where: 'slug', page.category_slug | first %}
+{% assign category_packages = site.data.package_registry.packages | where_exp: 'item', 'item.categories contains page.category_slug' %}
+<article class="package-page">
+  <div class="eyebrow"><span class="eyebrow-line"></span> PACKAGES VITTE <span class="eyebrow-sep">/</span> CATÉGORIE</div>
+  <header class="package-page-header">
+    <p class="package-kicker">{{ category.count }} package{% if category.count != 1 %}s{% endif %} publié{% if category.count != 1 %}s{% endif %}</p>
+    <h1>{{ category.label | escape }}</h1>
+    <p class="lesson-lead">Packages du registre officiel classés dans la catégorie « {{ category.label | escape }} ».</p>
+  </header>
+  <p><a href="{{ '/packages/' | relative_url }}">← Retour au catalogue complet</a></p>
+  {% if category_packages.size > 0 %}
+    <div class="package-grid">
+      {% for package in category_packages %}
+        {% assign package_item = package %}
+        {% include package-card.html %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="package-empty-state"><strong>Aucun package publié dans cette catégorie.</strong><p>Le registre ne contient actuellement aucune fiche vérifiée ici.</p></div>
+  {% endif %}
+</article>

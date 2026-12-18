@@ -1,0 +1,233 @@
+#!/bin/sh
+set -eu
+
+compiler=${1:-.bin/vittec}
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+case $compiler in /*) ;; *) compiler=$root/$compiler ;; esac
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-cli.XXXXXX")
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+
+"$compiler" -v >"$tmpdir/version" 2>"$tmpdir/stderr"
+grep -F 'vittec ' "$tmpdir/version" >/dev/null
+expected_version=$("$root/scripts/version")
+[ "$(cat "$tmpdir/version")" = "vittec $expected_version" ] || {
+	echo 'Compiler version does not match the current build version' >&2
+	exit 1
+}
+"$compiler" -h >"$tmpdir/stdout" 2>"$tmpdir/help"
+grep -F 'Usage:' "$tmpdir/help" >/dev/null
+
+"$compiler" --check -D answer:i32=42 tests/cli/define.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+"$compiler" -m entry --check tests/cli/main_symbol.vit \
+	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
+"$compiler" -m entry -o "$tmpdir/main-symbol.ssa" \
+	tests/cli/main_symbol.vit >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+if ! grep -F '.text.entry' "$tmpdir/main-symbol.ssa" | \
+	grep -F 'export' >/dev/null; then
+	echo 'Custom -m entry was not exported in QBE IL' >&2
+	exit 1
+fi
+
+expect_status() {
+	expected=$1
+	shift
+	set +e
+	"$@" >"$tmpdir/stdout" 2>"$tmpdir/stderr"
+	actual=$?
+	set -e
+	if [ "$actual" -ne "$expected" ]; then
+		cat "$tmpdir/stderr" >&2
+		printf 'CLI command returned %s, expected %s: %s\n' \
+			"$actual" "$expected" "$*" >&2
+		exit 1
+	fi
+}
+
+expect_status 1 "$compiler" --check --emit-ir tests/vitte/basic.vit
+expect_status 1 "$compiler" --check -a unsupported tests/vitte/basic.vit
+expect_status 1 "$compiler" -D 'answer:i32=42 trailing' tests/cli/define.vit
+if ! grep -F 'Usage:' "$tmpdir/stderr" >/dev/null; then
+	echo 'Invalid -D trailing input did not produce CLI usage' >&2
+	exit 1
+fi
+expect_status 4 "$compiler" --check tests/cli/main_symbol.vit
+if ! grep -F 'main must not have parameters' "$tmpdir/stderr" >/dev/null; then
+	echo 'Hosted-main diagnostic did not identify the invalid signature' >&2
+	exit 1
+fi
+expect_status 255 "$compiler" -o "$tmpdir/missing/output.ssa" \
+	tests/vitte/basic.vit
+if ! grep -F 'Unable to open' "$tmpdir/stderr" >/dev/null; then
+	echo 'Output-open failure did not report a diagnostic' >&2
+	exit 1
+fi
+
+# Verify the driver-level UX and manifest-driven project path in a directory
+# containing spaces. The generated project version follows this toolchain.
+driver=$root/.bin/vitte
+"$driver" --help >"$tmpdir/driver-help"
+grep -F 'Vitte native compiler and development toolchain' "$tmpdir/driver-help" >/dev/null
+"$driver" target host --format=json >"$tmpdir/target-host.json"
+grep -F '"isHost": true' "$tmpdir/target-host.json" >/dev/null
+"$driver" target info x86_64-apple-darwin --format=json >"$tmpdir/target-info.json"
+grep -F '"qbeTarget": "amd64_apple"' "$tmpdir/target-info.json" >/dev/null
+grep -F '"crossCompilationValidated": true' "$tmpdir/target-info.json" >/dev/null
+"$driver" --version >"$tmpdir/driver-version"
+grep -Fx "vittec $expected_version" "$tmpdir/driver-version" >/dev/null
+"$driver" completion bash >"$tmpdir/completion.bash"
+grep -F 'local cur="${COMP_WORDS[COMP_CWORD]}"' "$tmpdir/completion.bash" >/dev/null
+bash -n "$tmpdir/completion.bash"
+expect_status 1 "$driver" --color=invalid check tests/vitte/basic.vit
+expect_status 4 "$driver" build tests/cli/main_symbol.vit
+expect_status 1 "$driver" build tests/vitte/basic.vit \
+	--target x86_64-unknown-linux-gnu
+grep -F 'has no validated build toolchain' "$tmpdir/stderr" >/dev/null
+expect_status 1 "$driver" build tests/vitte/basic.vit --linker /usr/bin/ld
+grep -F 'Apple Clang selects the SDK linker' "$tmpdir/stderr" >/dev/null
+
+# A Vitte entrypoint with a custom symbol can be hosted by a tiny native C
+# launcher, which is the boundary needed for VFD's argc/argv access.
+cat >"$tmpdir/custom-entry.vit" <<'EOF'
+proc editor_entry()
+    println("custom-entry-ok")
+EOF
+cat >"$tmpdir/launcher.c" <<'EOF'
+extern void editor_entry(void);
+int main(void)
+{
+	editor_entry();
+	return 0;
+}
+EOF
+VITTE_ROOT="$root" VITTEC="$compiler" "$driver" build \
+	"$tmpdir/custom-entry.vit" --main-symbol editor_entry \
+	--link-file "$tmpdir/launcher.c" --output "$tmpdir/custom-entry"
+"$tmpdir/custom-entry" >"$tmpdir/custom-entry.out"
+grep -Fx 'custom-entry-ok' "$tmpdir/custom-entry.out" >/dev/null
+
+# The only cross target currently validated end-to-end is macOS x86_64 from
+# Apple Silicon macOS. Verify the executable format and run it under Rosetta
+# when the translation service is available.
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
+	if command -v lipo >/dev/null 2>&1 && command -v file >/dev/null 2>&1; then
+		cross_binary="$tmpdir/cross output with spaces"
+		clang_path=$(xcrun --find clang)
+		sdk_path=$(xcrun --sdk macosx --show-sdk-path)
+		printf '#!/bin/sh\nexec "%s" "$@"\n' "$clang_path" >"$tmpdir/custom clang"
+		chmod 700 "$tmpdir/custom clang"
+		ln -s "$sdk_path" "$tmpdir/macOS SDK"
+		VITTE_ROOT="$root" VITTEC="$compiler" "$driver" build \
+			tests/vitte/native.vit --target x86_64-apple-darwin \
+			--cc "$tmpdir/custom clang" --sdk "$tmpdir/macOS SDK" \
+			--output "$cross_binary"
+		file "$cross_binary" | grep -F 'Mach-O 64-bit executable x86_64' >/dev/null
+		[ "$(lipo -archs "$cross_binary")" = x86_64 ]
+		if arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+			arch -x86_64 "$cross_binary" >"$tmpdir/cross-run.out"
+			grep -Fx 'native-ok' "$tmpdir/cross-run.out" >/dev/null
+		else
+			echo 'SKIP: Rosetta unavailable; x86_64 Mach-O was linked and inspected only' >&2
+		fi
+		native_binary="$tmpdir/native ARM64 target"
+		VITTE_ROOT="$root" VITTEC="$compiler" "$driver" build \
+			tests/vitte/native.vit --target aarch64-apple-darwin \
+			--cc "$tmpdir/custom clang" --sdk "$tmpdir/macOS SDK" \
+			--output "$native_binary"
+		file "$native_binary" | grep -F 'Mach-O 64-bit executable arm64' >/dev/null
+		[ "$(lipo -archs "$native_binary")" = arm64 ]
+		"$native_binary" >"$tmpdir/native-arm64-run.out"
+		grep -Fx 'native-ok' "$tmpdir/native-arm64-run.out" >/dev/null
+	fi
+fi
+
+project_parent="$tmpdir/project space"
+mkdir -p "$project_parent"
+(cd "$project_parent" && VITTE_ROOT="$root" "$driver" new demo)
+project="$project_parent/demo"
+[ "$(sed -n 's/^version = "\(.*\)"$/\1/p' "$project/vitte.toml")" = "$expected_version" ] || {
+	echo 'Generated project manifest used a stale version' >&2
+	exit 1
+}
+(cd "$project" && VITTE_ROOT="$root" VITTEC="$compiler" "$driver" check)
+(cd "$project" && VITTE_ROOT="$root" VITTEC="$compiler" "$driver" build)
+[ -x "$project/build/debug/bin/demo" ]
+(cd "$project" && VITTE_ROOT="$root" VITTEC="$compiler" "$driver" run -- 'argument with spaces' 'é-雪') \
+	>"$tmpdir/project-run"
+grep -Fx 'Hello, Vitte!' "$tmpdir/project-run" >/dev/null
+printf 'user data\n' > "$project/user-data.txt"
+printf 'build user file\n' > "$project/build/user-file.txt"
+(cd "$project" && "$driver" clean --dry-run) >"$tmpdir/clean-dry-run"
+[ -x "$project/build/debug/bin/demo" ]
+(cd "$project" && "$driver" clean) >"$tmpdir/clean-output"
+[ ! -e "$project/build/debug/bin/demo" ]
+[ -f "$project/src/main.vit" ] && [ -f "$project/user-data.txt" ]
+[ -f "$project/build/user-file.txt" ]
+
+# Clean refuses symlink escapes and leaves the external target untouched.
+unsafe="$tmpdir/unsafe-clean"
+external="$tmpdir/external-data"
+mkdir -p "$unsafe/.vitte" "$unsafe/build" "$external"
+printf 'keep external\n' > "$external/sentinel.txt"
+ln -s "$external" "$unsafe/build/outside"
+cat > "$unsafe/.vitte/artifacts.json" <<'EOF'
+{"schemaVersion":1,"files":["build/outside/sentinel.txt"]}
+EOF
+expect_status 1 sh -c 'cd "$1" && "$2" clean' sh "$unsafe" "$driver"
+[ -f "$external/sentinel.txt" ]
+
+# `run` forwards its argument vector directly and propagates the program's
+# status. The runtime exposes no argv API yet, so the test observes status.
+cat > "$tmpdir/exit.vit" <<'EOF'
+#import <os>
+proc main()
+    exit(23)
+EOF
+expect_status 23 env VITTE_ROOT="$root" VITTEC="$compiler" \
+	"$driver" run "$tmpdir/exit.vit" -- 'argument with spaces' 'é-雪'
+
+printf 'proc main()\n\tconst value=42\n' > "$tmpdir/unformatted.vit"
+printf 'proc main()\n    const value = 42\n' > "$tmpdir/unformatted.expected"
+expect_status 1 "$driver" fmt --check "$tmpdir/unformatted.vit"
+"$driver" fmt "$tmpdir/unformatted.vit"
+cmp "$tmpdir/unformatted.expected" "$tmpdir/unformatted.vit"
+expect_status 0 "$driver" fmt --check "$tmpdir/unformatted.vit"
+
+init_dir="$tmpdir/existing project"
+mkdir -p "$init_dir"
+printf 'keep me\n' > "$init_dir/notes.txt"
+(cd "$init_dir" && VITTE_ROOT="$root" "$driver" init sample --lib)
+[ -f "$init_dir/src/lib.vitl" ] && [ -f "$init_dir/vitte.toml" ]
+grep -Fx 'keep me' "$init_dir/notes.txt" >/dev/null
+expect_status 1 sh -c 'cd "$1" && VITTE_ROOT="$2" VITTEC="$3" "$4" build' \
+	sh "$init_dir" "$root" "$compiler" "$driver"
+expect_status 2 sh -c 'cd "$1" && VITTE_ROOT="$2" "$3" new demo' \
+	sh "$project_parent" "$root" "$driver"
+
+invalid_manifest="$tmpdir/invalid-manifest"
+mkdir -p "$invalid_manifest"
+printf 'schema-version = 9\n' > "$invalid_manifest/vitte.toml"
+expect_status 7 sh -c 'cd "$1" && "$2" check' sh "$invalid_manifest" "$driver"
+
+# The compiler benchmark is available through the official driver and its JSON
+# artifact contains phase-level raw measurements from a real Vitte program.
+"$driver" bench compiler --iterations 1 --json "$tmpdir/compiler-benchmark.json" \
+	>"$tmpdir/compiler-benchmark.out"
+python3 - "$tmpdir/compiler-benchmark.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    report = json.load(stream)
+assert report["iterations"] == 1
+assert set(report["phases"]) == {
+    "frontendCheck",
+    "frontendEmitQbeIl",
+    "qbeToAssembly",
+    "nativeCompileAndLink",
+    "fullBuild",
+    "execute",
+}
+PY
+
+echo 'Vitte CLI tests passed'
