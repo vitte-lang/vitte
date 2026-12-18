@@ -1,0 +1,191 @@
+#import <io/output>
+
+const TOKEN_NORMAL: i32 = 0
+const TOKEN_KEYWORD: i32 = 1
+const TOKEN_TYPE: i32 = 2
+const TOKEN_STRING: i32 = 3
+const TOKEN_NUMBER: i32 = 4
+const TOKEN_COMMENT: i32 = 5
+const TOKEN_OPERATOR: i32 = 6
+const TOKEN_FUNCTION: i32 = 7
+const TOKEN_IDENTIFIER: i32 = 8
+const TOKEN_PREPROCESSOR: i32 = 9
+
+const COLOR_NORMAL_R: u8 = 218
+const COLOR_NORMAL_G: u8 = 226
+const COLOR_NORMAL_B: u8 = 235
+
+const COLOR_KEYWORD_R: u8 = 198
+const COLOR_KEYWORD_G: u8 = 120
+const COLOR_KEYWORD_B: u8 = 221
+
+const COLOR_TYPE_R: u8 = 86
+const COLOR_TYPE_G: u8 = 182
+const COLOR_TYPE_B: u8 = 194
+
+const COLOR_STRING_R: u8 = 152
+const COLOR_STRING_G: u8 = 195
+const COLOR_STRING_B: u8 = 121
+
+const COLOR_NUMBER_R: u8 = 209
+const COLOR_NUMBER_G: u8 = 154
+const COLOR_NUMBER_B: u8 = 102
+
+const COLOR_COMMENT_R: u8 = 92
+const COLOR_COMMENT_G: u8 = 99
+const COLOR_COMMENT_B: u8 = 112
+
+const COLOR_OPERATOR_R: u8 = 171
+const COLOR_OPERATOR_G: u8 = 178
+const COLOR_OPERATOR_B: u8 = 191
+
+const COLOR_FUNCTION_R: u8 = 97
+const COLOR_FUNCTION_G: u8 = 175
+const COLOR_FUNCTION_B: u8 = 239
+
+const COLOR_PREPROCESSOR_R: u8 = 229
+const COLOR_PREPROCESSOR_G: u8 = 192
+const COLOR_PREPROCESSOR_B: u8 = 123
+
+proc is_alpha(c: u8) -> i32
+    if c >= 65 and c <= 90
+        return 1
+    if c >= 97 and c <= 122
+        return 1
+    if c == 95
+        return 1
+    return 0
+
+proc is_digit(c: u8) -> i32
+    if c >= 48 and c <= 57
+        return 1
+    return 0
+
+proc is_alnum(c: u8) -> i32
+    if is_alpha(c) != 0
+        return 1
+    if is_digit(c) != 0
+        return 1
+    return 0
+
+proc is_keyword(text: *const u8, length: i32) -> i32
+    if length == 2
+        if text[0] == 105 and text[1] == 102
+            return 1
+    elif length == 3
+        if text[0] == 109 and text[1] == 117 and text[2] == 116
+            return 1
+        if text[0] == 102 and text[1] == 111 and text[2] == 114
+            return 1
+    elif length == 4
+        if text[0] == 112 and text[1] == 114 and text[2] == 111 and text[3] == 99
+            return 1
+        if text[0] == 101 and text[1] == 108 and text[2] == 105 and text[3] == 102
+            return 1
+        if text[0] == 101 and text[1] == 108 and text[2] == 115 and text[3] == 101
+            return 1
+    elif length == 5
+        if text[0] == 119 and text[1] == 104 and text[2] == 105 and text[3] == 108 and text[4] == 101
+            return 1
+        if text[0] == 99 and text[1] == 111 and text[2] == 110 and text[3] == 115 and text[4] == 116
+            return 1
+    elif length == 6
+        if text[0] == 114 and text[1] == 101 and text[2] == 116 and text[3] == 117 and text[4] == 114 and text[5] == 110
+            return 1
+        if text[0] == 101 and text[1] == 120 and text[2] == 116 and text[3] == 101 and text[4] == 114 and text[5] == 110
+            return 1
+        if text[0] == 115 and text[1] == 116 and text[2] == 114 and text[3] == 117 and text[4] == 99 and text[5] == 116
+            return 1
+    return 0
+
+proc is_type(text: *const u8, length: i32) -> i32
+    if length == 2
+        if text[0] == 105 and text[1] == 56
+            return 1
+        if text[0] == 117 and text[1] == 56
+            return 1
+    elif length == 3
+        if text[0] == 105 and text[1] == 51 and text[2] == 50
+            return 1
+        if text[0] == 117 and text[1] == 51 and text[2] == 50
+            return 1
+        if text[0] == 105 and text[1] == 54 and text[2] == 52
+            return 1
+        if text[0] == 117 and text[1] == 54 and text[2] == 52
+            return 1
+    elif length == 6
+        if text[0] == 83 and text[1] == 116 and text[2] == 114 and text[3] == 105 and text[4] == 110 and text[5] == 103
+            return 1
+    return 0
+
+proc lex_vitte_line(line: *const u8, length: i32, tokens: *i32)
+    mut i: i32 = 0
+    while i < length
+        tokens[i] = TOKEN_NORMAL
+        i += 1
+    
+    i = 0
+    while i < length
+        const c = line[i]
+        
+        if c == 35
+            while i < length
+                tokens[i] = TOKEN_PREPROCESSOR
+                i += 1
+        elif c == 34
+            tokens[i] = TOKEN_STRING
+            i += 1
+            while i < length
+                tokens[i] = TOKEN_STRING
+                if line[i] == 34
+                    i += 1
+                    break
+                i += 1
+        elif is_digit(c) != 0
+            while i < length and is_digit(line[i]) != 0
+                tokens[i] = TOKEN_NUMBER
+                i += 1
+        elif is_alpha(c) != 0
+            const start = i
+            while i < length and is_alnum(line[i]) != 0
+                i += 1
+            const word_len = i - start
+            
+            if is_keyword(&line[start], word_len) != 0
+                mut j = start
+                while j < i
+                    tokens[j] = TOKEN_KEYWORD
+                    j += 1
+            elif is_type(&line[start], word_len) != 0
+                mut j = start
+                while j < i
+                    tokens[j] = TOKEN_TYPE
+                    j += 1
+        else
+            i += 1
+
+proc get_token_color(token_type: i32, r: *u8, g: *u8, b: *u8)
+    if token_type == TOKEN_KEYWORD
+        *r = COLOR_KEYWORD_R
+        *g = COLOR_KEYWORD_G
+        *b = COLOR_KEYWORD_B
+    elif token_type == TOKEN_TYPE
+        *r = COLOR_TYPE_R
+        *g = COLOR_TYPE_G
+        *b = COLOR_TYPE_B
+    elif token_type == TOKEN_STRING
+        *r = COLOR_STRING_R
+        *g = COLOR_STRING_G
+        *b = COLOR_STRING_B
+    elif token_type == TOKEN_NUMBER
+        *r = COLOR_NUMBER_R
+        *g = COLOR_NUMBER_G
+        *b = COLOR_NUMBER_B
+    elif token_type == TOKEN_PREPROCESSOR
+        *r = COLOR_PREPROCESSOR_R
+        *g = COLOR_PREPROCESSOR_G
+        *b = COLOR_PREPROCESSOR_B
+    else
+        *r = COLOR_NORMAL_R
+        *g = COLOR_NORMAL_G
+        *b = COLOR_NORMAL_B

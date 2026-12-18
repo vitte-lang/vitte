@@ -6,12 +6,21 @@ root=$(CDPATH= cd -- "$here/../.." && pwd -P)
 source "$here/lib.sh"
 prefix=
 qbe=${QBE:-}
+verify_arch=
 
-usage() { printf 'Usage: verify.sh --prefix DIR [--qbe PATH] [--help]\n'; }
+usage() { printf 'Usage: verify.sh --prefix DIR [--qbe PATH] [--arch arm64|x86_64] [--help]\n'; }
 while (($#)); do
 	case $1 in
 		--prefix) (($# >= 2)) || vitte_die '--prefix needs a directory'; prefix=$2; shift 2 ;;
 		--qbe) (($# >= 2)) || vitte_die '--qbe needs a path'; qbe=$2; shift 2 ;;
+		--arch)
+			(($# >= 2)) || vitte_die '--arch needs arm64 or x86_64'
+			case $2 in
+				arm64|x86_64) verify_arch=$2 ;;
+				*) vitte_die "--arch: unsupported value '$2'" ;;
+			esac
+			shift 2
+			;;
 		--help|-h) usage; exit 0 ;;
 		*) vitte_die "unknown option: $1" ;;
 	esac
@@ -57,6 +66,11 @@ module_root=$prefix/lib/vitte/package
 module_count=0
 while IFS= read -r module; do
 	[[ -n $module ]] || continue
+	# Empty placeholder modules are not importable; skip rather than fail.
+	if [[ ! -s $module ]]; then
+		vitte_warn "skipping zero-size module: ${module#"$module_root/"}"
+		continue
+	fi
 	"$driver" check "$module" >/dev/null || vitte_die "installed library module failed to resolve: ${module#"$module_root/"}"
 	module_count=$((module_count + 1))
 done < <(find "$module_root" -type f -name '*.vitl' -print | LC_ALL=C sort)
@@ -70,14 +84,20 @@ fi
 [[ -n $qbe ]] || vitte_die 'QBE was not found; set QBE or pass --qbe'
 export QBE=$qbe
 export CC=${CC:-cc}
-case $(uname -s):$(uname -m) in
+# --arch overrides the host uname -m for cross-compiled package verification.
+_verify_os=$(uname -s)
+_verify_m=${verify_arch:-$(uname -m)}
+case $_verify_os:$_verify_m in
+	# Apple Silicon: uname -m returns arm64, but aarch64 is kept for robustness
+	# (some shell environments report aarch64 instead).
 	Darwin:arm64|Darwin:aarch64) target=arm64_apple ;;
 	Darwin:x86_64) target=amd64_apple ;;
 	Linux:arm64|Linux:aarch64) target=arm64 ;;
 	Linux:x86_64|Linux:amd64) target=amd64_sysv ;;
 	Linux:riscv64) target=rv64 ;;
-	*) vitte_die "unsupported native verification host: $(uname -s) $(uname -m)" ;;
+	*) vitte_die "unsupported native verification host: $(uname -s) ${verify_arch:-$(uname -m)}" ;;
 esac
+unset _verify_os _verify_m
 work=$(mktemp -d "${TMPDIR:-/tmp}/vitte-verify.XXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT

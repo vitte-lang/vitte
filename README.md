@@ -18,6 +18,36 @@ infrastructure and QBE backend. The lexer and parser accept Vitte syntax only.
 GNU General Public License v3.0 only, with applicable Vitte Core supplemental
 terms. See [`COPYING`](COPYING) and [`LICENSE`](LICENSE).
 
+## Installer tests
+
+Run the installer unit tests (no installation performed, QBE recommended):
+
+```sh
+make installer-test
+```
+
+Run the full install/verify/uninstall integration cycle (requires QBE, builds
+the full toolchain):
+
+```sh
+make installer-test-integration
+```
+
+Diagnose the macOS installation environment (macOS only, read-only):
+
+```sh
+make diagnose-macos
+```
+
+`make installer-test` covers bash syntax validation for all installer scripts,
+help/version interfaces, HTML and XML validation of the macOS Installer
+resources, version comparison logic, manifest path validation, transactional
+deployment and rollback, symlinked-prefix rejection, PATH setup idempotency,
+uninstall manifest verification, and — on macOS — arch-specific checks: QBE
+`arm64_apple`/`amd64_apple` code generation, Mach-O section rewriting
+correctness, universal Swift binary production, `vitte_detect_host` arch
+normalisation, and cross-build QBE target selection.
+
 ## Build, test, and install
 
 Select the platform configuration, then build and run the test suite:

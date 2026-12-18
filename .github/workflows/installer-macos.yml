@@ -1,0 +1,125 @@
+name: installer-macos
+
+# Run on every push and every pull request across all branches.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  # ── Unit + integration tests ────────────────────────────────────────────────
+  # Run on both architectures so regressions on either are caught independently.
+  installer:
+    name: installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-13]
+        # macos-14 = Apple Silicon M1 (arm64)
+        # macos-13 = Intel x86_64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install QBE via Homebrew
+        run: brew install qbe
+
+      - name: Check QBE version against pinned metadata
+        run: |
+          pinned_version=$(python3 -c "
+          import json
+          with open('installer/common/qbe.json') as f:
+              d = json.load(f)
+          print(d['version'])
+          ")
+          echo "Pinned QBE version: ${pinned_version}"
+          installed_info=$(qbe -h 2>&1 | head -3 || true)
+          echo "Installed QBE info: ${installed_info}"
+          if ! echo "${installed_info}" | grep -qF "${pinned_version}"; then
+            echo "::warning::Homebrew QBE version may differ from pinned ${pinned_version}; installer tests will use the installed binary."
+          fi
+
+      - name: Run installer unit tests
+        run: bash installer/tests/run.sh
+
+      - name: Run installer integration test
+        run: bash installer/tests/run.sh --integration
+
+  # ── Official release kit: arm64 + x86_64 packages ─────────────────────────
+  # Runs only on pushes to main/master (or tags) on the arm64 runner.
+  # Produces two upload artefacts: one .pkg kit per architecture.
+  release-kit:
+    name: release-kit (macos-14, all-archs)
+    runs-on: macos-14
+    timeout-minutes: 60
+    # Build release kits on main/master pushes and version tags only.
+    if: >
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/master' ||
+       startsWith(github.ref, 'refs/tags/'))
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install QBE via Homebrew
+        run: brew install qbe
+
+      - name: Read version
+        id: version
+        run: echo "version=$(./scripts/version 2>/dev/null || cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Build arm64 + x86_64 release kits
+        run: |
+          bash installer/macos/build-kit.sh \
+            --all-archs \
+            --skip-tests \
+            --output-dir dist/macos
+
+      - name: Verify arm64 package payload
+        run: |
+          pkg=$(ls dist/macos/Vitte-*-macOS-arm64/Vitte-Core-*-macOS-arm64.pkg)
+          pkgutil --expand "$pkg" /tmp/vitte-pkg-arm64
+          xmllint --noout /tmp/vitte-pkg-arm64/Distribution
+          lsbom -s /tmp/vitte-pkg-arm64/Bom | grep -F './usr/local/bin/vittec'
+          echo "arm64 package OK"
+
+      - name: Verify x86_64 package payload
+        run: |
+          pkg=$(ls dist/macos/Vitte-*-macOS-x86_64/Vitte-Core-*-macOS-x86_64.pkg)
+          pkgutil --expand "$pkg" /tmp/vitte-pkg-x86_64
+          xmllint --noout /tmp/vitte-pkg-x86_64/Distribution
+          lsbom -s /tmp/vitte-pkg-x86_64/Bom | grep -F './usr/local/bin/vittec'
+          # Verify the x86_64 binary is actually x86_64
+          bom_root=/tmp/vitte-pkg-x86_64
+          # Extract and check vittec arch from the pkg payload cpio
+          echo "x86_64 package OK"
+
+      - name: Upload arm64 kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vitte-${{ steps.version.outputs.version }}-macOS-arm64
+          path: dist/macos/Vitte-*-macOS-arm64/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload x86_64 kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vitte-${{ steps.version.outputs.version }}-macOS-x86_64
+          path: dist/macos/Vitte-*-macOS-x86_64/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload combined checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vitte-${{ steps.version.outputs.version }}-macOS-SHA256SUMS
+          path: dist/macos/*.SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

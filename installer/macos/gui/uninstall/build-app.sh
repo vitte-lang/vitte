@@ -21,9 +21,16 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/vitte-uninstaller-app.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/arm64" "$tmp/x86_64"
 swiftc -sdk "$sdk" -target arm64-apple-macosx11.0 -O "$here/main.swift" -o "$tmp/arm64/UninstallVitte"
+[[ -f "$tmp/arm64/UninstallVitte" && -s "$tmp/arm64/UninstallVitte" ]] || \
+	{ printf 'build-app.sh: swiftc arm64 produced no output binary\n' >&2; exit 1; }
 swiftc -sdk "$sdk" -target x86_64-apple-macosx11.0 -O "$here/main.swift" -o "$tmp/x86_64/UninstallVitte"
+[[ -f "$tmp/x86_64/UninstallVitte" && -s "$tmp/x86_64/UninstallVitte" ]] || \
+	{ printf 'build-app.sh: swiftc x86_64 produced no output binary\n' >&2; exit 1; }
 mkdir -p "$output/Contents/MacOS" "$output/Contents/Resources"
 lipo -create "$tmp/arm64/UninstallVitte" "$tmp/x86_64/UninstallVitte" -output "$output/Contents/MacOS/UninstallVitte"
+lipo_info=$(lipo -info "$output/Contents/MacOS/UninstallVitte" 2>&1)
+[[ $lipo_info == *arm64* && $lipo_info == *x86_64* ]] || \
+	{ printf 'build-app.sh: lipo output missing expected architectures: %s\n' "$lipo_info" >&2; exit 1; }
 install -m 644 "$logo" "$output/Contents/Resources/vitte-logo.png"
 iconset=$tmp/vitte.iconset
 mkdir -p "$iconset"

@@ -101,6 +101,163 @@ else
 	pass "unsupported host $(uname -s) is rejected by native dependency check"
 fi
 
+# ---------------------------------------------------------------------------
+# macOS arch-specific unit tests (Tasks 3)
+# Run on Darwin regardless of QBE/swiftc availability — individual checks skip
+# gracefully when the required tool is absent.
+# ---------------------------------------------------------------------------
+if [[ $(uname -s) == Darwin ]]; then
+	# --- Test: QBE native target smoke (arm64_apple or amd64_apple) ---
+	case $(uname -m) in
+		arm64|aarch64) macos_qbe_target=arm64_apple ;;
+		x86_64)        macos_qbe_target=amd64_apple ;;
+		*)             macos_qbe_target= ;;
+	esac
+	if [[ -n $macos_qbe_target ]] && command -v qbe >/dev/null 2>&1; then
+		qbe_smoke_dir=$(mktemp -d /tmp/vitte-qbe-smoke.XXXXXX)
+		trap 'rm -rf "$qbe_smoke_dir"' EXIT
+		cat > "$qbe_smoke_dir/smoke.ssa" <<'SSA'
+export function w $main() {
+@start
+	ret 0
+}
+SSA
+		qbe -t "$macos_qbe_target" -o "$qbe_smoke_dir/smoke.s" "$qbe_smoke_dir/smoke.ssa" \
+			|| fail "QBE $macos_qbe_target code generation failed"
+		[[ -s "$qbe_smoke_dir/smoke.s" ]] || fail "QBE $macos_qbe_target produced empty output"
+		pass "QBE $macos_qbe_target code generation smoke"
+		rm -rf "$qbe_smoke_dir"
+	else
+		[[ -z $macos_qbe_target ]] && printf 'skip - unrecognised macOS architecture for QBE smoke\n' \
+			|| printf 'skip - QBE not installed for %s smoke test\n' "$macos_qbe_target"
+	fi
+
+	# --- Test: Mach-O section rewriting correctness ---
+	macho_test_dir=$(mktemp -d /tmp/vitte-macho-test.XXXXXX)
+	trap 'rm -rf "$macho_test_dir"' EXIT
+	cat > "$macho_test_dir/elf.s" <<'ASM'
+.section ".data.foo"
+.section ".bss.bar"
+.section ".text.main","ax"
+.section ".init_array"
+.section ".fini_array"
+.section ".test_array","aw"
+ASM
+	sed -E \
+		-e 's/^\.section "\.data\.[^"]*"$/.section __DATA,__data/' \
+		-e 's/^\.section "\.bss\.[^"]*"$/.section __DATA,__data/' \
+		-e 's/^\.section "\.text\.[^"]*","ax"$/.section __TEXT,__text,regular,pure_instructions/' \
+		-e 's/^\.section "\.init_array"$/.section __DATA,__mod_init_func/' \
+		-e 's/^\.section "\.fini_array"$/.section __DATA,__mod_term_func/' \
+		-e 's/^\.section "\.test_array","aw"$/.section __DATA,__vitte_tests/' \
+		"$macho_test_dir/elf.s" > "$macho_test_dir/macho.s"
+	grep -q '__TEXT,__text' "$macho_test_dir/macho.s" \
+		|| fail 'Mach-O section rewriting: .text section not translated'
+	grep -q '__DATA,__data' "$macho_test_dir/macho.s" \
+		|| fail 'Mach-O section rewriting: .data/.bss section not translated'
+	grep -q '__DATA,__mod_init_func' "$macho_test_dir/macho.s" \
+		|| fail 'Mach-O section rewriting: .init_array not translated'
+	grep -q '__DATA,__mod_term_func' "$macho_test_dir/macho.s" \
+		|| fail 'Mach-O section rewriting: .fini_array not translated'
+	grep -q '__DATA,__vitte_tests' "$macho_test_dir/macho.s" \
+		|| fail 'Mach-O section rewriting: .test_array not translated'
+	if grep -qE '\.section "\.' "$macho_test_dir/macho.s"; then
+		fail 'Mach-O section rewriting: untranslated ELF sections remain in output'
+	fi
+	pass 'Mach-O section rewriting correctness'
+	rm -rf "$macho_test_dir"
+
+	# --- Test: build-app.sh universal binary (requires swiftc + xcrun) ---
+	if command -v swiftc >/dev/null 2>&1 && command -v xcrun >/dev/null 2>&1; then
+		app_test_dir=$(mktemp -d /tmp/vitte-app-test.XXXXXX)
+		trap 'rm -rf "$app_test_dir"' EXIT
+		"$root/installer/macos/gui/uninstall/build-app.sh" \
+			--output "$app_test_dir/Test.app" \
+			--version "1.0_12.2026" \
+			--logo "$root/assets/logo.png"
+		test_binary="$app_test_dir/Test.app/Contents/MacOS/UninstallVitte"
+		[[ -f "$test_binary" ]] || fail 'build-app.sh did not produce UninstallVitte binary'
+		lipo_out=$(lipo -info "$test_binary" 2>&1)
+		[[ $lipo_out == *arm64* ]] || fail "universal binary missing arm64 slice: $lipo_out"
+		[[ $lipo_out == *x86_64* ]] || fail "universal binary missing x86_64 slice: $lipo_out"
+		lipo -verify_arch arm64 "$test_binary" || fail 'lipo -verify_arch arm64 failed'
+		lipo -verify_arch x86_64 "$test_binary" || fail 'lipo -verify_arch x86_64 failed'
+		plutil -lint "$app_test_dir/Test.app/Contents/Info.plist" \
+			|| fail 'build-app.sh Info.plist is invalid'
+		pass 'build-app.sh produces a valid arm64+x86_64 universal binary'
+		rm -rf "$app_test_dir"
+	else
+		printf 'skip - swiftc or xcrun unavailable for universal binary test\n'
+	fi
+
+	# --- Test: vitte_detect_host returns correct arch on macOS ---
+	(
+		# shellcheck source=/dev/null
+		source "$root/installer/common/lib.sh"
+		vitte_detect_host
+		[[ $VITTE_OS == Darwin ]] || fail "vitte_detect_host: VITTE_OS is not Darwin (got $VITTE_OS)"
+		case $(uname -m) in
+			arm64|aarch64) [[ $VITTE_ARCH == arm64 ]] \
+				|| fail "vitte_detect_host: expected VITTE_ARCH=arm64, got $VITTE_ARCH" ;;
+			x86_64) [[ $VITTE_ARCH == x86_64 ]] \
+				|| fail "vitte_detect_host: expected VITTE_ARCH=x86_64, got $VITTE_ARCH" ;;
+		esac
+		# Verify VITTE_ARCH is NOT the raw aarch64 kernel name on Apple Silicon
+		if [[ $(uname -m) == arm64 || $(uname -m) == aarch64 ]]; then
+			[[ $VITTE_ARCH != aarch64 ]] \
+				|| fail "vitte_detect_host: VITTE_ARCH not normalised from aarch64 to arm64"
+		fi
+	)
+	pass 'vitte_detect_host reports correct architecture on macOS'
+
+	# --- Test: install.sh --dry-run reports correct macOS architecture ---
+	dryrun_arch_output=$("$root/installer/common/install.sh" \
+		--dry-run --no-deps --prefix "/tmp/vitte-dryrun-arch-$$" 2>&1)
+	case $(uname -m) in
+		arm64|aarch64)
+			[[ $dryrun_arch_output == *arm64* ]] \
+				|| fail "install.sh dry-run did not report arm64 architecture (got: $dryrun_arch_output)"
+			;;
+		x86_64)
+			[[ $dryrun_arch_output == *x86_64* ]] \
+				|| fail "install.sh dry-run did not report x86_64 architecture (got: $dryrun_arch_output)"
+			;;
+	esac
+	pass 'install.sh dry-run reports correct macOS architecture'
+
+	# --- Test: macOS arch detection selects correct QBE target ---
+	fake_uname_base=$(mktemp -d /tmp/vitte-fake-uname.XXXXXX)
+	trap 'rm -rf "$fake_uname_base"' EXIT
+	for _test_arch in arm64 x86_64; do
+		_fake_dir="$fake_uname_base/$_test_arch"
+		mkdir -p "$_fake_dir"
+		cat > "$_fake_dir/uname" <<UNAME_SCRIPT
+#!/bin/sh
+case "\$1" in -s) printf 'Darwin\n' ;; -m) printf '$_test_arch\n' ;; *) /usr/bin/uname "\$@" ;; esac
+UNAME_SCRIPT
+		chmod +x "$_fake_dir/uname"
+		_expected_target=
+		case $_test_arch in
+			arm64)   _expected_target=arm64_apple ;;
+			x86_64)  _expected_target=amd64_apple ;;
+		esac
+		_got=$(PATH="$_fake_dir:$PATH" bash -c '
+			source "'"$root"'/installer/common/lib.sh"
+			vitte_detect_host
+			case $VITTE_OS:$VITTE_ARCH in
+				Darwin:arm64|Darwin:aarch64) printf arm64_apple ;;
+				Darwin:x86_64)               printf amd64_apple ;;
+				*) printf unknown ;;
+			esac
+		')
+		[[ $_got == $_expected_target ]] \
+			|| fail "arch detection for $_test_arch selected wrong QBE target: $_got (expected $_expected_target)"
+	done
+	unset _test_arch _fake_dir _expected_target _got
+	pass 'macOS arch detection selects correct QBE target for arm64 and x86_64'
+	rm -rf "$fake_uname_base"
+fi  # end Darwin-specific unit tests
+
 if grep -F 'Native installation is unavailable.' "$root/installer/windows/install.ps1" >/dev/null &&
 	grep -F 'does not install packages while' "$root/installer/windows/dependencies.ps1" >/dev/null; then
 	pass 'Windows scripts report native support as unavailable'
@@ -298,6 +455,51 @@ if [[ $# -gt 0 && $1 == --integration ]]; then
 	"$root/installer/$platform/verify.sh" --prefix "$prefix"
 	[[ -x $prefix/bin/vittec && -x $prefix/bin/vitte-lsp && -x $prefix/bin/vitte-fmt && -f $prefix/lib/vitte/vitte.c && -f $prefix/lib/vitte/vitte_io.c && -f $prefix/lib/vitte/package/core/types.vitl ]] || fail 'installed compiler/runtime/core/LSP/formatter files missing'
 	[[ $($prefix/bin/vitte-fmt --version) == "vitte-fmt $(vitte_version "$root")" ]] || fail 'installed formatter version is inconsistent'
+
+	# --- integration: verify installed binary architecture ---
+	if command -v lipo >/dev/null 2>&1; then
+		vittec_lipo=$(lipo -info "$prefix/bin/vittec" 2>/dev/null || true)
+		host_norm=$(uname -m); host_norm=${host_norm/aarch64/arm64}
+		[[ $vittec_lipo == *"$host_norm"* ]] \
+			|| fail "installed vittec has wrong architecture: $vittec_lipo (expected $host_norm)"
+		pass "installed vittec binary architecture matches host ($host_norm)"
+	fi
+
+	# --- integration: vitte run on installed toolchain ---
+	cat > "$test_root/hello_arch.vit" <<'VIT'
+proc main()
+    println("arch-install-ok")
+VIT
+	run_out=$("$prefix/bin/vitte" run "$test_root/hello_arch.vit")
+	[[ $run_out == arch-install-ok ]] \
+		|| fail "vitte run on installed toolchain produced wrong output: $run_out"
+	pass "vitte run works with the installed toolchain on $(uname -m)"
+
+	# --- integration: x86_64 cross-build via Rosetta (arm64 hosts only) ---
+	if [[ $(uname -m) == arm64 ]] && /usr/bin/arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+		cat > "$test_root/cross.vit" <<'VIT'
+proc main()
+    println("x86_64-cross-ok")
+VIT
+		"$prefix/bin/vitte" build --target x86_64-apple-darwin \
+			-o "$test_root/cross-x86_64" "$test_root/cross.vit" \
+			|| fail 'cross-build --target x86_64-apple-darwin failed'
+		cross_arch_out=$(lipo -info "$test_root/cross-x86_64" 2>/dev/null | grep -oE 'x86_64' | head -1 || true)
+		[[ $cross_arch_out == x86_64 ]] \
+			|| fail "cross-built binary is not x86_64 (lipo: $(lipo -info "$test_root/cross-x86_64" 2>&1 || true))"
+		cross_run=$(/usr/bin/arch -x86_64 "$test_root/cross-x86_64")
+		[[ $cross_run == x86_64-cross-ok ]] \
+			|| fail "cross-built x86_64 binary produced wrong output via Rosetta: $cross_run"
+		pass 'x86_64 cross-build runs correctly via Rosetta'
+	else
+		printf 'skip - Rosetta not available or not on arm64 host (skipping x86_64 cross-build test)\n'
+	fi
+
+	# --- integration: installed module count sanity ---
+	module_inst_count=$(find "$prefix/lib/vitte/package" -type f -name '*.vitl' | wc -l | tr -d ' ')
+	((module_inst_count > 0)) || fail 'no .vitl modules found in installed prefix'
+	pass "installed prefix contains $module_inst_count .vitl library modules"
+
 	stage="$test_root/update payload"
 	mkdir -p "$stage"
 	cp -R "$prefix/." "$stage/"

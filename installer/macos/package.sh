@@ -10,10 +10,12 @@ version=$(vitte_version "$root")
 package_version=$(vitte_package_version "$version") || vitte_die "version cannot be represented in native package metadata: $version"
 machine=$(uname -m)
 case $machine in
-	arm64|aarch64) arch=arm64 ;;
-	x86_64|amd64) arch=x86_64 ;;
-	*) arch=$machine ;;
+	arm64|aarch64) host_arch=arm64 ;;
+	x86_64|amd64)  host_arch=x86_64 ;;
+	*) vitte_die "unsupported build host architecture: $machine" ;;
 esac
+# Default to the host architecture; --arch overrides for cross-compilation.
+arch=$host_arch
 
 output="$root/pkg/Vitte-Core-$version-macOS-$arch.pkg"
 signing_identity=
@@ -23,18 +25,20 @@ skip_tests=0
 
 usage() {
 	cat <<'EOF'
-Usage: package.sh [--output FILE.pkg]
+Usage: package.sh [--output FILE.pkg] [--arch arm64|x86_64]
                   [--signing-identity DEVELOPER_ID_INSTALLER]
                   [--code-signing-identity DEVELOPER_ID_APPLICATION]
                   [--notarize-profile KEYCHAIN_PROFILE]
                   [--skip-tests]
                   [--help|--version]
 
-Builds a macOS Installer package for the current architecture. The package
-installs Vitte under /usr/local and includes the compiler, standard library,
-examples, documentation, and a checksum-aware uninstaller. QBE and Xcode
-Command Line Tools remain external requirements.
-
+Builds a macOS Installer package for the specified architecture (default: host).
+--arch arm64   builds a native arm64 package (requires Apple Silicon host).
+--arch x86_64  cross-compiles an x86_64 package from an Apple Silicon host
+               using --target x86_64-apple-darwin (requires Apple Clang + SDK).
+The package installs Vitte under /usr/local and includes the compiler, standard
+library, examples, documentation, and a checksum-aware uninstaller. QBE and
+Xcode Command Line Tools remain external requirements.
 Signing and notarization are optional. Notarization requires both Apple
 Developer ID identities and a notarytool keychain profile.
 EOF
@@ -44,6 +48,16 @@ while (($#)); do
 	case $1 in
 		--help|-h) usage; exit 0 ;;
 		--version) printf 'vitte-installer %s\n' "$version"; exit 0 ;;
+		--arch)
+			(($# >= 2)) || vitte_die '--arch needs arm64 or x86_64'
+			case $2 in
+				arm64|x86_64) arch=$2 ;;
+				*) vitte_die "--arch: unsupported value '$2'; use arm64 or x86_64" ;;
+			esac
+			# Recompute default output path now that arch is known.
+			output="$root/pkg/Vitte-Core-$version-macOS-$arch.pkg"
+			shift 2
+			;;
 		--output|-o)
 			(($# >= 2)) || vitte_die "$1 needs a file path"
 			output=$2
@@ -77,6 +91,12 @@ case $(uname -s) in
 	*) vitte_die 'Vitte macOS package builder must run on macOS' ;;
 esac
 [[ $arch == arm64 || $arch == x86_64 ]] || vitte_die "unsupported macOS architecture: $arch"
+# Cross-compiling x86_64 from an x86_64 host is native, not cross.
+# Cross-compiling x86_64 from arm64 uses --target x86_64-apple-darwin.
+# Cross-compiling arm64 from x86_64 is not supported by the validated toolchain.
+if [[ $arch == arm64 && $host_arch == x86_64 ]]; then
+	vitte_die 'building an arm64 package requires an Apple Silicon (arm64) host'
+fi
 [[ $output == *.pkg ]] || vitte_die 'output path must end in .pkg'
 [[ -z $notarization_profile || ( -n $signing_identity && -n $code_signing_identity ) ]] ||
 	vitte_die 'notarization requires both installer and application signing identities'
@@ -127,9 +147,20 @@ rm -rf -- "$source_root/.bin" "$source_root/.cache" "$source_root/dist"
 find "$source_root/src" "$source_root/tests" -type f -name '*.o' -exec rm -f -- {} +
 install_args=(--prefix "$work/prefix" --no-deps --force)
 ((skip_tests)) && install_args+=(--skip-tests)
-VITTE_ROOT= QBE="$qbe" VITTE_INSTALL_LOG="$work/build.log" \
-	CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
-	"$source_root/installer/common/install.sh" "${install_args[@]}"
+# When cross-compiling x86_64 from an arm64 host, override the make ARCH and
+# inject the validated cross-build environment understood by install.sh and the
+# vitte driver (--target x86_64-apple-darwin path in scripts/vitte).
+if [[ $arch == x86_64 && $host_arch == arm64 ]]; then
+	vitte_info "cross-compiling x86_64 package from arm64 host via --target x86_64-apple-darwin"
+	VITTE_ROOT= QBE="$qbe" VITTE_INSTALL_LOG="$work/build.log" \
+		CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
+		VITTE_TARGET=x86_64 \
+		"$source_root/installer/common/install.sh" "${install_args[@]}"
+else
+	VITTE_ROOT= QBE="$qbe" VITTE_INSTALL_LOG="$work/build.log" \
+		CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
+		"$source_root/installer/common/install.sh" "${install_args[@]}"
+fi
 
 install_root=$work/package-root/usr/local
 mkdir -p "$install_root"
@@ -387,7 +418,7 @@ chmod 755 "$package_scripts/postinstall"
 bash -n "$package_scripts/preinstall" "$package_scripts/postinstall" ||
 	vitte_die 'generated package scripts have invalid shell syntax'
 
-VITTE_ROOT= QBE="$qbe" "$source_root/installer/common/verify.sh" --prefix "$install_root" --qbe "$qbe"
+VITTE_ROOT= QBE="$qbe" "$source_root/installer/common/verify.sh" --prefix "$install_root" --qbe "$qbe" --arch "$arch"
 
 resources=$work/Resources
 resource_source=$script_dir/resources

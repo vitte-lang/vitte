@@ -28,6 +28,15 @@ pkg_cflags=$(pkg-config --cflags sdl3 sdl3-ttf libpng)
 	-c "$script_dir/native/common/sdl3_bridge.c" \
 	-o "$script_dir/build/obj/sdl3_bridge.o"
 "$cc" -I"$root/rt" -std=c17 -Wall -Wextra -Werror \
+	-c "$script_dir/native/common/compiler_bridge.c" \
+	-o "$script_dir/build/obj/compiler_bridge.o"
+"$cc" -I"$root/rt" -std=c17 -Wall -Wextra -Werror \
+	-c "$script_dir/native/common/terminal_bridge.c" \
+	-o "$script_dir/build/obj/terminal_bridge.o"
+"$cc" -I"$root/rt" -std=c17 -Wall -Wextra -Werror \
+	-c "$script_dir/native/common/debugger_bridge.c" \
+	-o "$script_dir/build/obj/debugger_bridge.o"
+"$cc" -I"$root/rt" -std=c17 -Wall -Wextra -Werror \
 	-c "$root/vfd-editor/src/platform/arguments.c" \
 	-o "$script_dir/build/obj/arguments.o"
 
@@ -49,6 +58,9 @@ VITTE_PATH="$script_dir/src:$root/vfd-editor/src:$root/package${VITTE_PATH:+:$VI
 	--link-file "$script_dir/build/obj/launcher.o" \
 	--link-file "$script_dir/build/obj/document_posix.o" \
 	--link-file "$script_dir/build/obj/sdl3_bridge.o" \
+	--link-file "$script_dir/build/obj/compiler_bridge.o" \
+	--link-file "$script_dir/build/obj/terminal_bridge.o" \
+	--link-file "$script_dir/build/obj/debugger_bridge.o" \
 	-L "$sdl3_ttf_prefix/lib" --link SDL3_ttf \
 	-L "$sdl3_prefix/lib" --link SDL3 \
 	-L "$png_prefix/lib" --link png16 \
@@ -70,11 +82,25 @@ if [ "$(uname -s)" = Darwin ]; then
 	<key>CFBundleExecutable</key><string>shoebill</string>
 	<key>CFBundleIdentifier</key><string>org.vitte.shoebill-editor</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>Shoebill Editor</string>
+	<key>CFBundleName</key><string>Shoebill IDE</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0_12.2026</string>
 	<key>CFBundleVersion</key><string>1.0_12.2026</string>
 	<key>LSHighResolutionCapable</key><true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>vit</string>
+				<string>vitl</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Vitte Source</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+		</dict>
+	</array>
 </dict>
 </plist>
 PLIST

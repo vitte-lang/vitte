@@ -343,4 +343,16 @@ uninstall:
 		rmdir "$(DESTDIR)$(PREFIX)/share/vitte/$$source" 2>/dev/null || true; \
 	done
 
-.PHONY: FORCE clean check test native-check install uninstall runtime
+.PHONY: FORCE clean check test native-check install uninstall runtime installer-test installer-test-integration diagnose-macos
+
+installer-test:
+	@bash installer/tests/run.sh
+
+installer-test-integration:
+	@bash installer/tests/run.sh --integration
+
+diagnose-macos:
+	@case $$(uname -s) in \
+		Darwin) bash installer/macos/diagnose.sh ;; \
+		*) printf 'diagnose-macos: only available on macOS\n' >&2; exit 1 ;; \
+	esac

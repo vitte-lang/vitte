@@ -53,7 +53,11 @@ vitte_detect_host
 case $VITTE_OS in
 	Darwin)
 		config=$root/configs/macos.mk
-		case $VITTE_ARCH in arm64) arch=aarch64 ;; x86_64) arch=x86_64 ;; *) vitte_die "unsupported macOS architecture: $VITTE_ARCH" ;; esac
+		case $VITTE_ARCH in
+			arm64) arch=aarch64 ;;
+			x86_64) arch=x86_64 ;;
+			*) vitte_die "unsupported macOS architecture: $VITTE_ARCH (expected arm64 or x86_64 from vitte_detect_host)" ;;
+		esac
 		;;
 	Linux)
 		config=$root/configs/linux.mk
@@ -192,6 +196,11 @@ make -f Makefile -f "$config" install CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH
 empty_module_count=$(find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -print | wc -l | tr -d ' ')
 if ((empty_module_count > 0)); then
 	find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -delete
+	# Verify deletion succeeded — empty modules must not reach the manifest or verify step.
+	remaining=$(find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -print | wc -l | tr -d ' ')
+	if ((remaining > 0)); then
+		vitte_die "could not remove $remaining empty .vitl placeholder(s) from staged package; aborting to prevent manifest inconsistency"
+	fi
 	vitte_warn "omitted $empty_module_count empty .vitl placeholder(s) from the installed package"
 fi
 mkdir -p "$payload/share/doc/vitte" "$payload/share/vitte/examples" "$payload/share/vitte/editors" "$payload/share/vitte/syntax"
