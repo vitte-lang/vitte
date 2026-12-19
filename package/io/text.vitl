@@ -1,5 +1,126 @@
+#import <core>
+
+# ============================================================
+# Runtime interface
+# ============================================================
+
 extern proc vitte_io_validate_utf8_slice(text: u8[]) -> Bool
 extern proc vitte_io_is_ascii_slice(text: u8[]) -> Bool
+
+
+# ============================================================
+# Text constants
+# ============================================================
+
+const IO_TEXT_OK: i32 = 0
+const IO_TEXT_ERROR: i32 = -1
+const IO_TEXT_INVALID: i32 = -2
+const IO_TEXT_INCOMPLETE: i32 = -3
+const IO_TEXT_OVERFLOW: i32 = -4
+const IO_TEXT_NOT_FOUND: i32 = -5
+
+const IO_TEXT_ENCODING_UNKNOWN: i32 = 0
+const IO_TEXT_ENCODING_ASCII: i32 = 1
+const IO_TEXT_ENCODING_UTF8: i32 = 2
+const IO_TEXT_ENCODING_UTF16_LE: i32 = 3
+const IO_TEXT_ENCODING_UTF16_BE: i32 = 4
+const IO_TEXT_ENCODING_UTF32_LE: i32 = 5
+const IO_TEXT_ENCODING_UTF32_BE: i32 = 6
+
+const IO_TEXT_NEWLINE_NONE: i32 = 0
+const IO_TEXT_NEWLINE_LF: i32 = 1
+const IO_TEXT_NEWLINE_CRLF: i32 = 2
+const IO_TEXT_NEWLINE_CR: i32 = 3
+const IO_TEXT_NEWLINE_MIXED: i32 = 4
+
+const IO_TEXT_ASCII_MIN: u32 = 0
+const IO_TEXT_ASCII_MAX: u32 = 127
+const IO_TEXT_BYTE_MAX: u32 = 255
+
+const IO_TEXT_UNICODE_MAX: u32 = 1114111
+const IO_TEXT_UNICODE_REPLACEMENT: u32 = 65533
+const IO_TEXT_UNICODE_BOM: u32 = 65279
+
+const IO_TEXT_SURROGATE_MIN: u32 = 55296
+const IO_TEXT_SURROGATE_MAX: u32 = 57343
+
+const IO_TEXT_UTF8_MAX_BYTES: u32 = 4
+const IO_TEXT_UTF8_BOM_SIZE: u32 = 3
+
+const IO_TEXT_NULL: u8 = 0
+const IO_TEXT_BELL: u8 = 7
+const IO_TEXT_BACKSPACE: u8 = 8
+const IO_TEXT_TAB: u8 = 9
+const IO_TEXT_LF: u8 = 10
+const IO_TEXT_VERTICAL_TAB: u8 = 11
+const IO_TEXT_FORM_FEED: u8 = 12
+const IO_TEXT_CR: u8 = 13
+const IO_TEXT_ESCAPE: u8 = 27
+const IO_TEXT_SPACE: u8 = 32
+const IO_TEXT_DELETE: u8 = 127
+
+
+# ============================================================
+# Text structures
+# ============================================================
+
+struct IoTextRange
+    start: size
+    end: size
+
+struct IoTextPosition
+    offset: size
+    line: size
+    column: size
+
+struct IoTextUtf8Result
+    status: i32
+    codepoint: u32
+    consumed: size
+
+struct IoTextValidation
+    valid: Bool
+    error_offset: size
+    codepoints: size
+
+struct IoTextStatistics
+    bytes: size
+    codepoints: size
+    ascii_bytes: size
+    non_ascii_bytes: size
+    letters: size
+    digits: size
+    whitespace: size
+    controls: size
+    words: size
+    lines: size
+    valid_utf8: Bool
+
+struct IoTextNewlineStatistics
+    lf: size
+    crlf: size
+    cr: size
+
+struct IoTextEncodingInfo
+    encoding: i32
+    bom_size: size
+    valid_utf8: Bool
+    ascii: Bool
+
+struct IoTextCopyResult
+    status: i32
+    consumed: size
+    written: size
+
+struct IoTextCursor
+    offset: size
+    line: size
+    column: size
+
+
+# ============================================================
+# Original public API
+# ============================================================
 
 proc io_text_is_valid_utf8(text: u8[]) -> Bool
     return vitte_io_validate_utf8_slice(text)
@@ -10,4 +131,4167 @@ proc io_text_is_ascii(text: u8[]) -> Bool
 proc io_text_has_utf8_bom(text: u8[]) -> Bool
     if core_slice_length(text) < 3
         return false
+
     return text[0] == 239 and text[1] == 187 and text[2] == 191
+
+
+# ============================================================
+# Basic text properties
+# ============================================================
+
+proc io_text_length(text: u8[]) -> size
+    return core_slice_length(text)
+
+proc io_text_is_empty(text: u8[]) -> Bool
+    return core_slice_length(text) == 0
+
+proc io_text_is_not_empty(text: u8[]) -> Bool
+    return core_slice_length(text) > 0
+
+proc io_text_index_valid(text: u8[], index: size) -> Bool
+    return index < core_slice_length(text)
+
+proc io_text_offset_valid(text: u8[], offset: size) -> Bool
+    return offset <= core_slice_length(text)
+
+proc io_text_has_minimum_length(text: u8[], minimum: size) -> Bool
+    return core_slice_length(text) >= minimum
+
+proc io_text_has_maximum_length(text: u8[], maximum: size) -> Bool
+    return core_slice_length(text) <= maximum
+
+proc io_text_length_between(text: u8[], minimum: size, maximum: size) -> Bool
+    if minimum > maximum
+        return false
+
+    const length = core_slice_length(text)
+
+    return length >= minimum and length <= maximum
+
+proc io_text_first_byte(text: u8[]) -> i32
+    if io_text_is_empty(text)
+        return -1
+
+    const value: i32 = text[0]
+
+    return value
+
+proc io_text_last_byte(text: u8[]) -> i32
+    const length = core_slice_length(text)
+
+    if length == 0
+        return -1
+
+    const value: i32 = text[length - 1]
+
+    return value
+
+proc io_text_byte_at(text: u8[], index: size) -> i32
+    if not io_text_index_valid(text, index)
+        return -1
+
+    const value: i32 = text[index]
+
+    return value
+
+
+# ============================================================
+# ASCII character classification
+# ============================================================
+
+proc io_text_byte_is_ascii(value: u8) -> Bool
+    return value <= 127
+
+proc io_text_byte_is_uppercase(value: u8) -> Bool
+    return value >= 65 and value <= 90
+
+proc io_text_byte_is_lowercase(value: u8) -> Bool
+    return value >= 97 and value <= 122
+
+proc io_text_byte_is_alpha(value: u8) -> Bool
+    return io_text_byte_is_uppercase(value) or io_text_byte_is_lowercase(value)
+
+proc io_text_byte_is_digit(value: u8) -> Bool
+    return value >= 48 and value <= 57
+
+proc io_text_byte_is_alphanumeric(value: u8) -> Bool
+    return io_text_byte_is_alpha(value) or io_text_byte_is_digit(value)
+
+proc io_text_byte_is_binary_digit(value: u8) -> Bool
+    return value == 48 or value == 49
+
+proc io_text_byte_is_octal_digit(value: u8) -> Bool
+    return value >= 48 and value <= 55
+
+proc io_text_byte_is_hex_digit(value: u8) -> Bool
+    if io_text_byte_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc io_text_byte_is_whitespace(value: u8) -> Bool
+    return value == 32 or (value >= 9 and value <= 13)
+
+proc io_text_byte_is_horizontal_whitespace(value: u8) -> Bool
+    return value == 32 or value == 9
+
+proc io_text_byte_is_vertical_whitespace(value: u8) -> Bool
+    return value >= 10 and value <= 13
+
+proc io_text_byte_is_newline(value: u8) -> Bool
+    return value == 10 or value == 13
+
+proc io_text_byte_is_control(value: u8) -> Bool
+    return value < 32 or value == 127
+
+proc io_text_byte_is_printable(value: u8) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_text_byte_is_graphical(value: u8) -> Bool
+    return value >= 33 and value <= 126
+
+proc io_text_byte_is_punctuation(value: u8) -> Bool
+    if not io_text_byte_is_graphical(value)
+        return false
+
+    return not io_text_byte_is_alphanumeric(value)
+
+proc io_text_byte_is_blank(value: u8) -> Bool
+    return value == 9 or value == 32
+
+proc io_text_byte_is_null(value: u8) -> Bool
+    return value == 0
+
+proc io_text_byte_is_sign(value: u8) -> Bool
+    return value == 43 or value == 45
+
+proc io_text_byte_is_quote(value: u8) -> Bool
+    return value == 34 or value == 39
+
+proc io_text_byte_is_separator(value: u8) -> Bool
+    return io_text_byte_is_whitespace(value) or value == 44 or value == 59
+
+proc io_text_byte_is_identifier_start(value: u8) -> Bool
+    return io_text_byte_is_alpha(value) or value == 95
+
+proc io_text_byte_is_identifier_continue(value: u8) -> Bool
+    return io_text_byte_is_alphanumeric(value) or value == 95
+
+proc io_text_byte_is_path_separator(value: u8) -> Bool
+    return value == 47 or value == 92
+
+
+# ============================================================
+# ASCII character conversion
+# ============================================================
+
+proc io_text_byte_to_uppercase(value: u8) -> u8
+    if io_text_byte_is_lowercase(value)
+        return value - 32
+
+    return value
+
+proc io_text_byte_to_lowercase(value: u8) -> u8
+    if io_text_byte_is_uppercase(value)
+        return value + 32
+
+    return value
+
+proc io_text_byte_swap_case(value: u8) -> u8
+    if io_text_byte_is_uppercase(value)
+        return value + 32
+
+    if io_text_byte_is_lowercase(value)
+        return value - 32
+
+    return value
+
+proc io_text_byte_digit_value(value: u8) -> i32
+    if not io_text_byte_is_digit(value)
+        return -1
+
+    const result: i32 = value - 48
+
+    return result
+
+proc io_text_byte_hex_value(value: u8) -> i32
+    if io_text_byte_is_digit(value)
+        return io_text_byte_digit_value(value)
+
+    if value >= 65 and value <= 70
+        const result: i32 = value - 65
+
+        return result + 10
+
+    if value >= 97 and value <= 102
+        const result: i32 = value - 97
+
+        return result + 10
+
+    return -1
+
+proc io_text_byte_base36_value(value: u8) -> i32
+    if io_text_byte_is_digit(value)
+        return io_text_byte_digit_value(value)
+
+    if io_text_byte_is_uppercase(value)
+        const result: i32 = value - 65
+
+        return result + 10
+
+    if io_text_byte_is_lowercase(value)
+        const result: i32 = value - 97
+
+        return result + 10
+
+    return -1
+
+proc io_text_byte_digit_in_base(value: u8, base: i32) -> Bool
+    if base < 2 or base > 36
+        return false
+
+    const digit = io_text_byte_base36_value(value)
+
+    return digit >= 0 and digit < base
+
+proc io_text_byte_from_digit(value: i32, uppercase: Bool) -> i32
+    if value < 0 or value > 35
+        return -1
+
+    if value < 10
+        return value + 48
+
+    if uppercase
+        return value - 10 + 65
+
+    return value - 10 + 97
+
+proc io_text_byte_equal_ignore_case(left: u8, right: u8) -> Bool
+    return io_text_byte_to_lowercase(left) == io_text_byte_to_lowercase(right)
+
+
+# ============================================================
+# ASCII text validation
+# ============================================================
+
+proc io_text_is_blank(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_whitespace(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_alpha(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_alpha(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_numeric(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_digit(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_alphanumeric(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_alphanumeric(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_binary(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_binary_digit(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_octal(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_octal_digit(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_hexadecimal(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_hex_digit(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_base(text: u8[], base: i32) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0 or base < 2 or base > 36
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_digit_in_base(text[index], base)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_printable_ascii(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_printable(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_is_uppercase(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut found: Bool = false
+
+    while index < length
+        if io_text_byte_is_lowercase(text[index])
+            return false
+
+        if io_text_byte_is_uppercase(text[index])
+            found = true
+
+        index += 1
+
+    return found
+
+proc io_text_is_lowercase(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut found: Bool = false
+
+    while index < length
+        if io_text_byte_is_uppercase(text[index])
+            return false
+
+        if io_text_byte_is_lowercase(text[index])
+            found = true
+
+        index += 1
+
+    return found
+
+proc io_text_is_identifier(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    if length == 0
+        return false
+
+    if not io_text_byte_is_identifier_start(text[0])
+        return false
+
+    mut index: size = 1
+
+    while index < length
+        if not io_text_byte_is_identifier_continue(text[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_contains_null(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        if text[index] == 0
+            return true
+
+        index += 1
+
+    return false
+
+proc io_text_contains_control(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        if io_text_byte_is_control(text[index])
+            return true
+
+        index += 1
+
+    return false
+
+proc io_text_contains_non_ascii(text: u8[]) -> Bool
+    return not io_text_is_ascii(text)
+
+
+# ============================================================
+# Unicode scalar validation
+# ============================================================
+
+proc io_text_unicode_is_valid(codepoint: u32) -> Bool
+    if codepoint > IO_TEXT_UNICODE_MAX
+        return false
+
+    return codepoint < IO_TEXT_SURROGATE_MIN or codepoint > IO_TEXT_SURROGATE_MAX
+
+proc io_text_unicode_is_ascii(codepoint: u32) -> Bool
+    return codepoint <= 127
+
+proc io_text_unicode_is_surrogate(codepoint: u32) -> Bool
+    return codepoint >= 55296 and codepoint <= 57343
+
+proc io_text_unicode_is_high_surrogate(codepoint: u32) -> Bool
+    return codepoint >= 55296 and codepoint <= 56319
+
+proc io_text_unicode_is_low_surrogate(codepoint: u32) -> Bool
+    return codepoint >= 56320 and codepoint <= 57343
+
+proc io_text_unicode_is_bmp(codepoint: u32) -> Bool
+    return codepoint <= 65535 and io_text_unicode_is_valid(codepoint)
+
+proc io_text_unicode_is_supplementary(codepoint: u32) -> Bool
+    return codepoint >= 65536 and codepoint <= 1114111
+
+proc io_text_unicode_is_replacement(codepoint: u32) -> Bool
+    return codepoint == 65533
+
+proc io_text_unicode_is_bom(codepoint: u32) -> Bool
+    return codepoint == 65279
+
+proc io_text_unicode_is_noncharacter(codepoint: u32) -> Bool
+    if codepoint > 1114111
+        return false
+
+    if codepoint >= 64976 and codepoint <= 65007
+        return true
+
+    const low = codepoint % 65536
+
+    return low == 65534 or low == 65535
+
+proc io_text_unicode_is_control(codepoint: u32) -> Bool
+    return codepoint <= 31 or (codepoint >= 127 and codepoint <= 159)
+
+proc io_text_unicode_is_private_use(codepoint: u32) -> Bool
+    if codepoint >= 57344 and codepoint <= 63743
+        return true
+
+    if codepoint >= 983040 and codepoint <= 1048573
+        return true
+
+    return codepoint >= 1048576 and codepoint <= 1114109
+
+proc io_text_unicode_is_whitespace(codepoint: u32) -> Bool
+    if codepoint >= 9 and codepoint <= 13
+        return true
+
+    if codepoint == 32 or codepoint == 133 or codepoint == 160
+        return true
+
+    if codepoint == 5760
+        return true
+
+    if codepoint >= 8192 and codepoint <= 8202
+        return true
+
+    if codepoint == 8232 or codepoint == 8233
+        return true
+
+    if codepoint == 8239 or codepoint == 8287
+        return true
+
+    return codepoint == 12288
+
+proc io_text_unicode_is_line_separator(codepoint: u32) -> Bool
+    return codepoint == 10 or codepoint == 13 or codepoint == 133 or codepoint == 8232 or codepoint == 8233
+
+proc io_text_unicode_is_variation_selector(codepoint: u32) -> Bool
+    if codepoint >= 65024 and codepoint <= 65039
+        return true
+
+    return codepoint >= 917760 and codepoint <= 917999
+
+proc io_text_unicode_is_zero_width_joiner(codepoint: u32) -> Bool
+    return codepoint == 8205
+
+proc io_text_unicode_is_zero_width_non_joiner(codepoint: u32) -> Bool
+    return codepoint == 8204
+
+proc io_text_unicode_is_regional_indicator(codepoint: u32) -> Bool
+    return codepoint >= 127462 and codepoint <= 127487
+
+proc io_text_unicode_or_replacement(codepoint: u32) -> u32
+    if io_text_unicode_is_valid(codepoint)
+        return codepoint
+
+    return IO_TEXT_UNICODE_REPLACEMENT
+
+
+# ============================================================
+# UTF-8 byte classification
+# ============================================================
+
+proc io_text_utf8_is_continuation(value: u8) -> Bool
+    return value >= 128 and value <= 191
+
+proc io_text_utf8_is_leading(value: u8) -> Bool
+    return value >= 194 and value <= 244
+
+proc io_text_utf8_is_single_byte(value: u8) -> Bool
+    return value <= 127
+
+proc io_text_utf8_is_two_byte_lead(value: u8) -> Bool
+    return value >= 194 and value <= 223
+
+proc io_text_utf8_is_three_byte_lead(value: u8) -> Bool
+    return value >= 224 and value <= 239
+
+proc io_text_utf8_is_four_byte_lead(value: u8) -> Bool
+    return value >= 240 and value <= 244
+
+proc io_text_utf8_is_invalid_byte(value: u8) -> Bool
+    return value == 192 or value == 193 or value >= 245
+
+proc io_text_utf8_sequence_length(value: u8) -> size
+    if value <= 127
+        return 1
+
+    if io_text_utf8_is_two_byte_lead(value)
+        return 2
+
+    if io_text_utf8_is_three_byte_lead(value)
+        return 3
+
+    if io_text_utf8_is_four_byte_lead(value)
+        return 4
+
+    return 0
+
+proc io_text_utf8_codepoint_length(codepoint: u32) -> size
+    if not io_text_unicode_is_valid(codepoint)
+        return 0
+
+    if codepoint <= 127
+        return 1
+
+    if codepoint <= 2047
+        return 2
+
+    if codepoint <= 65535
+        return 3
+
+    return 4
+
+proc io_text_utf8_minimum_codepoint(length: size) -> u32
+    if length == 1
+        return 0
+
+    if length == 2
+        return 128
+
+    if length == 3
+        return 2048
+
+    if length == 4
+        return 65536
+
+    return 1114112
+
+proc io_text_utf8_is_overlong(codepoint: u32, length: size) -> Bool
+    if length == 0 or length > 4
+        return true
+
+    return codepoint < io_text_utf8_minimum_codepoint(length)
+
+
+# ============================================================
+# UTF-8 decoding
+# ============================================================
+
+proc io_text_utf8_decode(text: u8[], offset: size, output: *IoTextUtf8Result) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_INVALID
+    (*output).codepoint = IO_TEXT_UNICODE_REPLACEMENT
+    (*output).consumed = 0
+
+    const length = core_slice_length(text)
+
+    if offset >= length
+        (*output).status = IO_TEXT_INCOMPLETE
+
+        return IO_TEXT_INCOMPLETE
+
+    const first = text[offset]
+    const sequence_length = io_text_utf8_sequence_length(first)
+
+    if sequence_length == 0
+        return IO_TEXT_INVALID
+
+    if sequence_length > length - offset
+        (*output).status = IO_TEXT_INCOMPLETE
+
+        return IO_TEXT_INCOMPLETE
+
+    mut codepoint: u32 = 0
+
+    if sequence_length == 1
+        codepoint = first
+
+    elif sequence_length == 2
+        codepoint = first - 192
+
+    elif sequence_length == 3
+        codepoint = first - 224
+
+    else
+        codepoint = first - 240
+
+    mut index: size = 1
+
+    while index < sequence_length
+        const value = text[offset + index]
+
+        if not io_text_utf8_is_continuation(value)
+            return IO_TEXT_INVALID
+
+        const payload: u32 = value - 128
+
+        codepoint = codepoint * 64 + payload
+
+        index += 1
+
+    if io_text_utf8_is_overlong(codepoint, sequence_length)
+        return IO_TEXT_INVALID
+
+    if not io_text_unicode_is_valid(codepoint)
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_OK
+    (*output).codepoint = codepoint
+    (*output).consumed = sequence_length
+
+    return IO_TEXT_OK
+
+proc io_text_utf8_decode_first(text: u8[], output: *IoTextUtf8Result) -> i32
+    return io_text_utf8_decode(text, 0, output)
+
+proc io_text_utf8_decode_replace(text: u8[], offset: size, output: *IoTextUtf8Result) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    const status = io_text_utf8_decode(text, offset, output)
+
+    if status == IO_TEXT_OK
+        return IO_TEXT_OK
+
+    if offset >= core_slice_length(text)
+        return status
+
+    (*output).status = IO_TEXT_OK
+    (*output).codepoint = IO_TEXT_UNICODE_REPLACEMENT
+    (*output).consumed = 1
+
+    return IO_TEXT_OK
+
+proc io_text_utf8_codepoint_at(text: u8[], offset: size) -> i32
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+        return -1
+
+    const codepoint: i32 = result.codepoint
+
+    return codepoint
+
+proc io_text_utf8_next_offset(text: u8[], offset: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+        return false
+
+    *output = offset + result.consumed
+
+    return true
+
+proc io_text_utf8_previous_offset(text: u8[], offset: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    if offset == 0 or offset > length
+        return false
+
+    mut position = offset - 1
+    mut inspected: size = 1
+
+    while io_text_utf8_is_continuation(text[position])
+        if position == 0 or inspected == 4
+            return false
+
+        position -= 1
+        inspected += 1
+
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, position, &mut result) != IO_TEXT_OK
+        return false
+
+    if result.consumed != offset - position
+        return false
+
+    *output = position
+
+    return true
+
+proc io_text_utf8_is_boundary(text: u8[], offset: size) -> Bool
+    const length = core_slice_length(text)
+
+    if offset > length
+        return false
+
+    if not io_text_is_valid_utf8(text)
+        return false
+
+    if offset == 0 or offset == length
+        return true
+
+    return not io_text_utf8_is_continuation(text[offset])
+
+
+# ============================================================
+# UTF-8 encoding
+# ============================================================
+
+proc io_text_utf8_encode(codepoint: u32, destination: u8[], offset: size, written: *size) -> i32
+    if written == null
+        return IO_TEXT_INVALID
+
+    *written = 0
+
+    const required = io_text_utf8_codepoint_length(codepoint)
+
+    if required == 0
+        return IO_TEXT_INVALID
+
+    const capacity = core_slice_length(destination)
+
+    if offset > capacity
+        return IO_TEXT_INVALID
+
+    if required > capacity - offset
+        return IO_TEXT_OVERFLOW
+
+    if required == 1
+        destination[offset] = codepoint
+
+    elif required == 2
+        destination[offset] = 192 + codepoint / 64
+        destination[offset + 1] = 128 + codepoint % 64
+
+    elif required == 3
+        destination[offset] = 224 + codepoint / 4096
+        destination[offset + 1] = 128 + codepoint / 64 % 64
+        destination[offset + 2] = 128 + codepoint % 64
+
+    else
+        destination[offset] = 240 + codepoint / 262144
+        destination[offset + 1] = 128 + codepoint / 4096 % 64
+        destination[offset + 2] = 128 + codepoint / 64 % 64
+        destination[offset + 3] = 128 + codepoint % 64
+
+    *written = required
+
+    return IO_TEXT_OK
+
+proc io_text_utf8_encode_first(codepoint: u32, destination: u8[], written: *size) -> i32
+    return io_text_utf8_encode(codepoint, destination, 0, written)
+
+proc io_text_utf8_encode_replacement(destination: u8[], offset: size, written: *size) -> i32
+    return io_text_utf8_encode(IO_TEXT_UNICODE_REPLACEMENT, destination, offset, written)
+
+proc io_text_utf8_encode_or_replace(codepoint: u32, destination: u8[], offset: size, written: *size) -> i32
+    const value = io_text_unicode_or_replacement(codepoint)
+
+    return io_text_utf8_encode(value, destination, offset, written)
+
+
+# ============================================================
+# UTF-8 validation in Vitte
+# ============================================================
+
+proc io_text_utf8_validate_native(text: u8[]) -> Bool
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return false
+
+        offset += result.consumed
+
+    return true
+
+proc io_text_utf8_validate_detailed(text: u8[], output: *IoTextValidation) -> Bool
+    if output == null
+        return false
+
+    (*output).valid = false
+    (*output).error_offset = 0
+    (*output).codepoints = 0
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        const status = io_text_utf8_decode(text, offset, &mut result)
+
+        if status != IO_TEXT_OK
+            (*output).error_offset = offset
+
+            return false
+
+        (*output).codepoints += 1
+
+        offset += result.consumed
+
+    (*output).valid = true
+    (*output).error_offset = length
+
+    return true
+
+proc io_text_utf8_valid_prefix_length(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return offset
+
+        offset += result.consumed
+
+    return offset
+
+proc io_text_utf8_count_codepoints(text: u8[], output: *size) -> Bool
+    if output == null
+        return false
+
+    *output = 0
+
+    mut validation: IoTextValidation
+
+    if not io_text_utf8_validate_detailed(text, &mut validation)
+        return false
+
+    *output = validation.codepoints
+
+    return true
+
+proc io_text_utf8_count_ascii(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if text[index] <= 127
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_utf8_count_non_ascii(text: u8[]) -> size
+    return core_slice_length(text) - io_text_utf8_count_ascii(text)
+
+proc io_text_utf8_offset_of_codepoint(text: u8[], index: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut current: size = 0
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if current == index
+            *output = offset
+
+            return true
+
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return false
+
+        offset += result.consumed
+        current += 1
+
+    if current == index
+        *output = length
+
+        return true
+
+    return false
+
+proc io_text_utf8_nth_codepoint(text: u8[], index: size) -> i32
+    mut offset: size = 0
+
+    if not io_text_utf8_offset_of_codepoint(text, index, &mut offset)
+        return -1
+
+    return io_text_utf8_codepoint_at(text, offset)
+
+
+# ============================================================
+# UTF-8 repair
+#
+# Invalid input bytes are replaced individually with U+FFFD.
+# Source and destination must not overlap.
+# ============================================================
+
+proc io_text_utf8_repair(text: u8[], destination: u8[], output: *IoTextCopyResult) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_OK
+    (*output).consumed = 0
+    (*output).written = 0
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut target: size = 0
+
+    mut decoded: IoTextUtf8Result
+    mut written: size = 0
+
+    while offset < length
+        const status = io_text_utf8_decode_replace(text, offset, &mut decoded)
+
+        if status != IO_TEXT_OK
+            (*output).status = status
+
+            return status
+
+        const encoded = io_text_utf8_encode(decoded.codepoint, destination, target, &mut written)
+
+        if encoded != IO_TEXT_OK
+            (*output).status = encoded
+
+            return encoded
+
+        offset += decoded.consumed
+        target += written
+
+        (*output).consumed = offset
+        (*output).written = target
+
+    return IO_TEXT_OK
+
+
+# ============================================================
+# Byte order marks
+# ============================================================
+
+proc io_text_has_utf16_le_bom(text: u8[]) -> Bool
+    if core_slice_length(text) < 2
+        return false
+
+    return text[0] == 255 and text[1] == 254
+
+proc io_text_has_utf16_be_bom(text: u8[]) -> Bool
+    if core_slice_length(text) < 2
+        return false
+
+    return text[0] == 254 and text[1] == 255
+
+proc io_text_has_utf32_le_bom(text: u8[]) -> Bool
+    if core_slice_length(text) < 4
+        return false
+
+    return text[0] == 255 and text[1] == 254 and text[2] == 0 and text[3] == 0
+
+proc io_text_has_utf32_be_bom(text: u8[]) -> Bool
+    if core_slice_length(text) < 4
+        return false
+
+    return text[0] == 0 and text[1] == 0 and text[2] == 254 and text[3] == 255
+
+proc io_text_bom_encoding(text: u8[]) -> i32
+    if io_text_has_utf32_le_bom(text)
+        return IO_TEXT_ENCODING_UTF32_LE
+
+    if io_text_has_utf32_be_bom(text)
+        return IO_TEXT_ENCODING_UTF32_BE
+
+    if io_text_has_utf8_bom(text)
+        return IO_TEXT_ENCODING_UTF8
+
+    if io_text_has_utf16_le_bom(text)
+        return IO_TEXT_ENCODING_UTF16_LE
+
+    if io_text_has_utf16_be_bom(text)
+        return IO_TEXT_ENCODING_UTF16_BE
+
+    return IO_TEXT_ENCODING_UNKNOWN
+
+proc io_text_has_bom(text: u8[]) -> Bool
+    return io_text_bom_encoding(text) != IO_TEXT_ENCODING_UNKNOWN
+
+proc io_text_bom_length(text: u8[]) -> size
+    const encoding = io_text_bom_encoding(text)
+
+    if encoding == IO_TEXT_ENCODING_UTF8
+        return 3
+
+    if encoding == IO_TEXT_ENCODING_UTF16_LE or encoding == IO_TEXT_ENCODING_UTF16_BE
+        return 2
+
+    if encoding == IO_TEXT_ENCODING_UTF32_LE or encoding == IO_TEXT_ENCODING_UTF32_BE
+        return 4
+
+    return 0
+
+proc io_text_write_utf8_bom(destination: u8[], offset: size) -> Bool
+    const capacity = core_slice_length(destination)
+
+    if offset > capacity
+        return false
+
+    if capacity - offset < 3
+        return false
+
+    destination[offset] = 239
+    destination[offset + 1] = 187
+    destination[offset + 2] = 191
+
+    return true
+
+proc io_text_remove_utf8_bom(text: u8[]) -> size
+    if not io_text_has_utf8_bom(text)
+        return core_slice_length(text)
+
+    const length = core_slice_length(text)
+
+    mut index: size = 3
+
+    while index < length
+        text[index - 3] = text[index]
+
+        index += 1
+
+    return length - 3
+
+
+# ============================================================
+# Encoding detection
+# ============================================================
+
+proc io_text_detect_encoding(text: u8[]) -> i32
+    const bom = io_text_bom_encoding(text)
+
+    if bom != IO_TEXT_ENCODING_UNKNOWN
+        return bom
+
+    if io_text_is_ascii(text)
+        return IO_TEXT_ENCODING_ASCII
+
+    if io_text_is_valid_utf8(text)
+        return IO_TEXT_ENCODING_UTF8
+
+    return IO_TEXT_ENCODING_UNKNOWN
+
+proc io_text_encoding_name(encoding: i32) -> String
+    if encoding == IO_TEXT_ENCODING_ASCII
+        return "ASCII"
+
+    if encoding == IO_TEXT_ENCODING_UTF8
+        return "UTF-8"
+
+    if encoding == IO_TEXT_ENCODING_UTF16_LE
+        return "UTF-16LE"
+
+    if encoding == IO_TEXT_ENCODING_UTF16_BE
+        return "UTF-16BE"
+
+    if encoding == IO_TEXT_ENCODING_UTF32_LE
+        return "UTF-32LE"
+
+    if encoding == IO_TEXT_ENCODING_UTF32_BE
+        return "UTF-32BE"
+
+    return "Unknown"
+
+proc io_text_encoding_parse(name: String) -> i32
+    if name == "ASCII" or name == "ascii"
+        return IO_TEXT_ENCODING_ASCII
+
+    if name == "UTF-8" or name == "utf-8" or name == "utf8"
+        return IO_TEXT_ENCODING_UTF8
+
+    if name == "UTF-16LE" or name == "utf-16le"
+        return IO_TEXT_ENCODING_UTF16_LE
+
+    if name == "UTF-16BE" or name == "utf-16be"
+        return IO_TEXT_ENCODING_UTF16_BE
+
+    if name == "UTF-32LE" or name == "utf-32le"
+        return IO_TEXT_ENCODING_UTF32_LE
+
+    if name == "UTF-32BE" or name == "utf-32be"
+        return IO_TEXT_ENCODING_UTF32_BE
+
+    return IO_TEXT_ENCODING_UNKNOWN
+
+proc io_text_encoding_is_known(encoding: i32) -> Bool
+    return encoding >= IO_TEXT_ENCODING_ASCII and encoding <= IO_TEXT_ENCODING_UTF32_BE
+
+proc io_text_encoding_is_unicode(encoding: i32) -> Bool
+    return encoding >= IO_TEXT_ENCODING_UTF8 and encoding <= IO_TEXT_ENCODING_UTF32_BE
+
+proc io_text_encoding_information(text: u8[], output: *IoTextEncodingInfo) -> Bool
+    if output == null
+        return false
+
+    (*output).encoding = io_text_detect_encoding(text)
+    (*output).bom_size = io_text_bom_length(text)
+    (*output).valid_utf8 = io_text_is_valid_utf8(text)
+    (*output).ascii = io_text_is_ascii(text)
+
+    return true
+
+
+# ============================================================
+# UTF-16 surrogate operations
+# ============================================================
+
+proc io_text_utf16_codepoint_length(codepoint: u32) -> size
+    if not io_text_unicode_is_valid(codepoint)
+        return 0
+
+    if codepoint <= 65535
+        return 1
+
+    return 2
+
+proc io_text_utf16_decode_pair(high: u16, low: u16) -> i32
+    const high_value: u32 = high
+    const low_value: u32 = low
+
+    if not io_text_unicode_is_high_surrogate(high_value)
+        return -1
+
+    if not io_text_unicode_is_low_surrogate(low_value)
+        return -1
+
+    const codepoint: i32 = 65536 + (high_value - 55296) * 1024 + low_value - 56320
+
+    return codepoint
+
+proc io_text_utf16_high_surrogate(codepoint: u32) -> i32
+    if not io_text_unicode_is_supplementary(codepoint)
+        return -1
+
+    const value: i32 = 55296 + (codepoint - 65536) / 1024
+
+    return value
+
+proc io_text_utf16_low_surrogate(codepoint: u32) -> i32
+    if not io_text_unicode_is_supplementary(codepoint)
+        return -1
+
+    const value: i32 = 56320 + (codepoint - 65536) % 1024
+
+    return value
+
+proc io_text_utf16_encode_pair(codepoint: u32, high: *u16, low: *u16) -> Bool
+    if high == null or low == null
+        return false
+
+    if high == low
+        return false
+
+    if not io_text_unicode_is_supplementary(codepoint)
+        return false
+
+    *high = 55296 + (codepoint - 65536) / 1024
+    *low = 56320 + (codepoint - 65536) % 1024
+
+    return true
+
+
+# ============================================================
+# Text range operations
+# ============================================================
+
+proc io_text_range_initialize(start: size, end: size, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    if start > end
+        return false
+
+    (*output).start = start
+    (*output).end = end
+
+    return true
+
+proc io_text_range_valid(text: u8[], range: IoTextRange) -> Bool
+    return range.start <= range.end and range.end <= core_slice_length(text)
+
+proc io_text_range_length(range: IoTextRange) -> size
+    if range.start > range.end
+        return 0
+
+    return range.end - range.start
+
+proc io_text_range_empty(range: IoTextRange) -> Bool
+    return range.start == range.end
+
+proc io_text_range_contains(range: IoTextRange, index: size) -> Bool
+    return index >= range.start and index < range.end
+
+proc io_text_range_equal(left: IoTextRange, right: IoTextRange) -> Bool
+    return left.start == right.start and left.end == right.end
+
+proc io_text_range_overlaps(left: IoTextRange, right: IoTextRange) -> Bool
+    if left.start >= left.end or right.start >= right.end
+        return false
+
+    return left.start < right.end and right.start < left.end
+
+proc io_text_range_intersection(left: IoTextRange, right: IoTextRange, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    if not io_text_range_overlaps(left, right)
+        return false
+
+    mut start = left.start
+    mut end = left.end
+
+    if right.start > start
+        start = right.start
+
+    if right.end < end
+        end = right.end
+
+    return io_text_range_initialize(start, end, output)
+
+
+# ============================================================
+# Text comparison
+# ============================================================
+
+proc io_text_equal(left: u8[], right: u8[]) -> Bool
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if left[index] != right[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_not_equal(left: u8[], right: u8[]) -> Bool
+    return not io_text_equal(left, right)
+
+proc io_text_equal_ignore_case(left: u8[], right: u8[]) -> Bool
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return false
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_equal_ignore_case(left[index], right[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_compare(left: u8[], right: u8[]) -> i32
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+
+    mut index: size = 0
+
+    while index < left_length and index < right_length
+        if left[index] < right[index]
+            return -1
+
+        if left[index] > right[index]
+            return 1
+
+        index += 1
+
+    if left_length < right_length
+        return -1
+
+    if left_length > right_length
+        return 1
+
+    return 0
+
+proc io_text_compare_ignore_case(left: u8[], right: u8[]) -> i32
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+
+    mut index: size = 0
+
+    while index < left_length and index < right_length
+        const a = io_text_byte_to_lowercase(left[index])
+        const b = io_text_byte_to_lowercase(right[index])
+
+        if a < b
+            return -1
+
+        if a > b
+            return 1
+
+        index += 1
+
+    if left_length < right_length
+        return -1
+
+    if left_length > right_length
+        return 1
+
+    return 0
+
+proc io_text_starts_with(text: u8[], prefix: u8[]) -> Bool
+    const length = core_slice_length(text)
+    const prefix_length = core_slice_length(prefix)
+
+    if prefix_length > length
+        return false
+
+    mut index: size = 0
+
+    while index < prefix_length
+        if text[index] != prefix[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_ends_with(text: u8[], suffix: u8[]) -> Bool
+    const length = core_slice_length(text)
+    const suffix_length = core_slice_length(suffix)
+
+    if suffix_length > length
+        return false
+
+    const offset = length - suffix_length
+
+    mut index: size = 0
+
+    while index < suffix_length
+        if text[offset + index] != suffix[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_starts_with_ignore_case(text: u8[], prefix: u8[]) -> Bool
+    const length = core_slice_length(text)
+    const prefix_length = core_slice_length(prefix)
+
+    if prefix_length > length
+        return false
+
+    mut index: size = 0
+
+    while index < prefix_length
+        if not io_text_byte_equal_ignore_case(text[index], prefix[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_ends_with_ignore_case(text: u8[], suffix: u8[]) -> Bool
+    const length = core_slice_length(text)
+    const suffix_length = core_slice_length(suffix)
+
+    if suffix_length > length
+        return false
+
+    const offset = length - suffix_length
+
+    mut index: size = 0
+
+    while index < suffix_length
+        if not io_text_byte_equal_ignore_case(text[offset + index], suffix[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_common_prefix_length(left: u8[], right: u8[]) -> size
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+
+    mut index: size = 0
+
+    while index < left_length and index < right_length
+        if left[index] != right[index]
+            return index
+
+        index += 1
+
+    return index
+
+proc io_text_common_suffix_length(left: u8[], right: u8[]) -> size
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+
+    mut count: size = 0
+
+    while count < left_length and count < right_length
+        if left[left_length - count - 1] != right[right_length - count - 1]
+            return count
+
+        count += 1
+
+    return count
+
+
+# ============================================================
+# Text searching
+# ============================================================
+
+proc io_text_find_byte(text: u8[], value: u8, start: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    if start > length
+        return false
+
+    mut index = start
+
+    while index < length
+        if text[index] == value
+            *output = index
+
+            return true
+
+        index += 1
+
+    return false
+
+proc io_text_find_last_byte(text: u8[], value: u8, output: *size) -> Bool
+    if output == null
+        return false
+
+    mut index = core_slice_length(text)
+
+    while index > 0
+        index -= 1
+
+        if text[index] == value
+            *output = index
+
+            return true
+
+    return false
+
+proc io_text_contains_byte(text: u8[], value: u8) -> Bool
+    mut index: size = 0
+
+    return io_text_find_byte(text, value, 0, &mut index)
+
+proc io_text_count_byte(text: u8[], value: u8) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if text[index] == value
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_matches_at(text: u8[], pattern: u8[], offset: size) -> Bool
+    const length = core_slice_length(text)
+    const pattern_length = core_slice_length(pattern)
+
+    if offset > length
+        return false
+
+    if pattern_length > length - offset
+        return false
+
+    mut index: size = 0
+
+    while index < pattern_length
+        if text[offset + index] != pattern[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_matches_at_ignore_case(text: u8[], pattern: u8[], offset: size) -> Bool
+    const length = core_slice_length(text)
+    const pattern_length = core_slice_length(pattern)
+
+    if offset > length
+        return false
+
+    if pattern_length > length - offset
+        return false
+
+    mut index: size = 0
+
+    while index < pattern_length
+        if not io_text_byte_equal_ignore_case(text[offset + index], pattern[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc io_text_find(text: u8[], pattern: u8[], start: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+    const pattern_length = core_slice_length(pattern)
+
+    if start > length
+        return false
+
+    if pattern_length > length - start
+        return false
+
+    const last = length - pattern_length
+
+    mut index = start
+
+    while true
+        if io_text_matches_at(text, pattern, index)
+            *output = index
+
+            return true
+
+        if index == last
+            return false
+
+        index += 1
+
+    return false
+
+proc io_text_find_ignore_case(text: u8[], pattern: u8[], start: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+    const pattern_length = core_slice_length(pattern)
+
+    if start > length
+        return false
+
+    if pattern_length > length - start
+        return false
+
+    const last = length - pattern_length
+
+    mut index = start
+
+    while true
+        if io_text_matches_at_ignore_case(text, pattern, index)
+            *output = index
+
+            return true
+
+        if index == last
+            return false
+
+        index += 1
+
+    return false
+
+proc io_text_find_last(text: u8[], pattern: u8[], output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+    const pattern_length = core_slice_length(pattern)
+
+    if pattern_length > length
+        return false
+
+    mut index = length - pattern_length
+
+    while true
+        if io_text_matches_at(text, pattern, index)
+            *output = index
+
+            return true
+
+        if index == 0
+            return false
+
+        index -= 1
+
+    return false
+
+proc io_text_contains(text: u8[], pattern: u8[]) -> Bool
+    mut index: size = 0
+
+    return io_text_find(text, pattern, 0, &mut index)
+
+proc io_text_contains_ignore_case(text: u8[], pattern: u8[]) -> Bool
+    mut index: size = 0
+
+    return io_text_find_ignore_case(text, pattern, 0, &mut index)
+
+proc io_text_count_occurrences(text: u8[], pattern: u8[]) -> size
+    const pattern_length = core_slice_length(pattern)
+
+    if pattern_length == 0
+        return 0
+
+    mut offset: size = 0
+    mut found: size = 0
+    mut count: size = 0
+
+    while io_text_find(text, pattern, offset, &mut found)
+        count += 1
+
+        offset = found + pattern_length
+
+    return count
+
+proc io_text_count_overlapping(text: u8[], pattern: u8[]) -> size
+    if core_slice_length(pattern) == 0
+        return 0
+
+    mut offset: size = 0
+    mut found: size = 0
+    mut count: size = 0
+
+    while io_text_find(text, pattern, offset, &mut found)
+        count += 1
+
+        offset = found + 1
+
+    return count
+
+
+# ============================================================
+# Unicode searching
+# ============================================================
+
+proc io_text_utf8_find_codepoint(text: u8[], codepoint: u32, start: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    if not io_text_unicode_is_valid(codepoint)
+        return false
+
+    const length = core_slice_length(text)
+
+    if start > length
+        return false
+
+    mut offset = start
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return false
+
+        if result.codepoint == codepoint
+            *output = offset
+
+            return true
+
+        offset += result.consumed
+
+    return false
+
+proc io_text_utf8_contains_codepoint(text: u8[], codepoint: u32) -> Bool
+    mut offset: size = 0
+
+    return io_text_utf8_find_codepoint(text, codepoint, 0, &mut offset)
+
+
+# ============================================================
+# ASCII case transformation
+# ============================================================
+
+proc io_text_to_uppercase(text: u8[])
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        text[index] = io_text_byte_to_uppercase(text[index])
+
+        index += 1
+
+proc io_text_to_lowercase(text: u8[])
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        text[index] = io_text_byte_to_lowercase(text[index])
+
+        index += 1
+
+proc io_text_swap_case(text: u8[])
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        text[index] = io_text_byte_swap_case(text[index])
+
+        index += 1
+
+proc io_text_capitalize(text: u8[])
+    const length = core_slice_length(text)
+
+    if length == 0
+        return
+
+    text[0] = io_text_byte_to_uppercase(text[0])
+
+    mut index: size = 1
+
+    while index < length
+        text[index] = io_text_byte_to_lowercase(text[index])
+
+        index += 1
+
+proc io_text_title_case(text: u8[])
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut word_start: Bool = true
+
+    while index < length
+        const value = text[index]
+
+        if io_text_byte_is_whitespace(value)
+            word_start = true
+
+        elif word_start
+            text[index] = io_text_byte_to_uppercase(value)
+            word_start = false
+
+        else
+            text[index] = io_text_byte_to_lowercase(value)
+
+        index += 1
+
+
+# ============================================================
+# Text trimming
+# ============================================================
+
+proc io_text_trim_start_index(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_whitespace(text[index])
+            return index
+
+        index += 1
+
+    return length
+
+proc io_text_trim_end_index(text: u8[]) -> size
+    mut index = core_slice_length(text)
+
+    while index > 0
+        if not io_text_byte_is_whitespace(text[index - 1])
+            return index
+
+        index -= 1
+
+    return 0
+
+proc io_text_trim_range(text: u8[], output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const start = io_text_trim_start_index(text)
+
+    mut end = io_text_trim_end_index(text)
+
+    if end < start
+        end = start
+
+    return io_text_range_initialize(start, end, output)
+
+proc io_text_trimmed_length(text: u8[]) -> size
+    mut range: IoTextRange
+
+    io_text_trim_range(text, &mut range)
+
+    return range.end - range.start
+
+proc io_text_trim_in_place(text: u8[]) -> size
+    mut range: IoTextRange
+
+    io_text_trim_range(text, &mut range)
+
+    const length = range.end - range.start
+
+    mut index: size = 0
+
+    while index < length
+        text[index] = text[range.start + index]
+
+        index += 1
+
+    return length
+
+proc io_text_trim_byte_range(text: u8[], value: u8, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut start: size = 0
+    mut end = length
+
+    while start < length
+        if text[start] != value
+            return io_text_trim_byte_end(text, value, start, end, output)
+
+        start += 1
+
+    return io_text_range_initialize(length, length, output)
+
+proc io_text_trim_byte_end(text: u8[], value: u8, start: size, end: size, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    if start > end or end > core_slice_length(text)
+        return false
+
+    mut position = end
+
+    while position > start
+        if text[position - 1] != value
+            return io_text_range_initialize(start, position, output)
+
+        position -= 1
+
+    return io_text_range_initialize(start, start, output)
+
+proc io_text_utf8_trim_range(text: u8[], output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut start = length
+    mut end = length
+    mut found: Bool = false
+
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return false
+
+        if not io_text_unicode_is_whitespace(result.codepoint)
+            if not found
+                start = offset
+                found = true
+
+            end = offset + result.consumed
+
+        offset += result.consumed
+
+    return io_text_range_initialize(start, end, output)
+
+
+# ============================================================
+# Text replacement and removal
+# ============================================================
+
+proc io_text_replace_byte(text: u8[], old_value: u8, new_value: u8) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if text[index] == old_value
+            text[index] = new_value
+
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_remove_byte(text: u8[], value: u8) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        if text[source] != value
+            text[target] = text[source]
+
+            target += 1
+
+        source += 1
+
+    return target
+
+proc io_text_remove_nulls(text: u8[]) -> size
+    return io_text_remove_byte(text, 0)
+
+proc io_text_remove_whitespace(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        if not io_text_byte_is_whitespace(text[source])
+            text[target] = text[source]
+
+            target += 1
+
+        source += 1
+
+    return target
+
+proc io_text_remove_controls(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        if not io_text_byte_is_control(text[source])
+            text[target] = text[source]
+
+            target += 1
+
+        source += 1
+
+    return target
+
+proc io_text_remove_non_ascii(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        if text[source] <= 127
+            text[target] = text[source]
+
+            target += 1
+
+        source += 1
+
+    return target
+
+proc io_text_collapse_whitespace(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+    mut pending: Bool = false
+
+    while source < length
+        const value = text[source]
+
+        if io_text_byte_is_whitespace(value)
+            if target > 0
+                pending = true
+
+        else
+            if pending
+                text[target] = 32
+
+                target += 1
+                pending = false
+
+            text[target] = value
+
+            target += 1
+
+        source += 1
+
+    return target
+
+
+# ============================================================
+# Text copying
+#
+# Forward copies require non-overlapping slices, or a destination
+# starting at or before the source.
+# ============================================================
+
+proc io_text_copy(text: u8[], destination: u8[]) -> i32
+    const length = core_slice_length(text)
+
+    if length > core_slice_length(destination)
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = text[index]
+
+        index += 1
+
+    return IO_TEXT_OK
+
+proc io_text_copy_range(text: u8[], range: IoTextRange, destination: u8[]) -> i32
+    if not io_text_range_valid(text, range)
+        return IO_TEXT_INVALID
+
+    const length = range.end - range.start
+
+    if length > core_slice_length(destination)
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = text[range.start + index]
+
+        index += 1
+
+    return IO_TEXT_OK
+
+proc io_text_copy_at(text: u8[], destination: u8[], offset: size) -> i32
+    const length = core_slice_length(text)
+    const capacity = core_slice_length(destination)
+
+    if offset > capacity
+        return IO_TEXT_INVALID
+
+    if length > capacity - offset
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        destination[offset + index] = text[index]
+
+        index += 1
+
+    return IO_TEXT_OK
+
+proc io_text_copy_uppercase(text: u8[], destination: u8[]) -> i32
+    const length = core_slice_length(text)
+
+    if length > core_slice_length(destination)
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = io_text_byte_to_uppercase(text[index])
+
+        index += 1
+
+    return IO_TEXT_OK
+
+proc io_text_copy_lowercase(text: u8[], destination: u8[]) -> i32
+    const length = core_slice_length(text)
+
+    if length > core_slice_length(destination)
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = io_text_byte_to_lowercase(text[index])
+
+        index += 1
+
+    return IO_TEXT_OK
+
+proc io_text_copy_trimmed(text: u8[], destination: u8[], written: *size) -> i32
+    if written == null
+        return IO_TEXT_INVALID
+
+    *written = 0
+
+    mut range: IoTextRange
+
+    io_text_trim_range(text, &mut range)
+
+    const status = io_text_copy_range(text, range, destination)
+
+    if status != IO_TEXT_OK
+        return status
+
+    *written = range.end - range.start
+
+    return IO_TEXT_OK
+
+proc io_text_fill(text: u8[], value: u8)
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        text[index] = value
+
+        index += 1
+
+proc io_text_clear(text: u8[])
+    io_text_fill(text, 0)
+
+
+# ============================================================
+# Text reversal
+# ============================================================
+
+proc io_text_reverse_range(text: u8[], start: size, end: size) -> Bool
+    const length = core_slice_length(text)
+
+    if start > end or end > length
+        return false
+
+    mut left = start
+    mut right = end
+
+    while left < right
+        right -= 1
+
+        if left >= right
+            return true
+
+        const temporary = text[left]
+
+        text[left] = text[right]
+        text[right] = temporary
+
+        left += 1
+
+    return true
+
+proc io_text_reverse_bytes(text: u8[])
+    io_text_reverse_range(text, 0, core_slice_length(text))
+
+proc io_text_utf8_reverse_codepoints(text: u8[]) -> Bool
+    if not io_text_utf8_validate_native(text)
+        return false
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+
+    while offset < length
+        const sequence_length = io_text_utf8_sequence_length(text[offset])
+
+        if not io_text_reverse_range(text, offset, offset + sequence_length)
+            return false
+
+        offset += sequence_length
+
+    io_text_reverse_bytes(text)
+
+    return true
+
+
+# ============================================================
+# Text insertion and deletion
+#
+# The caller tracks the logical length separately from capacity.
+# ============================================================
+
+proc io_text_delete_range(text: u8[], length: size, start: size, end: size, output: *size) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    if length > core_slice_length(text)
+        return IO_TEXT_INVALID
+
+    if start > end or end > length
+        return IO_TEXT_INVALID
+
+    mut source = end
+    mut target = start
+
+    while source < length
+        text[target] = text[source]
+
+        source += 1
+        target += 1
+
+    *output = length - (end - start)
+
+    return IO_TEXT_OK
+
+proc io_text_insert_byte(text: u8[], length: size, offset: size, value: u8, output: *size) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    const capacity = core_slice_length(text)
+
+    if length > capacity or offset > length
+        return IO_TEXT_INVALID
+
+    if length == capacity
+        return IO_TEXT_OVERFLOW
+
+    mut index = length
+
+    while index > offset
+        text[index] = text[index - 1]
+
+        index -= 1
+
+    text[offset] = value
+
+    *output = length + 1
+
+    return IO_TEXT_OK
+
+proc io_text_append_byte(text: u8[], length: size, value: u8, output: *size) -> i32
+    return io_text_insert_byte(text, length, length, value, output)
+
+proc io_text_prepend_byte(text: u8[], length: size, value: u8, output: *size) -> i32
+    return io_text_insert_byte(text, length, 0, value, output)
+
+proc io_text_insert(text: u8[], length: size, offset: size, source: u8[], output: *size) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    const capacity = core_slice_length(text)
+    const source_length = core_slice_length(source)
+
+    if length > capacity or offset > length
+        return IO_TEXT_INVALID
+
+    if source_length > capacity - length
+        return IO_TEXT_OVERFLOW
+
+    mut index = length
+
+    while index > offset
+        index -= 1
+
+        text[index + source_length] = text[index]
+
+    index = 0
+
+    while index < source_length
+        text[offset + index] = source[index]
+
+        index += 1
+
+    *output = length + source_length
+
+    return IO_TEXT_OK
+
+proc io_text_append(text: u8[], length: size, source: u8[], output: *size) -> i32
+    return io_text_insert(text, length, length, source, output)
+
+proc io_text_prepend(text: u8[], length: size, source: u8[], output: *size) -> i32
+    return io_text_insert(text, length, 0, source, output)
+
+
+# ============================================================
+# Newline detection
+# ============================================================
+
+proc io_text_newline_length_at(text: u8[], offset: size) -> size
+    const length = core_slice_length(text)
+
+    if offset >= length
+        return 0
+
+    if text[offset] == 10
+        return 1
+
+    if text[offset] == 13
+        if length - offset >= 2
+            if text[offset + 1] == 10
+                return 2
+
+        return 1
+
+    return 0
+
+proc io_text_newline_type_at(text: u8[], offset: size) -> i32
+    const length = core_slice_length(text)
+
+    if offset >= length
+        return IO_TEXT_NEWLINE_NONE
+
+    if text[offset] == 10
+        return IO_TEXT_NEWLINE_LF
+
+    if text[offset] == 13
+        if length - offset >= 2
+            if text[offset + 1] == 10
+                return IO_TEXT_NEWLINE_CRLF
+
+        return IO_TEXT_NEWLINE_CR
+
+    return IO_TEXT_NEWLINE_NONE
+
+proc io_text_newline_name(value: i32) -> String
+    if value == IO_TEXT_NEWLINE_LF
+        return "LF"
+
+    if value == IO_TEXT_NEWLINE_CRLF
+        return "CRLF"
+
+    if value == IO_TEXT_NEWLINE_CR
+        return "CR"
+
+    if value == IO_TEXT_NEWLINE_MIXED
+        return "Mixed"
+
+    return "None"
+
+proc io_text_newline_valid(value: i32) -> Bool
+    return value == IO_TEXT_NEWLINE_LF or value == IO_TEXT_NEWLINE_CRLF or value == IO_TEXT_NEWLINE_CR
+
+proc io_text_newline_statistics(text: u8[], output: *IoTextNewlineStatistics) -> Bool
+    if output == null
+        return false
+
+    (*output).lf = 0
+    (*output).crlf = 0
+    (*output).cr = 0
+
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        const kind = io_text_newline_type_at(text, index)
+
+        if kind == IO_TEXT_NEWLINE_CRLF
+            (*output).crlf += 1
+
+            index += 2
+
+        else
+            if kind == IO_TEXT_NEWLINE_LF
+                (*output).lf += 1
+
+            elif kind == IO_TEXT_NEWLINE_CR
+                (*output).cr += 1
+
+            index += 1
+
+    return true
+
+proc io_text_detect_newline(text: u8[]) -> i32
+    mut statistics: IoTextNewlineStatistics
+
+    io_text_newline_statistics(text, &mut statistics)
+
+    mut kinds: i32 = 0
+    mut result = IO_TEXT_NEWLINE_NONE
+
+    if statistics.lf > 0
+        kinds += 1
+        result = IO_TEXT_NEWLINE_LF
+
+    if statistics.crlf > 0
+        kinds += 1
+        result = IO_TEXT_NEWLINE_CRLF
+
+    if statistics.cr > 0
+        kinds += 1
+        result = IO_TEXT_NEWLINE_CR
+
+    if kinds > 1
+        return IO_TEXT_NEWLINE_MIXED
+
+    return result
+
+proc io_text_dominant_newline(text: u8[]) -> i32
+    mut statistics: IoTextNewlineStatistics
+
+    io_text_newline_statistics(text, &mut statistics)
+
+    if statistics.lf == 0 and statistics.crlf == 0 and statistics.cr == 0
+        return IO_TEXT_NEWLINE_NONE
+
+    if statistics.lf >= statistics.crlf and statistics.lf >= statistics.cr
+        return IO_TEXT_NEWLINE_LF
+
+    if statistics.crlf >= statistics.cr
+        return IO_TEXT_NEWLINE_CRLF
+
+    return IO_TEXT_NEWLINE_CR
+
+proc io_text_count_newlines(text: u8[]) -> size
+    mut statistics: IoTextNewlineStatistics
+
+    io_text_newline_statistics(text, &mut statistics)
+
+    return statistics.lf + statistics.crlf + statistics.cr
+
+
+# ============================================================
+# Newline normalization
+# ============================================================
+
+proc io_text_normalize_lf(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        const newline_length = io_text_newline_length_at(text, source)
+
+        if newline_length > 0
+            text[target] = 10
+
+            source += newline_length
+
+        else
+            text[target] = text[source]
+
+            source += 1
+
+        target += 1
+
+    return target
+
+proc io_text_normalize_cr(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        const newline_length = io_text_newline_length_at(text, source)
+
+        if newline_length > 0
+            text[target] = 13
+
+            source += newline_length
+
+        else
+            text[target] = text[source]
+
+            source += 1
+
+        target += 1
+
+    return target
+
+proc io_text_normalize_newlines(text: u8[], destination: u8[], newline: i32, output: *IoTextCopyResult) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_OK
+    (*output).consumed = 0
+    (*output).written = 0
+
+    if not io_text_newline_valid(newline)
+        (*output).status = IO_TEXT_INVALID
+
+        return IO_TEXT_INVALID
+
+    const length = core_slice_length(text)
+    const capacity = core_slice_length(destination)
+
+    mut source: size = 0
+    mut target: size = 0
+
+    while source < length
+        const newline_length = io_text_newline_length_at(text, source)
+
+        if newline_length == 0
+            if target == capacity
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            destination[target] = text[source]
+
+            target += 1
+            source += 1
+
+        elif newline == IO_TEXT_NEWLINE_CRLF
+            if capacity - target < 2
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            destination[target] = 13
+            destination[target + 1] = 10
+
+            target += 2
+            source += newline_length
+
+        else
+            if target == capacity
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            if newline == IO_TEXT_NEWLINE_LF
+                destination[target] = 10
+
+            else
+                destination[target] = 13
+
+            target += 1
+            source += newline_length
+
+        (*output).consumed = source
+        (*output).written = target
+
+    return IO_TEXT_OK
+
+
+# ============================================================
+# Line operations
+# ============================================================
+
+proc io_text_count_lines(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    if length == 0
+        return 0
+
+    mut count = io_text_count_newlines(text)
+
+    if not io_text_byte_is_newline(text[length - 1])
+        count += 1
+
+    return count
+
+proc io_text_find_line_end(text: u8[], start: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    if start > length
+        return false
+
+    mut index = start
+
+    while index < length
+        if io_text_byte_is_newline(text[index])
+            *output = index
+
+            return true
+
+        index += 1
+
+    *output = length
+
+    return true
+
+proc io_text_find_line_start(text: u8[], offset: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    if offset > length
+        return false
+
+    mut index = offset
+
+    if index > 0 and index < length
+        if text[index] == 10 and text[index - 1] == 13
+            index -= 1
+
+    while index > 0
+        if io_text_byte_is_newline(text[index - 1])
+            *output = index
+
+            return true
+
+        index -= 1
+
+    *output = 0
+
+    return true
+
+proc io_text_line_range(text: u8[], line: size, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut current: size = 0
+    mut start: size = 0
+    mut end: size = 0
+
+    while start < length
+        io_text_find_line_end(text, start, &mut end)
+
+        if current == line
+            return io_text_range_initialize(start, end, output)
+
+        if end == length
+            return false
+
+        start = end + io_text_newline_length_at(text, end)
+
+        current += 1
+
+    return false
+
+proc io_text_line_length(text: u8[], line: size, output: *size) -> Bool
+    if output == null
+        return false
+
+    mut range: IoTextRange
+
+    if not io_text_line_range(text, line, &mut range)
+        return false
+
+    *output = range.end - range.start
+
+    return true
+
+proc io_text_longest_line(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut longest: size = 0
+    mut current: size = 0
+
+    while offset < length
+        const newline_length = io_text_newline_length_at(text, offset)
+
+        if newline_length > 0
+            if current > longest
+                longest = current
+
+            current = 0
+
+            offset += newline_length
+
+        else
+            current += 1
+            offset += 1
+
+    if current > longest
+        longest = current
+
+    return longest
+
+
+# ============================================================
+# Word operations
+#
+# Words are separated by ASCII whitespace.
+# ============================================================
+
+proc io_text_count_words(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+    mut inside: Bool = false
+
+    while index < length
+        if io_text_byte_is_whitespace(text[index])
+            inside = false
+
+        elif not inside
+            count += 1
+            inside = true
+
+        index += 1
+
+    return count
+
+proc io_text_word_range(text: u8[], word: size, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut current: size = 0
+
+    while index < length
+        while index < length
+            if not io_text_byte_is_whitespace(text[index])
+                return io_text_word_range_from(text, index, current, word, output)
+
+            index += 1
+
+    return false
+
+proc io_text_word_range_from(text: u8[], offset: size, current_word: size, requested_word: size, output: *IoTextRange) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    mut index = offset
+    mut current = current_word
+
+    while index < length
+        while index < length and io_text_byte_is_whitespace(text[index])
+            index += 1
+
+        if index == length
+            return false
+
+        const start = index
+
+        while index < length and not io_text_byte_is_whitespace(text[index])
+            index += 1
+
+        if current == requested_word
+            return io_text_range_initialize(start, index, output)
+
+        current += 1
+
+    return false
+
+proc io_text_utf8_count_words(text: u8[], output: *size) -> Bool
+    if output == null
+        return false
+
+    *output = 0
+
+    const length = core_slice_length(text)
+
+    mut offset: size = 0
+    mut count: size = 0
+    mut inside: Bool = false
+
+    mut result: IoTextUtf8Result
+
+    while offset < length
+        if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+            return false
+
+        if io_text_unicode_is_whitespace(result.codepoint)
+            inside = false
+
+        elif not inside
+            count += 1
+            inside = true
+
+        offset += result.consumed
+
+    *output = count
+
+    return true
+
+
+# ============================================================
+# Text position tracking
+#
+# Lines and columns start at 1.
+# Columns represent Unicode scalars, not terminal display cells.
+# ============================================================
+
+proc io_text_position_at(text: u8[], offset: size, output: *IoTextPosition) -> Bool
+    if output == null
+        return false
+
+    const length = core_slice_length(text)
+
+    if offset > length
+        return false
+
+    mut index: size = 0
+    mut line: size = 1
+    mut column: size = 1
+
+    mut result: IoTextUtf8Result
+
+    while index < offset
+        const newline_length = io_text_newline_length_at(text, index)
+
+        if newline_length > 0
+            if newline_length > offset - index
+                return false
+
+            line += 1
+            column = 1
+
+            index += newline_length
+
+        else
+            if io_text_utf8_decode(text, index, &mut result) != IO_TEXT_OK
+                return false
+
+            if result.consumed > offset - index
+                return false
+
+            column += 1
+
+            index += result.consumed
+
+    (*output).offset = offset
+    (*output).line = line
+    (*output).column = column
+
+    return true
+
+proc io_text_cursor_initialize(output: *IoTextCursor) -> Bool
+    if output == null
+        return false
+
+    (*output).offset = 0
+    (*output).line = 1
+    (*output).column = 1
+
+    return true
+
+proc io_text_cursor_at_end(text: u8[], cursor: IoTextCursor) -> Bool
+    return cursor.offset >= core_slice_length(text)
+
+proc io_text_cursor_reset(cursor: *IoTextCursor) -> Bool
+    return io_text_cursor_initialize(cursor)
+
+proc io_text_cursor_peek(text: u8[], cursor: IoTextCursor) -> i32
+    return io_text_utf8_codepoint_at(text, cursor.offset)
+
+proc io_text_cursor_advance(text: u8[], cursor: *IoTextCursor) -> Bool
+    if cursor == null
+        return false
+
+    const offset = (*cursor).offset
+    const length = core_slice_length(text)
+
+    if offset >= length
+        return false
+
+    const newline_length = io_text_newline_length_at(text, offset)
+
+    if newline_length > 0
+        (*cursor).offset += newline_length
+        (*cursor).line += 1
+        (*cursor).column = 1
+
+        return true
+
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
+        return false
+
+    (*cursor).offset += result.consumed
+    (*cursor).column += 1
+
+    return true
+
+proc io_text_cursor_seek(text: u8[], cursor: *IoTextCursor, offset: size) -> Bool
+    if cursor == null
+        return false
+
+    mut position: IoTextPosition
+
+    if not io_text_position_at(text, offset, &mut position)
+        return false
+
+    (*cursor).offset = position.offset
+    (*cursor).line = position.line
+    (*cursor).column = position.column
+
+    return true
+
+
+# ============================================================
+# ASCII hexadecimal encoding
+# ============================================================
+
+proc io_text_hex_encode(source: u8[], destination: u8[], uppercase: Bool, written: *size) -> i32
+    if written == null
+        return IO_TEXT_INVALID
+
+    *written = 0
+
+    const length = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    if length > capacity / 2
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+    mut target: size = 0
+
+    while index < length
+        const value: i32 = source[index]
+
+        const high = io_text_byte_from_digit(value / 16, uppercase)
+        const low = io_text_byte_from_digit(value % 16, uppercase)
+
+        destination[target] = high
+        destination[target + 1] = low
+
+        index += 1
+        target += 2
+
+    *written = target
+
+    return IO_TEXT_OK
+
+proc io_text_hex_decode(source: u8[], destination: u8[], written: *size) -> i32
+    if written == null
+        return IO_TEXT_INVALID
+
+    *written = 0
+
+    const length = core_slice_length(source)
+
+    if length % 2 != 0
+        return IO_TEXT_INVALID
+
+    if length / 2 > core_slice_length(destination)
+        return IO_TEXT_OVERFLOW
+
+    mut index: size = 0
+
+    while index < length
+        if not io_text_byte_is_hex_digit(source[index])
+            return IO_TEXT_INVALID
+
+        index += 1
+
+    index = 0
+
+    mut target: size = 0
+
+    while index < length
+        const high = io_text_byte_hex_value(source[index])
+        const low = io_text_byte_hex_value(source[index + 1])
+
+        destination[target] = high * 16 + low
+
+        index += 2
+        target += 1
+
+    *written = target
+
+    return IO_TEXT_OK
+
+
+# ============================================================
+# ASCII escaping
+# ============================================================
+
+proc io_text_escape_code(value: u8) -> i32
+    if value == 0
+        return 48
+
+    if value == 7
+        return 97
+
+    if value == 8
+        return 98
+
+    if value == 9
+        return 116
+
+    if value == 10
+        return 110
+
+    if value == 11
+        return 118
+
+    if value == 12
+        return 102
+
+    if value == 13
+        return 114
+
+    if value == 34
+        return 34
+
+    if value == 39
+        return 39
+
+    if value == 92
+        return 92
+
+    return -1
+
+proc io_text_unescape_code(value: u8) -> i32
+    if value == 48
+        return 0
+
+    if value == 97
+        return 7
+
+    if value == 98
+        return 8
+
+    if value == 116
+        return 9
+
+    if value == 110
+        return 10
+
+    if value == 118
+        return 11
+
+    if value == 102
+        return 12
+
+    if value == 114
+        return 13
+
+    if value == 34
+        return 34
+
+    if value == 39
+        return 39
+
+    if value == 92
+        return 92
+
+    return -1
+
+proc io_text_escape(source: u8[], destination: u8[], output: *IoTextCopyResult) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_OK
+    (*output).consumed = 0
+    (*output).written = 0
+
+    const length = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    mut index: size = 0
+    mut target: size = 0
+
+    while index < length
+        const value = source[index]
+        const escaped = io_text_escape_code(value)
+
+        if escaped >= 0
+            if capacity - target < 2
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            destination[target] = 92
+            destination[target + 1] = escaped
+
+            target += 2
+
+        elif io_text_byte_is_control(value)
+            if capacity - target < 4
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            const numeric: i32 = value
+
+            destination[target] = 92
+            destination[target + 1] = 120
+            destination[target + 2] = io_text_byte_from_digit(numeric / 16, true)
+            destination[target + 3] = io_text_byte_from_digit(numeric % 16, true)
+
+            target += 4
+
+        else
+            if target == capacity
+                (*output).status = IO_TEXT_OVERFLOW
+
+                return IO_TEXT_OVERFLOW
+
+            destination[target] = value
+
+            target += 1
+
+        index += 1
+
+        (*output).consumed = index
+        (*output).written = target
+
+    return IO_TEXT_OK
+
+proc io_text_unescape(source: u8[], destination: u8[], output: *IoTextCopyResult) -> i32
+    if output == null
+        return IO_TEXT_INVALID
+
+    (*output).status = IO_TEXT_OK
+    (*output).consumed = 0
+    (*output).written = 0
+
+    const length = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    mut index: size = 0
+    mut target: size = 0
+
+    while index < length
+        if target == capacity
+            (*output).status = IO_TEXT_OVERFLOW
+
+            return IO_TEXT_OVERFLOW
+
+        if source[index] != 92
+            destination[target] = source[index]
+
+            index += 1
+
+        else
+            if length - index < 2
+                (*output).status = IO_TEXT_INCOMPLETE
+
+                return IO_TEXT_INCOMPLETE
+
+            const code = source[index + 1]
+
+            if code == 120
+                if length - index < 4
+                    (*output).status = IO_TEXT_INCOMPLETE
+
+                    return IO_TEXT_INCOMPLETE
+
+                const high = io_text_byte_hex_value(source[index + 2])
+                const low = io_text_byte_hex_value(source[index + 3])
+
+                if high < 0 or low < 0
+                    (*output).status = IO_TEXT_INVALID
+
+                    return IO_TEXT_INVALID
+
+                destination[target] = high * 16 + low
+
+                index += 4
+
+            else
+                const decoded = io_text_unescape_code(code)
+
+                if decoded < 0
+                    (*output).status = IO_TEXT_INVALID
+
+                    return IO_TEXT_INVALID
+
+                destination[target] = decoded
+
+                index += 2
+
+        target += 1
+
+        (*output).consumed = index
+        (*output).written = target
+
+    return IO_TEXT_OK
+
+
+# ============================================================
+# Text statistics
+# ============================================================
+
+proc io_text_count_letters(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_alpha(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_digits(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_digit(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_whitespace(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_whitespace(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_controls(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_control(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_uppercase(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_uppercase(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_lowercase(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_lowercase(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_count_punctuation(text: u8[]) -> size
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+    mut count: size = 0
+
+    while index < length
+        if io_text_byte_is_punctuation(text[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc io_text_statistics(text: u8[], output: *IoTextStatistics) -> Bool
+    if output == null
+        return false
+
+    (*output).bytes = core_slice_length(text)
+    (*output).ascii_bytes = 0
+    (*output).non_ascii_bytes = 0
+    (*output).letters = 0
+    (*output).digits = 0
+    (*output).whitespace = 0
+    (*output).controls = 0
+    (*output).codepoints = 0
+    (*output).words = 0
+    (*output).lines = 0
+
+    const length = core_slice_length(text)
+
+    mut index: size = 0
+
+    while index < length
+        const value = text[index]
+
+        if io_text_byte_is_ascii(value)
+            (*output).ascii_bytes += 1
+
+        else
+            (*output).non_ascii_bytes += 1
+
+        if io_text_byte_is_alpha(value)
+            (*output).letters += 1
+
+        if io_text_byte_is_digit(value)
+            (*output).digits += 1
+
+        if io_text_byte_is_whitespace(value)
+            (*output).whitespace += 1
+
+        if io_text_byte_is_control(value)
+            (*output).controls += 1
+
+        index += 1
+
+    mut count: size = 0
+
+    (*output).valid_utf8 = io_text_utf8_count_codepoints(text, &mut count)
+    (*output).codepoints = count
+    (*output).words = io_text_count_words(text)
+    (*output).lines = io_text_count_lines(text)
+
+    return true
+
+
+# ============================================================
+# Text status utilities
+# ============================================================
+
+proc io_text_status_is_ok(status: i32) -> Bool
+    return status == IO_TEXT_OK
+
+proc io_text_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc io_text_status_is_known(status: i32) -> Bool
+    return status >= IO_TEXT_NOT_FOUND and status <= IO_TEXT_OK
+
+proc io_text_status_is_incomplete(status: i32) -> Bool
+    return status == IO_TEXT_INCOMPLETE
+
+proc io_text_status_is_overflow(status: i32) -> Bool
+    return status == IO_TEXT_OVERFLOW
+
+proc io_text_status_name(status: i32) -> String
+    if status == IO_TEXT_OK
+        return "OK"
+
+    if status == IO_TEXT_ERROR
+        return "ERROR"
+
+    if status == IO_TEXT_INVALID
+        return "INVALID"
+
+    if status == IO_TEXT_INCOMPLETE
+        return "INCOMPLETE"
+
+    if status == IO_TEXT_OVERFLOW
+        return "OVERFLOW"
+
+    if status == IO_TEXT_NOT_FOUND
+        return "NOT_FOUND"
+
+    return "UNKNOWN"
+
+proc io_text_status_message(status: i32) -> String
+    if status == IO_TEXT_OK
+        return "Operation completed successfully"
+
+    if status == IO_TEXT_ERROR
+        return "Text processing error"
+
+    if status == IO_TEXT_INVALID
+        return "Invalid text or argument"
+
+    if status == IO_TEXT_INCOMPLETE
+        return "Incomplete text sequence"
+
+    if status == IO_TEXT_OVERFLOW
+        return "Insufficient destination capacity"
+
+    if status == IO_TEXT_NOT_FOUND
+        return "Requested text was not found"
+
+    return "Unknown text processing status"
+
+proc io_text_copy_result_is_ok(result: IoTextCopyResult) -> Bool
+    return result.status == IO_TEXT_OK
+
+proc io_text_copy_result_has_output(result: IoTextCopyResult) -> Bool
+    return result.written > 0
+
+proc io_text_copy_result_is_partial(result: IoTextCopyResult) -> Bool
+    return result.status != IO_TEXT_OK and result.consumed > 0
+
+proc io_text_validation_is_valid(result: IoTextValidation) -> Bool
+    return result.valid
+
+proc io_text_validation_has_error(result: IoTextValidation) -> Bool
+    return not result.valid
+
+
+# ============================================================
+# Self-tests: ASCII
+# ============================================================
+
+proc io_text_test_ascii_alpha() -> Bool
+    if not io_text_byte_is_alpha(65)
+        return false
+
+    if not io_text_byte_is_alpha(122)
+        return false
+
+    return not io_text_byte_is_alpha(48)
+
+proc io_text_test_ascii_digits() -> Bool
+    if io_text_byte_digit_value(48) != 0
+        return false
+
+    if io_text_byte_digit_value(57) != 9
+        return false
+
+    return io_text_byte_digit_value(65) == -1
+
+proc io_text_test_ascii_hex() -> Bool
+    if io_text_byte_hex_value(65) != 10
+        return false
+
+    if io_text_byte_hex_value(102) != 15
+        return false
+
+    return io_text_byte_hex_value(71) == -1
+
+proc io_text_test_ascii_case() -> Bool
+    if io_text_byte_to_uppercase(97) != 65
+        return false
+
+    if io_text_byte_to_lowercase(65) != 97
+        return false
+
+    return io_text_byte_swap_case(90) == 122
+
+proc io_text_test_ascii_whitespace() -> Bool
+    if not io_text_byte_is_whitespace(32)
+        return false
+
+    if not io_text_byte_is_whitespace(10)
+        return false
+
+    return not io_text_byte_is_whitespace(65)
+
+proc io_text_test_ascii_control() -> Bool
+    if not io_text_byte_is_control(0)
+        return false
+
+    if not io_text_byte_is_control(127)
+        return false
+
+    return not io_text_byte_is_control(32)
+
+proc io_text_test_ascii_printable() -> Bool
+    if not io_text_byte_is_printable(32)
+        return false
+
+    if not io_text_byte_is_printable(126)
+        return false
+
+    return not io_text_byte_is_printable(127)
+
+proc io_text_test_ascii_base() -> Bool
+    if not io_text_byte_digit_in_base(49, 2)
+        return false
+
+    if io_text_byte_digit_in_base(50, 2)
+        return false
+
+    return io_text_byte_digit_in_base(90, 36)
+
+proc io_text_test_ascii_identifier() -> Bool
+    if not io_text_byte_is_identifier_start(95)
+        return false
+
+    if io_text_byte_is_identifier_start(48)
+        return false
+
+    return io_text_byte_is_identifier_continue(48)
+
+
+# ============================================================
+# Self-tests: Unicode
+# ============================================================
+
+proc io_text_test_unicode_valid() -> Bool
+    if not io_text_unicode_is_valid(0)
+        return false
+
+    if not io_text_unicode_is_valid(1114111)
+        return false
+
+    return not io_text_unicode_is_valid(1114112)
+
+proc io_text_test_unicode_surrogate() -> Bool
+    if not io_text_unicode_is_surrogate(55296)
+        return false
+
+    if not io_text_unicode_is_surrogate(57343)
+        return false
+
+    return not io_text_unicode_is_valid(55296)
+
+proc io_text_test_unicode_whitespace() -> Bool
+    if not io_text_unicode_is_whitespace(160)
+        return false
+
+    if not io_text_unicode_is_whitespace(12288)
+        return false
+
+    return not io_text_unicode_is_whitespace(65)
+
+proc io_text_test_unicode_noncharacter() -> Bool
+    if not io_text_unicode_is_noncharacter(65534)
+        return false
+
+    if not io_text_unicode_is_noncharacter(1114111)
+        return false
+
+    return not io_text_unicode_is_noncharacter(65)
+
+proc io_text_test_unicode_private_use() -> Bool
+    if not io_text_unicode_is_private_use(57344)
+        return false
+
+    if not io_text_unicode_is_private_use(983040)
+        return false
+
+    return not io_text_unicode_is_private_use(65)
+
+proc io_text_test_unicode_replacement() -> Bool
+    if io_text_unicode_or_replacement(65) != 65
+        return false
+
+    return io_text_unicode_or_replacement(1114112) == 65533
+
+
+# ============================================================
+# Self-tests: UTF-8
+# ============================================================
+
+proc io_text_test_utf8_sequence_lengths() -> Bool
+    if io_text_utf8_sequence_length(65) != 1
+        return false
+
+    if io_text_utf8_sequence_length(194) != 2
+        return false
+
+    if io_text_utf8_sequence_length(224) != 3
+        return false
+
+    if io_text_utf8_sequence_length(240) != 4
+        return false
+
+    return io_text_utf8_sequence_length(255) == 0
+
+proc io_text_test_utf8_codepoint_lengths() -> Bool
+    if io_text_utf8_codepoint_length(127) != 1
+        return false
+
+    if io_text_utf8_codepoint_length(128) != 2
+        return false
+
+    if io_text_utf8_codepoint_length(2048) != 3
+        return false
+
+    if io_text_utf8_codepoint_length(65536) != 4
+        return false
+
+    return io_text_utf8_codepoint_length(55296) == 0
+
+proc io_text_test_utf8_continuation() -> Bool
+    if not io_text_utf8_is_continuation(128)
+        return false
+
+    if not io_text_utf8_is_continuation(191)
+        return false
+
+    return not io_text_utf8_is_continuation(192)
+
+proc io_text_test_utf8_invalid_bytes() -> Bool
+    if not io_text_utf8_is_invalid_byte(192)
+        return false
+
+    if not io_text_utf8_is_invalid_byte(255)
+        return false
+
+    return not io_text_utf8_is_invalid_byte(194)
+
+proc io_text_test_utf8_overlong() -> Bool
+    if not io_text_utf8_is_overlong(65, 2)
+        return false
+
+    if not io_text_utf8_is_overlong(127, 3)
+        return false
+
+    return not io_text_utf8_is_overlong(2048, 3)
+
+proc io_text_test_utf8_decode_ascii() -> Bool
+    mut text: u8[1] = [65]
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, 0, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.codepoint == 65 and result.consumed == 1
+
+proc io_text_test_utf8_decode_two_bytes() -> Bool
+    mut text: u8[2] = [195, 169]
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, 0, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.codepoint == 233 and result.consumed == 2
+
+proc io_text_test_utf8_decode_three_bytes() -> Bool
+    mut text: u8[3] = [226, 130, 172]
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, 0, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.codepoint == 8364 and result.consumed == 3
+
+proc io_text_test_utf8_decode_four_bytes() -> Bool
+    mut text: u8[4] = [240, 159, 152, 128]
+    mut result: IoTextUtf8Result
+
+    if io_text_utf8_decode(text, 0, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.codepoint == 128512 and result.consumed == 4
+
+proc io_text_test_utf8_decode_surrogate() -> Bool
+    mut text: u8[3] = [237, 160, 128]
+
+    return not io_text_utf8_validate_native(text)
+
+proc io_text_test_utf8_decode_overlong() -> Bool
+    mut text: u8[3] = [224, 128, 128]
+
+    return not io_text_utf8_validate_native(text)
+
+proc io_text_test_utf8_decode_truncated() -> Bool
+    mut text: u8[2] = [226, 130]
+    mut result: IoTextUtf8Result
+
+    return io_text_utf8_decode(text, 0, &mut result) == IO_TEXT_INCOMPLETE
+
+proc io_text_test_utf8_encode() -> Bool
+    mut text: u8[4] = [0, 0, 0, 0]
+    mut written: size = 0
+
+    if io_text_utf8_encode(128512, text, 0, &mut written) != IO_TEXT_OK
+        return false
+
+    if written != 4
+        return false
+
+    return text[0] == 240 and text[1] == 159 and text[2] == 152 and text[3] == 128
+
+proc io_text_test_utf8_encode_overflow() -> Bool
+    mut text: u8[1] = [0]
+    mut written: size = 0
+
+    return io_text_utf8_encode(8364, text, 0, &mut written) == IO_TEXT_OVERFLOW
+
+
+# ============================================================
+# Self-tests: UTF-16
+# ============================================================
+
+proc io_text_test_utf16_surrogate_pair() -> Bool
+    return io_text_utf16_decode_pair(55357, 56832) == 128512
+
+proc io_text_test_utf16_high_surrogate() -> Bool
+    return io_text_utf16_high_surrogate(128512) == 55357
+
+proc io_text_test_utf16_low_surrogate() -> Bool
+    return io_text_utf16_low_surrogate(128512) == 56832
+
+proc io_text_test_utf16_length() -> Bool
+    if io_text_utf16_codepoint_length(65) != 1
+        return false
+
+    if io_text_utf16_codepoint_length(128512) != 2
+        return false
+
+    return io_text_utf16_codepoint_length(55296) == 0
+
+
+# ============================================================
+# Self-tests: encoding and BOM
+# ============================================================
+
+proc io_text_test_encoding_names() -> Bool
+    if io_text_encoding_name(IO_TEXT_ENCODING_UTF8) != "UTF-8"
+        return false
+
+    return io_text_encoding_name(IO_TEXT_ENCODING_ASCII) == "ASCII"
+
+proc io_text_test_encoding_parse() -> Bool
+    if io_text_encoding_parse("utf8") != IO_TEXT_ENCODING_UTF8
+        return false
+
+    return io_text_encoding_parse("unknown") == IO_TEXT_ENCODING_UNKNOWN
+
+proc io_text_test_utf8_bom() -> Bool
+    mut text: u8[3] = [239, 187, 191]
+
+    return io_text_has_utf8_bom(text) and io_text_bom_length(text) == 3
+
+proc io_text_test_utf32_bom_priority() -> Bool
+    mut text: u8[4] = [255, 254, 0, 0]
+
+    return io_text_bom_encoding(text) == IO_TEXT_ENCODING_UTF32_LE
+
+
+# ============================================================
+# Self-tests: text ranges
+# ============================================================
+
+proc io_text_test_range() -> Bool
+    mut range: IoTextRange
+
+    if not io_text_range_initialize(2, 8, &mut range)
+        return false
+
+    return io_text_range_length(range) == 6
+
+proc io_text_test_range_contains() -> Bool
+    mut range: IoTextRange
+
+    io_text_range_initialize(2, 8, &mut range)
+
+    if not io_text_range_contains(range, 2)
+        return false
+
+    return not io_text_range_contains(range, 8)
+
+proc io_text_test_range_invalid() -> Bool
+    mut range: IoTextRange
+
+    return not io_text_range_initialize(8, 2, &mut range)
+
+
+# ============================================================
+# Self-tests: text operations
+# ============================================================
+
+proc io_text_test_compare() -> Bool
+    mut left: u8[3] = [65, 66, 67]
+    mut right: u8[3] = [65, 66, 68]
+
+    return io_text_compare(left, right) == -1
+
+proc io_text_test_case_insensitive() -> Bool
+    mut left: u8[3] = [65, 66, 67]
+    mut right: u8[3] = [97, 98, 99]
+
+    return io_text_equal_ignore_case(left, right)
+
+proc io_text_test_find() -> Bool
+    mut text: u8[5] = [65, 66, 67, 68, 69]
+    mut pattern: u8[2] = [67, 68]
+    mut offset: size = 0
+
+    if not io_text_find(text, pattern, 0, &mut offset)
+        return false
+
+    return offset == 2
+
+proc io_text_test_trim() -> Bool
+    mut text: u8[5] = [32, 65, 66, 67, 32]
+
+    const length = io_text_trim_in_place(text)
+
+    return length == 3 and text[0] == 65 and text[2] == 67
+
+proc io_text_test_reverse() -> Bool
+    mut text: u8[3] = [65, 66, 67]
+
+    io_text_reverse_bytes(text)
+
+    return text[0] == 67 and text[1] == 66 and text[2] == 65
+
+proc io_text_test_utf8_reverse() -> Bool
+    mut text: u8[3] = [65, 195, 169]
+
+    if not io_text_utf8_reverse_codepoints(text)
+        return false
+
+    return text[0] == 195 and text[1] == 169 and text[2] == 65
+
+proc io_text_test_replace() -> Bool
+    mut text: u8[3] = [65, 66, 65]
+
+    const count = io_text_replace_byte(text, 65, 67)
+
+    return count == 2 and text[0] == 67 and text[2] == 67
+
+proc io_text_test_remove() -> Bool
+    mut text: u8[4] = [65, 32, 66, 32]
+
+    const length = io_text_remove_whitespace(text)
+
+    return length == 2 and text[0] == 65 and text[1] == 66
+
+
+# ============================================================
+# Self-tests: newline and words
+# ============================================================
+
+proc io_text_test_newline_names() -> Bool
+    if io_text_newline_name(IO_TEXT_NEWLINE_LF) != "LF"
+        return false
+
+    return io_text_newline_name(IO_TEXT_NEWLINE_CRLF) == "CRLF"
+
+proc io_text_test_newline_detection() -> Bool
+    mut text: u8[4] = [65, 13, 10, 66]
+
+    return io_text_detect_newline(text) == IO_TEXT_NEWLINE_CRLF
+
+proc io_text_test_newline_normalization() -> Bool
+    mut text: u8[4] = [65, 13, 10, 66]
+
+    const length = io_text_normalize_lf(text)
+
+    return length == 3 and text[0] == 65 and text[1] == 10 and text[2] == 66
+
+proc io_text_test_word_count() -> Bool
+    mut text: u8[5] = [65, 32, 66, 32, 67]
+
+    return io_text_count_words(text) == 3
+
+proc io_text_test_line_count() -> Bool
+    mut text: u8[4] = [65, 13, 10, 66]
+
+    return io_text_count_lines(text) == 2
+
+
+# ============================================================
+# Self-tests: hexadecimal and escaping
+# ============================================================
+
+proc io_text_test_hex_encode() -> Bool
+    mut source: u8[1] = [255]
+    mut destination: u8[2] = [0, 0]
+    mut written: size = 0
+
+    if io_text_hex_encode(source, destination, true, &mut written) != IO_TEXT_OK
+        return false
+
+    return written == 2 and destination[0] == 70 and destination[1] == 70
+
+proc io_text_test_hex_decode() -> Bool
+    mut source: u8[2] = [70, 70]
+    mut destination: u8[1] = [0]
+    mut written: size = 0
+
+    if io_text_hex_decode(source, destination, &mut written) != IO_TEXT_OK
+        return false
+
+    return written == 1 and destination[0] == 255
+
+proc io_text_test_escape() -> Bool
+    mut source: u8[1] = [10]
+    mut destination: u8[2] = [0, 0]
+    mut result: IoTextCopyResult
+
+    if io_text_escape(source, destination, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.written == 2 and destination[0] == 92 and destination[1] == 110
+
+proc io_text_test_unescape() -> Bool
+    mut source: u8[2] = [92, 110]
+    mut destination: u8[1] = [0]
+    mut result: IoTextCopyResult
+
+    if io_text_unescape(source, destination, &mut result) != IO_TEXT_OK
+        return false
+
+    return result.written == 1 and destination[0] == 10
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc io_text_self_test() -> Bool
+    if not io_text_test_ascii_alpha()
+        return false
+
+    if not io_text_test_ascii_digits()
+        return false
+
+    if not io_text_test_ascii_hex()
+        return false
+
+    if not io_text_test_ascii_case()
+        return false
+
+    if not io_text_test_ascii_whitespace()
+        return false
+
+    if not io_text_test_ascii_control()
+        return false
+
+    if not io_text_test_ascii_printable()
+        return false
+
+    if not io_text_test_ascii_base()
+        return false
+
+    if not io_text_test_ascii_identifier()
+        return false
+
+    if not io_text_test_unicode_valid()
+        return false
+
+    if not io_text_test_unicode_surrogate()
+        return false
+
+    if not io_text_test_unicode_whitespace()
+        return false
+
+    if not io_text_test_unicode_noncharacter()
+        return false
+
+    if not io_text_test_unicode_private_use()
+        return false
+
+    if not io_text_test_unicode_replacement()
+        return false
+
+    if not io_text_test_utf8_sequence_lengths()
+        return false
+
+    if not io_text_test_utf8_codepoint_lengths()
+        return false
+
+    if not io_text_test_utf8_continuation()
+        return false
+
+    if not io_text_test_utf8_invalid_bytes()
+        return false
+
+    if not io_text_test_utf8_overlong()
+        return false
+
+    if not io_text_test_utf8_decode_ascii()
+        return false
+
+    if not io_text_test_utf8_decode_two_bytes()
+        return false
+
+    if not io_text_test_utf8_decode_three_bytes()
+        return false
+
+    if not io_text_test_utf8_decode_four_bytes()
+        return false
+
+    if not io_text_test_utf8_decode_surrogate()
+        return false
+
+    if not io_text_test_utf8_decode_overlong()
+        return false
+
+    if not io_text_test_utf8_decode_truncated()
+        return false
+
+    if not io_text_test_utf8_encode()
+        return false
+
+    if not io_text_test_utf8_encode_overflow()
+        return false
+
+    if not io_text_test_utf16_surrogate_pair()
+        return false
+
+    if not io_text_test_utf16_high_surrogate()
+        return false
+
+    if not io_text_test_utf16_low_surrogate()
+        return false
+
+    if not io_text_test_utf16_length()
+        return false
+
+    if not io_text_test_encoding_names()
+        return false
+
+    if not io_text_test_encoding_parse()
+        return false
+
+    if not io_text_test_utf8_bom()
+        return false
+
+    if not io_text_test_utf32_bom_priority()
+        return false
+
+    if not io_text_test_range()
+        return false
+
+    if not io_text_test_range_contains()
+        return false
+
+    if not io_text_test_range_invalid()
+        return false
+
+    if not io_text_test_compare()
+        return false
+
+    if not io_text_test_case_insensitive()
+        return false
+
+    if not io_text_test_find()
+        return false
+
+    if not io_text_test_trim()
+        return false
+
+    if not io_text_test_reverse()
+        return false
+
+    if not io_text_test_utf8_reverse()
+        return false
+
+    if not io_text_test_replace()
+        return false
+
+    if not io_text_test_remove()
+        return false
+
+    if not io_text_test_newline_names()
+        return false
+
+    if not io_text_test_newline_detection()
+        return false
+
+    if not io_text_test_newline_normalization()
+        return false
+
+    if not io_text_test_word_count()
+        return false
+
+    if not io_text_test_line_count()
+        return false
+
+    if not io_text_test_hex_encode()
+        return false
+
+    if not io_text_test_hex_decode()
+        return false
+
+    if not io_text_test_escape()
+        return false
+
+    if not io_text_test_unescape()
+        return false
+
+    return true

@@ -1,14 +1,1289 @@
-# I/O results use signed status values so EOF, truncation, invalid input and OS
-# failures remain distinct. See package/io/README.md for contracts.
+# I/O results use signed status values so EOF, truncation,
+# invalid input and OS failures remain distinct.
+# See package/io/README.md for contracts.
+
 const IO_OK: i32 = 0
 const IO_EOF: i32 = 1
 const IO_TRUNCATED: i32 = 2
 const IO_INVALID: i32 = -2
 const IO_ERROR: i32 = -1
+
 const IO_BYTE_EOF: i32 = -1
 const IO_BYTE_ERROR: i32 = -2
+
+const IO_ERROR_CATEGORY_NONE: i32 = 0
+const IO_ERROR_CATEGORY_STREAM: i32 = 1
+const IO_ERROR_CATEGORY_INPUT: i32 = 2
+const IO_ERROR_CATEGORY_SYSTEM: i32 = 3
+const IO_ERROR_CATEGORY_UNKNOWN: i32 = 4
+
+const IO_SEVERITY_NONE: i32 = 0
+const IO_SEVERITY_INFO: i32 = 1
+const IO_SEVERITY_WARNING: i32 = 2
+const IO_SEVERITY_ERROR: i32 = 3
+
+extern proc vitte_io_last_error() -> i32
+
+
+struct IoError
+    status: i32
+    system_code: i32
+
+struct IoResult
+    status: i32
+    transferred: u64
+    system_code: i32
+
+struct IoTransferResult
+    status: i32
+    requested: u64
+    transferred: u64
+    system_code: i32
+
+struct IoByteResult
+    status: i32
+    value: u8
+    system_code: i32
+
+struct IoCharResult
+    status: i32
+    value: u32
+    system_code: i32
+
+struct IoErrorInfo
+    status: i32
+    category: i32
+    severity: i32
+    system_code: i32
+    message: String
+
+
+# Runtime error access
 
 proc io_last_error() -> i32
     return vitte_io_last_error()
 
-extern proc vitte_io_last_error() -> i32
+proc io_has_system_error() -> Bool
+    return vitte_io_last_error() != 0
+
+proc io_system_error_is_clear() -> Bool
+    return vitte_io_last_error() == 0
+
+proc io_system_error_matches(code: i32) -> Bool
+    return vitte_io_last_error() == code
+
+proc io_system_error_is_present(code: i32) -> Bool
+    return code != 0
+
+proc io_system_error_equal(left: i32, right: i32) -> Bool
+    return left == right
+
+proc io_system_error_or(code: i32, fallback: i32) -> i32
+    if code != 0
+        return code
+
+    return fallback
+
+
+# Status validation
+
+proc io_status_is_known(status: i32) -> Bool
+    return status == IO_OK or status == IO_EOF or status == IO_TRUNCATED or status == IO_INVALID or status == IO_ERROR
+
+proc io_status_is_unknown(status: i32) -> Bool
+    return not io_status_is_known(status)
+
+proc io_status_is_ok(status: i32) -> Bool
+    return status == IO_OK
+
+proc io_status_is_eof(status: i32) -> Bool
+    return status == IO_EOF
+
+proc io_status_is_truncated(status: i32) -> Bool
+    return status == IO_TRUNCATED
+
+proc io_status_is_invalid(status: i32) -> Bool
+    return status == IO_INVALID
+
+proc io_status_is_error(status: i32) -> Bool
+    return status == IO_ERROR
+
+proc io_status_is_negative(status: i32) -> Bool
+    return status < 0
+
+proc io_status_is_positive(status: i32) -> Bool
+    return status > 0
+
+proc io_status_is_failure(status: i32) -> Bool
+    return status < 0 or not io_status_is_known(status)
+
+proc io_status_is_success(status: i32) -> Bool
+    return status == IO_OK
+
+proc io_status_is_nonfatal(status: i32) -> Bool
+    return status == IO_OK or status == IO_EOF or status == IO_TRUNCATED
+
+proc io_status_is_incomplete(status: i32) -> Bool
+    return status == IO_EOF or status == IO_TRUNCATED
+
+proc io_status_is_warning(status: i32) -> Bool
+    return status == IO_TRUNCATED
+
+proc io_status_is_terminal(status: i32) -> Bool
+    return status == IO_EOF or io_status_is_failure(status)
+
+proc io_status_requires_system_error(status: i32) -> Bool
+    return status == IO_ERROR
+
+proc io_status_allows_partial_data(status: i32) -> Bool
+    return status == IO_OK or status == IO_EOF or status == IO_TRUNCATED
+
+proc io_status_equal(left: i32, right: i32) -> Bool
+    return left == right
+
+proc io_status_not_equal(left: i32, right: i32) -> Bool
+    return left != right
+
+proc io_status_normalize(status: i32) -> i32
+    if io_status_is_known(status)
+        return status
+
+    return IO_ERROR
+
+proc io_status_or(status: i32, fallback: i32) -> i32
+    if io_status_is_known(status)
+        return status
+
+    return fallback
+
+
+# Status construction
+
+proc io_status_ok() -> i32
+    return IO_OK
+
+proc io_status_eof() -> i32
+    return IO_EOF
+
+proc io_status_truncated() -> i32
+    return IO_TRUNCATED
+
+proc io_status_invalid() -> i32
+    return IO_INVALID
+
+proc io_status_error() -> i32
+    return IO_ERROR
+
+proc io_status_from_bool(value: Bool) -> i32
+    if value
+        return IO_OK
+
+    return IO_ERROR
+
+proc io_status_from_validation(value: Bool) -> i32
+    if value
+        return IO_OK
+
+    return IO_INVALID
+
+proc io_status_to_bool(status: i32) -> Bool
+    return status == IO_OK
+
+proc io_status_from_system_error(code: i32) -> i32
+    if code == 0
+        return IO_OK
+
+    return IO_ERROR
+
+
+# Status descriptions
+
+proc io_status_name(status: i32) -> String
+    if status == IO_OK
+        return "IO_OK"
+
+    if status == IO_EOF
+        return "IO_EOF"
+
+    if status == IO_TRUNCATED
+        return "IO_TRUNCATED"
+
+    if status == IO_INVALID
+        return "IO_INVALID"
+
+    if status == IO_ERROR
+        return "IO_ERROR"
+
+    return "IO_UNKNOWN"
+
+proc io_status_message(status: i32) -> String
+    if status == IO_OK
+        return "Operation completed successfully"
+
+    if status == IO_EOF
+        return "End of input stream"
+
+    if status == IO_TRUNCATED
+        return "Input or output was truncated"
+
+    if status == IO_INVALID
+        return "Invalid input or argument"
+
+    if status == IO_ERROR
+        return "Input/output operation failed"
+
+    return "Unknown input/output status"
+
+proc io_status_message_fr(status: i32) -> String
+    if status == IO_OK
+        return "Operation terminee avec succes"
+
+    if status == IO_EOF
+        return "Fin du flux"
+
+    if status == IO_TRUNCATED
+        return "Donnees tronquees"
+
+    if status == IO_INVALID
+        return "Argument ou donnee invalide"
+
+    if status == IO_ERROR
+        return "Erreur d'entree ou de sortie"
+
+    return "Statut inconnu"
+
+proc io_status_parse(value: String) -> i32
+    if value == "IO_OK" or value == "ok"
+        return IO_OK
+
+    if value == "IO_EOF" or value == "eof"
+        return IO_EOF
+
+    if value == "IO_TRUNCATED" or value == "truncated"
+        return IO_TRUNCATED
+
+    if value == "IO_INVALID" or value == "invalid"
+        return IO_INVALID
+
+    if value == "IO_ERROR" or value == "error"
+        return IO_ERROR
+
+    return IO_INVALID
+
+
+# Error categories
+
+proc io_status_category(status: i32) -> i32
+    if status == IO_OK
+        return IO_ERROR_CATEGORY_NONE
+
+    if status == IO_EOF or status == IO_TRUNCATED
+        return IO_ERROR_CATEGORY_STREAM
+
+    if status == IO_INVALID
+        return IO_ERROR_CATEGORY_INPUT
+
+    if status == IO_ERROR
+        return IO_ERROR_CATEGORY_SYSTEM
+
+    return IO_ERROR_CATEGORY_UNKNOWN
+
+proc io_error_category_is_known(category: i32) -> Bool
+    return category >= IO_ERROR_CATEGORY_NONE and category <= IO_ERROR_CATEGORY_UNKNOWN
+
+proc io_error_category_name(category: i32) -> String
+    if category == IO_ERROR_CATEGORY_NONE
+        return "none"
+
+    if category == IO_ERROR_CATEGORY_STREAM
+        return "stream"
+
+    if category == IO_ERROR_CATEGORY_INPUT
+        return "input"
+
+    if category == IO_ERROR_CATEGORY_SYSTEM
+        return "system"
+
+    return "unknown"
+
+proc io_status_is_stream_condition(status: i32) -> Bool
+    return io_status_category(status) == IO_ERROR_CATEGORY_STREAM
+
+proc io_status_is_input_error(status: i32) -> Bool
+    return io_status_category(status) == IO_ERROR_CATEGORY_INPUT
+
+proc io_status_is_system_error(status: i32) -> Bool
+    return io_status_category(status) == IO_ERROR_CATEGORY_SYSTEM
+
+
+# Severity classification
+
+proc io_status_severity(status: i32) -> i32
+    if status == IO_OK
+        return IO_SEVERITY_NONE
+
+    if status == IO_EOF
+        return IO_SEVERITY_INFO
+
+    if status == IO_TRUNCATED
+        return IO_SEVERITY_WARNING
+
+    return IO_SEVERITY_ERROR
+
+proc io_severity_is_valid(severity: i32) -> Bool
+    return severity >= IO_SEVERITY_NONE and severity <= IO_SEVERITY_ERROR
+
+proc io_severity_name(severity: i32) -> String
+    if severity == IO_SEVERITY_NONE
+        return "none"
+
+    if severity == IO_SEVERITY_INFO
+        return "info"
+
+    if severity == IO_SEVERITY_WARNING
+        return "warning"
+
+    if severity == IO_SEVERITY_ERROR
+        return "error"
+
+    return "unknown"
+
+proc io_status_has_warning(status: i32) -> Bool
+    return io_status_severity(status) == IO_SEVERITY_WARNING
+
+proc io_status_has_error(status: i32) -> Bool
+    return io_status_severity(status) == IO_SEVERITY_ERROR
+
+proc io_status_more_severe(left: i32, right: i32) -> Bool
+    return io_status_severity(left) > io_status_severity(right)
+
+proc io_status_less_severe(left: i32, right: i32) -> Bool
+    return io_status_severity(left) < io_status_severity(right)
+
+proc io_status_same_severity(left: i32, right: i32) -> Bool
+    return io_status_severity(left) == io_status_severity(right)
+
+
+# Status combination
+
+proc io_status_merge(first: i32, second: i32) -> i32
+    const left = io_status_normalize(first)
+    const right = io_status_normalize(second)
+
+    if io_status_severity(left) >= io_status_severity(right)
+        return left
+
+    return right
+
+proc io_status_first_failure(first: i32, second: i32) -> i32
+    if io_status_is_failure(first)
+        return first
+
+    if io_status_is_failure(second)
+        return second
+
+    return io_status_merge(first, second)
+
+proc io_status_first_non_ok(first: i32, second: i32) -> i32
+    if first != IO_OK
+        return first
+
+    return second
+
+proc io_status_all_ok(first: i32, second: i32) -> Bool
+    return first == IO_OK and second == IO_OK
+
+proc io_status_any_failure(first: i32, second: i32) -> Bool
+    return io_status_is_failure(first) or io_status_is_failure(second)
+
+proc io_status_any_eof(first: i32, second: i32) -> Bool
+    return first == IO_EOF or second == IO_EOF
+
+proc io_status_any_truncated(first: i32, second: i32) -> Bool
+    return first == IO_TRUNCATED or second == IO_TRUNCATED
+
+
+# Byte result validation
+# Byte results and operation statuses use different domains.
+
+proc io_byte_is_valid(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc io_byte_is_eof(value: i32) -> Bool
+    return value == IO_BYTE_EOF
+
+proc io_byte_is_error(value: i32) -> Bool
+    return value == IO_BYTE_ERROR
+
+proc io_byte_is_known(value: i32) -> Bool
+    return io_byte_is_valid(value) or value == IO_BYTE_EOF or value == IO_BYTE_ERROR
+
+proc io_byte_is_unknown(value: i32) -> Bool
+    return not io_byte_is_known(value)
+
+proc io_byte_is_failure(value: i32) -> Bool
+    return value == IO_BYTE_ERROR or not io_byte_is_known(value)
+
+proc io_byte_is_terminal(value: i32) -> Bool
+    return not io_byte_is_valid(value)
+
+proc io_byte_is_success(value: i32) -> Bool
+    return io_byte_is_valid(value)
+
+proc io_byte_is_ascii(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_byte_is_printable_ascii(value: i32) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_byte_is_control(value: i32) -> Bool
+    return (value >= 0 and value < 32) or value == 127
+
+proc io_byte_is_newline(value: i32) -> Bool
+    return value == 10
+
+proc io_byte_is_carriage_return(value: i32) -> Bool
+    return value == 13
+
+proc io_byte_is_whitespace(value: i32) -> Bool
+    return value == 9 or value == 10 or value == 11 or value == 12 or value == 13 or value == 32
+
+proc io_byte_or(value: i32, fallback: i32) -> i32
+    if io_byte_is_valid(value)
+        return value
+
+    return fallback
+
+proc io_byte_normalize(value: i32) -> i32
+    if io_byte_is_known(value)
+        return value
+
+    return IO_BYTE_ERROR
+
+proc io_byte_to_status(value: i32) -> i32
+    if io_byte_is_valid(value)
+        return IO_OK
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    return IO_ERROR
+
+proc io_byte_status_name(value: i32) -> String
+    if io_byte_is_valid(value)
+        return "IO_BYTE_OK"
+
+    if value == IO_BYTE_EOF
+        return "IO_BYTE_EOF"
+
+    if value == IO_BYTE_ERROR
+        return "IO_BYTE_ERROR"
+
+    return "IO_BYTE_UNKNOWN"
+
+proc io_byte_message(value: i32) -> String
+    if io_byte_is_valid(value)
+        return "Byte read successfully"
+
+    if value == IO_BYTE_EOF
+        return "End of byte stream"
+
+    if value == IO_BYTE_ERROR
+        return "Byte read failed"
+
+    return "Invalid byte result"
+
+
+# Unicode scalar validation
+
+proc io_char_is_valid(value: i32) -> Bool
+    if value < 0 or value > 1114111
+        return false
+
+    if value >= 55296 and value <= 57343
+        return false
+
+    return true
+
+proc io_char_is_ascii(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_char_is_eof(value: i32) -> Bool
+    return value == IO_BYTE_EOF
+
+proc io_char_is_error(value: i32) -> Bool
+    return value == IO_BYTE_ERROR
+
+proc io_char_is_known(value: i32) -> Bool
+    return io_char_is_valid(value) or io_char_is_eof(value) or io_char_is_error(value)
+
+proc io_char_is_failure(value: i32) -> Bool
+    return io_char_is_error(value) or not io_char_is_known(value)
+
+proc io_char_to_status(value: i32) -> i32
+    if io_char_is_valid(value)
+        return IO_OK
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    return IO_ERROR
+
+proc io_char_or(value: i32, fallback: i32) -> i32
+    if io_char_is_valid(value)
+        return value
+
+    return fallback
+
+proc io_char_replacement() -> i32
+    return 65533
+
+proc io_char_or_replacement(value: i32) -> i32
+    if io_char_is_valid(value)
+        return value
+
+    return io_char_replacement()
+
+
+# Signed transfer results
+
+proc io_count_is_valid(count: i64) -> Bool
+    return count >= 0
+
+proc io_count_is_error(count: i64) -> Bool
+    return count < 0
+
+proc io_count_is_empty(count: i64) -> Bool
+    return count == 0
+
+proc io_count_has_data(count: i64) -> Bool
+    return count > 0
+
+proc io_count_or(count: i64, fallback: i64) -> i64
+    if count >= 0
+        return count
+
+    return fallback
+
+proc io_count_or_zero(count: i64) -> i64
+    if count < 0
+        return 0
+
+    return count
+
+proc io_count_to_status(count: i64) -> i32
+    if count < 0
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_read_count_to_status(count: i64, requested: i64) -> i32
+    if requested < 0
+        return IO_INVALID
+
+    if count < 0
+        return IO_ERROR
+
+    if count > requested
+        return IO_INVALID
+
+    if requested == 0
+        return IO_OK
+
+    if count == 0
+        return IO_EOF
+
+    return IO_OK
+
+proc io_exact_read_count_to_status(count: i64, requested: i64) -> i32
+    if requested < 0
+        return IO_INVALID
+
+    if count < 0
+        return IO_ERROR
+
+    if count > requested
+        return IO_INVALID
+
+    if count == requested
+        return IO_OK
+
+    if count == 0
+        return IO_EOF
+
+    return IO_TRUNCATED
+
+proc io_write_count_to_status(count: i64, requested: i64) -> i32
+    if requested < 0
+        return IO_INVALID
+
+    if count < 0
+        return IO_ERROR
+
+    if count > requested
+        return IO_INVALID
+
+    if count == requested
+        return IO_OK
+
+    return IO_TRUNCATED
+
+proc io_count_is_complete(count: i64, requested: i64) -> Bool
+    return requested >= 0 and count == requested
+
+proc io_count_is_partial(count: i64, requested: i64) -> Bool
+    return count > 0 and requested > count
+
+proc io_count_is_incomplete(count: i64, requested: i64) -> Bool
+    return count >= 0 and requested > count
+
+proc io_count_exceeds_request(count: i64, requested: i64) -> Bool
+    return requested >= 0 and count > requested
+
+proc io_count_remaining(count: i64, requested: i64) -> i64
+    if count < 0 or requested < 0
+        return -1
+
+    if count > requested
+        return -1
+
+    return requested - count
+
+proc io_count_is_consistent(count: i64, requested: i64) -> Bool
+    return count >= 0 and requested >= 0 and count <= requested
+
+
+# IoError accessors
+
+proc io_error_status(error: IoError) -> i32
+    return error.status
+
+proc io_error_system_code(error: IoError) -> i32
+    return error.system_code
+
+proc io_error_name(error: IoError) -> String
+    return io_status_name(error.status)
+
+proc io_error_message(error: IoError) -> String
+    return io_status_message(error.status)
+
+proc io_error_category(error: IoError) -> i32
+    return io_status_category(error.status)
+
+proc io_error_severity(error: IoError) -> i32
+    return io_status_severity(error.status)
+
+proc io_error_is_ok(error: IoError) -> Bool
+    return error.status == IO_OK
+
+proc io_error_is_eof(error: IoError) -> Bool
+    return error.status == IO_EOF
+
+proc io_error_is_truncated(error: IoError) -> Bool
+    return error.status == IO_TRUNCATED
+
+proc io_error_is_invalid(error: IoError) -> Bool
+    return error.status == IO_INVALID
+
+proc io_error_is_failure(error: IoError) -> Bool
+    return io_status_is_failure(error.status)
+
+proc io_error_has_system_code(error: IoError) -> Bool
+    return error.system_code != 0
+
+proc io_error_is_system(error: IoError) -> Bool
+    return error.status == IO_ERROR
+
+proc io_error_is_known(error: IoError) -> Bool
+    return io_status_is_known(error.status)
+
+proc io_error_matches(error: IoError, status: i32) -> Bool
+    return error.status == status
+
+proc io_error_matches_system(error: IoError, code: i32) -> Bool
+    return error.system_code == code
+
+proc io_error_equal(left: IoError, right: IoError) -> Bool
+    return left.status == right.status and left.system_code == right.system_code
+
+proc io_error_not_equal(left: IoError, right: IoError) -> Bool
+    return not io_error_equal(left, right)
+
+proc io_error_is_consistent(error: IoError) -> Bool
+    if not io_status_is_known(error.status)
+        return false
+
+    if error.status != IO_ERROR and error.system_code != 0
+        return false
+
+    return true
+
+
+# IoResult accessors
+
+proc io_result_status(result: IoResult) -> i32
+    return result.status
+
+proc io_result_transferred(result: IoResult) -> u64
+    return result.transferred
+
+proc io_result_system_code(result: IoResult) -> i32
+    return result.system_code
+
+proc io_result_name(result: IoResult) -> String
+    return io_status_name(result.status)
+
+proc io_result_message(result: IoResult) -> String
+    return io_status_message(result.status)
+
+proc io_result_is_ok(result: IoResult) -> Bool
+    return result.status == IO_OK
+
+proc io_result_is_eof(result: IoResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_result_is_truncated(result: IoResult) -> Bool
+    return result.status == IO_TRUNCATED
+
+proc io_result_is_invalid(result: IoResult) -> Bool
+    return result.status == IO_INVALID
+
+proc io_result_is_failure(result: IoResult) -> Bool
+    return io_status_is_failure(result.status)
+
+proc io_result_has_data(result: IoResult) -> Bool
+    return result.transferred > 0
+
+proc io_result_is_empty(result: IoResult) -> Bool
+    return result.transferred == 0
+
+proc io_result_has_system_error(result: IoResult) -> Bool
+    return result.status == IO_ERROR and result.system_code != 0
+
+proc io_result_has_partial_data(result: IoResult) -> Bool
+    return result.transferred > 0 and result.status != IO_OK
+
+proc io_result_can_consume_data(result: IoResult) -> Bool
+    return result.transferred > 0 and io_status_allows_partial_data(result.status)
+
+proc io_result_equal(left: IoResult, right: IoResult) -> Bool
+    return left.status == right.status and left.transferred == right.transferred and left.system_code == right.system_code
+
+proc io_result_is_consistent(result: IoResult) -> Bool
+    if not io_status_is_known(result.status)
+        return false
+
+    if result.status != IO_ERROR and result.system_code != 0
+        return false
+
+    return true
+
+
+# IoTransferResult accessors
+
+proc io_transfer_status(result: IoTransferResult) -> i32
+    return result.status
+
+proc io_transfer_requested(result: IoTransferResult) -> u64
+    return result.requested
+
+proc io_transfer_transferred(result: IoTransferResult) -> u64
+    return result.transferred
+
+proc io_transfer_system_code(result: IoTransferResult) -> i32
+    return result.system_code
+
+proc io_transfer_is_ok(result: IoTransferResult) -> Bool
+    return result.status == IO_OK
+
+proc io_transfer_is_eof(result: IoTransferResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_transfer_is_truncated(result: IoTransferResult) -> Bool
+    return result.status == IO_TRUNCATED
+
+proc io_transfer_is_failure(result: IoTransferResult) -> Bool
+    return io_status_is_failure(result.status)
+
+proc io_transfer_is_complete(result: IoTransferResult) -> Bool
+    return result.status == IO_OK and result.transferred == result.requested
+
+proc io_transfer_is_partial(result: IoTransferResult) -> Bool
+    return result.transferred > 0 and result.transferred < result.requested
+
+proc io_transfer_is_empty(result: IoTransferResult) -> Bool
+    return result.transferred == 0
+
+proc io_transfer_has_data(result: IoTransferResult) -> Bool
+    return result.transferred > 0
+
+proc io_transfer_is_overflow(result: IoTransferResult) -> Bool
+    return result.transferred > result.requested
+
+proc io_transfer_remaining(result: IoTransferResult) -> u64
+    if result.transferred >= result.requested
+        return 0
+
+    return result.requested - result.transferred
+
+proc io_transfer_is_consistent(result: IoTransferResult) -> Bool
+    if not io_status_is_known(result.status)
+        return false
+
+    if result.transferred > result.requested
+        return false
+
+    if result.status != IO_ERROR and result.system_code != 0
+        return false
+
+    return true
+
+proc io_transfer_equal(left: IoTransferResult, right: IoTransferResult) -> Bool
+    return left.status == right.status and left.requested == right.requested and left.transferred == right.transferred and left.system_code == right.system_code
+
+proc io_transfer_percentage(result: IoTransferResult) -> u32
+    if result.requested == 0
+        if result.transferred == 0 and result.status == IO_OK
+            return 100
+
+        return 0
+
+    if result.transferred > result.requested
+        return 0
+
+    if result.transferred == result.requested
+        return 100
+
+    mut remainder: u64 = 0
+    mut percentage: u32 = 0
+    mut i: u32 = 0
+
+    while i < 100
+        if remainder >= result.requested - result.transferred
+            remainder -= result.requested - result.transferred
+            percentage += 1
+        else
+            remainder += result.transferred
+
+        i += 1
+
+    return percentage
+
+
+# IoByteResult accessors
+
+proc io_byte_result_status(result: IoByteResult) -> i32
+    return result.status
+
+proc io_byte_result_value(result: IoByteResult) -> u8
+    return result.value
+
+proc io_byte_result_system_code(result: IoByteResult) -> i32
+    return result.system_code
+
+proc io_byte_result_is_ok(result: IoByteResult) -> Bool
+    return result.status == IO_OK
+
+proc io_byte_result_is_eof(result: IoByteResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_byte_result_is_failure(result: IoByteResult) -> Bool
+    return io_status_is_failure(result.status)
+
+proc io_byte_result_has_value(result: IoByteResult) -> Bool
+    return result.status == IO_OK
+
+proc io_byte_result_or(result: IoByteResult, fallback: u8) -> u8
+    if result.status == IO_OK
+        return result.value
+
+    return fallback
+
+proc io_byte_result_or_zero(result: IoByteResult) -> u8
+    if result.status == IO_OK
+        return result.value
+
+    return 0
+
+proc io_byte_result_is_consistent(result: IoByteResult) -> Bool
+    if result.status != IO_OK and result.status != IO_EOF and result.status != IO_ERROR and result.status != IO_INVALID
+        return false
+
+    if result.status != IO_ERROR and result.system_code != 0
+        return false
+
+    return true
+
+
+# IoCharResult accessors
+
+proc io_char_result_status(result: IoCharResult) -> i32
+    return result.status
+
+proc io_char_result_value(result: IoCharResult) -> u32
+    return result.value
+
+proc io_char_result_system_code(result: IoCharResult) -> i32
+    return result.system_code
+
+proc io_char_result_is_ok(result: IoCharResult) -> Bool
+    return result.status == IO_OK
+
+proc io_char_result_is_eof(result: IoCharResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_char_result_is_failure(result: IoCharResult) -> Bool
+    return io_status_is_failure(result.status)
+
+proc io_char_result_has_value(result: IoCharResult) -> Bool
+    if result.status != IO_OK
+        return false
+
+    if result.value > 1114111
+        return false
+
+    return result.value < 55296 or result.value > 57343
+
+proc io_char_result_or(result: IoCharResult, fallback: u32) -> u32
+    if io_char_result_has_value(result)
+        return result.value
+
+    return fallback
+
+proc io_char_result_or_replacement(result: IoCharResult) -> u32
+    if io_char_result_has_value(result)
+        return result.value
+
+    return 65533
+
+
+# IoErrorInfo accessors
+
+proc io_error_info_status(info: IoErrorInfo) -> i32
+    return info.status
+
+proc io_error_info_category(info: IoErrorInfo) -> i32
+    return info.category
+
+proc io_error_info_severity(info: IoErrorInfo) -> i32
+    return info.severity
+
+proc io_error_info_system_code(info: IoErrorInfo) -> i32
+    return info.system_code
+
+proc io_error_info_message(info: IoErrorInfo) -> String
+    return info.message
+
+proc io_error_info_name(info: IoErrorInfo) -> String
+    return io_status_name(info.status)
+
+proc io_error_info_is_failure(info: IoErrorInfo) -> Bool
+    return io_status_is_failure(info.status)
+
+proc io_error_info_has_system_error(info: IoErrorInfo) -> Bool
+    return info.status == IO_ERROR and info.system_code != 0
+
+proc io_error_info_is_consistent(info: IoErrorInfo) -> Bool
+    if not io_status_is_known(info.status)
+        return false
+
+    if info.category != io_status_category(info.status)
+        return false
+
+    if info.severity != io_status_severity(info.status)
+        return false
+
+    if info.status != IO_ERROR and info.system_code != 0
+        return false
+
+    return true
+
+
+# Diagnostic output
+
+proc io_error_print_status(status: i32)
+    print(io_status_name(status))
+    print(": ")
+    println(io_status_message(status))
+
+proc io_error_print_category(status: i32)
+    println(io_error_category_name(io_status_category(status)))
+
+proc io_error_print_severity(status: i32)
+    println(io_severity_name(io_status_severity(status)))
+
+proc io_error_print_if_failed(status: i32)
+    if io_status_is_failure(status)
+        io_error_print_status(status)
+
+proc io_error_print_if_incomplete(status: i32)
+    if io_status_is_incomplete(status)
+        io_error_print_status(status)
+
+proc io_error_print_if_not_ok(status: i32)
+    if status != IO_OK
+        io_error_print_status(status)
+
+proc io_error_print(error: IoError)
+    io_error_print_status(error.status)
+
+proc io_result_print(result: IoResult)
+    io_error_print_status(result.status)
+
+proc io_transfer_print(result: IoTransferResult)
+    io_error_print_status(result.status)
+
+
+# Self-tests
+
+proc io_error_test_constants() -> Bool
+    return IO_OK == 0 and IO_EOF == 1 and IO_TRUNCATED == 2 and IO_INVALID == -2 and IO_ERROR == -1
+
+proc io_error_test_status_validation() -> Bool
+    if not io_status_is_known(IO_OK)
+        return false
+
+    if not io_status_is_known(IO_EOF)
+        return false
+
+    if not io_status_is_known(IO_TRUNCATED)
+        return false
+
+    if not io_status_is_known(IO_INVALID)
+        return false
+
+    if not io_status_is_known(IO_ERROR)
+        return false
+
+    return not io_status_is_known(999)
+
+proc io_error_test_failure() -> Bool
+    if io_status_is_failure(IO_OK)
+        return false
+
+    if io_status_is_failure(IO_EOF)
+        return false
+
+    if io_status_is_failure(IO_TRUNCATED)
+        return false
+
+    if not io_status_is_failure(IO_INVALID)
+        return false
+
+    return io_status_is_failure(IO_ERROR)
+
+proc io_error_test_normalize() -> Bool
+    return io_status_normalize(IO_OK) == IO_OK and io_status_normalize(999) == IO_ERROR
+
+proc io_error_test_category() -> Bool
+    if io_status_category(IO_OK) != IO_ERROR_CATEGORY_NONE
+        return false
+
+    if io_status_category(IO_EOF) != IO_ERROR_CATEGORY_STREAM
+        return false
+
+    if io_status_category(IO_INVALID) != IO_ERROR_CATEGORY_INPUT
+        return false
+
+    return io_status_category(IO_ERROR) == IO_ERROR_CATEGORY_SYSTEM
+
+proc io_error_test_severity() -> Bool
+    if io_status_severity(IO_OK) != IO_SEVERITY_NONE
+        return false
+
+    if io_status_severity(IO_EOF) != IO_SEVERITY_INFO
+        return false
+
+    if io_status_severity(IO_TRUNCATED) != IO_SEVERITY_WARNING
+        return false
+
+    return io_status_severity(IO_ERROR) == IO_SEVERITY_ERROR
+
+proc io_error_test_merge() -> Bool
+    if io_status_merge(IO_OK, IO_EOF) != IO_EOF
+        return false
+
+    if io_status_merge(IO_EOF, IO_TRUNCATED) != IO_TRUNCATED
+        return false
+
+    if io_status_merge(IO_TRUNCATED, IO_ERROR) != IO_ERROR
+        return false
+
+    return io_status_merge(IO_INVALID, IO_OK) == IO_INVALID
+
+proc io_error_test_byte_range() -> Bool
+    if not io_byte_is_valid(0)
+        return false
+
+    if not io_byte_is_valid(255)
+        return false
+
+    if io_byte_is_valid(256)
+        return false
+
+    return not io_byte_is_valid(-1)
+
+proc io_error_test_byte_status() -> Bool
+    if io_byte_to_status(65) != IO_OK
+        return false
+
+    if io_byte_to_status(IO_BYTE_EOF) != IO_EOF
+        return false
+
+    if io_byte_to_status(IO_BYTE_ERROR) != IO_ERROR
+        return false
+
+    return io_byte_to_status(256) == IO_ERROR
+
+proc io_error_test_unicode() -> Bool
+    if not io_char_is_valid(0)
+        return false
+
+    if not io_char_is_valid(1114111)
+        return false
+
+    if io_char_is_valid(1114112)
+        return false
+
+    if io_char_is_valid(55296)
+        return false
+
+    if io_char_is_valid(57343)
+        return false
+
+    return io_char_is_valid(57344)
+
+proc io_error_test_read_count() -> Bool
+    if io_read_count_to_status(0, 0) != IO_OK
+        return false
+
+    if io_read_count_to_status(0, 10) != IO_EOF
+        return false
+
+    if io_read_count_to_status(5, 10) != IO_OK
+        return false
+
+    if io_read_count_to_status(11, 10) != IO_INVALID
+        return false
+
+    return io_read_count_to_status(-1, 10) == IO_ERROR
+
+proc io_error_test_exact_read_count() -> Bool
+    if io_exact_read_count_to_status(10, 10) != IO_OK
+        return false
+
+    if io_exact_read_count_to_status(5, 10) != IO_TRUNCATED
+        return false
+
+    if io_exact_read_count_to_status(0, 10) != IO_EOF
+        return false
+
+    return io_exact_read_count_to_status(-1, 10) == IO_ERROR
+
+proc io_error_test_write_count() -> Bool
+    if io_write_count_to_status(10, 10) != IO_OK
+        return false
+
+    if io_write_count_to_status(5, 10) != IO_TRUNCATED
+        return false
+
+    if io_write_count_to_status(0, 10) != IO_TRUNCATED
+        return false
+
+    if io_write_count_to_status(11, 10) != IO_INVALID
+        return false
+
+    return io_write_count_to_status(-1, 10) == IO_ERROR
+
+proc io_error_test_remaining() -> Bool
+    if io_count_remaining(5, 10) != 5
+        return false
+
+    if io_count_remaining(10, 10) != 0
+        return false
+
+    if io_count_remaining(11, 10) != -1
+        return false
+
+    return io_count_remaining(-1, 10) == -1
+
+proc io_error_test_names() -> Bool
+    if io_status_name(IO_OK) != "IO_OK"
+        return false
+
+    if io_status_name(IO_EOF) != "IO_EOF"
+        return false
+
+    if io_status_name(IO_TRUNCATED) != "IO_TRUNCATED"
+        return false
+
+    if io_status_name(IO_INVALID) != "IO_INVALID"
+        return false
+
+    return io_status_name(IO_ERROR) == "IO_ERROR"
+
+proc io_error_test_parse() -> Bool
+    if io_status_parse("ok") != IO_OK
+        return false
+
+    if io_status_parse("eof") != IO_EOF
+        return false
+
+    if io_status_parse("truncated") != IO_TRUNCATED
+        return false
+
+    if io_status_parse("error") != IO_ERROR
+        return false
+
+    return io_status_parse("unknown") == IO_INVALID
+
+proc io_error_self_test() -> Bool
+    if not io_error_test_constants()
+        return false
+
+    if not io_error_test_status_validation()
+        return false
+
+    if not io_error_test_failure()
+        return false
+
+    if not io_error_test_normalize()
+        return false
+
+    if not io_error_test_category()
+        return false
+
+    if not io_error_test_severity()
+        return false
+
+    if not io_error_test_merge()
+        return false
+
+    if not io_error_test_byte_range()
+        return false
+
+    if not io_error_test_byte_status()
+        return false
+
+    if not io_error_test_unicode()
+        return false
+
+    if not io_error_test_read_count()
+        return false
+
+    if not io_error_test_exact_read_count()
+        return false
+
+    if not io_error_test_write_count()
+        return false
+
+    if not io_error_test_remaining()
+        return false
+
+    if not io_error_test_names()
+        return false
+
+    if not io_error_test_parse()
+        return false
+
+    return true

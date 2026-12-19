@@ -1,6 +1,103 @@
 #import <io/reader>
 #import <io/standard>
 #import <io/terminal>
+#import <io/descriptor>
+#import <io/error>
+
+# Input constants
+
+const IO_INPUT_DEFAULT_CAPACITY: u64 = 4096
+const IO_INPUT_SMALL_CAPACITY: u64 = 256
+const IO_INPUT_LARGE_CAPACITY: u64 = 65536
+const IO_INPUT_DEFAULT_ATTEMPTS: u32 = 3
+
+const IO_INPUT_KEY_EOF: i32 = -1
+const IO_INPUT_KEY_ERROR: i32 = -2
+const IO_INPUT_KEY_BACKSPACE: i32 = 8
+const IO_INPUT_KEY_TAB: i32 = 9
+const IO_INPUT_KEY_ENTER: i32 = 13
+const IO_INPUT_KEY_ESCAPE: i32 = 27
+const IO_INPUT_KEY_SPACE: i32 = 32
+const IO_INPUT_KEY_DELETE: i32 = 127
+
+const IO_INPUT_ASCII_MIN: i32 = 0
+const IO_INPUT_ASCII_MAX: i32 = 127
+const IO_INPUT_BYTE_MAX: i32 = 255
+const IO_INPUT_UNICODE_MAX: i32 = 1114111
+
+const IO_INPUT_LF: u8 = 10
+const IO_INPUT_CR: u8 = 13
+const IO_INPUT_TAB: u8 = 9
+const IO_INPUT_SPACE: u8 = 32
+
+const IO_INPUT_ERROR_PROMPT: String = "Invalid input. Try again."
+const IO_INPUT_CONFIRM_PROMPT: String = "Confirm (true/false): "
+
+
+# Input structures
+
+struct IoInputOptions
+    max_attempts: u32
+    interactive: Bool
+    flush_prompt: Bool
+    retry_invalid: Bool
+
+struct IoInputResult
+    status: i32
+    count: u64
+    attempts: u32
+
+struct IoInputRangeI32
+    minimum: i32
+    maximum: i32
+
+struct IoInputRangeI64
+    minimum: i64
+    maximum: i64
+
+struct IoInputRangeU32
+    minimum: u32
+    maximum: u32
+
+struct IoInputRangeU64
+    minimum: u64
+    maximum: u64
+
+struct IoInputRangeF32
+    minimum: f32
+    maximum: f32
+
+struct IoInputRangeF64
+    minimum: f64
+    maximum: f64
+
+struct IoInputStatistics
+    bytes_read: u64
+    lines_read: u64
+    tokens_read: u64
+    invalid_inputs: u64
+    errors: u64
+
+
+# Standard input descriptor
+
+proc io_stdin_descriptor() -> i32
+    return IO_STDIN
+
+proc io_stdin_is_terminal() -> Bool
+    return vitte_io_is_terminal(IO_STDIN)
+
+proc io_stdin_is_interactive() -> Bool
+    return io_stdin_is_terminal()
+
+proc io_stdin_is_redirected() -> Bool
+    return not io_stdin_is_terminal()
+
+proc io_stdin_duplicate() -> i32
+    return io_duplicate(IO_STDIN)
+
+
+# Raw input
 
 proc io_stdin_read(destination: u8[]) -> i64
     return io_reader_read(IO_STDIN, destination)
@@ -20,6 +117,39 @@ proc io_stdin_read_token(destination: u8[], count: *u64) -> i32
 proc io_stdin_read_byte() -> i32
     return io_reader_read_byte(IO_STDIN)
 
+proc io_stdin_read_char() -> i32
+    return io_reader_read_char(IO_STDIN)
+
+proc io_stdin_read_key() -> i32
+    return io_reader_read_key(IO_STDIN)
+
+proc io_stdin_key_available() -> Bool
+    return io_terminal_key_available(IO_STDIN)
+
+proc io_stdin_read_all(destination: u8[], count: *u64) -> i32
+    return vitte_io_read_all_slice(IO_STDIN, destination, count)
+
+proc io_stdin_read_pointer(destination: *u8, capacity: u64) -> i64
+    return vitte_io_read(IO_STDIN, destination, capacity)
+
+proc io_stdin_read_exact_pointer(destination: *u8, length: u64) -> i32
+    return vitte_io_read_exact(IO_STDIN, destination, length)
+
+proc io_stdin_read_line_pointer(destination: *u8, capacity: u64, count: *u64) -> i32
+    return vitte_io_read_line(IO_STDIN, destination, capacity, count)
+
+proc io_stdin_read_until_pointer(destination: *u8, capacity: u64, delimiter: u8, count: *u64) -> i32
+    return vitte_io_read_until(IO_STDIN, destination, capacity, delimiter, count)
+
+proc io_stdin_read_token_pointer(destination: *u8, capacity: u64, count: *u64) -> i32
+    return vitte_io_read_token(IO_STDIN, destination, capacity, count)
+
+proc io_stdin_read_all_pointer(destination: *u8, capacity: u64, count: *u64) -> i32
+    return vitte_io_read_all(IO_STDIN, destination, capacity, count)
+
+
+# Signed integer input
+
 proc io_stdin_read_i8(line_buffer: u8[], count: *u64, output: *i8) -> i32
     return io_reader_read_i8(IO_STDIN, line_buffer, count, output)
 
@@ -31,6 +161,9 @@ proc io_stdin_read_i32(line_buffer: u8[], count: *u64, output: *i32) -> i32
 
 proc io_stdin_read_i64(line_buffer: u8[], count: *u64, output: *i64) -> i32
     return io_reader_read_i64(IO_STDIN, line_buffer, count, output)
+
+
+# Unsigned integer input
 
 proc io_stdin_read_u8(line_buffer: u8[], count: *u64, output: *u8) -> i32
     return io_reader_read_u8(IO_STDIN, line_buffer, count, output)
@@ -44,20 +177,2206 @@ proc io_stdin_read_u32(line_buffer: u8[], count: *u64, output: *u32) -> i32
 proc io_stdin_read_u64(line_buffer: u8[], count: *u64, output: *u64) -> i32
     return io_reader_read_u64(IO_STDIN, line_buffer, count, output)
 
+
+# Floating-point input
+
 proc io_stdin_read_f32(line_buffer: u8[], count: *u64, output: *f32) -> i32
     return io_reader_read_f32(IO_STDIN, line_buffer, count, output)
 
 proc io_stdin_read_f64(line_buffer: u8[], count: *u64, output: *f64) -> i32
     return io_reader_read_f64(IO_STDIN, line_buffer, count, output)
 
+
+# Boolean input
+
 proc io_stdin_read_bool(line_buffer: u8[], count: *u64, output: *Bool) -> i32
     return io_reader_read_bool(IO_STDIN, line_buffer, count, output)
 
-proc io_stdin_read_char() -> i32
-    return io_reader_read_char(IO_STDIN)
 
-proc io_stdin_read_key() -> i32
-    return io_reader_read_key(IO_STDIN)
+# Input status
 
-proc io_stdin_key_available() -> Bool
-    return io_terminal_key_available(IO_STDIN)
+proc io_input_is_success(status: i32) -> Bool
+    return status == IO_OK
+
+proc io_input_is_eof(status: i32) -> Bool
+    return status == IO_EOF
+
+proc io_input_is_truncated(status: i32) -> Bool
+    return status == IO_TRUNCATED
+
+proc io_input_is_invalid(status: i32) -> Bool
+    return status == IO_INVALID
+
+proc io_input_is_error(status: i32) -> Bool
+    return status == IO_ERROR
+
+proc io_input_is_failure(status: i32) -> Bool
+    return io_status_is_failure(status)
+
+proc io_input_is_incomplete(status: i32) -> Bool
+    return status == IO_EOF or status == IO_TRUNCATED
+
+proc io_input_is_retryable(status: i32) -> Bool
+    return status == IO_INVALID
+
+proc io_input_should_stop(status: i32) -> Bool
+    return status != IO_INVALID
+
+proc io_input_status_message(status: i32) -> String
+    if status == IO_OK
+        return "Input read successfully"
+
+    if status == IO_EOF
+        return "End of input"
+
+    if status == IO_TRUNCATED
+        return "Input exceeds buffer capacity"
+
+    if status == IO_INVALID
+        return "Invalid input"
+
+    if status == IO_ERROR
+        return "Input operation failed"
+
+    return "Unknown input status"
+
+proc io_input_last_error() -> i32
+    return io_last_error()
+
+
+# Prompt output
+
+proc io_input_prompt_to(descriptor: i32, message: String) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    const written = vitte_io_write_string(descriptor, message)
+
+    if written < 0
+        return IO_ERROR
+
+    if not vitte_io_flush(descriptor)
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_input_prompt(message: String) -> i32
+    return io_input_prompt_to(IO_STDOUT, message)
+
+proc io_input_error_prompt(message: String) -> i32
+    return io_input_prompt_to(IO_STDERR, message)
+
+proc io_input_prompt_line(message: String) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    const written = vitte_io_write_string(IO_STDOUT, "\n")
+
+    if written != 1
+        return IO_ERROR
+
+    if not vitte_io_flush(IO_STDOUT)
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_input_prompt_if_interactive(message: String) -> i32
+    if not io_stdin_is_interactive()
+        return IO_OK
+
+    return io_input_prompt(message)
+
+proc io_input_invalid_prompt() -> i32
+    return io_input_error_prompt("Invalid input. Try again.\n")
+
+proc io_input_range_prompt() -> i32
+    return io_input_error_prompt("Value outside the accepted range.\n")
+
+proc io_input_truncated_prompt() -> i32
+    return io_input_error_prompt("Input exceeds buffer capacity.\n")
+
+proc io_input_eof_prompt() -> i32
+    return io_input_error_prompt("End of input.\n")
+
+
+# Interactive raw input
+
+proc io_input_read(message: String, destination: u8[]) -> i64
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return -1
+
+    return io_stdin_read(destination)
+
+proc io_input_read_exact(message: String, destination: u8[], count: *u64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_exact(destination, count)
+
+proc io_input_read_line(message: String, destination: u8[], count: *u64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_line(destination, count)
+
+proc io_input_read_until(message: String, destination: u8[], delimiter: u8, count: *u64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_until(destination, delimiter, count)
+
+proc io_input_read_token(message: String, destination: u8[], count: *u64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_token(destination, count)
+
+proc io_input_read_byte(message: String) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return IO_BYTE_ERROR
+
+    return io_stdin_read_byte()
+
+proc io_input_read_char(message: String) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return IO_BYTE_ERROR
+
+    return io_stdin_read_char()
+
+proc io_input_read_key(message: String) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return IO_INPUT_KEY_ERROR
+
+    return io_stdin_read_key()
+
+
+# Interactive signed integers
+
+proc io_input_read_i8(message: String, line_buffer: u8[], count: *u64, output: *i8) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_i8(line_buffer, count, output)
+
+proc io_input_read_i16(message: String, line_buffer: u8[], count: *u64, output: *i16) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_i16(line_buffer, count, output)
+
+proc io_input_read_i32(message: String, line_buffer: u8[], count: *u64, output: *i32) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_i32(line_buffer, count, output)
+
+proc io_input_read_i64(message: String, line_buffer: u8[], count: *u64, output: *i64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_i64(line_buffer, count, output)
+
+
+# Interactive unsigned integers
+
+proc io_input_read_u8(message: String, line_buffer: u8[], count: *u64, output: *u8) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_u8(line_buffer, count, output)
+
+proc io_input_read_u16(message: String, line_buffer: u8[], count: *u64, output: *u16) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_u16(line_buffer, count, output)
+
+proc io_input_read_u32(message: String, line_buffer: u8[], count: *u64, output: *u32) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_u32(line_buffer, count, output)
+
+proc io_input_read_u64(message: String, line_buffer: u8[], count: *u64, output: *u64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_u64(line_buffer, count, output)
+
+
+# Interactive floating-point input
+
+proc io_input_read_f32(message: String, line_buffer: u8[], count: *u64, output: *f32) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_f32(line_buffer, count, output)
+
+proc io_input_read_f64(message: String, line_buffer: u8[], count: *u64, output: *f64) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_f64(line_buffer, count, output)
+
+
+# Interactive boolean input
+
+proc io_input_read_bool(message: String, line_buffer: u8[], count: *u64, output: *Bool) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_stdin_read_bool(line_buffer, count, output)
+
+proc io_input_confirm(message: String, line_buffer: u8[], count: *u64, output: *Bool) -> i32
+    return io_input_read_bool(message, line_buffer, count, output)
+
+proc io_input_confirm_default(line_buffer: u8[], count: *u64, output: *Bool) -> i32
+    return io_input_confirm(IO_INPUT_CONFIRM_PROMPT, line_buffer, count, output)
+
+
+# Range validation
+
+proc io_input_range_i32_is_valid(minimum: i32, maximum: i32) -> Bool
+    return minimum <= maximum
+
+proc io_input_range_i64_is_valid(minimum: i64, maximum: i64) -> Bool
+    return minimum <= maximum
+
+proc io_input_range_u32_is_valid(minimum: u32, maximum: u32) -> Bool
+    return minimum <= maximum
+
+proc io_input_range_u64_is_valid(minimum: u64, maximum: u64) -> Bool
+    return minimum <= maximum
+
+proc io_input_range_f32_is_valid(minimum: f32, maximum: f32) -> Bool
+    return minimum <= maximum
+
+proc io_input_range_f64_is_valid(minimum: f64, maximum: f64) -> Bool
+    return minimum <= maximum
+
+proc io_input_i8_in_range(value: i8, minimum: i8, maximum: i8) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_i16_in_range(value: i16, minimum: i16, maximum: i16) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_i32_in_range(value: i32, minimum: i32, maximum: i32) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_i64_in_range(value: i64, minimum: i64, maximum: i64) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_u8_in_range(value: u8, minimum: u8, maximum: u8) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_u16_in_range(value: u16, minimum: u16, maximum: u16) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_u32_in_range(value: u32, minimum: u32, maximum: u32) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_u64_in_range(value: u64, minimum: u64, maximum: u64) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_f32_in_range(value: f32, minimum: f32, maximum: f32) -> Bool
+    return value >= minimum and value <= maximum
+
+proc io_input_f64_in_range(value: f64, minimum: f64, maximum: f64) -> Bool
+    return value >= minimum and value <= maximum
+
+
+# Range structure validation
+
+proc io_input_range_i32_contains(range: IoInputRangeI32, value: i32) -> Bool
+    return io_input_i32_in_range(value, range.minimum, range.maximum)
+
+proc io_input_range_i64_contains(range: IoInputRangeI64, value: i64) -> Bool
+    return io_input_i64_in_range(value, range.minimum, range.maximum)
+
+proc io_input_range_u32_contains(range: IoInputRangeU32, value: u32) -> Bool
+    return io_input_u32_in_range(value, range.minimum, range.maximum)
+
+proc io_input_range_u64_contains(range: IoInputRangeU64, value: u64) -> Bool
+    return io_input_u64_in_range(value, range.minimum, range.maximum)
+
+proc io_input_range_f32_contains(range: IoInputRangeF32, value: f32) -> Bool
+    return io_input_f32_in_range(value, range.minimum, range.maximum)
+
+proc io_input_range_f64_contains(range: IoInputRangeF64, value: f64) -> Bool
+    return io_input_f64_in_range(value, range.minimum, range.maximum)
+
+
+# Numeric value validation
+
+proc io_input_i32_is_positive(value: i32) -> Bool
+    return value > 0
+
+proc io_input_i32_is_negative(value: i32) -> Bool
+    return value < 0
+
+proc io_input_i32_is_nonnegative(value: i32) -> Bool
+    return value >= 0
+
+proc io_input_i64_is_positive(value: i64) -> Bool
+    return value > 0
+
+proc io_input_i64_is_negative(value: i64) -> Bool
+    return value < 0
+
+proc io_input_i64_is_nonnegative(value: i64) -> Bool
+    return value >= 0
+
+proc io_input_u32_is_nonzero(value: u32) -> Bool
+    return value != 0
+
+proc io_input_u64_is_nonzero(value: u64) -> Bool
+    return value != 0
+
+proc io_input_f32_is_nan(value: f32) -> Bool
+    return value != value
+
+proc io_input_f64_is_nan(value: f64) -> Bool
+    return value != value
+
+proc io_input_f32_is_finite(value: f32) -> Bool
+    if io_input_f32_is_nan(value)
+        return false
+
+    return value - value == 0.0
+
+proc io_input_f64_is_finite(value: f64) -> Bool
+    if io_input_f64_is_nan(value)
+        return false
+
+    return value - value == 0.0
+
+proc io_input_f32_is_positive(value: f32) -> Bool
+    return io_input_f32_is_finite(value) and value > 0.0
+
+proc io_input_f64_is_positive(value: f64) -> Bool
+    return io_input_f64_is_finite(value) and value > 0.0
+
+proc io_input_f32_is_nonnegative(value: f32) -> Bool
+    return io_input_f32_is_finite(value) and value >= 0.0
+
+proc io_input_f64_is_nonnegative(value: f64) -> Bool
+    return io_input_f64_is_finite(value) and value >= 0.0
+
+
+# Bounded numeric input
+# Output is valid only when IO_OK is returned.
+
+proc io_input_read_i8_range(message: String, line_buffer: u8[], count: *u64, output: *i8, minimum: i8, maximum: i8) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_i8(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_i8_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_i16_range(message: String, line_buffer: u8[], count: *u64, output: *i16, minimum: i16, maximum: i16) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_i16(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_i16_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_i32_range(message: String, line_buffer: u8[], count: *u64, output: *i32, minimum: i32, maximum: i32) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_i32(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_i32_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_i64_range(message: String, line_buffer: u8[], count: *u64, output: *i64, minimum: i64, maximum: i64) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_i64(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_i64_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_u8_range(message: String, line_buffer: u8[], count: *u64, output: *u8, minimum: u8, maximum: u8) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_u8(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_u8_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_u16_range(message: String, line_buffer: u8[], count: *u64, output: *u16, minimum: u16, maximum: u16) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_u16(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_u16_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_u32_range(message: String, line_buffer: u8[], count: *u64, output: *u32, minimum: u32, maximum: u32) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_u32(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_u32_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_u64_range(message: String, line_buffer: u8[], count: *u64, output: *u64, minimum: u64, maximum: u64) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_u64(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_u64_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_f32_range(message: String, line_buffer: u8[], count: *u64, output: *f32, minimum: f32, maximum: f32) -> i32
+    if not io_input_range_f32_is_valid(minimum, maximum)
+        return IO_INVALID
+
+    const status = io_input_read_f32(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_f32_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_f64_range(message: String, line_buffer: u8[], count: *u64, output: *f64, minimum: f64, maximum: f64) -> i32
+    if not io_input_range_f64_is_valid(minimum, maximum)
+        return IO_INVALID
+
+    const status = io_input_read_f64(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_f64_in_range(*output, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+
+# Specialized numeric input
+
+proc io_input_read_positive_i32(message: String, line_buffer: u8[], count: *u64, output: *i32) -> i32
+    return io_input_read_i32_range(message, line_buffer, count, output, 1, 2147483647)
+
+proc io_input_read_nonnegative_i32(message: String, line_buffer: u8[], count: *u64, output: *i32) -> i32
+    return io_input_read_i32_range(message, line_buffer, count, output, 0, 2147483647)
+
+proc io_input_read_positive_i64(message: String, line_buffer: u8[], count: *u64, output: *i64) -> i32
+    return io_input_read_i64_range(message, line_buffer, count, output, 1, 9223372036854775807)
+
+proc io_input_read_nonnegative_i64(message: String, line_buffer: u8[], count: *u64, output: *i64) -> i32
+    return io_input_read_i64_range(message, line_buffer, count, output, 0, 9223372036854775807)
+
+proc io_input_read_percentage(message: String, line_buffer: u8[], count: *u64, output: *f64) -> i32
+    return io_input_read_f64_range(message, line_buffer, count, output, 0.0, 100.0)
+
+proc io_input_read_ratio(message: String, line_buffer: u8[], count: *u64, output: *f64) -> i32
+    return io_input_read_f64_range(message, line_buffer, count, output, 0.0, 1.0)
+
+proc io_input_read_port(message: String, line_buffer: u8[], count: *u64, output: *u16) -> i32
+    return io_input_read_u16_range(message, line_buffer, count, output, 1, 65535)
+
+proc io_input_read_octet(message: String, line_buffer: u8[], count: *u64, output: *u8) -> i32
+    return io_input_read_u8(message, line_buffer, count, output)
+
+proc io_input_read_finite_f32(message: String, line_buffer: u8[], count: *u64, output: *f32) -> i32
+    const status = io_input_read_f32(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_f32_is_finite(*output)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_finite_f64(message: String, line_buffer: u8[], count: *u64, output: *f64) -> i32
+    const status = io_input_read_f64(message, line_buffer, count, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_f64_is_finite(*output)
+        return IO_INVALID
+
+    return IO_OK
+
+
+# Retry validation
+
+proc io_input_attempts_are_valid(attempts: u32) -> Bool
+    return attempts > 0
+
+proc io_input_attempts_remaining(attempts: u32, maximum: u32) -> u32
+    if attempts >= maximum
+        return 0
+
+    return maximum - attempts
+
+proc io_input_attempts_exhausted(attempts: u32, maximum: u32) -> Bool
+    return attempts >= maximum
+
+proc io_input_options_are_valid(options: IoInputOptions) -> Bool
+    return options.max_attempts > 0
+
+proc io_input_can_retry(status: i32, attempts: u32, maximum: u32) -> Bool
+    if attempts >= maximum
+        return false
+
+    return status == IO_INVALID
+
+proc io_input_retry_notice(attempts: u32, maximum: u32) -> i32
+    if attempts >= maximum
+        return IO_OK
+
+    return io_input_invalid_prompt()
+
+
+# Repeated signed integer input
+
+proc io_input_read_i8_retry(message: String, line_buffer: u8[], count: *u64, output: *i8, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_i8(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_i16_retry(message: String, line_buffer: u8[], count: *u64, output: *i16, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_i16(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_i32_retry(message: String, line_buffer: u8[], count: *u64, output: *i32, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_i32(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_i64_retry(message: String, line_buffer: u8[], count: *u64, output: *i64, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_i64(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Repeated unsigned integer input
+
+proc io_input_read_u8_retry(message: String, line_buffer: u8[], count: *u64, output: *u8, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_u8(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_u16_retry(message: String, line_buffer: u8[], count: *u64, output: *u16, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_u16(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_u32_retry(message: String, line_buffer: u8[], count: *u64, output: *u32, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_u32(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_u64_retry(message: String, line_buffer: u8[], count: *u64, output: *u64, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_u64(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Repeated floating-point input
+
+proc io_input_read_f32_retry(message: String, line_buffer: u8[], count: *u64, output: *f32, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_f32(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_f64_retry(message: String, line_buffer: u8[], count: *u64, output: *f64, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_f64(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Repeated boolean input
+
+proc io_input_read_bool_retry(message: String, line_buffer: u8[], count: *u64, output: *Bool, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_bool(message, line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_confirm_retry(message: String, line_buffer: u8[], count: *u64, output: *Bool) -> i32
+    return io_input_read_bool_retry(message, line_buffer, count, output, IO_INPUT_DEFAULT_ATTEMPTS)
+
+
+# Repeated bounded input
+
+proc io_input_read_i32_range_retry(message: String, line_buffer: u8[], count: *u64, output: *i32, minimum: i32, maximum: i32, attempts_limit: u32) -> i32
+    if minimum > maximum or attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_i32_range(message, line_buffer, count, output, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_i64_range_retry(message: String, line_buffer: u8[], count: *u64, output: *i64, minimum: i64, maximum: i64, attempts_limit: u32) -> i32
+    if minimum > maximum or attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_i64_range(message, line_buffer, count, output, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_u32_range_retry(message: String, line_buffer: u8[], count: *u64, output: *u32, minimum: u32, maximum: u32, attempts_limit: u32) -> i32
+    if minimum > maximum or attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_u32_range(message, line_buffer, count, output, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_u64_range_retry(message: String, line_buffer: u8[], count: *u64, output: *u64, minimum: u64, maximum: u64, attempts_limit: u32) -> i32
+    if minimum > maximum or attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_u64_range(message, line_buffer, count, output, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+proc io_input_read_f64_range_retry(message: String, line_buffer: u8[], count: *u64, output: *f64, minimum: f64, maximum: f64, attempts_limit: u32) -> i32
+    if not io_input_range_f64_is_valid(minimum, maximum)
+        return IO_INVALID
+
+    if attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_f64_range(message, line_buffer, count, output, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# ASCII classification
+
+proc io_input_is_ascii(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_input_is_byte(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc io_input_is_uppercase(value: i32) -> Bool
+    return value >= 65 and value <= 90
+
+proc io_input_is_lowercase(value: i32) -> Bool
+    return value >= 97 and value <= 122
+
+proc io_input_is_alpha(value: i32) -> Bool
+    return io_input_is_uppercase(value) or io_input_is_lowercase(value)
+
+proc io_input_is_digit(value: i32) -> Bool
+    return value >= 48 and value <= 57
+
+proc io_input_is_alphanumeric(value: i32) -> Bool
+    return io_input_is_alpha(value) or io_input_is_digit(value)
+
+proc io_input_is_binary_digit(value: i32) -> Bool
+    return value == 48 or value == 49
+
+proc io_input_is_octal_digit(value: i32) -> Bool
+    return value >= 48 and value <= 55
+
+proc io_input_is_hex_digit(value: i32) -> Bool
+    if io_input_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc io_input_is_space(value: i32) -> Bool
+    return value == 32
+
+proc io_input_is_tab(value: i32) -> Bool
+    return value == 9
+
+proc io_input_is_newline(value: i32) -> Bool
+    return value == 10
+
+proc io_input_is_carriage_return(value: i32) -> Bool
+    return value == 13
+
+proc io_input_is_line_ending(value: i32) -> Bool
+    return value == 10 or value == 13
+
+proc io_input_is_whitespace(value: i32) -> Bool
+    return value == 9 or value == 10 or value == 11 or value == 12 or value == 13 or value == 32
+
+proc io_input_is_control(value: i32) -> Bool
+    return (value >= 0 and value <= 31) or value == 127
+
+proc io_input_is_printable(value: i32) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_input_is_graphical(value: i32) -> Bool
+    return value >= 33 and value <= 126
+
+proc io_input_is_punctuation(value: i32) -> Bool
+    return io_input_is_graphical(value) and not io_input_is_alphanumeric(value)
+
+proc io_input_is_sign(value: i32) -> Bool
+    return value == 43 or value == 45
+
+proc io_input_is_identifier_start(value: i32) -> Bool
+    return io_input_is_alpha(value) or value == 95
+
+proc io_input_is_identifier_continue(value: i32) -> Bool
+    return io_input_is_alphanumeric(value) or value == 95
+
+
+# ASCII conversions
+
+proc io_input_to_uppercase(value: i32) -> i32
+    if io_input_is_lowercase(value)
+        return value - 32
+
+    return value
+
+proc io_input_to_lowercase(value: i32) -> i32
+    if io_input_is_uppercase(value)
+        return value + 32
+
+    return value
+
+proc io_input_digit_value(value: i32) -> i32
+    if not io_input_is_digit(value)
+        return -1
+
+    return value - 48
+
+proc io_input_hex_digit_value(value: i32) -> i32
+    if io_input_is_digit(value)
+        return value - 48
+
+    if value >= 65 and value <= 70
+        return value - 55
+
+    if value >= 97 and value <= 102
+        return value - 87
+
+    return -1
+
+proc io_input_base_digit_value(value: i32, base: i32) -> i32
+    if base < 2 or base > 36
+        return -1
+
+    mut digit: i32 = -1
+
+    if io_input_is_digit(value)
+        digit = value - 48
+    elif io_input_is_uppercase(value)
+        digit = value - 55
+    elif io_input_is_lowercase(value)
+        digit = value - 87
+
+    if digit < 0 or digit >= base
+        return -1
+
+    return digit
+
+proc io_input_ascii_equal_ignore_case(left: i32, right: i32) -> Bool
+    return io_input_to_lowercase(left) == io_input_to_lowercase(right)
+
+
+# Unicode validation
+
+proc io_input_is_unicode(value: i32) -> Bool
+    if value < 0 or value > IO_INPUT_UNICODE_MAX
+        return false
+
+    return value < 55296 or value > 57343
+
+proc io_input_is_unicode_surrogate(value: i32) -> Bool
+    return value >= 55296 and value <= 57343
+
+proc io_input_is_unicode_bmp(value: i32) -> Bool
+    return io_input_is_unicode(value) and value <= 65535
+
+proc io_input_is_unicode_supplementary(value: i32) -> Bool
+    return io_input_is_unicode(value) and value > 65535
+
+proc io_input_unicode_or_replacement(value: i32) -> i32
+    if io_input_is_unicode(value)
+        return value
+
+    return 65533
+
+proc io_input_utf8_length(value: i32) -> i32
+    if not io_input_is_unicode(value)
+        return -1
+
+    if value <= 127
+        return 1
+
+    if value <= 2047
+        return 2
+
+    if value <= 65535
+        return 3
+
+    return 4
+
+proc io_input_utf8_is_continuation(value: i32) -> Bool
+    return value >= 128 and value <= 191
+
+proc io_input_utf8_is_leading(value: i32) -> Bool
+    return value >= 194 and value <= 244
+
+
+# Keyboard classification
+
+proc io_input_key_is_enter(key: i32) -> Bool
+    return key == 10 or key == IO_INPUT_KEY_ENTER
+
+proc io_input_key_is_escape(key: i32) -> Bool
+    return key == IO_INPUT_KEY_ESCAPE
+
+proc io_input_key_is_backspace(key: i32) -> Bool
+    return key == IO_INPUT_KEY_BACKSPACE or key == IO_INPUT_KEY_DELETE
+
+proc io_input_key_is_tab(key: i32) -> Bool
+    return key == IO_INPUT_KEY_TAB
+
+proc io_input_key_is_space(key: i32) -> Bool
+    return key == IO_INPUT_KEY_SPACE
+
+proc io_input_key_is_eof(key: i32) -> Bool
+    return key == IO_INPUT_KEY_EOF
+
+proc io_input_key_is_error(key: i32) -> Bool
+    return key == IO_INPUT_KEY_ERROR
+
+proc io_input_key_is_printable(key: i32) -> Bool
+    return io_input_is_printable(key)
+
+proc io_input_key_is_digit(key: i32) -> Bool
+    return io_input_is_digit(key)
+
+proc io_input_key_is_alpha(key: i32) -> Bool
+    return io_input_is_alpha(key)
+
+proc io_input_key_is_cancel(key: i32) -> Bool
+    return key == 3 or key == IO_INPUT_KEY_ESCAPE
+
+proc io_input_key_is_yes(key: i32) -> Bool
+    return key == 89 or key == 121
+
+proc io_input_key_is_no(key: i32) -> Bool
+    return key == 78 or key == 110
+
+proc io_input_key_is_yes_or_no(key: i32) -> Bool
+    return io_input_key_is_yes(key) or io_input_key_is_no(key)
+
+
+# Keyboard input
+
+proc io_input_wait_key() -> i32
+    return io_stdin_read_key()
+
+proc io_input_wait_key_prompt(message: String) -> i32
+    return io_input_read_key(message)
+
+proc io_input_wait_enter() -> i32
+    while true
+        const key = io_stdin_read_key()
+
+        if key < 0
+            return io_byte_to_status(key)
+
+        if io_input_key_is_enter(key)
+            return IO_OK
+
+    return IO_ERROR
+
+proc io_input_wait_enter_prompt(message: String) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    return io_input_wait_enter()
+
+proc io_input_pause() -> i32
+    return io_input_wait_enter_prompt("Press Enter to continue...")
+
+proc io_input_read_digit_key() -> i32
+    const key = io_stdin_read_key()
+
+    if key < 0
+        return key
+
+    if not io_input_is_digit(key)
+        return IO_INPUT_KEY_ERROR
+
+    return io_input_digit_value(key)
+
+proc io_input_read_hex_key() -> i32
+    const key = io_stdin_read_key()
+
+    if key < 0
+        return key
+
+    if not io_input_is_hex_digit(key)
+        return IO_INPUT_KEY_ERROR
+
+    return io_input_hex_digit_value(key)
+
+proc io_input_read_uppercase_key() -> i32
+    const key = io_stdin_read_key()
+
+    if key < 0
+        return key
+
+    return io_input_to_uppercase(key)
+
+proc io_input_read_lowercase_key() -> i32
+    const key = io_stdin_read_key()
+
+    if key < 0
+        return key
+
+    return io_input_to_lowercase(key)
+
+proc io_input_read_yes_no_key(message: String, output: *Bool) -> i32
+    const status = io_input_prompt(message)
+
+    if status != IO_OK
+        return status
+
+    const key = io_stdin_read_key()
+
+    if key == IO_INPUT_KEY_EOF
+        return IO_EOF
+
+    if key < 0
+        return IO_ERROR
+
+    if io_input_key_is_yes(key)
+        *output = true
+        return IO_OK
+
+    if io_input_key_is_no(key)
+        *output = false
+        return IO_OK
+
+    return IO_INVALID
+
+proc io_input_read_yes_no_key_retry(message: String, output: *Bool, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_yes_no_key(message, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Character input
+
+proc io_stdin_read_ascii() -> i32
+    const value = io_stdin_read_byte()
+
+    if value < 0
+        return value
+
+    if not io_input_is_ascii(value)
+        return IO_BYTE_ERROR
+
+    return value
+
+proc io_stdin_read_printable_ascii() -> i32
+    const value = io_stdin_read_byte()
+
+    if value < 0
+        return value
+
+    if not io_input_is_printable(value)
+        return IO_BYTE_ERROR
+
+    return value
+
+proc io_stdin_read_uppercase_ascii() -> i32
+    const value = io_stdin_read_ascii()
+
+    if value < 0
+        return value
+
+    return io_input_to_uppercase(value)
+
+proc io_stdin_read_lowercase_ascii() -> i32
+    const value = io_stdin_read_ascii()
+
+    if value < 0
+        return value
+
+    return io_input_to_lowercase(value)
+
+proc io_stdin_read_unicode() -> i32
+    const value = io_stdin_read_char()
+
+    if value < 0
+        return value
+
+    if not io_input_is_unicode(value)
+        return IO_BYTE_ERROR
+
+    return value
+
+proc io_stdin_read_nonspace_byte() -> i32
+    while true
+        const value = io_stdin_read_byte()
+
+        if value < 0
+            return value
+
+        if not io_input_is_whitespace(value)
+            return value
+
+    return IO_BYTE_ERROR
+
+proc io_stdin_read_nonspace_char() -> i32
+    while true
+        const value = io_stdin_read_char()
+
+        if value < 0
+            return value
+
+        if not io_input_is_whitespace(value)
+            return value
+
+    return IO_BYTE_ERROR
+
+
+# Stream consumption
+
+proc io_stdin_discard_byte() -> i32
+    const value = io_stdin_read_byte()
+
+    return io_byte_to_status(value)
+
+proc io_stdin_discard_char() -> i32
+    const value = io_stdin_read_char()
+
+    return io_char_to_status(value)
+
+proc io_stdin_discard_bytes(length: u64) -> i32
+    mut discarded: u64 = 0
+
+    while discarded < length
+        const value = io_stdin_read_byte()
+
+        if value == IO_BYTE_EOF
+            if discarded == 0
+                return IO_EOF
+
+            return IO_TRUNCATED
+
+        if not io_byte_is_valid(value)
+            return IO_ERROR
+
+        discarded += 1
+
+    return IO_OK
+
+proc io_stdin_discard_chars(length: u64) -> i32
+    mut discarded: u64 = 0
+
+    while discarded < length
+        const value = io_stdin_read_char()
+
+        if value == IO_BYTE_EOF
+            if discarded == 0
+                return IO_EOF
+
+            return IO_TRUNCATED
+
+        if not io_char_is_valid(value)
+            return IO_ERROR
+
+        discarded += 1
+
+    return IO_OK
+
+proc io_stdin_discard_until(delimiter: u8, maximum: u64) -> i32
+    const target: i32 = delimiter
+    mut discarded: u64 = 0
+
+    while discarded < maximum
+        const value = io_stdin_read_byte()
+
+        if value == IO_BYTE_EOF
+            return IO_EOF
+
+        if not io_byte_is_valid(value)
+            return IO_ERROR
+
+        discarded += 1
+
+        if value == target
+            return IO_OK
+
+    return IO_TRUNCATED
+
+proc io_stdin_discard_line(maximum: u64) -> i32
+    return io_stdin_discard_until(IO_INPUT_LF, maximum)
+
+proc io_stdin_discard_lines(lines: u64, maximum_per_line: u64) -> i32
+    mut discarded: u64 = 0
+
+    while discarded < lines
+        const status = io_stdin_discard_line(maximum_per_line)
+
+        if status != IO_OK
+            return status
+
+        discarded += 1
+
+    return IO_OK
+
+proc io_stdin_drain(maximum: u64) -> i32
+    mut discarded: u64 = 0
+
+    while discarded < maximum
+        const value = io_stdin_read_byte()
+
+        if value == IO_BYTE_EOF
+            return IO_OK
+
+        if not io_byte_is_valid(value)
+            return IO_ERROR
+
+        discarded += 1
+
+    return IO_TRUNCATED
+
+
+# Delimiter-specific input
+
+proc io_stdin_read_until_space(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 32, count)
+
+proc io_stdin_read_until_tab(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 9, count)
+
+proc io_stdin_read_until_comma(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 44, count)
+
+proc io_stdin_read_until_semicolon(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 59, count)
+
+proc io_stdin_read_until_colon(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 58, count)
+
+proc io_stdin_read_until_pipe(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 124, count)
+
+proc io_stdin_read_until_equal(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 61, count)
+
+proc io_stdin_read_until_null(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, 0, count)
+
+proc io_stdin_read_until_lf(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, IO_INPUT_LF, count)
+
+proc io_stdin_read_until_cr(destination: u8[], count: *u64) -> i32
+    return io_stdin_read_until(destination, IO_INPUT_CR, count)
+
+
+# Nonempty input
+
+proc io_input_read_nonempty_line(message: String, destination: u8[], count: *u64) -> i32
+    const status = io_input_read_line(message, destination, count)
+
+    if status != IO_OK
+        return status
+
+    if *count == 0
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_nonempty_token(message: String, destination: u8[], count: *u64) -> i32
+    const status = io_input_read_token(message, destination, count)
+
+    if status != IO_OK
+        return status
+
+    if *count == 0
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_nonempty_line_retry(message: String, destination: u8[], count: *u64, maximum: u32) -> i32
+    if maximum == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < maximum
+        const status = io_input_read_nonempty_line(message, destination, count)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, maximum)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Length-constrained input
+
+proc io_input_length_is_valid(length: u64, minimum: u64, maximum: u64) -> Bool
+    return length >= minimum and length <= maximum
+
+proc io_input_read_line_length(message: String, destination: u8[], count: *u64, minimum: u64, maximum: u64) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_line(message, destination, count)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_length_is_valid(*count, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_token_length(message: String, destination: u8[], count: *u64, minimum: u64, maximum: u64) -> i32
+    if minimum > maximum
+        return IO_INVALID
+
+    const status = io_input_read_token(message, destination, count)
+
+    if status != IO_OK
+        return status
+
+    if not io_input_length_is_valid(*count, minimum, maximum)
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_input_read_line_length_retry(message: String, destination: u8[], count: *u64, minimum: u64, maximum: u64, attempts_limit: u32) -> i32
+    if minimum > maximum or attempts_limit == 0
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < attempts_limit
+        const status = io_input_read_line_length(message, destination, count, minimum, maximum)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        const notice = io_input_retry_notice(attempts, attempts_limit)
+
+        if notice != IO_OK
+            return notice
+
+    return IO_INVALID
+
+
+# Menu input
+
+proc io_input_menu_choice(message: String, line_buffer: u8[], count: *u64, output: *i32, choices: i32) -> i32
+    if choices <= 0
+        return IO_INVALID
+
+    return io_input_read_i32_range(message, line_buffer, count, output, 1, choices)
+
+proc io_input_menu_choice_zero_based(message: String, line_buffer: u8[], count: *u64, output: *i32, choices: i32) -> i32
+    if choices <= 0
+        return IO_INVALID
+
+    return io_input_read_i32_range(message, line_buffer, count, output, 0, choices - 1)
+
+proc io_input_menu_choice_retry(message: String, line_buffer: u8[], count: *u64, output: *i32, choices: i32, maximum: u32) -> i32
+    if choices <= 0
+        return IO_INVALID
+
+    return io_input_read_i32_range_retry(message, line_buffer, count, output, 1, choices, maximum)
+
+
+# Configurable input
+
+proc io_input_apply_prompt(message: String, options: IoInputOptions) -> i32
+    if options.interactive and not io_stdin_is_terminal()
+        return IO_OK
+
+    const written = vitte_io_write_string(IO_STDOUT, message)
+
+    if written < 0
+        return IO_ERROR
+
+    if options.flush_prompt
+        if not vitte_io_flush(IO_STDOUT)
+            return IO_ERROR
+
+    return IO_OK
+
+proc io_input_read_line_options(message: String, destination: u8[], count: *u64, options: IoInputOptions) -> i32
+    if not io_input_options_are_valid(options)
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < options.max_attempts
+        const prompt_status = io_input_apply_prompt(message, options)
+
+        if prompt_status != IO_OK
+            return prompt_status
+
+        const status = io_stdin_read_line(destination, count)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        if not options.retry_invalid
+            return status
+
+    return IO_INVALID
+
+proc io_input_read_i32_options(message: String, line_buffer: u8[], count: *u64, output: *i32, options: IoInputOptions) -> i32
+    if not io_input_options_are_valid(options)
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < options.max_attempts
+        const prompt_status = io_input_apply_prompt(message, options)
+
+        if prompt_status != IO_OK
+            return prompt_status
+
+        const status = io_stdin_read_i32(line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        if not options.retry_invalid
+            return status
+
+    return IO_INVALID
+
+proc io_input_read_f64_options(message: String, line_buffer: u8[], count: *u64, output: *f64, options: IoInputOptions) -> i32
+    if not io_input_options_are_valid(options)
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < options.max_attempts
+        const prompt_status = io_input_apply_prompt(message, options)
+
+        if prompt_status != IO_OK
+            return prompt_status
+
+        const status = io_stdin_read_f64(line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        if not options.retry_invalid
+            return status
+
+    return IO_INVALID
+
+proc io_input_read_bool_options(message: String, line_buffer: u8[], count: *u64, output: *Bool, options: IoInputOptions) -> i32
+    if not io_input_options_are_valid(options)
+        return IO_INVALID
+
+    mut attempts: u32 = 0
+
+    while attempts < options.max_attempts
+        const prompt_status = io_input_apply_prompt(message, options)
+
+        if prompt_status != IO_OK
+            return prompt_status
+
+        const status = io_stdin_read_bool(line_buffer, count, output)
+
+        attempts += 1
+
+        if status != IO_INVALID
+            return status
+
+        if not options.retry_invalid
+            return status
+
+    return IO_INVALID
+
+
+# Input result accessors
+
+proc io_input_result_status(result: IoInputResult) -> i32
+    return result.status
+
+proc io_input_result_count(result: IoInputResult) -> u64
+    return result.count
+
+proc io_input_result_attempts(result: IoInputResult) -> u32
+    return result.attempts
+
+proc io_input_result_is_ok(result: IoInputResult) -> Bool
+    return result.status == IO_OK
+
+proc io_input_result_is_eof(result: IoInputResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_input_result_is_truncated(result: IoInputResult) -> Bool
+    return result.status == IO_TRUNCATED
+
+proc io_input_result_is_invalid(result: IoInputResult) -> Bool
+    return result.status == IO_INVALID
+
+proc io_input_result_is_failure(result: IoInputResult) -> Bool
+    return io_input_is_failure(result.status)
+
+proc io_input_result_has_data(result: IoInputResult) -> Bool
+    return result.count > 0
+
+proc io_input_result_is_empty(result: IoInputResult) -> Bool
+    return result.count == 0
+
+proc io_input_result_was_retried(result: IoInputResult) -> Bool
+    return result.attempts > 1
+
+proc io_input_result_message(result: IoInputResult) -> String
+    return io_input_status_message(result.status)
+
+proc io_input_result_equal(left: IoInputResult, right: IoInputResult) -> Bool
+    return left.status == right.status and left.count == right.count and left.attempts == right.attempts
+
+proc io_input_result_is_consistent(result: IoInputResult) -> Bool
+    return io_status_is_known(result.status)
+
+
+# Statistics accessors
+
+proc io_input_statistics_bytes(statistics: IoInputStatistics) -> u64
+    return statistics.bytes_read
+
+proc io_input_statistics_lines(statistics: IoInputStatistics) -> u64
+    return statistics.lines_read
+
+proc io_input_statistics_tokens(statistics: IoInputStatistics) -> u64
+    return statistics.tokens_read
+
+proc io_input_statistics_invalid(statistics: IoInputStatistics) -> u64
+    return statistics.invalid_inputs
+
+proc io_input_statistics_errors(statistics: IoInputStatistics) -> u64
+    return statistics.errors
+
+proc io_input_statistics_has_errors(statistics: IoInputStatistics) -> Bool
+    return statistics.errors > 0
+
+proc io_input_statistics_has_invalid(statistics: IoInputStatistics) -> Bool
+    return statistics.invalid_inputs > 0
+
+proc io_input_statistics_is_empty(statistics: IoInputStatistics) -> Bool
+    return statistics.bytes_read == 0 and statistics.lines_read == 0 and statistics.tokens_read == 0 and statistics.invalid_inputs == 0 and statistics.errors == 0
+
+proc io_input_statistics_equal(left: IoInputStatistics, right: IoInputStatistics) -> Bool
+    return left.bytes_read == right.bytes_read and left.lines_read == right.lines_read and left.tokens_read == right.tokens_read and left.invalid_inputs == right.invalid_inputs and left.errors == right.errors
+
+
+# Diagnostics
+
+proc io_input_report_status(status: i32) -> i32
+    return io_input_error_prompt(io_input_status_message(status))
+
+proc io_input_report_failure(status: i32) -> i32
+    if io_input_is_failure(status)
+        return io_input_report_status(status)
+
+    return IO_OK
+
+proc io_input_report_incomplete(status: i32) -> i32
+    if io_input_is_incomplete(status)
+        return io_input_report_status(status)
+
+    return IO_OK
+
+proc io_input_report_result(result: IoInputResult) -> i32
+    return io_input_report_status(result.status)
+
+
+# Self-tests
+
+proc io_input_test_status() -> Bool
+    if not io_input_is_success(IO_OK)
+        return false
+
+    if not io_input_is_eof(IO_EOF)
+        return false
+
+    if not io_input_is_truncated(IO_TRUNCATED)
+        return false
+
+    if not io_input_is_invalid(IO_INVALID)
+        return false
+
+    return io_input_is_error(IO_ERROR)
+
+proc io_input_test_ascii() -> Bool
+    if not io_input_is_ascii(0)
+        return false
+
+    if not io_input_is_ascii(127)
+        return false
+
+    if io_input_is_ascii(128)
+        return false
+
+    return not io_input_is_ascii(-1)
+
+proc io_input_test_alpha() -> Bool
+    if not io_input_is_alpha(65)
+        return false
+
+    if not io_input_is_alpha(122)
+        return false
+
+    return not io_input_is_alpha(48)
+
+proc io_input_test_digits() -> Bool
+    if not io_input_is_digit(48)
+        return false
+
+    if not io_input_is_digit(57)
+        return false
+
+    if io_input_is_digit(58)
+        return false
+
+    return io_input_digit_value(57) == 9
+
+proc io_input_test_hex() -> Bool
+    if io_input_hex_digit_value(48) != 0
+        return false
+
+    if io_input_hex_digit_value(65) != 10
+        return false
+
+    if io_input_hex_digit_value(102) != 15
+        return false
+
+    return io_input_hex_digit_value(103) == -1
+
+proc io_input_test_base() -> Bool
+    if io_input_base_digit_value(49, 2) != 1
+        return false
+
+    if io_input_base_digit_value(50, 2) != -1
+        return false
+
+    if io_input_base_digit_value(90, 36) != 35
+        return false
+
+    return io_input_base_digit_value(48, 1) == -1
+
+proc io_input_test_case() -> Bool
+    if io_input_to_uppercase(97) != 65
+        return false
+
+    if io_input_to_lowercase(65) != 97
+        return false
+
+    return io_input_ascii_equal_ignore_case(90, 122)
+
+proc io_input_test_whitespace() -> Bool
+    if not io_input_is_whitespace(9)
+        return false
+
+    if not io_input_is_whitespace(10)
+        return false
+
+    if not io_input_is_whitespace(32)
+        return false
+
+    return not io_input_is_whitespace(65)
+
+proc io_input_test_printable() -> Bool
+    if not io_input_is_printable(32)
+        return false
+
+    if not io_input_is_printable(126)
+        return false
+
+    return not io_input_is_printable(127)
+
+proc io_input_test_unicode() -> Bool
+    if not io_input_is_unicode(0)
+        return false
+
+    if not io_input_is_unicode(1114111)
+        return false
+
+    if io_input_is_unicode(55296)
+        return false
+
+    if io_input_is_unicode(57343)
+        return false
+
+    return not io_input_is_unicode(1114112)
+
+proc io_input_test_utf8() -> Bool
+    if io_input_utf8_length(127) != 1
+        return false
+
+    if io_input_utf8_length(128) != 2
+        return false
+
+    if io_input_utf8_length(2048) != 3
+        return false
+
+    if io_input_utf8_length(65536) != 4
+        return false
+
+    return io_input_utf8_length(55296) == -1
+
+proc io_input_test_keys() -> Bool
+    if not io_input_key_is_enter(10)
+        return false
+
+    if not io_input_key_is_enter(13)
+        return false
+
+    if not io_input_key_is_escape(27)
+        return false
+
+    return io_input_key_is_backspace(127)
+
+proc io_input_test_yes_no() -> Bool
+    if not io_input_key_is_yes(89)
+        return false
+
+    if not io_input_key_is_yes(121)
+        return false
+
+    if not io_input_key_is_no(78)
+        return false
+
+    return io_input_key_is_no(110)
+
+proc io_input_test_range_i32() -> Bool
+    if not io_input_i32_in_range(5, 0, 10)
+        return false
+
+    if not io_input_i32_in_range(0, 0, 10)
+        return false
+
+    if not io_input_i32_in_range(10, 0, 10)
+        return false
+
+    return not io_input_i32_in_range(11, 0, 10)
+
+proc io_input_test_range_i64() -> Bool
+    if not io_input_i64_in_range(-100, -100, 100)
+        return false
+
+    if not io_input_i64_in_range(100, -100, 100)
+        return false
+
+    return not io_input_i64_in_range(101, -100, 100)
+
+proc io_input_test_range_u64() -> Bool
+    if not io_input_u64_in_range(0, 0, 100)
+        return false
+
+    if not io_input_u64_in_range(100, 0, 100)
+        return false
+
+    return not io_input_u64_in_range(101, 0, 100)
+
+proc io_input_test_range_f64() -> Bool
+    if not io_input_f64_in_range(0.5, 0.0, 1.0)
+        return false
+
+    if not io_input_f64_in_range(1.0, 0.0, 1.0)
+        return false
+
+    return not io_input_f64_in_range(1.5, 0.0, 1.0)
+
+proc io_input_test_attempts() -> Bool
+    if io_input_attempts_remaining(1, 3) != 2
+        return false
+
+    if io_input_attempts_remaining(3, 3) != 0
+        return false
+
+    if io_input_attempts_remaining(4, 3) != 0
+        return false
+
+    return io_input_attempts_exhausted(3, 3)
+
+proc io_input_test_retry() -> Bool
+    if not io_input_can_retry(IO_INVALID, 1, 3)
+        return false
+
+    if io_input_can_retry(IO_INVALID, 3, 3)
+        return false
+
+    if io_input_can_retry(IO_EOF, 1, 3)
+        return false
+
+    return not io_input_can_retry(IO_ERROR, 1, 3)
+
+proc io_input_test_length() -> Bool
+    if not io_input_length_is_valid(5, 1, 10)
+        return false
+
+    if io_input_length_is_valid(0, 1, 10)
+        return false
+
+    return not io_input_length_is_valid(11, 1, 10)
+
+proc io_input_test_identifier() -> Bool
+    if not io_input_is_identifier_start(95)
+        return false
+
+    if io_input_is_identifier_start(48)
+        return false
+
+    return io_input_is_identifier_continue(48)
+
+proc io_input_test_finite() -> Bool
+    if not io_input_f64_is_finite(0.0)
+        return false
+
+    if not io_input_f64_is_finite(100.0)
+        return false
+
+    return io_input_f64_is_finite(-100.0)
+
+proc io_input_self_test() -> Bool
+    if not io_input_test_status()
+        return false
+
+    if not io_input_test_ascii()
+        return false
+
+    if not io_input_test_alpha()
+        return false
+
+    if not io_input_test_digits()
+        return false
+
+    if not io_input_test_hex()
+        return false
+
+    if not io_input_test_base()
+        return false
+
+    if not io_input_test_case()
+        return false
+
+    if not io_input_test_whitespace()
+        return false
+
+    if not io_input_test_printable()
+        return false
+
+    if not io_input_test_unicode()
+        return false
+
+    if not io_input_test_utf8()
+        return false
+
+    if not io_input_test_keys()
+        return false
+
+    if not io_input_test_yes_no()
+        return false
+
+    if not io_input_test_range_i32()
+        return false
+
+    if not io_input_test_range_i64()
+        return false
+
+    if not io_input_test_range_u64()
+        return false
+
+    if not io_input_test_range_f64()
+        return false
+
+    if not io_input_test_attempts()
+        return false
+
+    if not io_input_test_retry()
+        return false
+
+    if not io_input_test_length()
+        return false
+
+    if not io_input_test_identifier()
+        return false
+
+    if not io_input_test_finite()
+        return false
+
+    return true

@@ -1,34 +1,335 @@
 #import <io/writer>
 #import <io/descriptor>
 #import <io/standard>
+#import <io/error>
 
 extern proc vitte_io_output_i64(descriptor: i32, value: i64, newline: i32) -> i64
 
+
+# Output constants
+
+const IO_OUTPUT_ERROR: i64 = -1
+const IO_OUTPUT_EMPTY: i64 = 0
+
+const IO_OUTPUT_NULL: u8 = 0
+const IO_OUTPUT_BELL: u8 = 7
+const IO_OUTPUT_BACKSPACE: u8 = 8
+const IO_OUTPUT_TAB: u8 = 9
+const IO_OUTPUT_LF: u8 = 10
+const IO_OUTPUT_VERTICAL_TAB: u8 = 11
+const IO_OUTPUT_FORM_FEED: u8 = 12
+const IO_OUTPUT_CR: u8 = 13
+const IO_OUTPUT_ESCAPE: u8 = 27
+const IO_OUTPUT_SPACE: u8 = 32
+const IO_OUTPUT_DELETE: u8 = 127
+
+const IO_OUTPUT_DEFAULT_WIDTH: u32 = 80
+const IO_OUTPUT_DEFAULT_INDENT: u32 = 4
+const IO_OUTPUT_DEFAULT_PRECISION: i32 = 6
+
+const IO_OUTPUT_BASE_BINARY: u32 = 2
+const IO_OUTPUT_BASE_OCTAL: u32 = 8
+const IO_OUTPUT_BASE_DECIMAL: u32 = 10
+const IO_OUTPUT_BASE_HEXADECIMAL: u32 = 16
+
+const IO_OUTPUT_ALIGN_LEFT: i32 = 0
+const IO_OUTPUT_ALIGN_RIGHT: i32 = 1
+const IO_OUTPUT_ALIGN_CENTER: i32 = 2
+
+const IO_OUTPUT_LOG_TRACE: i32 = 0
+const IO_OUTPUT_LOG_DEBUG: i32 = 1
+const IO_OUTPUT_LOG_INFO: i32 = 2
+const IO_OUTPUT_LOG_NOTICE: i32 = 3
+const IO_OUTPUT_LOG_WARNING: i32 = 4
+const IO_OUTPUT_LOG_ERROR: i32 = 5
+const IO_OUTPUT_LOG_CRITICAL: i32 = 6
+const IO_OUTPUT_LOG_FATAL: i32 = 7
+const IO_OUTPUT_LOG_DISABLED: i32 = 8
+
+const IO_OUTPUT_I64_MAX: i64 = 9223372036854775807
+
+
+# Output structures
+
+struct IoOutputOptions
+    descriptor: i32
+    newline: Bool
+    flush: Bool
+
+struct IoOutputFormat
+    width: u32
+    precision: i32
+    alignment: i32
+    padding: u8
+    uppercase: Bool
+    prefix: Bool
+
+struct IoOutputResult
+    written: i64
+    status: i32
+
+struct IoOutputLogger
+    descriptor: i32
+    minimum_level: i32
+    enabled: Bool
+    flush: Bool
+
+struct IoOutputStatistics
+    bytes_written: u64
+    operations: u64
+    lines_written: u64
+    errors: u64
+
+struct IoOutputStream
+    descriptor: i32
+    auto_flush: Bool
+
+struct IoOutputLayout
+    width: u32
+    indentation: u32
+    alignment: i32
+    padding: u8
+
+
+# Byte count operations
+
+proc io_output_count_is_valid(count: i64) -> Bool
+    return count >= 0
+
+proc io_output_count_is_error(count: i64) -> Bool
+    return count < 0
+
+proc io_output_count_is_empty(count: i64) -> Bool
+    return count == 0
+
+proc io_output_count_has_data(count: i64) -> Bool
+    return count > 0
+
+proc io_output_count_add(left: i64, right: i64) -> i64
+    if left < 0
+        return left
+
+    if right < 0
+        return right
+
+    if left > IO_OUTPUT_I64_MAX - right
+        return IO_OUTPUT_ERROR
+
+    return left + right
+
+proc io_output_count_status(count: i64) -> i32
+    if count < 0
+        return IO_ERROR
+
+    return IO_OK
+
+
+# Descriptor operations
+
+proc io_output_descriptor_is_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_output_stdout_descriptor() -> i32
+    return IO_STDOUT
+
+proc io_output_stderr_descriptor() -> i32
+    return IO_STDERR
+
+proc io_output_is_stdout(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT
+
+proc io_output_is_stderr(descriptor: i32) -> Bool
+    return descriptor == IO_STDERR
+
+proc io_output_is_standard(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT or descriptor == IO_STDERR
+
+proc io_output_is_terminal(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_is_terminal(descriptor)
+
+proc io_stdout_is_terminal() -> Bool
+    return io_output_is_terminal(IO_STDOUT)
+
+proc io_stderr_is_terminal() -> Bool
+    return io_output_is_terminal(IO_STDERR)
+
+proc io_stdout_is_redirected() -> Bool
+    return not io_stdout_is_terminal()
+
+proc io_stderr_is_redirected() -> Bool
+    return not io_stderr_is_terminal()
+
+proc io_output_duplicate(descriptor: i32) -> i32
+    if descriptor < 0
+        return -1
+
+    return io_duplicate(descriptor)
+
+proc io_stdout_duplicate() -> i32
+    return io_output_duplicate(IO_STDOUT)
+
+proc io_stderr_duplicate() -> i32
+    return io_output_duplicate(IO_STDERR)
+
+
+# Fundamental output
+
+proc io_output_write(descriptor: i32, value: String) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return io_writer_write_string(descriptor, value)
+
+proc io_output_write_byte(descriptor: i32, value: u8) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write_byte(descriptor, value)
+
+proc io_output_write_char(descriptor: i32, value: u32) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    if value > 1114111
+        return IO_OUTPUT_ERROR
+
+    if value >= 55296 and value <= 57343
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write_char(descriptor, value)
+
+proc io_output_write_bytes(descriptor: i32, data: u8[]) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write_slice(descriptor, data)
+
+proc io_output_write_all_bytes(descriptor: i32, data: u8[]) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write_all_slice(descriptor, data)
+
+proc io_output_write_pointer(descriptor: i32, data: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write(descriptor, data, length)
+
+proc io_output_write_all_pointer(descriptor: i32, data: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_write_all(descriptor, data, length)
+
+proc io_output_write_line(descriptor: i32, value: String) -> i64
+    const written = io_output_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    const ending = io_output_write_byte(descriptor, IO_OUTPUT_LF)
+
+    if ending != 1
+        return IO_OUTPUT_ERROR
+
+    return io_output_count_add(written, ending)
+
+proc io_output_write_crlf(descriptor: i32, value: String) -> i64
+    const written = io_output_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    const ending = io_output_write(descriptor, "\r\n")
+
+    if ending != 2
+        return IO_OUTPUT_ERROR
+
+    return io_output_count_add(written, ending)
+
+proc io_output_write_terminated(descriptor: i32, value: String, terminator: u8) -> i64
+    const written = io_output_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    const ending = io_output_write_byte(descriptor, terminator)
+
+    if ending != 1
+        return IO_OUTPUT_ERROR
+
+    return io_output_count_add(written, ending)
+
+proc io_output_write_cstring(descriptor: i32, value: String) -> i64
+    return io_output_write_terminated(descriptor, value, IO_OUTPUT_NULL)
+
+
+# Standard output
+
 proc io_print(value: String) -> i64
-    return io_writer_write_string(IO_STDOUT, value)
+    return io_output_write(IO_STDOUT, value)
 
 proc io_println(value: String) -> i64
-    mut written: i64 = io_print(value)
-    if written < 0
-        return written
-    if vitte_io_write_byte(IO_STDOUT, 10) < 0
-        return -1
-    written += 1
-    return written
+    return io_output_write_line(IO_STDOUT, value)
+
+proc io_print_crlf(value: String) -> i64
+    return io_output_write_crlf(IO_STDOUT, value)
+
+proc io_print_byte(value: u8) -> i64
+    return io_output_write_byte(IO_STDOUT, value)
+
+proc io_print_char(value: u32) -> i64
+    return io_output_write_char(IO_STDOUT, value)
+
+proc io_print_bytes(data: u8[]) -> i64
+    return io_output_write_bytes(IO_STDOUT, data)
+
+proc io_print_all_bytes(data: u8[]) -> i64
+    return io_output_write_all_bytes(IO_STDOUT, data)
+
+proc io_print_pointer(data: *const u8, length: u64) -> i64
+    return io_output_write_pointer(IO_STDOUT, data, length)
+
+proc io_print_all_pointer(data: *const u8, length: u64) -> i64
+    return io_output_write_all_pointer(IO_STDOUT, data, length)
+
+
+# Standard error
 
 proc io_eprint(value: String) -> i64
-    return io_writer_write_string(IO_STDERR, value)
+    return io_output_write(IO_STDERR, value)
 
 proc io_eprintln(value: String) -> i64
-    mut written: i64 = io_eprint(value)
-    if written < 0
-        return written
-    if vitte_io_write_byte(IO_STDERR, 10) < 0
-        return -1
-    written += 1
-    return written
+    return io_output_write_line(IO_STDERR, value)
 
-# These names remain ordinary package procedures; no output keyword is added.
+proc io_eprint_crlf(value: String) -> i64
+    return io_output_write_crlf(IO_STDERR, value)
+
+proc io_eprint_byte(value: u8) -> i64
+    return io_output_write_byte(IO_STDERR, value)
+
+proc io_eprint_char(value: u32) -> i64
+    return io_output_write_char(IO_STDERR, value)
+
+proc io_eprint_bytes(data: u8[]) -> i64
+    return io_output_write_bytes(IO_STDERR, data)
+
+proc io_eprint_all_bytes(data: u8[]) -> i64
+    return io_output_write_all_bytes(IO_STDERR, data)
+
+proc io_eprint_pointer(data: *const u8, length: u64) -> i64
+    return io_output_write_pointer(IO_STDERR, data, length)
+
+proc io_eprint_all_pointer(data: *const u8, length: u64) -> i64
+    return io_output_write_all_pointer(IO_STDERR, data, length)
+
+
+# Original public API
+
 proc print(value: String) -> i64
     return io_print(value)
 
@@ -38,34 +339,2365 @@ proc eprint(value: String) -> i64
 proc eprintln(value: String) -> i64
     return io_eprintln(value)
 
-proc io_eprint_i64_value(value: i64) -> i64
-    return vitte_io_output_i64(IO_STDERR, value, 0)
-
-# Retained names from the original two-procedure `io.vitl` module.
 proc write(value: String)
     io_print(value)
 
 proc write_line(value: String)
     io_println(value)
 
-proc io_stdout_flush() -> Bool
-    return io_writer_flush(IO_STDOUT)
-
-proc io_stderr_flush() -> Bool
-    return io_writer_flush(IO_STDERR)
-
-# Explicit standard-stream names for APIs that need a checked byte count.
 proc stdout_write(value: String) -> i64
-    return io_writer_write_string(IO_STDOUT, value)
+    return io_print(value)
 
 proc stderr_write(value: String) -> i64
-    return io_writer_write_string(IO_STDERR, value)
+    return io_eprint(value)
+
+proc stdout_write_line(value: String) -> i64
+    return io_println(value)
+
+proc stderr_write_line(value: String) -> i64
+    return io_eprintln(value)
+
+proc stdout_write_byte(value: u8) -> i64
+    return io_print_byte(value)
+
+proc stderr_write_byte(value: u8) -> i64
+    return io_eprint_byte(value)
+
+proc stdout_write_char(value: u32) -> i64
+    return io_print_char(value)
+
+proc stderr_write_char(value: u32) -> i64
+    return io_eprint_char(value)
+
+proc stdout_write_bytes(data: u8[]) -> i64
+    return io_print_bytes(data)
+
+proc stderr_write_bytes(data: u8[]) -> i64
+    return io_eprint_bytes(data)
+
+
+# Flush operations
+
+proc io_output_flush(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return io_writer_flush(descriptor)
+
+proc io_stdout_flush() -> Bool
+    return io_output_flush(IO_STDOUT)
+
+proc io_stderr_flush() -> Bool
+    return io_output_flush(IO_STDERR)
 
 proc stdout_flush() -> Bool
-    return io_writer_flush(IO_STDOUT)
+    return io_stdout_flush()
 
 proc stderr_flush() -> Bool
-    return io_writer_flush(IO_STDERR)
+    return io_stderr_flush()
 
 proc flush() -> Bool
     return stdout_flush()
+
+proc io_output_flush_all() -> Bool
+    const stdout_result = io_stdout_flush()
+    const stderr_result = io_stderr_flush()
+
+    return stdout_result and stderr_result
+
+proc io_output_write_flush(descriptor: i32, value: String) -> i64
+    const written = io_output_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_output_flush(descriptor)
+        return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_write_line_flush(descriptor: i32, value: String) -> i64
+    const written = io_output_write_line(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_output_flush(descriptor)
+        return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_print_flush(value: String) -> i64
+    return io_output_write_flush(IO_STDOUT, value)
+
+proc io_println_flush(value: String) -> i64
+    return io_output_write_line_flush(IO_STDOUT, value)
+
+proc io_eprint_flush(value: String) -> i64
+    return io_output_write_flush(IO_STDERR, value)
+
+proc io_eprintln_flush(value: String) -> i64
+    return io_output_write_line_flush(IO_STDERR, value)
+
+
+# Control characters
+
+proc io_output_newline(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_LF)
+
+proc io_output_carriage_return(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_CR)
+
+proc io_output_tab(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_TAB)
+
+proc io_output_space(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_SPACE)
+
+proc io_output_bell(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_BELL)
+
+proc io_output_backspace(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_BACKSPACE)
+
+proc io_output_form_feed(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_FORM_FEED)
+
+proc io_output_vertical_tab(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_VERTICAL_TAB)
+
+proc io_output_null(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_NULL)
+
+proc io_output_escape(descriptor: i32) -> i64
+    return io_output_write_byte(descriptor, IO_OUTPUT_ESCAPE)
+
+proc io_print_newline() -> i64
+    return io_output_newline(IO_STDOUT)
+
+proc io_eprint_newline() -> i64
+    return io_output_newline(IO_STDERR)
+
+proc io_print_tab() -> i64
+    return io_output_tab(IO_STDOUT)
+
+proc io_print_space() -> i64
+    return io_output_space(IO_STDOUT)
+
+proc io_print_bell() -> i64
+    return io_output_bell(IO_STDOUT)
+
+proc io_print_backspace() -> i64
+    return io_output_backspace(IO_STDOUT)
+
+proc io_print_carriage_return() -> i64
+    return io_output_carriage_return(IO_STDOUT)
+
+
+# Repeated output
+
+proc io_output_repeat_byte(descriptor: i32, value: u8, count: u64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        if total == IO_OUTPUT_I64_MAX
+            return IO_OUTPUT_ERROR
+
+        const written = io_output_write_byte(descriptor, value)
+
+        if written != 1
+            return IO_OUTPUT_ERROR
+
+        total += 1
+        index += 1
+
+    return total
+
+proc io_output_repeat_char(descriptor: i32, value: u32, count: u64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_output_write_char(descriptor, value)
+
+        total = io_output_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_output_repeat_string(descriptor: i32, value: String, count: u64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_output_write(descriptor, value)
+
+        total = io_output_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_output_spaces(descriptor: i32, count: u64) -> i64
+    return io_output_repeat_byte(descriptor, IO_OUTPUT_SPACE, count)
+
+proc io_output_tabs(descriptor: i32, count: u64) -> i64
+    return io_output_repeat_byte(descriptor, IO_OUTPUT_TAB, count)
+
+proc io_output_newlines(descriptor: i32, count: u64) -> i64
+    return io_output_repeat_byte(descriptor, IO_OUTPUT_LF, count)
+
+proc io_output_nulls(descriptor: i32, count: u64) -> i64
+    return io_output_repeat_byte(descriptor, IO_OUTPUT_NULL, count)
+
+proc io_output_backspaces(descriptor: i32, count: u64) -> i64
+    return io_output_repeat_byte(descriptor, IO_OUTPUT_BACKSPACE, count)
+
+proc io_print_repeat(value: String, count: u64) -> i64
+    return io_output_repeat_string(IO_STDOUT, value, count)
+
+proc io_eprint_repeat(value: String, count: u64) -> i64
+    return io_output_repeat_string(IO_STDERR, value, count)
+
+proc io_print_spaces(count: u64) -> i64
+    return io_output_spaces(IO_STDOUT, count)
+
+proc io_print_tabs(count: u64) -> i64
+    return io_output_tabs(IO_STDOUT, count)
+
+proc io_print_newlines(count: u64) -> i64
+    return io_output_newlines(IO_STDOUT, count)
+
+proc io_eprint_spaces(count: u64) -> i64
+    return io_output_spaces(IO_STDERR, count)
+
+proc io_eprint_tabs(count: u64) -> i64
+    return io_output_tabs(IO_STDERR, count)
+
+proc io_eprint_newlines(count: u64) -> i64
+    return io_output_newlines(IO_STDERR, count)
+
+
+# Composite string output
+
+proc io_output_write_pair(descriptor: i32, first: String, second: String) -> i64
+    const left = io_output_write(descriptor, first)
+
+    if left < 0
+        return left
+
+    const right = io_output_write(descriptor, second)
+
+    return io_output_count_add(left, right)
+
+proc io_output_write_triple(descriptor: i32, first: String, second: String, third: String) -> i64
+    const written = io_output_write_pair(descriptor, first, second)
+
+    if written < 0
+        return written
+
+    const ending = io_output_write(descriptor, third)
+
+    return io_output_count_add(written, ending)
+
+proc io_output_write_pair_line(descriptor: i32, first: String, second: String) -> i64
+    const written = io_output_write_pair(descriptor, first, second)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_output_write_triple_line(descriptor: i32, first: String, second: String, third: String) -> i64
+    const written = io_output_write_triple(descriptor, first, second, third)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_output_write_separated(descriptor: i32, left: String, separator: String, right: String) -> i64
+    return io_output_write_triple(descriptor, left, separator, right)
+
+proc io_output_write_wrapped(descriptor: i32, prefix: String, value: String, suffix: String) -> i64
+    return io_output_write_triple(descriptor, prefix, value, suffix)
+
+proc io_output_write_quoted(descriptor: i32, value: String) -> i64
+    return io_output_write_wrapped(descriptor, "\"", value, "\"")
+
+proc io_output_write_parenthesized(descriptor: i32, value: String) -> i64
+    return io_output_write_wrapped(descriptor, "(", value, ")")
+
+proc io_output_write_bracketed(descriptor: i32, value: String) -> i64
+    return io_output_write_wrapped(descriptor, "[", value, "]")
+
+proc io_output_write_braced(descriptor: i32, value: String) -> i64
+    return io_output_write_wrapped(descriptor, "{", value, "}")
+
+proc io_output_write_angle_bracketed(descriptor: i32, value: String) -> i64
+    return io_output_write_wrapped(descriptor, "<", value, ">")
+
+proc io_output_write_key_value(descriptor: i32, key: String, value: String) -> i64
+    return io_output_write_triple(descriptor, key, ": ", value)
+
+proc io_output_write_key_value_line(descriptor: i32, key: String, value: String) -> i64
+    return io_output_write_triple_line(descriptor, key, ": ", value)
+
+proc io_print_pair(first: String, second: String) -> i64
+    return io_output_write_pair(IO_STDOUT, first, second)
+
+proc io_print_triple(first: String, second: String, third: String) -> i64
+    return io_output_write_triple(IO_STDOUT, first, second, third)
+
+proc io_print_key_value(key: String, value: String) -> i64
+    return io_output_write_key_value(IO_STDOUT, key, value)
+
+proc io_println_key_value(key: String, value: String) -> i64
+    return io_output_write_key_value_line(IO_STDOUT, key, value)
+
+proc io_eprint_key_value(key: String, value: String) -> i64
+    return io_output_write_key_value(IO_STDERR, key, value)
+
+proc io_eprintln_key_value(key: String, value: String) -> i64
+    return io_output_write_key_value_line(IO_STDERR, key, value)
+
+
+# Signed integer output
+
+proc io_output_i64(descriptor: i32, value: i64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_output_i64(descriptor, value, 0)
+
+proc io_output_i64_line(descriptor: i32, value: i64) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    return vitte_io_output_i64(descriptor, value, 1)
+
+proc io_output_i8(descriptor: i32, value: i8) -> i64
+    const widened: i64 = value
+    return io_output_i64(descriptor, widened)
+
+proc io_output_i16(descriptor: i32, value: i16) -> i64
+    const widened: i64 = value
+    return io_output_i64(descriptor, widened)
+
+proc io_output_i32(descriptor: i32, value: i32) -> i64
+    const widened: i64 = value
+    return io_output_i64(descriptor, widened)
+
+proc io_output_i8_line(descriptor: i32, value: i8) -> i64
+    const widened: i64 = value
+    return io_output_i64_line(descriptor, widened)
+
+proc io_output_i16_line(descriptor: i32, value: i16) -> i64
+    const widened: i64 = value
+    return io_output_i64_line(descriptor, widened)
+
+proc io_output_i32_line(descriptor: i32, value: i32) -> i64
+    const widened: i64 = value
+    return io_output_i64_line(descriptor, widened)
+
+proc io_print_i8_value(value: i8) -> i64
+    return io_output_i8(IO_STDOUT, value)
+
+proc io_print_i16_value(value: i16) -> i64
+    return io_output_i16(IO_STDOUT, value)
+
+proc io_print_i32_value(value: i32) -> i64
+    return io_output_i32(IO_STDOUT, value)
+
+proc io_print_i64_value(value: i64) -> i64
+    return io_output_i64(IO_STDOUT, value)
+
+proc io_println_i8_value(value: i8) -> i64
+    return io_output_i8_line(IO_STDOUT, value)
+
+proc io_println_i16_value(value: i16) -> i64
+    return io_output_i16_line(IO_STDOUT, value)
+
+proc io_println_i32_value(value: i32) -> i64
+    return io_output_i32_line(IO_STDOUT, value)
+
+proc io_println_i64_value(value: i64) -> i64
+    return io_output_i64_line(IO_STDOUT, value)
+
+proc io_eprint_i8_value(value: i8) -> i64
+    return io_output_i8(IO_STDERR, value)
+
+proc io_eprint_i16_value(value: i16) -> i64
+    return io_output_i16(IO_STDERR, value)
+
+proc io_eprint_i32_value(value: i32) -> i64
+    return io_output_i32(IO_STDERR, value)
+
+proc io_eprint_i64_value(value: i64) -> i64
+    return vitte_io_output_i64(IO_STDERR, value, 0)
+
+proc io_eprintln_i8_value(value: i8) -> i64
+    return io_output_i8_line(IO_STDERR, value)
+
+proc io_eprintln_i16_value(value: i16) -> i64
+    return io_output_i16_line(IO_STDERR, value)
+
+proc io_eprintln_i32_value(value: i32) -> i64
+    return io_output_i32_line(IO_STDERR, value)
+
+proc io_eprintln_i64_value(value: i64) -> i64
+    return io_output_i64_line(IO_STDERR, value)
+
+
+# Numeric base validation
+
+proc io_output_base_is_valid(base: u32) -> Bool
+    return base >= 2 and base <= 36
+
+proc io_output_digit_is_valid(digit: u32, base: u32) -> Bool
+    if not io_output_base_is_valid(base)
+        return false
+
+    return digit < base
+
+proc io_output_digit_char(digit: u32, uppercase: Bool) -> u32
+    if digit < 10
+        return 48 + digit
+
+    if digit < 36
+        if uppercase
+            return 65 + digit - 10
+
+        return 97 + digit - 10
+
+    return 0
+
+proc io_output_digit_count(value: u64, base: u32) -> u32
+    if not io_output_base_is_valid(base)
+        return 0
+
+    const radix: u64 = base
+    mut number = value
+    mut digits: u32 = 1
+
+    while number >= radix
+        number /= radix
+        digits += 1
+
+    return digits
+
+proc io_output_decimal_digits(value: u64) -> u32
+    return io_output_digit_count(value, 10)
+
+proc io_output_binary_digits(value: u64) -> u32
+    return io_output_digit_count(value, 2)
+
+proc io_output_octal_digits(value: u64) -> u32
+    return io_output_digit_count(value, 8)
+
+proc io_output_hex_digits(value: u64) -> u32
+    return io_output_digit_count(value, 16)
+
+
+# Unsigned integer formatting
+# No heap allocation or external formatting buffer is required.
+
+proc io_output_u64_base(descriptor: i32, value: u64, base: u32, uppercase: Bool) -> i64
+    if descriptor < 0
+        return IO_OUTPUT_ERROR
+
+    if not io_output_base_is_valid(base)
+        return IO_OUTPUT_ERROR
+
+    const radix: u64 = base
+
+    mut divisor: u64 = 1
+    mut remaining = value
+    mut total: i64 = 0
+
+    while divisor <= value / radix
+        divisor *= radix
+
+    while divisor > 0
+        const digit = remaining / divisor
+        const digit_value: u32 = digit
+        const character = io_output_digit_char(digit_value, uppercase)
+        const written = io_output_write_char(descriptor, character)
+
+        if written != 1
+            return IO_OUTPUT_ERROR
+
+        total += 1
+        remaining %= divisor
+        divisor /= radix
+
+    return total
+
+proc io_output_u64(descriptor: i32, value: u64) -> i64
+    return io_output_u64_base(descriptor, value, 10, false)
+
+proc io_output_u8(descriptor: i32, value: u8) -> i64
+    const widened: u64 = value
+    return io_output_u64(descriptor, widened)
+
+proc io_output_u16(descriptor: i32, value: u16) -> i64
+    const widened: u64 = value
+    return io_output_u64(descriptor, widened)
+
+proc io_output_u32(descriptor: i32, value: u32) -> i64
+    const widened: u64 = value
+    return io_output_u64(descriptor, widened)
+
+proc io_output_u64_line(descriptor: i32, value: u64) -> i64
+    const written = io_output_u64(descriptor, value)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_output_u8_line(descriptor: i32, value: u8) -> i64
+    const widened: u64 = value
+    return io_output_u64_line(descriptor, widened)
+
+proc io_output_u16_line(descriptor: i32, value: u16) -> i64
+    const widened: u64 = value
+    return io_output_u64_line(descriptor, widened)
+
+proc io_output_u32_line(descriptor: i32, value: u32) -> i64
+    const widened: u64 = value
+    return io_output_u64_line(descriptor, widened)
+
+proc io_print_u8_value(value: u8) -> i64
+    return io_output_u8(IO_STDOUT, value)
+
+proc io_print_u16_value(value: u16) -> i64
+    return io_output_u16(IO_STDOUT, value)
+
+proc io_print_u32_value(value: u32) -> i64
+    return io_output_u32(IO_STDOUT, value)
+
+proc io_print_u64_value(value: u64) -> i64
+    return io_output_u64(IO_STDOUT, value)
+
+proc io_println_u8_value(value: u8) -> i64
+    return io_output_u8_line(IO_STDOUT, value)
+
+proc io_println_u16_value(value: u16) -> i64
+    return io_output_u16_line(IO_STDOUT, value)
+
+proc io_println_u32_value(value: u32) -> i64
+    return io_output_u32_line(IO_STDOUT, value)
+
+proc io_println_u64_value(value: u64) -> i64
+    return io_output_u64_line(IO_STDOUT, value)
+
+proc io_eprint_u8_value(value: u8) -> i64
+    return io_output_u8(IO_STDERR, value)
+
+proc io_eprint_u16_value(value: u16) -> i64
+    return io_output_u16(IO_STDERR, value)
+
+proc io_eprint_u32_value(value: u32) -> i64
+    return io_output_u32(IO_STDERR, value)
+
+proc io_eprint_u64_value(value: u64) -> i64
+    return io_output_u64(IO_STDERR, value)
+
+proc io_eprintln_u8_value(value: u8) -> i64
+    return io_output_u8_line(IO_STDERR, value)
+
+proc io_eprintln_u16_value(value: u16) -> i64
+    return io_output_u16_line(IO_STDERR, value)
+
+proc io_eprintln_u32_value(value: u32) -> i64
+    return io_output_u32_line(IO_STDERR, value)
+
+proc io_eprintln_u64_value(value: u64) -> i64
+    return io_output_u64_line(IO_STDERR, value)
+
+
+# Binary output
+
+proc io_output_binary(descriptor: i32, value: u64) -> i64
+    return io_output_u64_base(descriptor, value, 2, false)
+
+proc io_output_binary_prefixed(descriptor: i32, value: u64) -> i64
+    const prefix = io_output_write(descriptor, "0b")
+
+    if prefix < 0
+        return prefix
+
+    return io_output_count_add(prefix, io_output_binary(descriptor, value))
+
+proc io_print_binary(value: u64) -> i64
+    return io_output_binary(IO_STDOUT, value)
+
+proc io_print_binary_prefixed(value: u64) -> i64
+    return io_output_binary_prefixed(IO_STDOUT, value)
+
+proc io_eprint_binary(value: u64) -> i64
+    return io_output_binary(IO_STDERR, value)
+
+
+# Octal output
+
+proc io_output_octal(descriptor: i32, value: u64) -> i64
+    return io_output_u64_base(descriptor, value, 8, false)
+
+proc io_output_octal_prefixed(descriptor: i32, value: u64) -> i64
+    const prefix = io_output_write(descriptor, "0o")
+
+    if prefix < 0
+        return prefix
+
+    return io_output_count_add(prefix, io_output_octal(descriptor, value))
+
+proc io_print_octal(value: u64) -> i64
+    return io_output_octal(IO_STDOUT, value)
+
+proc io_print_octal_prefixed(value: u64) -> i64
+    return io_output_octal_prefixed(IO_STDOUT, value)
+
+proc io_eprint_octal(value: u64) -> i64
+    return io_output_octal(IO_STDERR, value)
+
+
+# Hexadecimal output
+
+proc io_output_hex(descriptor: i32, value: u64) -> i64
+    return io_output_u64_base(descriptor, value, 16, false)
+
+proc io_output_hex_upper(descriptor: i32, value: u64) -> i64
+    return io_output_u64_base(descriptor, value, 16, true)
+
+proc io_output_hex_prefixed(descriptor: i32, value: u64) -> i64
+    const prefix = io_output_write(descriptor, "0x")
+
+    if prefix < 0
+        return prefix
+
+    return io_output_count_add(prefix, io_output_hex(descriptor, value))
+
+proc io_output_hex_upper_prefixed(descriptor: i32, value: u64) -> i64
+    const prefix = io_output_write(descriptor, "0X")
+
+    if prefix < 0
+        return prefix
+
+    return io_output_count_add(prefix, io_output_hex_upper(descriptor, value))
+
+proc io_print_hex(value: u64) -> i64
+    return io_output_hex(IO_STDOUT, value)
+
+proc io_print_hex_upper(value: u64) -> i64
+    return io_output_hex_upper(IO_STDOUT, value)
+
+proc io_print_hex_prefixed(value: u64) -> i64
+    return io_output_hex_prefixed(IO_STDOUT, value)
+
+proc io_print_hex_upper_prefixed(value: u64) -> i64
+    return io_output_hex_upper_prefixed(IO_STDOUT, value)
+
+proc io_eprint_hex(value: u64) -> i64
+    return io_output_hex(IO_STDERR, value)
+
+proc io_eprint_hex_upper(value: u64) -> i64
+    return io_output_hex_upper(IO_STDERR, value)
+
+
+# Padded integer output
+
+proc io_output_u64_padded(descriptor: i32, value: u64, base: u32, width: u32, padding: u8, uppercase: Bool) -> i64
+    if not io_output_base_is_valid(base)
+        return IO_OUTPUT_ERROR
+
+    const digits = io_output_digit_count(value, base)
+    mut total: i64 = 0
+
+    if width > digits
+        const count: u64 = width - digits
+        total = io_output_repeat_byte(descriptor, padding, count)
+
+        if total < 0
+            return total
+
+    const written = io_output_u64_base(descriptor, value, base, uppercase)
+
+    return io_output_count_add(total, written)
+
+proc io_output_decimal_padded(descriptor: i32, value: u64, width: u32) -> i64
+    return io_output_u64_padded(descriptor, value, 10, width, 48, false)
+
+proc io_output_binary_padded(descriptor: i32, value: u64, width: u32) -> i64
+    return io_output_u64_padded(descriptor, value, 2, width, 48, false)
+
+proc io_output_octal_padded(descriptor: i32, value: u64, width: u32) -> i64
+    return io_output_u64_padded(descriptor, value, 8, width, 48, false)
+
+proc io_output_hex_padded(descriptor: i32, value: u64, width: u32) -> i64
+    return io_output_u64_padded(descriptor, value, 16, width, 48, false)
+
+proc io_output_hex_upper_padded(descriptor: i32, value: u64, width: u32) -> i64
+    return io_output_u64_padded(descriptor, value, 16, width, 48, true)
+
+proc io_print_decimal_padded(value: u64, width: u32) -> i64
+    return io_output_decimal_padded(IO_STDOUT, value, width)
+
+proc io_print_binary_padded(value: u64, width: u32) -> i64
+    return io_output_binary_padded(IO_STDOUT, value, width)
+
+proc io_print_hex_padded(value: u64, width: u32) -> i64
+    return io_output_hex_padded(IO_STDOUT, value, width)
+
+
+# Fixed-width hexadecimal output
+
+proc io_output_hex_u8(descriptor: i32, value: u8) -> i64
+    const widened: u64 = value
+    return io_output_hex_padded(descriptor, widened, 2)
+
+proc io_output_hex_u16(descriptor: i32, value: u16) -> i64
+    const widened: u64 = value
+    return io_output_hex_padded(descriptor, widened, 4)
+
+proc io_output_hex_u32(descriptor: i32, value: u32) -> i64
+    const widened: u64 = value
+    return io_output_hex_padded(descriptor, widened, 8)
+
+proc io_output_hex_u64(descriptor: i32, value: u64) -> i64
+    return io_output_hex_padded(descriptor, value, 16)
+
+proc io_print_hex_u8(value: u8) -> i64
+    return io_output_hex_u8(IO_STDOUT, value)
+
+proc io_print_hex_u16(value: u16) -> i64
+    return io_output_hex_u16(IO_STDOUT, value)
+
+proc io_print_hex_u32(value: u32) -> i64
+    return io_output_hex_u32(IO_STDOUT, value)
+
+proc io_print_hex_u64(value: u64) -> i64
+    return io_output_hex_u64(IO_STDOUT, value)
+
+
+# Fixed-width binary output
+
+proc io_output_binary_u8(descriptor: i32, value: u8) -> i64
+    const widened: u64 = value
+    return io_output_binary_padded(descriptor, widened, 8)
+
+proc io_output_binary_u16(descriptor: i32, value: u16) -> i64
+    const widened: u64 = value
+    return io_output_binary_padded(descriptor, widened, 16)
+
+proc io_output_binary_u32(descriptor: i32, value: u32) -> i64
+    const widened: u64 = value
+    return io_output_binary_padded(descriptor, widened, 32)
+
+proc io_output_binary_u64(descriptor: i32, value: u64) -> i64
+    return io_output_binary_padded(descriptor, value, 64)
+
+proc io_print_binary_u8(value: u8) -> i64
+    return io_output_binary_u8(IO_STDOUT, value)
+
+proc io_print_binary_u16(value: u16) -> i64
+    return io_output_binary_u16(IO_STDOUT, value)
+
+proc io_print_binary_u32(value: u32) -> i64
+    return io_output_binary_u32(IO_STDOUT, value)
+
+proc io_print_binary_u64(value: u64) -> i64
+    return io_output_binary_u64(IO_STDOUT, value)
+
+
+# Boolean output
+
+proc io_output_bool(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write(descriptor, "true")
+
+    return io_output_write(descriptor, "false")
+
+proc io_output_bool_line(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write_line(descriptor, "true")
+
+    return io_output_write_line(descriptor, "false")
+
+proc io_output_bool_upper(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write(descriptor, "TRUE")
+
+    return io_output_write(descriptor, "FALSE")
+
+proc io_output_bool_numeric(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write_byte(descriptor, 49)
+
+    return io_output_write_byte(descriptor, 48)
+
+proc io_output_bool_yes_no(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write(descriptor, "yes")
+
+    return io_output_write(descriptor, "no")
+
+proc io_output_bool_on_off(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write(descriptor, "on")
+
+    return io_output_write(descriptor, "off")
+
+proc io_output_bool_enabled(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_output_write(descriptor, "enabled")
+
+    return io_output_write(descriptor, "disabled")
+
+proc io_output_bool_custom(descriptor: i32, value: Bool, true_text: String, false_text: String) -> i64
+    if value
+        return io_output_write(descriptor, true_text)
+
+    return io_output_write(descriptor, false_text)
+
+proc io_print_bool_value(value: Bool) -> i64
+    return io_output_bool(IO_STDOUT, value)
+
+proc io_println_bool_value(value: Bool) -> i64
+    return io_output_bool_line(IO_STDOUT, value)
+
+proc io_eprint_bool_value(value: Bool) -> i64
+    return io_output_bool(IO_STDERR, value)
+
+proc io_eprintln_bool_value(value: Bool) -> i64
+    return io_output_bool_line(IO_STDERR, value)
+
+proc io_print_yes_no(value: Bool) -> i64
+    return io_output_bool_yes_no(IO_STDOUT, value)
+
+proc io_print_on_off(value: Bool) -> i64
+    return io_output_bool_on_off(IO_STDOUT, value)
+
+
+# Conditional output
+
+proc io_output_write_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_output_write(descriptor, value)
+
+proc io_output_write_line_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_output_write_line(descriptor, value)
+
+proc io_output_write_unless(descriptor: i32, condition: Bool, value: String) -> i64
+    return io_output_write_if(descriptor, not condition, value)
+
+proc io_output_write_line_unless(descriptor: i32, condition: Bool, value: String) -> i64
+    return io_output_write_line_if(descriptor, not condition, value)
+
+proc io_print_if(condition: Bool, value: String) -> i64
+    return io_output_write_if(IO_STDOUT, condition, value)
+
+proc io_println_if(condition: Bool, value: String) -> i64
+    return io_output_write_line_if(IO_STDOUT, condition, value)
+
+proc io_eprint_if(condition: Bool, value: String) -> i64
+    return io_output_write_if(IO_STDERR, condition, value)
+
+proc io_eprintln_if(condition: Bool, value: String) -> i64
+    return io_output_write_line_if(IO_STDERR, condition, value)
+
+proc io_print_unless(condition: Bool, value: String) -> i64
+    return io_output_write_unless(IO_STDOUT, condition, value)
+
+proc io_println_unless(condition: Bool, value: String) -> i64
+    return io_output_write_line_unless(IO_STDOUT, condition, value)
+
+
+# Indentation
+
+proc io_output_indent(descriptor: i32, level: u32, width: u32) -> i64
+    const levels: u64 = level
+    const spacing: u64 = width
+    const count = levels * spacing
+
+    return io_output_spaces(descriptor, count)
+
+proc io_output_indent_default(descriptor: i32, level: u32) -> i64
+    return io_output_indent(descriptor, level, IO_OUTPUT_DEFAULT_INDENT)
+
+proc io_output_write_indented(descriptor: i32, level: u32, width: u32, value: String) -> i64
+    const indentation = io_output_indent(descriptor, level, width)
+
+    if indentation < 0
+        return indentation
+
+    return io_output_count_add(indentation, io_output_write(descriptor, value))
+
+proc io_output_write_indented_line(descriptor: i32, level: u32, width: u32, value: String) -> i64
+    const written = io_output_write_indented(descriptor, level, width, value)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_print_indented(level: u32, value: String) -> i64
+    return io_output_write_indented(IO_STDOUT, level, IO_OUTPUT_DEFAULT_INDENT, value)
+
+proc io_println_indented(level: u32, value: String) -> i64
+    return io_output_write_indented_line(IO_STDOUT, level, IO_OUTPUT_DEFAULT_INDENT, value)
+
+proc io_eprintln_indented(level: u32, value: String) -> i64
+    return io_output_write_indented_line(IO_STDERR, level, IO_OUTPUT_DEFAULT_INDENT, value)
+
+
+# Text alignment
+# The supplied length represents display width, not UTF-8 byte length.
+
+proc io_output_alignment_is_valid(alignment: i32) -> Bool
+    return alignment == IO_OUTPUT_ALIGN_LEFT or alignment == IO_OUTPUT_ALIGN_RIGHT or alignment == IO_OUTPUT_ALIGN_CENTER
+
+proc io_output_padding_width(length: u32, width: u32) -> u32
+    if length >= width
+        return 0
+
+    return width - length
+
+proc io_output_align_left(descriptor: i32, value: String, length: u32, width: u32, padding: u8) -> i64
+    const written = io_output_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    const count: u64 = io_output_padding_width(length, width)
+
+    return io_output_count_add(written, io_output_repeat_byte(descriptor, padding, count))
+
+proc io_output_align_right(descriptor: i32, value: String, length: u32, width: u32, padding: u8) -> i64
+    const count: u64 = io_output_padding_width(length, width)
+    const written = io_output_repeat_byte(descriptor, padding, count)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_write(descriptor, value))
+
+proc io_output_align_center(descriptor: i32, value: String, length: u32, width: u32, padding: u8) -> i64
+    const available = io_output_padding_width(length, width)
+    const left: u64 = available / 2
+    const right: u64 = available - available / 2
+
+    mut total = io_output_repeat_byte(descriptor, padding, left)
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write(descriptor, value))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_repeat_byte(descriptor, padding, right))
+
+proc io_output_align(descriptor: i32, value: String, length: u32, width: u32, padding: u8, alignment: i32) -> i64
+    if alignment == IO_OUTPUT_ALIGN_LEFT
+        return io_output_align_left(descriptor, value, length, width, padding)
+
+    if alignment == IO_OUTPUT_ALIGN_RIGHT
+        return io_output_align_right(descriptor, value, length, width, padding)
+
+    if alignment == IO_OUTPUT_ALIGN_CENTER
+        return io_output_align_center(descriptor, value, length, width, padding)
+
+    return IO_OUTPUT_ERROR
+
+proc io_print_left(value: String, length: u32, width: u32) -> i64
+    return io_output_align_left(IO_STDOUT, value, length, width, IO_OUTPUT_SPACE)
+
+proc io_print_right(value: String, length: u32, width: u32) -> i64
+    return io_output_align_right(IO_STDOUT, value, length, width, IO_OUTPUT_SPACE)
+
+proc io_print_center(value: String, length: u32, width: u32) -> i64
+    return io_output_align_center(IO_STDOUT, value, length, width, IO_OUTPUT_SPACE)
+
+proc io_println_center(value: String, length: u32, width: u32) -> i64
+    const written = io_print_center(value, length, width)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_print_newline())
+
+
+# Separators and horizontal rules
+
+proc io_output_rule(descriptor: i32, character: u8, width: u32) -> i64
+    const count: u64 = width
+    const written = io_output_repeat_byte(descriptor, character, count)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_output_separator(descriptor: i32, width: u32) -> i64
+    return io_output_rule(descriptor, 45, width)
+
+proc io_output_double_separator(descriptor: i32, width: u32) -> i64
+    return io_output_rule(descriptor, 61, width)
+
+proc io_output_dotted_separator(descriptor: i32, width: u32) -> i64
+    return io_output_rule(descriptor, 46, width)
+
+proc io_output_star_separator(descriptor: i32, width: u32) -> i64
+    return io_output_rule(descriptor, 42, width)
+
+proc io_print_separator(width: u32) -> i64
+    return io_output_separator(IO_STDOUT, width)
+
+proc io_print_double_separator(width: u32) -> i64
+    return io_output_double_separator(IO_STDOUT, width)
+
+proc io_print_dotted_separator(width: u32) -> i64
+    return io_output_dotted_separator(IO_STDOUT, width)
+
+proc io_print_star_separator(width: u32) -> i64
+    return io_output_star_separator(IO_STDOUT, width)
+
+proc io_print_default_separator() -> i64
+    return io_print_separator(IO_OUTPUT_DEFAULT_WIDTH)
+
+
+# Headings
+
+proc io_output_heading(descriptor: i32, title: String, width: u32) -> i64
+    mut total = io_output_double_separator(descriptor, width)
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write_line(descriptor, title))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_double_separator(descriptor, width))
+
+proc io_output_centered_heading(descriptor: i32, title: String, length: u32, width: u32) -> i64
+    mut total = io_output_double_separator(descriptor, width)
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_align_center(descriptor, title, length, width, IO_OUTPUT_SPACE))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_newline(descriptor))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_double_separator(descriptor, width))
+
+proc io_print_heading(title: String) -> i64
+    return io_output_heading(IO_STDOUT, title, IO_OUTPUT_DEFAULT_WIDTH)
+
+proc io_print_centered_heading(title: String, length: u32) -> i64
+    return io_output_centered_heading(IO_STDOUT, title, length, IO_OUTPUT_DEFAULT_WIDTH)
+
+
+# List output
+
+proc io_output_bullet(descriptor: i32, value: String) -> i64
+    return io_output_write_pair_line(descriptor, "- ", value)
+
+proc io_output_star_item(descriptor: i32, value: String) -> i64
+    return io_output_write_pair_line(descriptor, "* ", value)
+
+proc io_output_numbered_item(descriptor: i32, number: u64, value: String) -> i64
+    const written = io_output_u64(descriptor, number)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_write_pair_line(descriptor, ". ", value))
+
+proc io_output_checkbox(descriptor: i32, checked: Bool, value: String) -> i64
+    if checked
+        return io_output_write_pair_line(descriptor, "[x] ", value)
+
+    return io_output_write_pair_line(descriptor, "[ ] ", value)
+
+proc io_print_bullet(value: String) -> i64
+    return io_output_bullet(IO_STDOUT, value)
+
+proc io_print_star_item(value: String) -> i64
+    return io_output_star_item(IO_STDOUT, value)
+
+proc io_print_numbered_item(number: u64, value: String) -> i64
+    return io_output_numbered_item(IO_STDOUT, number, value)
+
+proc io_print_checkbox(checked: Bool, value: String) -> i64
+    return io_output_checkbox(IO_STDOUT, checked, value)
+
+
+# Numeric key-value output
+
+proc io_output_key_i64(descriptor: i32, key: String, value: i64) -> i64
+    const written = io_output_write_pair(descriptor, key, ": ")
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_i64_line(descriptor, value))
+
+proc io_output_key_u64(descriptor: i32, key: String, value: u64) -> i64
+    const written = io_output_write_pair(descriptor, key, ": ")
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_u64_line(descriptor, value))
+
+proc io_output_key_bool(descriptor: i32, key: String, value: Bool) -> i64
+    const written = io_output_write_pair(descriptor, key, ": ")
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_bool_line(descriptor, value))
+
+proc io_output_key_hex(descriptor: i32, key: String, value: u64) -> i64
+    mut total = io_output_write_pair(descriptor, key, ": ")
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_hex_prefixed(descriptor, value))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_newline(descriptor))
+
+proc io_print_key_i64(key: String, value: i64) -> i64
+    return io_output_key_i64(IO_STDOUT, key, value)
+
+proc io_print_key_u64(key: String, value: u64) -> i64
+    return io_output_key_u64(IO_STDOUT, key, value)
+
+proc io_print_key_bool(key: String, value: Bool) -> i64
+    return io_output_key_bool(IO_STDOUT, key, value)
+
+proc io_print_key_hex(key: String, value: u64) -> i64
+    return io_output_key_hex(IO_STDOUT, key, value)
+
+
+# Escaped byte output
+
+proc io_output_escaped_byte(descriptor: i32, value: u8) -> i64
+    if value == 0
+        return io_output_write(descriptor, "\\0")
+
+    if value == 7
+        return io_output_write(descriptor, "\\a")
+
+    if value == 8
+        return io_output_write(descriptor, "\\b")
+
+    if value == 9
+        return io_output_write(descriptor, "\\t")
+
+    if value == 10
+        return io_output_write(descriptor, "\\n")
+
+    if value == 11
+        return io_output_write(descriptor, "\\v")
+
+    if value == 12
+        return io_output_write(descriptor, "\\f")
+
+    if value == 13
+        return io_output_write(descriptor, "\\r")
+
+    if value == 34
+        return io_output_write(descriptor, "\\\"")
+
+    if value == 92
+        return io_output_write(descriptor, "\\\\")
+
+    if value >= 32 and value <= 126
+        return io_output_write_byte(descriptor, value)
+
+    const prefix = io_output_write(descriptor, "\\x")
+
+    if prefix < 0
+        return prefix
+
+    return io_output_count_add(prefix, io_output_hex_u8(descriptor, value))
+
+proc io_print_escaped_byte(value: u8) -> i64
+    return io_output_escaped_byte(IO_STDOUT, value)
+
+proc io_eprint_escaped_byte(value: u8) -> i64
+    return io_output_escaped_byte(IO_STDERR, value)
+
+
+# Diagnostic byte representation
+
+proc io_output_ascii_byte(descriptor: i32, value: u8) -> i64
+    if value >= 32 and value <= 126
+        return io_output_write_byte(descriptor, value)
+
+    return io_output_write_byte(descriptor, 46)
+
+proc io_output_byte_description(descriptor: i32, value: u8) -> i64
+    mut total = io_output_write(descriptor, "0x")
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_hex_u8(descriptor, value))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write(descriptor, " ("))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_u8(descriptor, value))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write(descriptor, ") "))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_escaped_byte(descriptor, value))
+
+proc io_print_byte_description(value: u8) -> i64
+    return io_output_byte_description(IO_STDOUT, value)
+
+
+# Raw binary integer serialization
+# Byte order is explicit and independent of host endianness.
+
+proc io_output_raw_u8(descriptor: i32, value: u8) -> i64
+    return io_output_write_byte(descriptor, value)
+
+proc io_output_raw_u16_le(descriptor: i32, value: u16) -> i64
+    mut number: u64 = value
+    mut index: u32 = 0
+
+    while index < 2
+        const byte_value: u8 = number % 256
+
+        if io_output_write_byte(descriptor, byte_value) != 1
+            return IO_OUTPUT_ERROR
+
+        number /= 256
+        index += 1
+
+    return 2
+
+proc io_output_raw_u16_be(descriptor: i32, value: u16) -> i64
+    const number: u64 = value
+    const high: u8 = number / 256
+    const low: u8 = number % 256
+
+    if io_output_write_byte(descriptor, high) != 1
+        return IO_OUTPUT_ERROR
+
+    if io_output_write_byte(descriptor, low) != 1
+        return IO_OUTPUT_ERROR
+
+    return 2
+
+proc io_output_raw_u32_le(descriptor: i32, value: u32) -> i64
+    mut number: u64 = value
+    mut index: u32 = 0
+
+    while index < 4
+        const byte_value: u8 = number % 256
+
+        if io_output_write_byte(descriptor, byte_value) != 1
+            return IO_OUTPUT_ERROR
+
+        number /= 256
+        index += 1
+
+    return 4
+
+proc io_output_raw_u32_be(descriptor: i32, value: u32) -> i64
+    const number: u64 = value
+    mut divisor: u64 = 16777216
+
+    while divisor > 0
+        const byte_value: u8 = (number / divisor) % 256
+
+        if io_output_write_byte(descriptor, byte_value) != 1
+            return IO_OUTPUT_ERROR
+
+        divisor /= 256
+
+    return 4
+
+proc io_output_raw_u64_le(descriptor: i32, value: u64) -> i64
+    mut number = value
+    mut index: u32 = 0
+
+    while index < 8
+        const byte_value: u8 = number % 256
+
+        if io_output_write_byte(descriptor, byte_value) != 1
+            return IO_OUTPUT_ERROR
+
+        number /= 256
+        index += 1
+
+    return 8
+
+proc io_output_raw_u64_be(descriptor: i32, value: u64) -> i64
+    mut divisor: u64 = 72057594037927936
+
+    while divisor > 0
+        const byte_value: u8 = (value / divisor) % 256
+
+        if io_output_write_byte(descriptor, byte_value) != 1
+            return IO_OUTPUT_ERROR
+
+        divisor /= 256
+
+    return 8
+
+
+# Progress calculation
+# Avoid multiplication overflow for large unsigned counters.
+
+proc io_output_scaled_ratio(current: u64, maximum: u64, scale: u32) -> u32
+    if maximum == 0 or scale == 0
+        return 0
+
+    if current >= maximum
+        return scale
+
+    mut remainder: u64 = 0
+    mut result: u32 = 0
+    mut index: u32 = 0
+
+    while index < scale
+        if remainder >= maximum - current
+            remainder -= maximum - current
+            result += 1
+        else
+            remainder += current
+
+        index += 1
+
+    return result
+
+proc io_output_percentage(current: u64, maximum: u64) -> u32
+    return io_output_scaled_ratio(current, maximum, 100)
+
+proc io_output_write_percentage(descriptor: i32, current: u64, maximum: u64) -> i64
+    if maximum == 0
+        return IO_OUTPUT_ERROR
+
+    const percentage = io_output_percentage(current, maximum)
+    const written = io_output_u32(descriptor, percentage)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_write_byte(descriptor, 37))
+
+proc io_output_progress_bar(descriptor: i32, current: u64, maximum: u64, width: u32) -> i64
+    if maximum == 0 or width == 0
+        return IO_OUTPUT_ERROR
+
+    const completed = io_output_scaled_ratio(current, maximum, width)
+    const filled: u64 = completed
+    const empty: u64 = width - completed
+
+    mut total = io_output_write(descriptor, "[")
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_repeat_byte(descriptor, 35, filled))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_repeat_byte(descriptor, 45, empty))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write(descriptor, "] "))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_write_percentage(descriptor, current, maximum))
+
+proc io_output_progress_line(descriptor: i32, current: u64, maximum: u64, width: u32) -> i64
+    if maximum == 0 or width == 0
+        return IO_OUTPUT_ERROR
+
+    mut total = io_output_carriage_return(descriptor)
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_progress_bar(descriptor, current, maximum, width))
+
+    if total < 0
+        return total
+
+    if not io_output_flush(descriptor)
+        return IO_OUTPUT_ERROR
+
+    return total
+
+proc io_print_progress(current: u64, maximum: u64, width: u32) -> i64
+    return io_output_progress_bar(IO_STDOUT, current, maximum, width)
+
+proc io_print_progress_line(current: u64, maximum: u64, width: u32) -> i64
+    return io_output_progress_line(IO_STDOUT, current, maximum, width)
+
+
+# Spinner output
+
+proc io_output_spinner_character(frame: u64) -> u8
+    const position = frame % 4
+
+    if position == 0
+        return 124
+
+    if position == 1
+        return 47
+
+    if position == 2
+        return 45
+
+    return 92
+
+proc io_output_spinner(descriptor: i32, frame: u64) -> i64
+    return io_output_write_byte(descriptor, io_output_spinner_character(frame))
+
+proc io_output_spinner_line(descriptor: i32, frame: u64, message: String) -> i64
+    mut total = io_output_carriage_return(descriptor)
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_spinner(descriptor, frame))
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write_pair(descriptor, " ", message))
+
+    if total < 0
+        return total
+
+    if not io_output_flush(descriptor)
+        return IO_OUTPUT_ERROR
+
+    return total
+
+proc io_print_spinner(frame: u64, message: String) -> i64
+    return io_output_spinner_line(IO_STDOUT, frame, message)
+
+
+# Log levels
+
+proc io_output_log_level_is_valid(level: i32) -> Bool
+    return level >= IO_OUTPUT_LOG_TRACE and level <= IO_OUTPUT_LOG_FATAL
+
+proc io_output_log_threshold_is_valid(level: i32) -> Bool
+    return level >= IO_OUTPUT_LOG_TRACE and level <= IO_OUTPUT_LOG_DISABLED
+
+proc io_output_log_level_name(level: i32) -> String
+    if level == IO_OUTPUT_LOG_TRACE
+        return "TRACE"
+
+    if level == IO_OUTPUT_LOG_DEBUG
+        return "DEBUG"
+
+    if level == IO_OUTPUT_LOG_INFO
+        return "INFO"
+
+    if level == IO_OUTPUT_LOG_NOTICE
+        return "NOTICE"
+
+    if level == IO_OUTPUT_LOG_WARNING
+        return "WARNING"
+
+    if level == IO_OUTPUT_LOG_ERROR
+        return "ERROR"
+
+    if level == IO_OUTPUT_LOG_CRITICAL
+        return "CRITICAL"
+
+    if level == IO_OUTPUT_LOG_FATAL
+        return "FATAL"
+
+    if level == IO_OUTPUT_LOG_DISABLED
+        return "DISABLED"
+
+    return "UNKNOWN"
+
+proc io_output_log_is_enabled(level: i32, minimum_level: i32) -> Bool
+    if not io_output_log_level_is_valid(level)
+        return false
+
+    if not io_output_log_threshold_is_valid(minimum_level)
+        return false
+
+    return level >= minimum_level
+
+proc io_output_log_is_error(level: i32) -> Bool
+    return level >= IO_OUTPUT_LOG_ERROR and level <= IO_OUTPUT_LOG_FATAL
+
+proc io_output_log_is_warning(level: i32) -> Bool
+    return level == IO_OUTPUT_LOG_WARNING
+
+proc io_output_log_descriptor(level: i32) -> i32
+    if level >= IO_OUTPUT_LOG_WARNING
+        return IO_STDERR
+
+    return IO_STDOUT
+
+
+# Logging
+
+proc io_output_log_to(descriptor: i32, level: i32, message: String) -> i64
+    if not io_output_log_level_is_valid(level)
+        return IO_OUTPUT_ERROR
+
+    mut total = io_output_write_triple(descriptor, "[", io_output_log_level_name(level), "] ")
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_write_line(descriptor, message))
+
+proc io_output_log(level: i32, message: String) -> i64
+    if not io_output_log_level_is_valid(level)
+        return IO_OUTPUT_ERROR
+
+    return io_output_log_to(io_output_log_descriptor(level), level, message)
+
+proc io_output_log_filtered(level: i32, minimum_level: i32, message: String) -> i64
+    if not io_output_log_level_is_valid(level)
+        return IO_OUTPUT_ERROR
+
+    if not io_output_log_threshold_is_valid(minimum_level)
+        return IO_OUTPUT_ERROR
+
+    if not io_output_log_is_enabled(level, minimum_level)
+        return 0
+
+    return io_output_log(level, message)
+
+proc io_output_log_trace(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_TRACE, message)
+
+proc io_output_log_debug(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_DEBUG, message)
+
+proc io_output_log_info(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_INFO, message)
+
+proc io_output_log_notice(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_NOTICE, message)
+
+proc io_output_log_warning(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_WARNING, message)
+
+proc io_output_log_error(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_ERROR, message)
+
+proc io_output_log_critical(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_CRITICAL, message)
+
+proc io_output_log_fatal(message: String) -> i64
+    return io_output_log(IO_OUTPUT_LOG_FATAL, message)
+
+proc io_output_log_success(message: String) -> i64
+    return io_output_write_pair_line(IO_STDOUT, "[SUCCESS] ", message)
+
+proc io_output_log_failure(message: String) -> i64
+    return io_output_write_pair_line(IO_STDERR, "[FAILURE] ", message)
+
+proc io_output_log_status(success: Bool, message: String) -> i64
+    if success
+        return io_output_log_success(message)
+
+    return io_output_log_failure(message)
+
+
+# Contextual logging
+
+proc io_output_log_context(descriptor: i32, level: i32, context: String, message: String) -> i64
+    if not io_output_log_level_is_valid(level)
+        return IO_OUTPUT_ERROR
+
+    mut total = io_output_write_triple(descriptor, "[", io_output_log_level_name(level), "] ")
+
+    if total < 0
+        return total
+
+    total = io_output_count_add(total, io_output_write_triple(descriptor, "[", context, "] "))
+
+    if total < 0
+        return total
+
+    return io_output_count_add(total, io_output_write_line(descriptor, message))
+
+proc io_output_log_debug_context(context: String, message: String) -> i64
+    return io_output_log_context(IO_STDOUT, IO_OUTPUT_LOG_DEBUG, context, message)
+
+proc io_output_log_info_context(context: String, message: String) -> i64
+    return io_output_log_context(IO_STDOUT, IO_OUTPUT_LOG_INFO, context, message)
+
+proc io_output_log_warning_context(context: String, message: String) -> i64
+    return io_output_log_context(IO_STDERR, IO_OUTPUT_LOG_WARNING, context, message)
+
+proc io_output_log_error_context(context: String, message: String) -> i64
+    return io_output_log_context(IO_STDERR, IO_OUTPUT_LOG_ERROR, context, message)
+
+
+# Logger configuration
+
+proc io_output_logger_is_valid(logger: IoOutputLogger) -> Bool
+    return logger.descriptor >= 0 and io_output_log_threshold_is_valid(logger.minimum_level)
+
+proc io_output_logger_is_enabled(logger: IoOutputLogger, level: i32) -> Bool
+    if not io_output_logger_is_valid(logger)
+        return false
+
+    if not logger.enabled
+        return false
+
+    return io_output_log_is_enabled(level, logger.minimum_level)
+
+proc io_output_logger_write(logger: IoOutputLogger, level: i32, message: String) -> i64
+    if not io_output_logger_is_valid(logger)
+        return IO_OUTPUT_ERROR
+
+    if not io_output_log_level_is_valid(level)
+        return IO_OUTPUT_ERROR
+
+    if not io_output_logger_is_enabled(logger, level)
+        return 0
+
+    const written = io_output_log_to(logger.descriptor, level, message)
+
+    if written < 0
+        return written
+
+    if logger.flush
+        if not io_output_flush(logger.descriptor)
+            return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_logger_trace(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_TRACE, message)
+
+proc io_output_logger_debug(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_DEBUG, message)
+
+proc io_output_logger_info(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_INFO, message)
+
+proc io_output_logger_notice(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_NOTICE, message)
+
+proc io_output_logger_warning(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_WARNING, message)
+
+proc io_output_logger_error(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_ERROR, message)
+
+proc io_output_logger_critical(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_CRITICAL, message)
+
+proc io_output_logger_fatal(logger: IoOutputLogger, message: String) -> i64
+    return io_output_logger_write(logger, IO_OUTPUT_LOG_FATAL, message)
+
+
+# Configurable output
+
+proc io_output_options_are_valid(options: IoOutputOptions) -> Bool
+    return options.descriptor >= 0
+
+proc io_output_write_options(options: IoOutputOptions, value: String) -> i64
+    if not io_output_options_are_valid(options)
+        return IO_OUTPUT_ERROR
+
+    mut written: i64 = 0
+
+    if options.newline
+        written = io_output_write_line(options.descriptor, value)
+    else
+        written = io_output_write(options.descriptor, value)
+
+    if written < 0
+        return written
+
+    if options.flush
+        if not io_output_flush(options.descriptor)
+            return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_i64_options(options: IoOutputOptions, value: i64) -> i64
+    if not io_output_options_are_valid(options)
+        return IO_OUTPUT_ERROR
+
+    mut written: i64 = 0
+
+    if options.newline
+        written = io_output_i64_line(options.descriptor, value)
+    else
+        written = io_output_i64(options.descriptor, value)
+
+    if written < 0
+        return written
+
+    if options.flush
+        if not io_output_flush(options.descriptor)
+            return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_u64_options(options: IoOutputOptions, value: u64) -> i64
+    if not io_output_options_are_valid(options)
+        return IO_OUTPUT_ERROR
+
+    mut written: i64 = 0
+
+    if options.newline
+        written = io_output_u64_line(options.descriptor, value)
+    else
+        written = io_output_u64(options.descriptor, value)
+
+    if written < 0
+        return written
+
+    if options.flush
+        if not io_output_flush(options.descriptor)
+            return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_bool_options(options: IoOutputOptions, value: Bool) -> i64
+    if value
+        return io_output_write_options(options, "true")
+
+    return io_output_write_options(options, "false")
+
+
+# Output stream abstraction
+
+proc io_output_stream_is_valid(stream: IoOutputStream) -> Bool
+    return stream.descriptor >= 0
+
+proc io_output_stream_is_terminal(stream: IoOutputStream) -> Bool
+    return io_output_is_terminal(stream.descriptor)
+
+proc io_output_stream_descriptor(stream: IoOutputStream) -> i32
+    return stream.descriptor
+
+proc io_output_stream_flush(stream: IoOutputStream) -> Bool
+    return io_output_flush(stream.descriptor)
+
+proc io_output_stream_complete(stream: IoOutputStream, written: i64) -> i64
+    if written < 0
+        return written
+
+    if stream.auto_flush
+        if not io_output_stream_flush(stream)
+            return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_stream_write(stream: IoOutputStream, value: String) -> i64
+    return io_output_stream_complete(stream, io_output_write(stream.descriptor, value))
+
+proc io_output_stream_write_line(stream: IoOutputStream, value: String) -> i64
+    return io_output_stream_complete(stream, io_output_write_line(stream.descriptor, value))
+
+proc io_output_stream_write_byte(stream: IoOutputStream, value: u8) -> i64
+    return io_output_stream_complete(stream, io_output_write_byte(stream.descriptor, value))
+
+proc io_output_stream_write_char(stream: IoOutputStream, value: u32) -> i64
+    return io_output_stream_complete(stream, io_output_write_char(stream.descriptor, value))
+
+proc io_output_stream_write_bytes(stream: IoOutputStream, value: u8[]) -> i64
+    return io_output_stream_complete(stream, io_output_write_all_bytes(stream.descriptor, value))
+
+proc io_output_stream_write_i64(stream: IoOutputStream, value: i64) -> i64
+    return io_output_stream_complete(stream, io_output_i64(stream.descriptor, value))
+
+proc io_output_stream_write_u64(stream: IoOutputStream, value: u64) -> i64
+    return io_output_stream_complete(stream, io_output_u64(stream.descriptor, value))
+
+proc io_output_stream_write_bool(stream: IoOutputStream, value: Bool) -> i64
+    return io_output_stream_complete(stream, io_output_bool(stream.descriptor, value))
+
+proc io_output_stream_newline(stream: IoOutputStream) -> i64
+    return io_output_stream_complete(stream, io_output_newline(stream.descriptor))
+
+proc io_output_stream_duplicate(stream: IoOutputStream) -> i32
+    return io_output_duplicate(stream.descriptor)
+
+
+# Format validation
+
+proc io_output_format_is_valid(format: IoOutputFormat) -> Bool
+    if format.precision < 0
+        return false
+
+    return io_output_alignment_is_valid(format.alignment)
+
+proc io_output_format_width(format: IoOutputFormat) -> u32
+    return format.width
+
+proc io_output_format_precision(format: IoOutputFormat) -> i32
+    return format.precision
+
+proc io_output_format_alignment(format: IoOutputFormat) -> i32
+    return format.alignment
+
+proc io_output_format_padding(format: IoOutputFormat) -> u8
+    return format.padding
+
+proc io_output_format_is_uppercase(format: IoOutputFormat) -> Bool
+    return format.uppercase
+
+proc io_output_format_has_prefix(format: IoOutputFormat) -> Bool
+    return format.prefix
+
+proc io_output_formatted_string(descriptor: i32, value: String, length: u32, format: IoOutputFormat) -> i64
+    if not io_output_format_is_valid(format)
+        return IO_OUTPUT_ERROR
+
+    return io_output_align(descriptor, value, length, format.width, format.padding, format.alignment)
+
+
+# Layout operations
+
+proc io_output_layout_is_valid(layout: IoOutputLayout) -> Bool
+    return io_output_alignment_is_valid(layout.alignment)
+
+proc io_output_layout_write(descriptor: i32, value: String, length: u32, layout: IoOutputLayout) -> i64
+    if not io_output_layout_is_valid(layout)
+        return IO_OUTPUT_ERROR
+
+    const indentation: u64 = layout.indentation
+    const written = io_output_spaces(descriptor, indentation)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_align(descriptor, value, length, layout.width, layout.padding, layout.alignment))
+
+proc io_output_layout_write_line(descriptor: i32, value: String, length: u32, layout: IoOutputLayout) -> i64
+    const written = io_output_layout_write(descriptor, value, length, layout)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+
+# Output result accessors
+
+proc io_output_result_written(result: IoOutputResult) -> i64
+    return result.written
+
+proc io_output_result_status(result: IoOutputResult) -> i32
+    return result.status
+
+proc io_output_result_is_ok(result: IoOutputResult) -> Bool
+    return result.status == IO_OK and result.written >= 0
+
+proc io_output_result_is_error(result: IoOutputResult) -> Bool
+    return result.status < 0 or result.written < 0
+
+proc io_output_result_is_empty(result: IoOutputResult) -> Bool
+    return io_output_result_is_ok(result) and result.written == 0
+
+proc io_output_result_has_data(result: IoOutputResult) -> Bool
+    return result.written > 0
+
+proc io_output_result_equal(left: IoOutputResult, right: IoOutputResult) -> Bool
+    return left.written == right.written and left.status == right.status
+
+
+# Statistics accessors
+
+proc io_output_statistics_bytes(statistics: IoOutputStatistics) -> u64
+    return statistics.bytes_written
+
+proc io_output_statistics_operations(statistics: IoOutputStatistics) -> u64
+    return statistics.operations
+
+proc io_output_statistics_lines(statistics: IoOutputStatistics) -> u64
+    return statistics.lines_written
+
+proc io_output_statistics_errors(statistics: IoOutputStatistics) -> u64
+    return statistics.errors
+
+proc io_output_statistics_has_errors(statistics: IoOutputStatistics) -> Bool
+    return statistics.errors > 0
+
+proc io_output_statistics_is_empty(statistics: IoOutputStatistics) -> Bool
+    return statistics.bytes_written == 0 and statistics.operations == 0 and statistics.lines_written == 0 and statistics.errors == 0
+
+proc io_output_statistics_equal(left: IoOutputStatistics, right: IoOutputStatistics) -> Bool
+    return left.bytes_written == right.bytes_written and left.operations == right.operations and left.lines_written == right.lines_written and left.errors == right.errors
+
+
+# Error reporting
+
+proc io_output_last_error() -> i32
+    return io_last_error()
+
+proc io_output_report_last_error() -> i64
+    const error_code = io_last_error()
+    const widened: i64 = error_code
+
+    return io_output_key_i64(IO_STDERR, "OS error", widened)
+
+proc io_output_status_message(status: i32) -> String
+    if status == IO_OK
+        return "Output completed successfully"
+
+    if status == IO_EOF
+        return "End of stream"
+
+    if status == IO_TRUNCATED
+        return "Output truncated"
+
+    if status == IO_INVALID
+        return "Invalid output operation"
+
+    if status == IO_ERROR
+        return "Output operation failed"
+
+    return "Unknown output status"
+
+proc io_output_report_status(status: i32) -> i64
+    return io_eprintln(io_output_status_message(status))
+
+proc io_output_report_failure(status: i32) -> i64
+    if status < 0
+        return io_output_report_status(status)
+
+    return 0
+
+
+# Terminal capabilities
+
+proc io_output_ansi_supported(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_ansi_supported(descriptor)
+
+proc io_stdout_ansi_supported() -> Bool
+    return io_output_ansi_supported(IO_STDOUT)
+
+proc io_stderr_ansi_supported() -> Bool
+    return io_output_ansi_supported(IO_STDERR)
+
+proc io_output_terminal_clear(descriptor: i32) -> Bool
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_clear(descriptor)
+
+proc io_output_terminal_clear_line(descriptor: i32) -> Bool
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_clear_line(descriptor)
+
+proc io_output_terminal_reset(descriptor: i32) -> Bool
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_reset(descriptor)
+
+proc io_output_terminal_size(descriptor: i32, rows: *u64, columns: *u64) -> Bool
+    if not io_output_is_terminal(descriptor)
+        return false
+
+    return vitte_io_terminal_size(descriptor, rows, columns)
+
+proc io_output_terminal_cursor(descriptor: i32, row: u32, column: u32) -> Bool
+    if row == 0 or column == 0
+        return false
+
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor(descriptor, row, column)
+
+proc io_output_terminal_hide_cursor(descriptor: i32) -> Bool
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_hide(descriptor)
+
+proc io_output_terminal_show_cursor(descriptor: i32) -> Bool
+    if not io_output_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_show(descriptor)
+
+
+# Terminal color output
+
+proc io_output_color_is_valid(color: i32) -> Bool
+    return color >= 0 and color <= 15
+
+proc io_output_write_colored(descriptor: i32, value: String, color: i32) -> i64
+    if not io_output_color_is_valid(color)
+        return IO_OUTPUT_ERROR
+
+    if not io_output_ansi_supported(descriptor)
+        return io_output_write(descriptor, value)
+
+    if not vitte_io_terminal_foreground(descriptor, color)
+        return IO_OUTPUT_ERROR
+
+    const written = io_output_write(descriptor, value)
+    const restored = vitte_io_terminal_reset_color(descriptor)
+
+    if written < 0
+        return written
+
+    if not restored
+        return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_output_write_colored_line(descriptor: i32, value: String, color: i32) -> i64
+    const written = io_output_write_colored(descriptor, value, color)
+
+    if written < 0
+        return written
+
+    return io_output_count_add(written, io_output_newline(descriptor))
+
+proc io_output_write_rgb(descriptor: i32, value: String, red: u8, green: u8, blue: u8) -> i64
+    if not io_output_ansi_supported(descriptor)
+        return io_output_write(descriptor, value)
+
+    if not vitte_io_terminal_rgb(descriptor, red, green, blue, false)
+        return IO_OUTPUT_ERROR
+
+    const written = io_output_write(descriptor, value)
+    const restored = vitte_io_terminal_reset_color(descriptor)
+
+    if written < 0
+        return written
+
+    if not restored
+        return IO_OUTPUT_ERROR
+
+    return written
+
+proc io_print_colored(value: String, color: i32) -> i64
+    return io_output_write_colored(IO_STDOUT, value, color)
+
+proc io_println_colored(value: String, color: i32) -> i64
+    return io_output_write_colored_line(IO_STDOUT, value, color)
+
+proc io_eprint_colored(value: String, color: i32) -> i64
+    return io_output_write_colored(IO_STDERR, value, color)
+
+proc io_eprintln_colored(value: String, color: i32) -> i64
+    return io_output_write_colored_line(IO_STDERR, value, color)
+
+proc io_print_rgb(value: String, red: u8, green: u8, blue: u8) -> i64
+    return io_output_write_rgb(IO_STDOUT, value, red, green, blue)
+
+proc io_print_red(value: String) -> i64
+    return io_print_colored(value, 1)
+
+proc io_print_green(value: String) -> i64
+    return io_print_colored(value, 2)
+
+proc io_print_yellow(value: String) -> i64
+    return io_print_colored(value, 3)
+
+proc io_print_blue(value: String) -> i64
+    return io_print_colored(value, 4)
+
+proc io_print_magenta(value: String) -> i64
+    return io_print_colored(value, 5)
+
+proc io_print_cyan(value: String) -> i64
+    return io_print_colored(value, 6)
+
+proc io_print_white(value: String) -> i64
+    return io_print_colored(value, 7)
+
+
+# Self-tests: pure operations
+
+proc io_output_test_counts() -> Bool
+    if io_output_count_add(10, 20) != 30
+        return false
+
+    if io_output_count_add(-1, 20) != -1
+        return false
+
+    if io_output_count_add(10, -1) != -1
+        return false
+
+    return io_output_count_add(IO_OUTPUT_I64_MAX, 1) == IO_OUTPUT_ERROR
+
+proc io_output_test_bases() -> Bool
+    if io_output_base_is_valid(1)
+        return false
+
+    if not io_output_base_is_valid(2)
+        return false
+
+    if not io_output_base_is_valid(36)
+        return false
+
+    return not io_output_base_is_valid(37)
+
+proc io_output_test_digits() -> Bool
+    if io_output_digit_char(0, false) != 48
+        return false
+
+    if io_output_digit_char(9, false) != 57
+        return false
+
+    if io_output_digit_char(10, true) != 65
+        return false
+
+    if io_output_digit_char(10, false) != 97
+        return false
+
+    return io_output_digit_char(35, false) == 122
+
+proc io_output_test_digit_counts() -> Bool
+    if io_output_decimal_digits(0) != 1
+        return false
+
+    if io_output_decimal_digits(999) != 3
+        return false
+
+    if io_output_binary_digits(255) != 8
+        return false
+
+    if io_output_hex_digits(65535) != 4
+        return false
+
+    return io_output_octal_digits(511) == 3
+
+proc io_output_test_padding() -> Bool
+    if io_output_padding_width(5, 10) != 5
+        return false
+
+    if io_output_padding_width(10, 10) != 0
+        return false
+
+    return io_output_padding_width(20, 10) == 0
+
+proc io_output_test_alignment() -> Bool
+    if not io_output_alignment_is_valid(IO_OUTPUT_ALIGN_LEFT)
+        return false
+
+    if not io_output_alignment_is_valid(IO_OUTPUT_ALIGN_RIGHT)
+        return false
+
+    if not io_output_alignment_is_valid(IO_OUTPUT_ALIGN_CENTER)
+        return false
+
+    return not io_output_alignment_is_valid(3)
+
+proc io_output_test_log_levels() -> Bool
+    if not io_output_log_level_is_valid(IO_OUTPUT_LOG_TRACE)
+        return false
+
+    if not io_output_log_level_is_valid(IO_OUTPUT_LOG_FATAL)
+        return false
+
+    if io_output_log_level_is_valid(IO_OUTPUT_LOG_DISABLED)
+        return false
+
+    return io_output_log_threshold_is_valid(IO_OUTPUT_LOG_DISABLED)
+
+proc io_output_test_log_filter() -> Bool
+    if io_output_log_is_enabled(IO_OUTPUT_LOG_DEBUG, IO_OUTPUT_LOG_INFO)
+        return false
+
+    if not io_output_log_is_enabled(IO_OUTPUT_LOG_ERROR, IO_OUTPUT_LOG_INFO)
+        return false
+
+    return not io_output_log_is_enabled(IO_OUTPUT_LOG_FATAL, IO_OUTPUT_LOG_DISABLED)
+
+proc io_output_test_log_descriptor() -> Bool
+    if io_output_log_descriptor(IO_OUTPUT_LOG_INFO) != IO_STDOUT
+        return false
+
+    if io_output_log_descriptor(IO_OUTPUT_LOG_WARNING) != IO_STDERR
+        return false
+
+    return io_output_log_descriptor(IO_OUTPUT_LOG_FATAL) == IO_STDERR
+
+proc io_output_test_percentage() -> Bool
+    if io_output_percentage(0, 100) != 0
+        return false
+
+    if io_output_percentage(25, 100) != 25
+        return false
+
+    if io_output_percentage(50, 100) != 50
+        return false
+
+    if io_output_percentage(100, 100) != 100
+        return false
+
+    if io_output_percentage(200, 100) != 100
+        return false
+
+    return io_output_percentage(10, 0) == 0
+
+proc io_output_test_scaled_ratio() -> Bool
+    if io_output_scaled_ratio(50, 100, 20) != 10
+        return false
+
+    if io_output_scaled_ratio(1, 3, 100) != 33
+        return false
+
+    if io_output_scaled_ratio(2, 3, 100) != 66
+        return false
+
+    return io_output_scaled_ratio(3, 3, 100) == 100
+
+proc io_output_test_spinner() -> Bool
+    if io_output_spinner_character(0) != 124
+        return false
+
+    if io_output_spinner_character(1) != 47
+        return false
+
+    if io_output_spinner_character(2) != 45
+        return false
+
+    if io_output_spinner_character(3) != 92
+        return false
+
+    return io_output_spinner_character(4) == 124
+
+proc io_output_test_colors() -> Bool
+    if io_output_color_is_valid(-1)
+        return false
+
+    if not io_output_color_is_valid(0)
+        return false
+
+    if not io_output_color_is_valid(15)
+        return false
+
+    return not io_output_color_is_valid(16)
+
+proc io_output_test_descriptors() -> Bool
+    if io_output_descriptor_is_valid(-1)
+        return false
+
+    if not io_output_descriptor_is_valid(IO_STDOUT)
+        return false
+
+    if not io_output_is_standard(IO_STDERR)
+        return false
+
+    return not io_output_is_standard(IO_STDIN)
+
+proc io_output_self_test() -> Bool
+    if not io_output_test_counts()
+        return false
+
+    if not io_output_test_bases()
+        return false
+
+    if not io_output_test_digits()
+        return false
+
+    if not io_output_test_digit_counts()
+        return false
+
+    if not io_output_test_padding()
+        return false
+
+    if not io_output_test_alignment()
+        return false
+
+    if not io_output_test_log_levels()
+        return false
+
+    if not io_output_test_log_filter()
+        return false
+
+    if not io_output_test_log_descriptor()
+        return false
+
+    if not io_output_test_percentage()
+        return false
+
+    if not io_output_test_scaled_ratio()
+        return false
+
+    if not io_output_test_spinner()
+        return false
+
+    if not io_output_test_colors()
+        return false
+
+    if not io_output_test_descriptors()
+        return false
+
+    return true

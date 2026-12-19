@@ -1,6 +1,37 @@
 #import <io/descriptor>
 #import <io/standard>
 
+#import <io/descriptor>
+#import <io/standard>
+
+const IO_FORMAT_BASE_BINARY: u32 = 2
+const IO_FORMAT_BASE_OCTAL: u32 = 8
+const IO_FORMAT_BASE_DECIMAL: u32 = 10
+const IO_FORMAT_BASE_HEXADECIMAL: u32 = 16
+const IO_FORMAT_BASE_MIN: u32 = 2
+const IO_FORMAT_BASE_MAX: u32 = 36
+
+const IO_FORMAT_ALIGN_LEFT: i32 = 0
+const IO_FORMAT_ALIGN_RIGHT: i32 = 1
+const IO_FORMAT_ALIGN_CENTER: i32 = 2
+
+const IO_FORMAT_I32_CAPACITY: u64 = 12
+const IO_FORMAT_I64_CAPACITY: u64 = 21
+const IO_FORMAT_U32_CAPACITY: u64 = 11
+const IO_FORMAT_U64_CAPACITY: u64 = 21
+const IO_FORMAT_HEX_CAPACITY: u64 = 17
+const IO_FORMAT_BINARY_CAPACITY: u64 = 65
+const IO_FORMAT_OCTAL_CAPACITY: u64 = 23
+
+const IO_FORMAT_DEFAULT_PRECISION: i32 = 6
+const IO_FORMAT_MIN_PRECISION: i32 = 0
+const IO_FORMAT_MAX_PRECISION: i32 = 100
+
+const IO_FORMAT_ERROR: i64 = -1
+const IO_FORMAT_INVALID: i64 = -2
+const IO_FORMAT_MAX_LENGTH: i64 = 9223372036854775807
+
+
 extern proc vitte_io_format_i32(value: i32, buffer: *u8, capacity: u64) -> i64
 extern proc vitte_io_format_i64(value: i64, buffer: *u8, capacity: u64) -> i64
 extern proc vitte_io_format_u64(value: u64, buffer: *u8, capacity: u64) -> i64
@@ -9,6 +40,188 @@ extern proc vitte_io_format_u64_base(value: u64, base: u32, buffer: *u8, capacit
 extern proc vitte_io_format_f64(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
 extern proc vitte_io_format_f64_scientific(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
 extern proc vitte_io_write_formatted(descriptor: i32, buffer: *const u8, length: i64) -> i64
+
+
+struct IoFormatOptions
+    base: u32
+    precision: i32
+    width: i64
+    alignment: i32
+    fill: u8
+    prefix: Bool
+    scientific: Bool
+
+struct IoFormatResult
+    length: i64
+    capacity: u64
+    status: i32
+
+struct IoIntegerFormat
+    base: u32
+    width: i64
+    alignment: i32
+    fill: u8
+    prefix: Bool
+
+struct IoFloatFormat
+    precision: i32
+    width: i64
+    alignment: i32
+    fill: u8
+    scientific: Bool
+
+
+# Parameter validation
+
+proc io_format_base_is_valid(base: u32) -> Bool
+    return base >= IO_FORMAT_BASE_MIN and base <= IO_FORMAT_BASE_MAX
+
+proc io_format_precision_is_valid(precision: i32) -> Bool
+    return precision >= IO_FORMAT_MIN_PRECISION and precision <= IO_FORMAT_MAX_PRECISION
+
+proc io_format_alignment_is_valid(alignment: i32) -> Bool
+    return alignment == IO_FORMAT_ALIGN_LEFT or alignment == IO_FORMAT_ALIGN_RIGHT or alignment == IO_FORMAT_ALIGN_CENTER
+
+proc io_format_width_is_valid(width: i64) -> Bool
+    return width >= 0
+
+proc io_format_capacity_is_valid(capacity: u64) -> Bool
+    return capacity > 0
+
+proc io_format_descriptor_is_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_format_fill_is_valid(fill: u8) -> Bool
+    return fill >= 32 and fill <= 126
+
+proc io_format_clamp_precision(precision: i32) -> i32
+    if precision < IO_FORMAT_MIN_PRECISION
+        return IO_FORMAT_MIN_PRECISION
+
+    if precision > IO_FORMAT_MAX_PRECISION
+        return IO_FORMAT_MAX_PRECISION
+
+    return precision
+
+proc io_format_normalize_base(base: u32) -> u32
+    if io_format_base_is_valid(base)
+        return base
+
+    return IO_FORMAT_BASE_DECIMAL
+
+proc io_format_normalize_alignment(alignment: i32) -> i32
+    if io_format_alignment_is_valid(alignment)
+        return alignment
+
+    return IO_FORMAT_ALIGN_RIGHT
+
+proc io_format_normalize_width(width: i64) -> i64
+    if width < 0
+        return 0
+
+    return width
+
+proc io_format_normalize_fill(fill: u8) -> u8
+    if io_format_fill_is_valid(fill)
+        return fill
+
+    return 32
+
+proc io_format_options_are_valid(options: IoFormatOptions) -> Bool
+    if not io_format_base_is_valid(options.base)
+        return false
+
+    if not io_format_precision_is_valid(options.precision)
+        return false
+
+    if not io_format_alignment_is_valid(options.alignment)
+        return false
+
+    if not io_format_width_is_valid(options.width)
+        return false
+
+    return io_format_fill_is_valid(options.fill)
+
+proc io_integer_format_is_valid(options: IoIntegerFormat) -> Bool
+    if not io_format_base_is_valid(options.base)
+        return false
+
+    if not io_format_alignment_is_valid(options.alignment)
+        return false
+
+    if not io_format_width_is_valid(options.width)
+        return false
+
+    return io_format_fill_is_valid(options.fill)
+
+proc io_float_format_is_valid(options: IoFloatFormat) -> Bool
+    if not io_format_precision_is_valid(options.precision)
+        return false
+
+    if not io_format_alignment_is_valid(options.alignment)
+        return false
+
+    if not io_format_width_is_valid(options.width)
+        return false
+
+    return io_format_fill_is_valid(options.fill)
+
+
+# Result validation
+
+proc io_format_succeeded(length: i64) -> Bool
+    return length >= 0
+
+proc io_format_failed(length: i64) -> Bool
+    return length < 0
+
+proc io_format_is_empty(length: i64) -> Bool
+    return length == 0
+
+proc io_format_has_data(length: i64) -> Bool
+    return length > 0
+
+proc io_format_length_or(length: i64, fallback: i64) -> i64
+    if length >= 0
+        return length
+
+    return fallback
+
+proc io_format_length_or_zero(length: i64) -> i64
+    return io_format_length_or(length, 0)
+
+proc io_format_add_lengths(first: i64, second: i64) -> i64
+    if first < 0
+        return first
+
+    if second < 0
+        return second
+
+    if first > IO_FORMAT_MAX_LENGTH - second
+        return IO_FORMAT_ERROR
+
+    return first + second
+
+proc io_format_result_length(result: IoFormatResult) -> i64
+    return result.length
+
+proc io_format_result_capacity(result: IoFormatResult) -> u64
+    return result.capacity
+
+proc io_format_result_status(result: IoFormatResult) -> i32
+    return result.status
+
+proc io_format_result_is_ok(result: IoFormatResult) -> Bool
+    return result.status == 0 and result.length >= 0
+
+proc io_format_result_is_error(result: IoFormatResult) -> Bool
+    return result.status < 0 or result.length < 0
+
+proc io_format_result_has_data(result: IoFormatResult) -> Bool
+    return io_format_result_is_ok(result) and result.length > 0
+
+
+# Native formatting
 
 proc io_format_i32(value: i32, buffer: *u8, capacity: u64) -> i64
     return vitte_io_format_i32(value, buffer, capacity)
@@ -31,47 +244,985 @@ proc io_format_f64(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i6
 proc io_format_f64_scientific(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
     return vitte_io_format_f64_scientific(value, precision, buffer, capacity)
 
-proc io_write_i32(descriptor: i32, value: i32, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_i32(value, scratch, capacity)
+
+# Additional integer types
+
+proc io_format_i8(value: i8, buffer: *u8, capacity: u64) -> i64
+    const converted: i32 = value
+
+    return io_format_i32(converted, buffer, capacity)
+
+proc io_format_i16(value: i16, buffer: *u8, capacity: u64) -> i64
+    const converted: i32 = value
+
+    return io_format_i32(converted, buffer, capacity)
+
+proc io_format_u8(value: u8, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_u64(converted, buffer, capacity)
+
+proc io_format_u16(value: u16, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_u64(converted, buffer, capacity)
+
+proc io_format_u32(value: u32, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_u64(converted, buffer, capacity)
+
+proc io_format_f32(value: f32, precision: i32, buffer: *u8, capacity: u64) -> i64
+    const converted: f64 = value
+
+    return io_format_f64(converted, precision, buffer, capacity)
+
+proc io_format_f32_scientific(value: f32, precision: i32, buffer: *u8, capacity: u64) -> i64
+    const converted: f64 = value
+
+    return io_format_f64_scientific(converted, precision, buffer, capacity)
+
+
+# Checked formatting
+
+proc io_format_i32_checked(value: i32, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    return io_format_i32(value, buffer, capacity)
+
+proc io_format_i64_checked(value: i64, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    return io_format_i64(value, buffer, capacity)
+
+proc io_format_u64_checked(value: u64, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    return io_format_u64(value, buffer, capacity)
+
+proc io_format_base_u64_checked(value: u64, base: u32, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    if not io_format_base_is_valid(base)
+        return IO_FORMAT_INVALID
+
+    return io_format_base_u64(value, base, buffer, capacity)
+
+proc io_format_f64_checked(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    if not io_format_precision_is_valid(precision)
+        return IO_FORMAT_INVALID
+
+    return io_format_f64(value, precision, buffer, capacity)
+
+proc io_format_f64_scientific_checked(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return IO_FORMAT_INVALID
+
+    if not io_format_precision_is_valid(precision)
+        return IO_FORMAT_INVALID
+
+    return io_format_f64_scientific(value, precision, buffer, capacity)
+
+
+# Numeric base formatting
+
+proc io_format_binary_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return io_format_base_u64(value, IO_FORMAT_BASE_BINARY, buffer, capacity)
+
+proc io_format_octal_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return io_format_base_u64(value, IO_FORMAT_BASE_OCTAL, buffer, capacity)
+
+proc io_format_decimal_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return io_format_u64(value, buffer, capacity)
+
+proc io_format_base36_u64(value: u64, buffer: *u8, capacity: u64) -> i64
+    return io_format_base_u64(value, 36, buffer, capacity)
+
+proc io_format_binary_u32(value: u32, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_binary_u64(converted, buffer, capacity)
+
+proc io_format_octal_u32(value: u32, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_octal_u64(converted, buffer, capacity)
+
+proc io_format_hex_u32(value: u32, buffer: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_format_hex_u64(converted, buffer, capacity)
+
+
+# Floating-point formatting
+
+proc io_format_f64_default(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, IO_FORMAT_DEFAULT_PRECISION, buffer, capacity)
+
+proc io_format_f64_integer(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 0, buffer, capacity)
+
+proc io_format_f64_fixed2(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 2, buffer, capacity)
+
+proc io_format_f64_fixed4(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 4, buffer, capacity)
+
+proc io_format_f64_fixed6(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 6, buffer, capacity)
+
+proc io_format_f64_fixed8(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 8, buffer, capacity)
+
+proc io_format_f64_fixed12(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value, 12, buffer, capacity)
+
+proc io_format_f64_scientific_default(value: f64, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64_scientific(value, IO_FORMAT_DEFAULT_PRECISION, buffer, capacity)
+
+proc io_format_f64_percentage(value: f64, precision: i32, buffer: *u8, capacity: u64) -> i64
+    return io_format_f64(value * 100.0, precision, buffer, capacity)
+
+
+# Digit counting
+
+proc io_format_digits_u64(value: u64, base: u32) -> i32
+    if not io_format_base_is_valid(base)
+        return -1
+
+    const divisor: u64 = base
+    mut number: u64 = value
+    mut digits: i32 = 1
+
+    while number >= divisor
+        number /= divisor
+        digits += 1
+
+    return digits
+
+proc io_format_decimal_digits_u64(value: u64) -> i32
+    return io_format_digits_u64(value, 10)
+
+proc io_format_binary_digits_u64(value: u64) -> i32
+    return io_format_digits_u64(value, 2)
+
+proc io_format_octal_digits_u64(value: u64) -> i32
+    return io_format_digits_u64(value, 8)
+
+proc io_format_hex_digits_u64(value: u64) -> i32
+    return io_format_digits_u64(value, 16)
+
+proc io_format_decimal_digits_i32(value: i32) -> i32
+    mut number: i32 = value
+    mut digits: i32 = 1
+
+    if number < 0
+        digits += 1
+    else
+        number = -number
+
+    while number <= -10
+        number /= 10
+        digits += 1
+
+    return digits
+
+proc io_format_decimal_digits_i64(value: i64) -> i32
+    mut number: i64 = value
+    mut digits: i32 = 1
+
+    if number < 0
+        digits += 1
+    else
+        number = -number
+
+    while number <= -10
+        number /= 10
+        digits += 1
+
+    return digits
+
+proc io_format_required_i32(value: i32) -> i32
+    return io_format_decimal_digits_i32(value) + 1
+
+proc io_format_required_i64(value: i64) -> i32
+    return io_format_decimal_digits_i64(value) + 1
+
+proc io_format_required_u64(value: u64) -> i32
+    return io_format_decimal_digits_u64(value) + 1
+
+proc io_format_required_base_u64(value: u64, base: u32) -> i32
+    const digits = io_format_digits_u64(value, base)
+
+    if digits < 0
+        return digits
+
+    return digits + 1
+
+
+# Numeric prefixes
+
+proc io_format_base_prefix(base: u32) -> String
+    if base == IO_FORMAT_BASE_BINARY
+        return "0b"
+
+    if base == IO_FORMAT_BASE_OCTAL
+        return "0o"
+
+    if base == IO_FORMAT_BASE_HEXADECIMAL
+        return "0x"
+
+    return ""
+
+proc io_format_base_prefix_length(base: u32) -> i64
+    if base == IO_FORMAT_BASE_BINARY
+        return 2
+
+    if base == IO_FORMAT_BASE_OCTAL
+        return 2
+
+    if base == IO_FORMAT_BASE_HEXADECIMAL
+        return 2
+
+    return 0
+
+proc io_format_base_has_prefix(base: u32) -> Bool
+    return io_format_base_prefix_length(base) > 0
+
+proc io_format_base_name(base: u32) -> String
+    if base == 2
+        return "binary"
+
+    if base == 8
+        return "octal"
+
+    if base == 10
+        return "decimal"
+
+    if base == 16
+        return "hexadecimal"
+
+    if base == 36
+        return "base36"
+
+    if io_format_base_is_valid(base)
+        return "custom"
+
+    return "invalid"
+
+
+# Formatted buffer output
+
+proc io_write_formatted(descriptor: i32, buffer: *const u8, length: i64) -> i64
+    if descriptor < 0
+        return IO_FORMAT_INVALID
+
     if length < 0
         return length
+
+    if length == 0
+        return 0
+
+    return vitte_io_write_formatted(descriptor, buffer, length)
+
+proc io_print_formatted(buffer: *const u8, length: i64) -> i64
+    return io_write_formatted(IO_STDOUT, buffer, length)
+
+proc io_eprint_formatted(buffer: *const u8, length: i64) -> i64
+    return io_write_formatted(IO_STDERR, buffer, length)
+
+proc io_format_write_newline_after(descriptor: i32, written: i64) -> i64
+    if written < 0
+        return written
+
+    const newline = vitte_io_write_string(descriptor, "\n")
+
+    if newline != 1
+        if newline < 0
+            return newline
+
+        return IO_FORMAT_ERROR
+
+    return io_format_add_lengths(written, newline)
+
+proc io_write_formatted_line(descriptor: i32, buffer: *const u8, length: i64) -> i64
+    const written = io_write_formatted(descriptor, buffer, length)
+
+    if written < 0
+        return written
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    return io_format_write_newline_after(descriptor, written)
+
+
+# Integer output
+
+proc io_write_i32(descriptor: i32, value: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i32(value, scratch, capacity)
+
+    if length < 0
+        return length
+
     return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_i64(descriptor: i32, value: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i64(value, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_u64(value, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_i8(descriptor: i32, value: i8, scratch: *u8, capacity: u64) -> i64
+    const converted: i32 = value
+
+    return io_write_i32(descriptor, converted, scratch, capacity)
+
+proc io_write_i16(descriptor: i32, value: i16, scratch: *u8, capacity: u64) -> i64
+    const converted: i32 = value
+
+    return io_write_i32(descriptor, converted, scratch, capacity)
+
+proc io_write_u8(descriptor: i32, value: u8, scratch: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_write_u64(descriptor, converted, scratch, capacity)
+
+proc io_write_u16(descriptor: i32, value: u16, scratch: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_write_u64(descriptor, converted, scratch, capacity)
+
+proc io_write_u32(descriptor: i32, value: u32, scratch: *u8, capacity: u64) -> i64
+    const converted: u64 = value
+
+    return io_write_u64(descriptor, converted, scratch, capacity)
+
+
+# Base-specific output
+
+proc io_write_base_u64(descriptor: i32, value: u64, base: u32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_base_u64_checked(value, base, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return io_write_formatted(descriptor, scratch, length)
+
+proc io_write_binary_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64(descriptor, value, 2, scratch, capacity)
+
+proc io_write_octal_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64(descriptor, value, 8, scratch, capacity)
+
+proc io_write_hex_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_hex_u64(value, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return io_write_formatted(descriptor, scratch, length)
+
+proc io_write_base36_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64(descriptor, value, 36, scratch, capacity)
+
+proc io_write_base_prefixed_u64(descriptor: i32, value: u64, base: u32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_base_u64_checked(value, base, scratch, capacity)
+
+    if length < 0
+        return length
+
+    mut prefix_written: i64 = 0
+
+    if io_format_base_has_prefix(base)
+        prefix_written = vitte_io_write_string(descriptor, io_format_base_prefix(base))
+
+        if prefix_written < 0
+            return prefix_written
+
+        if prefix_written != io_format_base_prefix_length(base)
+            return IO_FORMAT_ERROR
+
+    const written = io_write_formatted(descriptor, scratch, length)
+
+    if written < 0
+        return written
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    return io_format_add_lengths(prefix_written, written)
+
+proc io_write_binary_prefixed_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_prefixed_u64(descriptor, value, 2, scratch, capacity)
+
+proc io_write_octal_prefixed_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_prefixed_u64(descriptor, value, 8, scratch, capacity)
+
+proc io_write_hex_prefixed_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_prefixed_u64(descriptor, value, 16, scratch, capacity)
+
+
+# Floating-point output
+
+proc io_write_f64(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64(value, precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return vitte_io_write_formatted(descriptor, scratch, length)
+
+proc io_write_f32(descriptor: i32, value: f32, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const converted: f64 = value
+
+    return io_write_f64(descriptor, converted, precision, scratch, capacity)
+
+proc io_write_f64_scientific(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64_scientific(value, precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    return io_write_formatted(descriptor, scratch, length)
+
+proc io_write_f32_scientific(descriptor: i32, value: f32, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const converted: f64 = value
+
+    return io_write_f64_scientific(descriptor, converted, precision, scratch, capacity)
+
+proc io_write_f64_default(descriptor: i32, value: f64, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(descriptor, value, IO_FORMAT_DEFAULT_PRECISION, scratch, capacity)
+
+proc io_write_f64_fixed2(descriptor: i32, value: f64, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(descriptor, value, 2, scratch, capacity)
+
+proc io_write_f64_fixed4(descriptor: i32, value: f64, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(descriptor, value, 4, scratch, capacity)
+
+proc io_write_f64_fixed6(descriptor: i32, value: f64, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64(descriptor, value, 6, scratch, capacity)
+
+proc io_write_f64_percentage(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64_percentage(value, precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    const written = io_write_formatted(descriptor, scratch, length)
+
+    if written < 0
+        return written
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    const suffix = vitte_io_write_string(descriptor, "%")
+
+    if suffix != 1
+        return IO_FORMAT_ERROR
+
+    return io_format_add_lengths(written, suffix)
+
+
+# Boolean formatting
+
+proc io_format_bool_string(value: Bool) -> String
+    if value
+        return "true"
+
+    return "false"
+
+proc io_format_bool_upper_string(value: Bool) -> String
+    if value
+        return "TRUE"
+
+    return "FALSE"
+
+proc io_format_bool_numeric_string(value: Bool) -> String
+    if value
+        return "1"
+
+    return "0"
+
+proc io_format_bool_yes_no_string(value: Bool) -> String
+    if value
+        return "yes"
+
+    return "no"
+
+proc io_format_bool_on_off_string(value: Bool) -> String
+    if value
+        return "on"
+
+    return "off"
+
+proc io_format_bool_enabled_string(value: Bool) -> String
+    if value
+        return "enabled"
+
+    return "disabled"
+
+proc io_format_bool_length(value: Bool) -> i64
+    if value
+        return 4
+
+    return 5
+
+proc io_format_write_bool(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_string(value))
+
+proc io_write_bool_upper(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_upper_string(value))
+
+proc io_write_bool_numeric(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_numeric_string(value))
+
+proc io_write_bool_yes_no(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_yes_no_string(value))
+
+proc io_write_bool_on_off(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_on_off_string(value))
+
+proc io_write_bool_enabled(descriptor: i32, value: Bool) -> i64
+    return vitte_io_write_string(descriptor, io_format_bool_enabled_string(value))
+
+
+# Padding and alignment
+
+proc io_format_padding(length: i64, width: i64) -> i64
+    if length < 0 or width < 0
+        return -1
+
+    if length >= width
+        return 0
+
+    return width - length
+
+proc io_format_padding_left(length: i64, width: i64, alignment: i32) -> i64
+    if not io_format_alignment_is_valid(alignment)
+        return -1
+
+    const padding = io_format_padding(length, width)
+
+    if padding < 0
+        return padding
+
+    if alignment == IO_FORMAT_ALIGN_RIGHT
+        return padding
+
+    if alignment == IO_FORMAT_ALIGN_CENTER
+        return padding / 2
+
+    return 0
+
+proc io_format_padding_right(length: i64, width: i64, alignment: i32) -> i64
+    if not io_format_alignment_is_valid(alignment)
+        return -1
+
+    const padding = io_format_padding(length, width)
+
+    if padding < 0
+        return padding
+
+    if alignment == IO_FORMAT_ALIGN_LEFT
+        return padding
+
+    if alignment == IO_FORMAT_ALIGN_CENTER
+        return padding - padding / 2
+
+    return 0
+
+proc io_format_write_padding(descriptor: i32, fill: u8, count: i64) -> i64
+    if count < 0
+        return IO_FORMAT_INVALID
+
+    mut written: i64 = 0
+
+    while written < count
+        const result = vitte_io_write_byte(descriptor, fill)
+
+        if result < 0
+            return result
+
+        if result != 1
+            return IO_FORMAT_ERROR
+
+        written += 1
+
+    return written
+
+proc io_format_write_spaces(descriptor: i32, count: i64) -> i64
+    return io_format_write_padding(descriptor, 32, count)
+
+proc io_format_write_zeros(descriptor: i32, count: i64) -> i64
+    return io_format_write_padding(descriptor, 48, count)
+
+proc io_format_write_aligned(descriptor: i32, buffer: *const u8, length: i64, width: i64, alignment: i32, fill: u8) -> i64
+    if length < 0
+        return length
+
+    if width < 0
+        return IO_FORMAT_INVALID
+
+    if not io_format_alignment_is_valid(alignment)
+        return IO_FORMAT_INVALID
+
+    const left = io_format_padding_left(length, width, alignment)
+    const right = io_format_padding_right(length, width, alignment)
+
+    const left_written = io_format_write_padding(descriptor, fill, left)
+
+    if left_written < 0
+        return left_written
+
+    const written = io_write_formatted(descriptor, buffer, length)
+
+    if written < 0
+        return written
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    const right_written = io_format_write_padding(descriptor, fill, right)
+
+    if right_written < 0
+        return right_written
+
+    const total = io_format_add_lengths(left_written, written)
+
+    return io_format_add_lengths(total, right_written)
+
+proc io_format_write_left(descriptor: i32, buffer: *const u8, length: i64, width: i64) -> i64
+    return io_format_write_aligned(descriptor, buffer, length, width, IO_FORMAT_ALIGN_LEFT, 32)
+
+proc io_format_write_right(descriptor: i32, buffer: *const u8, length: i64, width: i64) -> i64
+    return io_format_write_aligned(descriptor, buffer, length, width, IO_FORMAT_ALIGN_RIGHT, 32)
+
+proc io_format_write_center(descriptor: i32, buffer: *const u8, length: i64, width: i64) -> i64
+    return io_format_write_aligned(descriptor, buffer, length, width, IO_FORMAT_ALIGN_CENTER, 32)
+
+
+# Aligned numeric output
+
+proc io_write_i32_aligned(descriptor: i32, value: i32, width: i64, alignment: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i32(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, alignment, 32)
+
+proc io_write_i64_aligned(descriptor: i32, value: i64, width: i64, alignment: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, alignment, 32)
+
+proc io_write_u64_aligned(descriptor: i32, value: u64, width: i64, alignment: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_u64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, alignment, 32)
+
+proc io_write_f64_aligned(descriptor: i32, value: f64, precision: i32, width: i64, alignment: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64(value, precision, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, alignment, 32)
+
+proc io_write_u64_zero_padded(descriptor: i32, value: u64, width: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_u64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, IO_FORMAT_ALIGN_RIGHT, 48)
+
+proc io_write_hex_zero_padded(descriptor: i32, value: u64, width: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_hex_u64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, IO_FORMAT_ALIGN_RIGHT, 48)
+
+proc io_write_binary_zero_padded(descriptor: i32, value: u64, width: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_binary_u64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, IO_FORMAT_ALIGN_RIGHT, 48)
+
+proc io_write_octal_zero_padded(descriptor: i32, value: u64, width: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_octal_u64(value, scratch, capacity)
+
+    return io_format_write_aligned(descriptor, scratch, length, width, IO_FORMAT_ALIGN_RIGHT, 48)
+
+
+# Configurable formatting
+
+proc io_write_integer_options(descriptor: i32, value: u64, options: IoIntegerFormat, scratch: *u8, capacity: u64) -> i64
+    if not io_integer_format_is_valid(options)
+        return IO_FORMAT_INVALID
+
+    const length = io_format_base_u64_checked(value, options.base, scratch, capacity)
+
+    if length < 0
+        return length
+
+    mut prefix_length: i64 = 0
+
+    if options.prefix
+        prefix_length = io_format_base_prefix_length(options.base)
+
+    const total_length = io_format_add_lengths(length, prefix_length)
+
+    if total_length < 0
+        return total_length
+
+    const left = io_format_padding_left(total_length, options.width, options.alignment)
+    const right = io_format_padding_right(total_length, options.width, options.alignment)
+
+    mut total: i64 = 0
+
+    if options.fill != 48 or options.alignment != IO_FORMAT_ALIGN_RIGHT
+        total = io_format_write_padding(descriptor, options.fill, left)
+
+        if total < 0
+            return total
+
+    if prefix_length > 0
+        const prefix = vitte_io_write_string(descriptor, io_format_base_prefix(options.base))
+
+        if prefix < 0
+            return prefix
+
+        if prefix != prefix_length
+            return IO_FORMAT_ERROR
+
+        total = io_format_add_lengths(total, prefix)
+
+    if options.fill == 48 and options.alignment == IO_FORMAT_ALIGN_RIGHT
+        const zeros = io_format_write_padding(descriptor, 48, left)
+
+        if zeros < 0
+            return zeros
+
+        total = io_format_add_lengths(total, zeros)
+
+    const written = io_write_formatted(descriptor, scratch, length)
+
+    if written < 0
+        return written
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    total = io_format_add_lengths(total, written)
+
+    const tail = io_format_write_padding(descriptor, options.fill, right)
+
+    return io_format_add_lengths(total, tail)
+
+proc io_write_float_options(descriptor: i32, value: f64, options: IoFloatFormat, scratch: *u8, capacity: u64) -> i64
+    if not io_float_format_is_valid(options)
+        return IO_FORMAT_INVALID
+
+    mut length: i64 = 0
+
+    if options.scientific
+        length = io_format_f64_scientific(value, options.precision, scratch, capacity)
+    else
+        length = io_format_f64(value, options.precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    mut fill: u8 = options.fill
+
+    if fill == 48
+        fill = 32
+
+    return io_format_write_aligned(descriptor, scratch, length, options.width, options.alignment, fill)
+
+
+# Numeric line output
+
+proc io_write_i32_line(descriptor: i32, value: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i32(value, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_i64_line(descriptor: i32, value: i64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_i64(value, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_u64_line(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_u64(value, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_f64_line(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64(value, precision, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_f64_scientific_line(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_f64_scientific(value, precision, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_base_u64_line(descriptor: i32, value: u64, base: u32, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_base_u64_checked(value, base, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_hex_u64_line(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    const length = io_format_hex_u64(value, scratch, capacity)
+
+    return io_write_formatted_line(descriptor, scratch, length)
+
+proc io_write_binary_u64_line(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64_line(descriptor, value, 2, scratch, capacity)
+
+proc io_write_octal_u64_line(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64_line(descriptor, value, 8, scratch, capacity)
+
+proc io_format_write_bool_line(descriptor: i32, value: Bool) -> i64
+    const written = io_format_write_bool(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written != io_format_bool_length(value)
+        return IO_FORMAT_ERROR
+
+    return io_format_write_newline_after(descriptor, written)
+
+
+# Standard output
+
+proc io_print_i8(value: i8, scratch: *u8, capacity: u64) -> i64
+    return io_write_i8(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_i16(value: i16, scratch: *u8, capacity: u64) -> i64
+    return io_write_i16(IO_STDOUT, value, scratch, capacity)
 
 proc io_print_i32(value: i32, scratch: *u8, capacity: u64) -> i64
     return io_write_i32(IO_STDOUT, value, scratch, capacity)
 
 proc io_print_i64(value: i64, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_i64(value, scratch, capacity)
-    if length < 0
-        return length
-    return vitte_io_write_formatted(IO_STDOUT, scratch, length)
+    return io_write_i64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_u8(value: u8, scratch: *u8, capacity: u64) -> i64
+    return io_write_u8(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_u16(value: u16, scratch: *u8, capacity: u64) -> i64
+    return io_write_u16(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_u32(value: u32, scratch: *u8, capacity: u64) -> i64
+    return io_write_u32(IO_STDOUT, value, scratch, capacity)
 
 proc io_print_u64(value: u64, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_u64(value, scratch, capacity)
-    if length < 0
-        return length
-    return vitte_io_write_formatted(IO_STDOUT, scratch, length)
+    return io_write_u64(IO_STDOUT, value, scratch, capacity)
 
-proc io_write_i64(descriptor: i32, value: i64, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_i64(value, scratch, capacity)
-    if length < 0
-        return length
-    return vitte_io_write_formatted(descriptor, scratch, length)
-
-proc io_write_u64(descriptor: i32, value: u64, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_u64(value, scratch, capacity)
-    if length < 0
-        return length
-    return vitte_io_write_formatted(descriptor, scratch, length)
-
-proc io_write_f64(descriptor: i32, value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
-    mut length: i64 = io_format_f64(value, precision, scratch, capacity)
-    if length < 0
-        return length
-    return vitte_io_write_formatted(descriptor, scratch, length)
+proc io_print_f32(value: f32, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f32(IO_STDOUT, value, precision, scratch, capacity)
 
 proc io_print_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
     return io_write_f64(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_print_f64_default(value: f64, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_default(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_f64_scientific(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_scientific(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_print_base_u64(value: u64, base: u32, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64(IO_STDOUT, value, base, scratch, capacity)
+
+proc io_print_hex_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_hex_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_binary_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_binary_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_octal_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_octal_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_hex_prefixed_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_hex_prefixed_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_binary_prefixed_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_binary_prefixed_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_octal_prefixed_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_octal_prefixed_u64(IO_STDOUT, value, scratch, capacity)
+
+proc io_print_percentage(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_percentage(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_print_bool(value: Bool) -> i64
+    return io_format_write_bool(IO_STDOUT, value)
+
+proc io_print_bool_upper(value: Bool) -> i64
+    return io_write_bool_upper(IO_STDOUT, value)
+
+proc io_print_bool_numeric(value: Bool) -> i64
+    return io_write_bool_numeric(IO_STDOUT, value)
+
+proc io_print_bool_yes_no(value: Bool) -> i64
+    return io_write_bool_yes_no(IO_STDOUT, value)
+
+proc io_print_bool_on_off(value: Bool) -> i64
+    return io_write_bool_on_off(IO_STDOUT, value)
+
+proc io_print_bool_enabled(value: Bool) -> i64
+    return io_write_bool_enabled(IO_STDOUT, value)
+
+
+# Standard output with newline
+
+proc io_println_i32(value: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_i32_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_i64(value: i64, scratch: *u8, capacity: u64) -> i64
+    return io_write_i64_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_u64_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_line(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_println_f64_scientific(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_scientific_line(IO_STDOUT, value, precision, scratch, capacity)
+
+proc io_println_hex_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_hex_u64_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_binary_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_binary_u64_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_octal_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_octal_u64_line(IO_STDOUT, value, scratch, capacity)
+
+proc io_println_bool(value: Bool) -> i64
+    return io_format_write_bool_line(IO_STDOUT, value)
+
+
+# Standard error output
+
+proc io_eprint_i8(value: i8, scratch: *u8, capacity: u64) -> i64
+    return io_write_i8(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_i16(value: i16, scratch: *u8, capacity: u64) -> i64
+    return io_write_i16(IO_STDERR, value, scratch, capacity)
 
 proc io_eprint_i32(value: i32, scratch: *u8, capacity: u64) -> i64
     return io_write_i32(IO_STDERR, value, scratch, capacity)
@@ -79,18 +1230,596 @@ proc io_eprint_i32(value: i32, scratch: *u8, capacity: u64) -> i64
 proc io_eprint_i64(value: i64, scratch: *u8, capacity: u64) -> i64
     return io_write_i64(IO_STDERR, value, scratch, capacity)
 
+proc io_eprint_u8(value: u8, scratch: *u8, capacity: u64) -> i64
+    return io_write_u8(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_u16(value: u16, scratch: *u8, capacity: u64) -> i64
+    return io_write_u16(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_u32(value: u32, scratch: *u8, capacity: u64) -> i64
+    return io_write_u32(IO_STDERR, value, scratch, capacity)
+
 proc io_eprint_u64(value: u64, scratch: *u8, capacity: u64) -> i64
     return io_write_u64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_f32(value: f32, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f32(IO_STDERR, value, precision, scratch, capacity)
 
 proc io_eprint_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
     return io_write_f64(IO_STDERR, value, precision, scratch, capacity)
 
-proc io_print_bool(value: Bool) -> i64
-    if value
-        return vitte_io_write_string(IO_STDOUT, "true")
-    return vitte_io_write_string(IO_STDOUT, "false")
+proc io_eprint_f64_scientific(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_scientific(IO_STDERR, value, precision, scratch, capacity)
+
+proc io_eprint_hex_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_hex_u64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_binary_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_binary_u64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_octal_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_octal_u64(IO_STDERR, value, scratch, capacity)
+
+proc io_eprint_base_u64(value: u64, base: u32, scratch: *u8, capacity: u64) -> i64
+    return io_write_base_u64(IO_STDERR, value, base, scratch, capacity)
 
 proc io_eprint_bool(value: Bool) -> i64
-    if value
-        return vitte_io_write_string(IO_STDERR, "true")
-    return vitte_io_write_string(IO_STDERR, "false")
+    return io_format_write_bool(IO_STDERR, value)
+
+proc io_eprint_bool_upper(value: Bool) -> i64
+    return io_write_bool_upper(IO_STDERR, value)
+
+proc io_eprint_bool_numeric(value: Bool) -> i64
+    return io_write_bool_numeric(IO_STDERR, value)
+
+proc io_eprint_percentage(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_percentage(IO_STDERR, value, precision, scratch, capacity)
+
+
+# Standard error with newline
+
+proc io_eprintln_i32(value: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_i32_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_i64(value: i64, scratch: *u8, capacity: u64) -> i64
+    return io_write_i64_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_u64_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_f64(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_line(IO_STDERR, value, precision, scratch, capacity)
+
+proc io_eprintln_f64_scientific(value: f64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_f64_scientific_line(IO_STDERR, value, precision, scratch, capacity)
+
+proc io_eprintln_hex_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_hex_u64_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_binary_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_binary_u64_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_octal_u64(value: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_octal_u64_line(IO_STDERR, value, scratch, capacity)
+
+proc io_eprintln_bool(value: Bool) -> i64
+    return io_format_write_bool_line(IO_STDERR, value)
+
+
+# Human-readable byte sizes
+
+proc io_format_size_unit_binary(bytes: u64) -> String
+    if bytes >= 1152921504606846976
+        return "EiB"
+
+    if bytes >= 1125899906842624
+        return "PiB"
+
+    if bytes >= 1099511627776
+        return "TiB"
+
+    if bytes >= 1073741824
+        return "GiB"
+
+    if bytes >= 1048576
+        return "MiB"
+
+    if bytes >= 1024
+        return "KiB"
+
+    return "B"
+
+proc io_format_size_divisor_binary(bytes: u64) -> u64
+    if bytes >= 1152921504606846976
+        return 1152921504606846976
+
+    if bytes >= 1125899906842624
+        return 1125899906842624
+
+    if bytes >= 1099511627776
+        return 1099511627776
+
+    if bytes >= 1073741824
+        return 1073741824
+
+    if bytes >= 1048576
+        return 1048576
+
+    if bytes >= 1024
+        return 1024
+
+    return 1
+
+proc io_format_size_unit_decimal(bytes: u64) -> String
+    if bytes >= 1000000000000000000
+        return "EB"
+
+    if bytes >= 1000000000000000
+        return "PB"
+
+    if bytes >= 1000000000000
+        return "TB"
+
+    if bytes >= 1000000000
+        return "GB"
+
+    if bytes >= 1000000
+        return "MB"
+
+    if bytes >= 1000
+        return "kB"
+
+    return "B"
+
+proc io_format_size_divisor_decimal(bytes: u64) -> u64
+    if bytes >= 1000000000000000000
+        return 1000000000000000000
+
+    if bytes >= 1000000000000000
+        return 1000000000000000
+
+    if bytes >= 1000000000000
+        return 1000000000000
+
+    if bytes >= 1000000000
+        return 1000000000
+
+    if bytes >= 1000000
+        return 1000000
+
+    if bytes >= 1000
+        return 1000
+
+    return 1
+
+proc io_format_size_value_binary(bytes: u64) -> f64
+    const divisor = io_format_size_divisor_binary(bytes)
+    const numerator: f64 = bytes
+    const denominator: f64 = divisor
+
+    return numerator / denominator
+
+proc io_format_size_value_decimal(bytes: u64) -> f64
+    const divisor = io_format_size_divisor_decimal(bytes)
+    const numerator: f64 = bytes
+    const denominator: f64 = divisor
+
+    return numerator / denominator
+
+proc io_format_write_size_suffix(descriptor: i32, written: i64, unit: String) -> i64
+    if written < 0
+        return written
+
+    const space = vitte_io_write_string(descriptor, " ")
+
+    if space != 1
+        return IO_FORMAT_ERROR
+
+    const suffix = vitte_io_write_string(descriptor, unit)
+
+    if suffix < 0
+        return suffix
+
+    mut expected: i64 = 3
+
+    if unit == "B"
+        expected = 1
+    elif unit == "kB" or unit == "MB" or unit == "GB" or unit == "TB" or unit == "PB" or unit == "EB"
+        expected = 2
+
+    if suffix != expected
+        return IO_FORMAT_ERROR
+
+    const total = io_format_add_lengths(written, space)
+
+    return io_format_add_lengths(total, suffix)
+
+proc io_write_size_binary(descriptor: i32, bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    if bytes < 1024
+        const written = io_write_u64(descriptor, bytes, scratch, capacity)
+
+        return io_format_write_size_suffix(descriptor, written, "B")
+
+    const value = io_format_size_value_binary(bytes)
+    const length = io_format_f64_checked(value, precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    const written = io_write_formatted(descriptor, scratch, length)
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    return io_format_write_size_suffix(descriptor, written, io_format_size_unit_binary(bytes))
+
+proc io_write_size_decimal(descriptor: i32, bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    if bytes < 1000
+        const written = io_write_u64(descriptor, bytes, scratch, capacity)
+
+        return io_format_write_size_suffix(descriptor, written, "B")
+
+    const value = io_format_size_value_decimal(bytes)
+    const length = io_format_f64_checked(value, precision, scratch, capacity)
+
+    if length < 0
+        return length
+
+    const written = io_write_formatted(descriptor, scratch, length)
+
+    if written != length
+        return IO_FORMAT_ERROR
+
+    return io_format_write_size_suffix(descriptor, written, io_format_size_unit_decimal(bytes))
+
+proc io_print_size_binary(bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_size_binary(IO_STDOUT, bytes, precision, scratch, capacity)
+
+proc io_print_size_decimal(bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_size_decimal(IO_STDOUT, bytes, precision, scratch, capacity)
+
+proc io_eprint_size_binary(bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_size_binary(IO_STDERR, bytes, precision, scratch, capacity)
+
+proc io_eprint_size_decimal(bytes: u64, precision: i32, scratch: *u8, capacity: u64) -> i64
+    return io_write_size_decimal(IO_STDERR, bytes, precision, scratch, capacity)
+
+
+# Duration formatting
+
+proc io_format_duration_hours(seconds: u64) -> u64
+    return seconds / 3600
+
+proc io_format_duration_minutes(seconds: u64) -> u64
+    return (seconds / 60) % 60
+
+proc io_format_duration_seconds(seconds: u64) -> u64
+    return seconds % 60
+
+proc io_format_duration_days(seconds: u64) -> u64
+    return seconds / 86400
+
+proc io_format_duration_milliseconds(milliseconds: u64) -> u64
+    return milliseconds % 1000
+
+proc io_write_duration(descriptor: i32, seconds: u64, scratch: *u8, capacity: u64) -> i64
+    const hours = io_format_duration_hours(seconds)
+    const minutes = io_format_duration_minutes(seconds)
+    const remainder = io_format_duration_seconds(seconds)
+
+    mut total = io_write_u64_zero_padded(descriptor, hours, 2, scratch, capacity)
+
+    if total < 0
+        return total
+
+    const separator1 = vitte_io_write_string(descriptor, ":")
+
+    if separator1 != 1
+        return IO_FORMAT_ERROR
+
+    total = io_format_add_lengths(total, separator1)
+
+    const minute_count = io_write_u64_zero_padded(descriptor, minutes, 2, scratch, capacity)
+
+    if minute_count < 0
+        return minute_count
+
+    total = io_format_add_lengths(total, minute_count)
+
+    const separator2 = vitte_io_write_string(descriptor, ":")
+
+    if separator2 != 1
+        return IO_FORMAT_ERROR
+
+    total = io_format_add_lengths(total, separator2)
+
+    const second_count = io_write_u64_zero_padded(descriptor, remainder, 2, scratch, capacity)
+
+    return io_format_add_lengths(total, second_count)
+
+proc io_write_duration_ms(descriptor: i32, milliseconds: u64, scratch: *u8, capacity: u64) -> i64
+    const seconds = milliseconds / 1000
+    const remainder = milliseconds % 1000
+
+    mut total = io_write_duration(descriptor, seconds, scratch, capacity)
+
+    if total < 0
+        return total
+
+    const separator = vitte_io_write_string(descriptor, ".")
+
+    if separator != 1
+        return IO_FORMAT_ERROR
+
+    total = io_format_add_lengths(total, separator)
+
+    const fraction = io_write_u64_zero_padded(descriptor, remainder, 3, scratch, capacity)
+
+    return io_format_add_lengths(total, fraction)
+
+proc io_print_duration(seconds: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_duration(IO_STDOUT, seconds, scratch, capacity)
+
+proc io_print_duration_ms(milliseconds: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_duration_ms(IO_STDOUT, milliseconds, scratch, capacity)
+
+proc io_eprint_duration(seconds: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_duration(IO_STDERR, seconds, scratch, capacity)
+
+proc io_eprint_duration_ms(milliseconds: u64, scratch: *u8, capacity: u64) -> i64
+    return io_write_duration_ms(IO_STDERR, milliseconds, scratch, capacity)
+
+
+# Self-tests
+
+proc io_format_test_base() -> Bool
+    if io_format_base_is_valid(0)
+        return false
+
+    if io_format_base_is_valid(1)
+        return false
+
+    if not io_format_base_is_valid(2)
+        return false
+
+    if not io_format_base_is_valid(36)
+        return false
+
+    return not io_format_base_is_valid(37)
+
+proc io_format_test_precision() -> Bool
+    if io_format_precision_is_valid(-1)
+        return false
+
+    if not io_format_precision_is_valid(0)
+        return false
+
+    if not io_format_precision_is_valid(6)
+        return false
+
+    return not io_format_precision_is_valid(101)
+
+proc io_format_test_alignment() -> Bool
+    if not io_format_alignment_is_valid(IO_FORMAT_ALIGN_LEFT)
+        return false
+
+    if not io_format_alignment_is_valid(IO_FORMAT_ALIGN_RIGHT)
+        return false
+
+    if not io_format_alignment_is_valid(IO_FORMAT_ALIGN_CENTER)
+        return false
+
+    return not io_format_alignment_is_valid(3)
+
+proc io_format_test_decimal_digits() -> Bool
+    if io_format_decimal_digits_u64(0) != 1
+        return false
+
+    if io_format_decimal_digits_u64(9) != 1
+        return false
+
+    if io_format_decimal_digits_u64(10) != 2
+        return false
+
+    if io_format_decimal_digits_u64(999) != 3
+        return false
+
+    return io_format_decimal_digits_u64(1000) == 4
+
+proc io_format_test_signed_digits() -> Bool
+    if io_format_decimal_digits_i32(0) != 1
+        return false
+
+    if io_format_decimal_digits_i32(-1) != 2
+        return false
+
+    if io_format_decimal_digits_i32(2147483647) != 10
+        return false
+
+    const minimum: i32 = -2147483647 - 1
+
+    if io_format_decimal_digits_i32(minimum) != 11
+        return false
+
+    const minimum64: i64 = -9223372036854775807 - 1
+
+    return io_format_decimal_digits_i64(minimum64) == 20
+
+proc io_format_test_binary_digits() -> Bool
+    if io_format_binary_digits_u64(0) != 1
+        return false
+
+    if io_format_binary_digits_u64(1) != 1
+        return false
+
+    if io_format_binary_digits_u64(2) != 2
+        return false
+
+    return io_format_binary_digits_u64(255) == 8
+
+proc io_format_test_hex_digits() -> Bool
+    if io_format_hex_digits_u64(0) != 1
+        return false
+
+    if io_format_hex_digits_u64(15) != 1
+        return false
+
+    if io_format_hex_digits_u64(16) != 2
+        return false
+
+    return io_format_hex_digits_u64(65535) == 4
+
+proc io_format_test_padding() -> Bool
+    if io_format_padding(5, 10) != 5
+        return false
+
+    if io_format_padding(10, 5) != 0
+        return false
+
+    if io_format_padding(10, 10) != 0
+        return false
+
+    return io_format_padding(-1, 10) == -1
+
+proc io_format_test_center_padding() -> Bool
+    const left = io_format_padding_left(3, 10, IO_FORMAT_ALIGN_CENTER)
+    const right = io_format_padding_right(3, 10, IO_FORMAT_ALIGN_CENTER)
+
+    return left == 3 and right == 4
+
+proc io_format_test_left_padding() -> Bool
+    const left = io_format_padding_left(3, 10, IO_FORMAT_ALIGN_LEFT)
+    const right = io_format_padding_right(3, 10, IO_FORMAT_ALIGN_LEFT)
+
+    return left == 0 and right == 7
+
+proc io_format_test_right_padding() -> Bool
+    const left = io_format_padding_left(3, 10, IO_FORMAT_ALIGN_RIGHT)
+    const right = io_format_padding_right(3, 10, IO_FORMAT_ALIGN_RIGHT)
+
+    return left == 7 and right == 0
+
+proc io_format_test_prefixes() -> Bool
+    if io_format_base_prefix(2) != "0b"
+        return false
+
+    if io_format_base_prefix(8) != "0o"
+        return false
+
+    if io_format_base_prefix(16) != "0x"
+        return false
+
+    return io_format_base_prefix(10) == ""
+
+proc io_format_test_boolean() -> Bool
+    if io_format_bool_string(true) != "true"
+        return false
+
+    if io_format_bool_string(false) != "false"
+        return false
+
+    if io_format_bool_numeric_string(true) != "1"
+        return false
+
+    return io_format_bool_numeric_string(false) == "0"
+
+proc io_format_test_binary_size() -> Bool
+    if io_format_size_unit_binary(0) != "B"
+        return false
+
+    if io_format_size_unit_binary(1024) != "KiB"
+        return false
+
+    if io_format_size_unit_binary(1048576) != "MiB"
+        return false
+
+    return io_format_size_unit_binary(1073741824) == "GiB"
+
+proc io_format_test_decimal_size() -> Bool
+    if io_format_size_unit_decimal(999) != "B"
+        return false
+
+    if io_format_size_unit_decimal(1000) != "kB"
+        return false
+
+    if io_format_size_unit_decimal(1000000) != "MB"
+        return false
+
+    return io_format_size_unit_decimal(1000000000) == "GB"
+
+proc io_format_test_duration() -> Bool
+    const seconds: u64 = 3661
+
+    if io_format_duration_hours(seconds) != 1
+        return false
+
+    if io_format_duration_minutes(seconds) != 1
+        return false
+
+    return io_format_duration_seconds(seconds) == 1
+
+proc io_format_test_length_overflow() -> Bool
+    if io_format_add_lengths(10, 20) != 30
+        return false
+
+    if io_format_add_lengths(-1, 20) != -1
+        return false
+
+    if io_format_add_lengths(IO_FORMAT_MAX_LENGTH, 1) != IO_FORMAT_ERROR
+        return false
+
+    return io_format_add_lengths(IO_FORMAT_MAX_LENGTH, 0) == IO_FORMAT_MAX_LENGTH
+
+proc io_format_self_test() -> Bool
+    if not io_format_test_base()
+        return false
+
+    if not io_format_test_precision()
+        return false
+
+    if not io_format_test_alignment()
+        return false
+
+    if not io_format_test_decimal_digits()
+        return false
+
+    if not io_format_test_signed_digits()
+        return false
+
+    if not io_format_test_binary_digits()
+        return false
+
+    if not io_format_test_hex_digits()
+        return false
+
+    if not io_format_test_padding()
+        return false
+
+    if not io_format_test_center_padding()
+        return false
+
+    if not io_format_test_left_padding()
+        return false
+
+    if not io_format_test_right_padding()
+        return false
+
+    if not io_format_test_prefixes()
+        return false
+
+    if not io_format_test_boolean()
+        return false
+
+    if not io_format_test_binary_size()
+        return false
+
+    if not io_format_test_decimal_size()
+        return false
+
+    if not io_format_test_duration()
+        return false
+
+    if not io_format_test_length_overflow()
+        return false
+
+    return true

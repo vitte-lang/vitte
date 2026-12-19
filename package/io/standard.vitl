@@ -1,3 +1,2519 @@
+#import <io/descriptor>
+#import <io/error>
+
+
+# ============================================================
+# Standard stream constants
+# ============================================================
+
 const IO_STDIN: i32 = 0
 const IO_STDOUT: i32 = 1
 const IO_STDERR: i32 = 2
+
+const IO_STANDARD_INVALID: i32 = -1
+const IO_STANDARD_COUNT: i32 = 3
+
+const IO_STANDARD_INPUT: i32 = 0
+const IO_STANDARD_OUTPUT: i32 = 1
+const IO_STANDARD_ERROR: i32 = 2
+
+const IO_STANDARD_MODE_READ: i32 = 1
+const IO_STANDARD_MODE_WRITE: i32 = 2
+const IO_STANDARD_MODE_READ_WRITE: i32 = 3
+
+const IO_STANDARD_BUFFER_SMALL: u64 = 256
+const IO_STANDARD_BUFFER_DEFAULT: u64 = 4096
+const IO_STANDARD_BUFFER_LARGE: u64 = 65536
+
+const IO_STANDARD_ASCII_NUL: u8 = 0
+const IO_STANDARD_ASCII_BELL: u8 = 7
+const IO_STANDARD_ASCII_BACKSPACE: u8 = 8
+const IO_STANDARD_ASCII_TAB: u8 = 9
+const IO_STANDARD_ASCII_LF: u8 = 10
+const IO_STANDARD_ASCII_CR: u8 = 13
+const IO_STANDARD_ASCII_ESCAPE: u8 = 27
+const IO_STANDARD_ASCII_SPACE: u8 = 32
+const IO_STANDARD_ASCII_DELETE: u8 = 127
+
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct IoStandardStream
+    descriptor: i32
+    mode: i32
+
+struct IoStandardStreams
+    input: i32
+    output: i32
+    error: i32
+
+struct IoStandardState
+    input_terminal: Bool
+    output_terminal: Bool
+    error_terminal: Bool
+    output_ansi: Bool
+    error_ansi: Bool
+
+struct IoStandardRedirect
+    original: i32
+    destination: i32
+    active: Bool
+
+struct IoStandardTerminalSize
+    rows: u64
+    columns: u64
+
+struct IoStandardTransfer
+    descriptor: i32
+    transferred: i64
+    status: i32
+
+struct IoStandardStatistics
+    bytes_read: u64
+    bytes_written: u64
+    bytes_error: u64
+    read_operations: u64
+    write_operations: u64
+    error_operations: u64
+    failures: u64
+
+struct IoStandardConfiguration
+    input: i32
+    output: i32
+    error: i32
+    flush_output: Bool
+    flush_error: Bool
+
+
+# ============================================================
+# Descriptor access
+# ============================================================
+
+proc io_standard_input() -> i32
+    return IO_STDIN
+
+proc io_standard_output() -> i32
+    return IO_STDOUT
+
+proc io_standard_error() -> i32
+    return IO_STDERR
+
+proc io_standard_invalid() -> i32
+    return IO_STANDARD_INVALID
+
+proc io_standard_count() -> i32
+    return IO_STANDARD_COUNT
+
+proc io_standard_descriptor(index: i32) -> i32
+    if index == IO_STANDARD_INPUT
+        return IO_STDIN
+
+    if index == IO_STANDARD_OUTPUT
+        return IO_STDOUT
+
+    if index == IO_STANDARD_ERROR
+        return IO_STDERR
+
+    return IO_STANDARD_INVALID
+
+
+# ============================================================
+# Descriptor validation
+# ============================================================
+
+proc io_standard_is_valid(descriptor: i32) -> Bool
+    return descriptor == IO_STDIN or descriptor == IO_STDOUT or descriptor == IO_STDERR
+
+proc io_standard_is_invalid(descriptor: i32) -> Bool
+    return not io_standard_is_valid(descriptor)
+
+proc io_standard_is_input(descriptor: i32) -> Bool
+    return descriptor == IO_STDIN
+
+proc io_standard_is_output(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT
+
+proc io_standard_is_error(descriptor: i32) -> Bool
+    return descriptor == IO_STDERR
+
+proc io_standard_is_output_stream(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT or descriptor == IO_STDERR
+
+proc io_standard_can_read(descriptor: i32) -> Bool
+    return descriptor == IO_STDIN
+
+proc io_standard_can_write(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT or descriptor == IO_STDERR
+
+proc io_standard_descriptor_or(descriptor: i32, fallback: i32) -> i32
+    if io_standard_is_valid(descriptor)
+        return descriptor
+
+    return fallback
+
+proc io_standard_descriptor_or_input(descriptor: i32) -> i32
+    return io_standard_descriptor_or(descriptor, IO_STDIN)
+
+proc io_standard_descriptor_or_output(descriptor: i32) -> i32
+    return io_standard_descriptor_or(descriptor, IO_STDOUT)
+
+proc io_standard_descriptor_or_error(descriptor: i32) -> i32
+    return io_standard_descriptor_or(descriptor, IO_STDERR)
+
+proc io_standard_descriptor_equal(left: i32, right: i32) -> Bool
+    return left == right
+
+proc io_standard_descriptor_not_equal(left: i32, right: i32) -> Bool
+    return left != right
+
+
+# ============================================================
+# Stream identification
+# ============================================================
+
+proc io_standard_name(descriptor: i32) -> String
+    if descriptor == IO_STDIN
+        return "stdin"
+
+    if descriptor == IO_STDOUT
+        return "stdout"
+
+    if descriptor == IO_STDERR
+        return "stderr"
+
+    return "unknown"
+
+proc io_standard_description(descriptor: i32) -> String
+    if descriptor == IO_STDIN
+        return "Standard input"
+
+    if descriptor == IO_STDOUT
+        return "Standard output"
+
+    if descriptor == IO_STDERR
+        return "Standard error"
+
+    return "Unknown standard stream"
+
+proc io_standard_description_fr(descriptor: i32) -> String
+    if descriptor == IO_STDIN
+        return "Entree standard"
+
+    if descriptor == IO_STDOUT
+        return "Sortie standard"
+
+    if descriptor == IO_STDERR
+        return "Sortie erreur standard"
+
+    return "Flux standard inconnu"
+
+proc io_standard_parse(name: String) -> i32
+    if name == "stdin" or name == "STDIN"
+        return IO_STDIN
+
+    if name == "stdout" or name == "STDOUT"
+        return IO_STDOUT
+
+    if name == "stderr" or name == "STDERR"
+        return IO_STDERR
+
+    if name == "input"
+        return IO_STDIN
+
+    if name == "output"
+        return IO_STDOUT
+
+    if name == "error"
+        return IO_STDERR
+
+    if name == "0"
+        return IO_STDIN
+
+    if name == "1"
+        return IO_STDOUT
+
+    if name == "2"
+        return IO_STDERR
+
+    return IO_STANDARD_INVALID
+
+proc io_standard_name_valid(name: String) -> Bool
+    return io_standard_parse(name) >= 0
+
+
+# ============================================================
+# Stream modes
+# ============================================================
+
+proc io_standard_mode(descriptor: i32) -> i32
+    if descriptor == IO_STDIN
+        return IO_STANDARD_MODE_READ
+
+    if descriptor == IO_STDOUT or descriptor == IO_STDERR
+        return IO_STANDARD_MODE_WRITE
+
+    return IO_STANDARD_INVALID
+
+proc io_standard_mode_valid(mode: i32) -> Bool
+    return mode == IO_STANDARD_MODE_READ or mode == IO_STANDARD_MODE_WRITE or mode == IO_STANDARD_MODE_READ_WRITE
+
+proc io_standard_mode_can_read(mode: i32) -> Bool
+    return mode == IO_STANDARD_MODE_READ or mode == IO_STANDARD_MODE_READ_WRITE
+
+proc io_standard_mode_can_write(mode: i32) -> Bool
+    return mode == IO_STANDARD_MODE_WRITE or mode == IO_STANDARD_MODE_READ_WRITE
+
+proc io_standard_mode_name(mode: i32) -> String
+    if mode == IO_STANDARD_MODE_READ
+        return "read"
+
+    if mode == IO_STANDARD_MODE_WRITE
+        return "write"
+
+    if mode == IO_STANDARD_MODE_READ_WRITE
+        return "read-write"
+
+    return "unknown"
+
+
+# ============================================================
+# Standard stream initialization
+# ============================================================
+
+proc io_standard_stream_initialize(descriptor: i32, output: *IoStandardStream) -> Bool
+    if output == null
+        return false
+
+    if not io_standard_is_valid(descriptor)
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).mode = io_standard_mode(descriptor)
+
+    return true
+
+proc io_standard_stream_input(output: *IoStandardStream) -> Bool
+    return io_standard_stream_initialize(IO_STDIN, output)
+
+proc io_standard_stream_output(output: *IoStandardStream) -> Bool
+    return io_standard_stream_initialize(IO_STDOUT, output)
+
+proc io_standard_stream_error(output: *IoStandardStream) -> Bool
+    return io_standard_stream_initialize(IO_STDERR, output)
+
+proc io_standard_stream_valid(stream: IoStandardStream) -> Bool
+    if not io_standard_is_valid(stream.descriptor)
+        return false
+
+    return stream.mode == io_standard_mode(stream.descriptor)
+
+proc io_standard_stream_can_read(stream: IoStandardStream) -> Bool
+    return io_standard_stream_valid(stream) and io_standard_mode_can_read(stream.mode)
+
+proc io_standard_stream_can_write(stream: IoStandardStream) -> Bool
+    return io_standard_stream_valid(stream) and io_standard_mode_can_write(stream.mode)
+
+proc io_standard_stream_name(stream: IoStandardStream) -> String
+    return io_standard_name(stream.descriptor)
+
+proc io_standard_stream_equal(left: IoStandardStream, right: IoStandardStream) -> Bool
+    return left.descriptor == right.descriptor and left.mode == right.mode
+
+
+# ============================================================
+# Standard stream collection
+# ============================================================
+
+proc io_standard_streams_initialize(streams: *IoStandardStreams) -> Bool
+    if streams == null
+        return false
+
+    (*streams).input = IO_STDIN
+    (*streams).output = IO_STDOUT
+    (*streams).error = IO_STDERR
+
+    return true
+
+proc io_standard_streams_valid(streams: IoStandardStreams) -> Bool
+    return streams.input >= 0 and streams.output >= 0 and streams.error >= 0
+
+proc io_standard_streams_default(streams: IoStandardStreams) -> Bool
+    return streams.input == IO_STDIN and streams.output == IO_STDOUT and streams.error == IO_STDERR
+
+proc io_standard_streams_input(streams: IoStandardStreams) -> i32
+    return streams.input
+
+proc io_standard_streams_output(streams: IoStandardStreams) -> i32
+    return streams.output
+
+proc io_standard_streams_error(streams: IoStandardStreams) -> i32
+    return streams.error
+
+proc io_standard_streams_equal(left: IoStandardStreams, right: IoStandardStreams) -> Bool
+    return left.input == right.input and left.output == right.output and left.error == right.error
+
+proc io_standard_streams_reset(streams: *IoStandardStreams) -> Bool
+    return io_standard_streams_initialize(streams)
+
+proc io_standard_streams_set_input(streams: *IoStandardStreams, descriptor: i32) -> Bool
+    if streams == null or descriptor < 0
+        return false
+
+    (*streams).input = descriptor
+    return true
+
+proc io_standard_streams_set_output(streams: *IoStandardStreams, descriptor: i32) -> Bool
+    if streams == null or descriptor < 0
+        return false
+
+    (*streams).output = descriptor
+    return true
+
+proc io_standard_streams_set_error(streams: *IoStandardStreams, descriptor: i32) -> Bool
+    if streams == null or descriptor < 0
+        return false
+
+    (*streams).error = descriptor
+    return true
+
+
+# ============================================================
+# Descriptor duplication
+#
+# Duplicated descriptors must be closed by their owner.
+# ============================================================
+
+proc io_standard_duplicate(descriptor: i32) -> i32
+    if not io_standard_is_valid(descriptor)
+        return IO_STANDARD_INVALID
+
+    return vitte_io_duplicate(descriptor)
+
+proc io_standard_duplicate_input() -> i32
+    return io_standard_duplicate(IO_STDIN)
+
+proc io_standard_duplicate_output() -> i32
+    return io_standard_duplicate(IO_STDOUT)
+
+proc io_standard_duplicate_error() -> i32
+    return io_standard_duplicate(IO_STDERR)
+
+proc io_standard_duplicate_all(output: *IoStandardStreams) -> Bool
+    if output == null
+        return false
+
+    const input_descriptor = io_standard_duplicate_input()
+
+    if input_descriptor < 0
+        return false
+
+    const output_descriptor = io_standard_duplicate_output()
+
+    if output_descriptor < 0
+        vitte_io_close(input_descriptor)
+        return false
+
+    const error_descriptor = io_standard_duplicate_error()
+
+    if error_descriptor < 0
+        vitte_io_close(input_descriptor)
+        vitte_io_close(output_descriptor)
+        return false
+
+    (*output).input = input_descriptor
+    (*output).output = output_descriptor
+    (*output).error = error_descriptor
+
+    return true
+
+
+# ============================================================
+# Descriptor availability
+#
+# Duplication is used as a descriptor availability probe.
+# It may fail when the descriptor table is exhausted.
+# ============================================================
+
+proc io_standard_available(descriptor: i32) -> Bool
+    if not io_standard_is_valid(descriptor)
+        return false
+
+    const duplicate = vitte_io_duplicate(descriptor)
+
+    if duplicate < 0
+        return false
+
+    return vitte_io_close(duplicate)
+
+proc io_standard_input_available() -> Bool
+    return io_standard_available(IO_STDIN)
+
+proc io_standard_output_available() -> Bool
+    return io_standard_available(IO_STDOUT)
+
+proc io_standard_error_available() -> Bool
+    return io_standard_available(IO_STDERR)
+
+proc io_standard_all_available() -> Bool
+    return io_standard_input_available() and io_standard_output_available() and io_standard_error_available()
+
+proc io_standard_outputs_available() -> Bool
+    return io_standard_output_available() and io_standard_error_available()
+
+proc io_standard_available_count() -> i32
+    mut count: i32 = 0
+
+    if io_standard_input_available()
+        count += 1
+
+    if io_standard_output_available()
+        count += 1
+
+    if io_standard_error_available()
+        count += 1
+
+    return count
+
+
+# ============================================================
+# Terminal detection
+# ============================================================
+
+proc io_standard_is_terminal(descriptor: i32) -> Bool
+    if not io_standard_is_valid(descriptor)
+        return false
+
+    return vitte_io_is_terminal(descriptor)
+
+proc io_standard_input_is_terminal() -> Bool
+    return io_standard_is_terminal(IO_STDIN)
+
+proc io_standard_output_is_terminal() -> Bool
+    return io_standard_is_terminal(IO_STDOUT)
+
+proc io_standard_error_is_terminal() -> Bool
+    return io_standard_is_terminal(IO_STDERR)
+
+proc io_standard_is_interactive() -> Bool
+    return io_standard_input_is_terminal() and io_standard_output_is_terminal()
+
+proc io_standard_all_terminals() -> Bool
+    return io_standard_input_is_terminal() and io_standard_output_is_terminal() and io_standard_error_is_terminal()
+
+proc io_standard_any_terminal() -> Bool
+    return io_standard_input_is_terminal() or io_standard_output_is_terminal() or io_standard_error_is_terminal()
+
+proc io_standard_terminal_count() -> i32
+    mut count: i32 = 0
+
+    if io_standard_input_is_terminal()
+        count += 1
+
+    if io_standard_output_is_terminal()
+        count += 1
+
+    if io_standard_error_is_terminal()
+        count += 1
+
+    return count
+
+proc io_standard_is_nonterminal(descriptor: i32) -> Bool
+    if not io_standard_is_valid(descriptor)
+        return false
+
+    if not io_standard_available(descriptor)
+        return false
+
+    return not io_standard_is_terminal(descriptor)
+
+proc io_standard_input_is_nonterminal() -> Bool
+    return io_standard_is_nonterminal(IO_STDIN)
+
+proc io_standard_output_is_nonterminal() -> Bool
+    return io_standard_is_nonterminal(IO_STDOUT)
+
+proc io_standard_error_is_nonterminal() -> Bool
+    return io_standard_is_nonterminal(IO_STDERR)
+
+
+# ============================================================
+# ANSI capability
+# ============================================================
+
+proc io_standard_ansi_supported(descriptor: i32) -> Bool
+    if not io_standard_is_output_stream(descriptor)
+        return false
+
+    return vitte_io_ansi_supported(descriptor)
+
+proc io_standard_output_ansi_supported() -> Bool
+    return io_standard_ansi_supported(IO_STDOUT)
+
+proc io_standard_error_ansi_supported() -> Bool
+    return io_standard_ansi_supported(IO_STDERR)
+
+proc io_standard_all_outputs_ansi_supported() -> Bool
+    return io_standard_output_ansi_supported() and io_standard_error_ansi_supported()
+
+proc io_standard_any_output_ansi_supported() -> Bool
+    return io_standard_output_ansi_supported() or io_standard_error_ansi_supported()
+
+proc io_standard_preferred_terminal() -> i32
+    if io_standard_output_is_terminal()
+        return IO_STDOUT
+
+    if io_standard_error_is_terminal()
+        return IO_STDERR
+
+    return IO_STANDARD_INVALID
+
+proc io_standard_preferred_ansi_terminal() -> i32
+    if io_standard_output_ansi_supported()
+        return IO_STDOUT
+
+    if io_standard_error_ansi_supported()
+        return IO_STDERR
+
+    return IO_STANDARD_INVALID
+
+
+# ============================================================
+# Terminal dimensions
+# ============================================================
+
+proc io_standard_terminal_size(descriptor: i32, rows: *u64, columns: *u64) -> Bool
+    if rows == null or columns == null
+        return false
+
+    if not io_standard_is_valid(descriptor)
+        return false
+
+    return vitte_io_terminal_size(descriptor, rows, columns)
+
+proc io_standard_terminal_dimensions(descriptor: i32, output: *IoStandardTerminalSize) -> Bool
+    if output == null
+        return false
+
+    mut rows: u64 = 0
+    mut columns: u64 = 0
+
+    if not io_standard_terminal_size(descriptor, &rows, &columns)
+        return false
+
+    (*output).rows = rows
+    (*output).columns = columns
+
+    return true
+
+proc io_standard_output_dimensions(output: *IoStandardTerminalSize) -> Bool
+    return io_standard_terminal_dimensions(IO_STDOUT, output)
+
+proc io_standard_error_dimensions(output: *IoStandardTerminalSize) -> Bool
+    return io_standard_terminal_dimensions(IO_STDERR, output)
+
+proc io_standard_terminal_width(descriptor: i32) -> u64
+    mut rows: u64 = 0
+    mut columns: u64 = 0
+
+    if not io_standard_terminal_size(descriptor, &rows, &columns)
+        return 0
+
+    return columns
+
+proc io_standard_terminal_height(descriptor: i32) -> u64
+    mut rows: u64 = 0
+    mut columns: u64 = 0
+
+    if not io_standard_terminal_size(descriptor, &rows, &columns)
+        return 0
+
+    return rows
+
+proc io_standard_terminal_width_or(descriptor: i32, fallback: u64) -> u64
+    const width = io_standard_terminal_width(descriptor)
+
+    if width == 0
+        return fallback
+
+    return width
+
+proc io_standard_terminal_height_or(descriptor: i32, fallback: u64) -> u64
+    const height = io_standard_terminal_height(descriptor)
+
+    if height == 0
+        return fallback
+
+    return height
+
+proc io_standard_dimensions_valid(dimensions: IoStandardTerminalSize) -> Bool
+    return dimensions.rows > 0 and dimensions.columns > 0
+
+proc io_standard_dimensions_equal(left: IoStandardTerminalSize, right: IoStandardTerminalSize) -> Bool
+    return left.rows == right.rows and left.columns == right.columns
+
+
+# ============================================================
+# Terminal state
+# ============================================================
+
+proc io_standard_state_capture(output: *IoStandardState) -> Bool
+    if output == null
+        return false
+
+    (*output).input_terminal = io_standard_input_is_terminal()
+    (*output).output_terminal = io_standard_output_is_terminal()
+    (*output).error_terminal = io_standard_error_is_terminal()
+    (*output).output_ansi = io_standard_output_ansi_supported()
+    (*output).error_ansi = io_standard_error_ansi_supported()
+
+    return true
+
+proc io_standard_state_interactive(state: IoStandardState) -> Bool
+    return state.input_terminal and state.output_terminal
+
+proc io_standard_state_all_terminals(state: IoStandardState) -> Bool
+    return state.input_terminal and state.output_terminal and state.error_terminal
+
+proc io_standard_state_any_terminal(state: IoStandardState) -> Bool
+    return state.input_terminal or state.output_terminal or state.error_terminal
+
+proc io_standard_state_has_ansi(state: IoStandardState) -> Bool
+    return state.output_ansi or state.error_ansi
+
+proc io_standard_state_equal(left: IoStandardState, right: IoStandardState) -> Bool
+    return left.input_terminal == right.input_terminal and left.output_terminal == right.output_terminal and left.error_terminal == right.error_terminal and left.output_ansi == right.output_ansi and left.error_ansi == right.error_ansi
+
+
+# ============================================================
+# Standard input
+# ============================================================
+
+proc io_standard_read(destination: u8[]) -> i64
+    return vitte_io_read_slice(IO_STDIN, destination)
+
+proc io_standard_read_buffer(destination: *u8, capacity: u64) -> i64
+    if capacity == 0
+        return 0
+
+    if destination == null
+        return -1
+
+    return vitte_io_read(IO_STDIN, destination, capacity)
+
+proc io_standard_read_exact(destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    return vitte_io_read_exact_slice(IO_STDIN, destination, count)
+
+proc io_standard_read_line(destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    return vitte_io_read_line_slice(IO_STDIN, destination, count)
+
+proc io_standard_read_until(destination: u8[], delimiter: u8, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    return vitte_io_read_until_slice(IO_STDIN, destination, delimiter, count)
+
+proc io_standard_read_token(destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    return vitte_io_read_token_slice(IO_STDIN, destination, count)
+
+proc io_standard_read_all(destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    return vitte_io_read_all_slice(IO_STDIN, destination, count)
+
+proc io_standard_read_byte() -> i32
+    return vitte_io_read_byte(IO_STDIN)
+
+proc io_standard_read_char() -> i32
+    return vitte_io_read_char(IO_STDIN)
+
+proc io_standard_read_key() -> i32
+    return vitte_io_read_char(IO_STDIN)
+
+proc io_standard_key_available() -> Bool
+    return vitte_io_key_available(IO_STDIN)
+
+proc io_standard_read_byte_or(fallback: i32) -> i32
+    const value = io_standard_read_byte()
+
+    if value < 0
+        return fallback
+
+    return value
+
+proc io_standard_read_char_or(fallback: i32) -> i32
+    const value = io_standard_read_char()
+
+    if value < 0
+        return fallback
+
+    return value
+
+
+# ============================================================
+# Input consumption
+# ============================================================
+
+proc io_standard_discard_byte() -> Bool
+    return io_standard_read_byte() >= 0
+
+proc io_standard_discard_char() -> Bool
+    return io_standard_read_char() >= 0
+
+proc io_standard_discard_bytes(count: u64) -> u64
+    mut discarded: u64 = 0
+
+    while discarded < count
+        if io_standard_read_byte() < 0
+            return discarded
+
+        discarded += 1
+
+    return discarded
+
+proc io_standard_discard_chars(count: u64) -> u64
+    mut discarded: u64 = 0
+
+    while discarded < count
+        if io_standard_read_char() < 0
+            return discarded
+
+        discarded += 1
+
+    return discarded
+
+proc io_standard_discard_until(delimiter: u8) -> i32
+    const target: i32 = delimiter
+
+    while true
+        const value = io_standard_read_byte()
+
+        if value == IO_BYTE_EOF
+            return IO_EOF
+
+        if value < 0
+            return IO_ERROR
+
+        if value == target
+            return IO_OK
+
+    return IO_ERROR
+
+proc io_standard_discard_line() -> i32
+    return io_standard_discard_until(IO_STANDARD_ASCII_LF)
+
+proc io_standard_discard_until_limited(delimiter: u8, maximum: u64, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    const target: i32 = delimiter
+
+    while *count < maximum
+        const value = io_standard_read_byte()
+
+        if value == IO_BYTE_EOF
+            return IO_EOF
+
+        if value < 0
+            return IO_ERROR
+
+        *count += 1
+
+        if value == target
+            return IO_OK
+
+    return IO_TRUNCATED
+
+
+# ============================================================
+# Generic standard output
+# ============================================================
+
+proc io_standard_write(descriptor: i32, source: u8[]) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    return vitte_io_write_slice(descriptor, source)
+
+proc io_standard_write_all(descriptor: i32, source: u8[]) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    return vitte_io_write_all_slice(descriptor, source)
+
+proc io_standard_write_buffer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    if length == 0
+        return 0
+
+    if source == null
+        return -1
+
+    return vitte_io_write(descriptor, source, length)
+
+proc io_standard_write_all_buffer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    if length == 0
+        return 0
+
+    if source == null
+        return -1
+
+    return vitte_io_write_all(descriptor, source, length)
+
+proc io_standard_write_string(descriptor: i32, value: String) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    return vitte_io_write_string(descriptor, value)
+
+proc io_standard_write_byte(descriptor: i32, value: u8) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    return vitte_io_write_byte(descriptor, value)
+
+proc io_standard_write_char(descriptor: i32, value: u32) -> i64
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    if value > 1114111
+        return -1
+
+    if value >= 55296 and value <= 57343
+        return -1
+
+    return vitte_io_write_char(descriptor, value)
+
+proc io_standard_write_bool(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_standard_write_string(descriptor, "true")
+
+    return io_standard_write_string(descriptor, "false")
+
+proc io_standard_write_bool_numeric(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_standard_write_byte(descriptor, 49)
+
+    return io_standard_write_byte(descriptor, 48)
+
+proc io_standard_write_bool_yes_no(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_standard_write_string(descriptor, "yes")
+
+    return io_standard_write_string(descriptor, "no")
+
+proc io_standard_write_bool_oui_non(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_standard_write_string(descriptor, "oui")
+
+    return io_standard_write_string(descriptor, "non")
+
+
+# ============================================================
+# Standard control characters
+# ============================================================
+
+proc io_standard_write_newline(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_LF)
+
+proc io_standard_write_carriage_return(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_CR)
+
+proc io_standard_write_tab(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_TAB)
+
+proc io_standard_write_space(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_SPACE)
+
+proc io_standard_write_bell(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_BELL)
+
+proc io_standard_write_backspace(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_BACKSPACE)
+
+proc io_standard_write_escape(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_ESCAPE)
+
+proc io_standard_write_null(descriptor: i32) -> i64
+    return io_standard_write_byte(descriptor, IO_STANDARD_ASCII_NUL)
+
+proc io_standard_write_crlf(descriptor: i32) -> i64
+    if io_standard_write_carriage_return(descriptor) != 1
+        return -1
+
+    if io_standard_write_newline(descriptor) != 1
+        return -1
+
+    return 2
+
+
+# ============================================================
+# Line output
+# ============================================================
+
+proc io_standard_write_line(descriptor: i32, value: String) -> i64
+    const written = io_standard_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written == 9223372036854775807
+        return -1
+
+    if io_standard_write_newline(descriptor) != 1
+        return -1
+
+    return written + 1
+
+proc io_standard_write_line_crlf(descriptor: i32, value: String) -> i64
+    const written = io_standard_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written > 9223372036854775805
+        return -1
+
+    if io_standard_write_crlf(descriptor) != 2
+        return -1
+
+    return written + 2
+
+proc io_standard_write_empty_line(descriptor: i32) -> i64
+    return io_standard_write_newline(descriptor)
+
+proc io_standard_write_bool_line(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_standard_write_line(descriptor, "true")
+
+    return io_standard_write_line(descriptor, "false")
+
+
+# ============================================================
+# Repeated output
+# ============================================================
+
+proc io_standard_write_repeat_byte(descriptor: i32, value: u8, count: i64) -> i64
+    if count < 0
+        return -1
+
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    mut written: i64 = 0
+
+    while written < count
+        if io_standard_write_byte(descriptor, value) != 1
+            return -1
+
+        written += 1
+
+    return written
+
+proc io_standard_write_repeat_string(descriptor: i32, value: String, count: i64) -> i64
+    if count < 0
+        return -1
+
+    if not io_standard_is_output_stream(descriptor)
+        return -1
+
+    mut written: i64 = 0
+    mut index: i64 = 0
+
+    while index < count
+        const result = io_standard_write_string(descriptor, value)
+
+        if result < 0
+            return result
+
+        if written > 9223372036854775807 - result
+            return -1
+
+        written += result
+        index += 1
+
+    return written
+
+proc io_standard_write_spaces(descriptor: i32, count: i64) -> i64
+    return io_standard_write_repeat_byte(descriptor, IO_STANDARD_ASCII_SPACE, count)
+
+proc io_standard_write_tabs(descriptor: i32, count: i64) -> i64
+    return io_standard_write_repeat_byte(descriptor, IO_STANDARD_ASCII_TAB, count)
+
+proc io_standard_write_newlines(descriptor: i32, count: i64) -> i64
+    return io_standard_write_repeat_byte(descriptor, IO_STANDARD_ASCII_LF, count)
+
+proc io_standard_write_separator(descriptor: i32, count: i64) -> i64
+    return io_standard_write_repeat_byte(descriptor, 45, count)
+
+proc io_standard_write_double_separator(descriptor: i32, count: i64) -> i64
+    return io_standard_write_repeat_byte(descriptor, 61, count)
+
+
+# ============================================================
+# Standard output convenience procedures
+# ============================================================
+
+proc io_standard_stdout_write(source: u8[]) -> i64
+    return io_standard_write(IO_STDOUT, source)
+
+proc io_standard_stdout_write_all(source: u8[]) -> i64
+    return io_standard_write_all(IO_STDOUT, source)
+
+proc io_standard_stdout_string(value: String) -> i64
+    return io_standard_write_string(IO_STDOUT, value)
+
+proc io_standard_stdout_line(value: String) -> i64
+    return io_standard_write_line(IO_STDOUT, value)
+
+proc io_standard_stdout_byte(value: u8) -> i64
+    return io_standard_write_byte(IO_STDOUT, value)
+
+proc io_standard_stdout_char(value: u32) -> i64
+    return io_standard_write_char(IO_STDOUT, value)
+
+proc io_standard_stdout_bool(value: Bool) -> i64
+    return io_standard_write_bool(IO_STDOUT, value)
+
+proc io_standard_stdout_bool_line(value: Bool) -> i64
+    return io_standard_write_bool_line(IO_STDOUT, value)
+
+proc io_standard_stdout_newline() -> i64
+    return io_standard_write_newline(IO_STDOUT)
+
+proc io_standard_stdout_crlf() -> i64
+    return io_standard_write_crlf(IO_STDOUT)
+
+proc io_standard_stdout_tab() -> i64
+    return io_standard_write_tab(IO_STDOUT)
+
+proc io_standard_stdout_space() -> i64
+    return io_standard_write_space(IO_STDOUT)
+
+proc io_standard_stdout_spaces(count: i64) -> i64
+    return io_standard_write_spaces(IO_STDOUT, count)
+
+proc io_standard_stdout_tabs(count: i64) -> i64
+    return io_standard_write_tabs(IO_STDOUT, count)
+
+proc io_standard_stdout_newlines(count: i64) -> i64
+    return io_standard_write_newlines(IO_STDOUT, count)
+
+proc io_standard_stdout_separator(count: i64) -> i64
+    return io_standard_write_separator(IO_STDOUT, count)
+
+proc io_standard_stdout_repeat(value: String, count: i64) -> i64
+    return io_standard_write_repeat_string(IO_STDOUT, value, count)
+
+
+# ============================================================
+# Standard error convenience procedures
+# ============================================================
+
+proc io_standard_stderr_write(source: u8[]) -> i64
+    return io_standard_write(IO_STDERR, source)
+
+proc io_standard_stderr_write_all(source: u8[]) -> i64
+    return io_standard_write_all(IO_STDERR, source)
+
+proc io_standard_stderr_string(value: String) -> i64
+    return io_standard_write_string(IO_STDERR, value)
+
+proc io_standard_stderr_line(value: String) -> i64
+    return io_standard_write_line(IO_STDERR, value)
+
+proc io_standard_stderr_byte(value: u8) -> i64
+    return io_standard_write_byte(IO_STDERR, value)
+
+proc io_standard_stderr_char(value: u32) -> i64
+    return io_standard_write_char(IO_STDERR, value)
+
+proc io_standard_stderr_bool(value: Bool) -> i64
+    return io_standard_write_bool(IO_STDERR, value)
+
+proc io_standard_stderr_bool_line(value: Bool) -> i64
+    return io_standard_write_bool_line(IO_STDERR, value)
+
+proc io_standard_stderr_newline() -> i64
+    return io_standard_write_newline(IO_STDERR)
+
+proc io_standard_stderr_crlf() -> i64
+    return io_standard_write_crlf(IO_STDERR)
+
+proc io_standard_stderr_tab() -> i64
+    return io_standard_write_tab(IO_STDERR)
+
+proc io_standard_stderr_space() -> i64
+    return io_standard_write_space(IO_STDERR)
+
+proc io_standard_stderr_spaces(count: i64) -> i64
+    return io_standard_write_spaces(IO_STDERR, count)
+
+proc io_standard_stderr_tabs(count: i64) -> i64
+    return io_standard_write_tabs(IO_STDERR, count)
+
+proc io_standard_stderr_newlines(count: i64) -> i64
+    return io_standard_write_newlines(IO_STDERR, count)
+
+proc io_standard_stderr_separator(count: i64) -> i64
+    return io_standard_write_separator(IO_STDERR, count)
+
+proc io_standard_stderr_repeat(value: String, count: i64) -> i64
+    return io_standard_write_repeat_string(IO_STDERR, value, count)
+
+
+# ============================================================
+# Flush operations
+# ============================================================
+
+proc io_standard_flush(descriptor: i32) -> Bool
+    if not io_standard_is_output_stream(descriptor)
+        return false
+
+    return vitte_io_flush(descriptor)
+
+proc io_standard_flush_output() -> Bool
+    return io_standard_flush(IO_STDOUT)
+
+proc io_standard_flush_error() -> Bool
+    return io_standard_flush(IO_STDERR)
+
+proc io_standard_flush_all() -> Bool
+    const output_result = io_standard_flush_output()
+    const error_result = io_standard_flush_error()
+
+    return output_result and error_result
+
+proc io_standard_flush_status(descriptor: i32) -> i32
+    if not io_standard_is_output_stream(descriptor)
+        return IO_INVALID
+
+    if not io_standard_flush(descriptor)
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_standard_flush_all_status() -> i32
+    if not io_standard_flush_all()
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_standard_write_and_flush(descriptor: i32, value: String) -> i64
+    const written = io_standard_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_standard_flush(descriptor)
+        return -1
+
+    return written
+
+proc io_standard_write_line_and_flush(descriptor: i32, value: String) -> i64
+    const written = io_standard_write_line(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_standard_flush(descriptor)
+        return -1
+
+    return written
+
+
+# ============================================================
+# Interactive prompts
+# ============================================================
+
+proc io_standard_prompt(message: String) -> Bool
+    return io_standard_write_and_flush(IO_STDOUT, message) >= 0
+
+proc io_standard_prompt_error(message: String) -> Bool
+    return io_standard_write_and_flush(IO_STDERR, message) >= 0
+
+proc io_standard_prompt_line(message: String, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_standard_prompt(message)
+        return IO_ERROR
+
+    return io_standard_read_line(destination, count)
+
+proc io_standard_prompt_token(message: String, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_standard_prompt(message)
+        return IO_ERROR
+
+    return io_standard_read_token(destination, count)
+
+proc io_standard_prompt_byte(message: String) -> i32
+    if not io_standard_prompt(message)
+        return IO_BYTE_ERROR
+
+    return io_standard_read_byte()
+
+proc io_standard_prompt_char(message: String) -> i32
+    if not io_standard_prompt(message)
+        return IO_BYTE_ERROR
+
+    return io_standard_read_char()
+
+proc io_standard_prompt_key(message: String) -> i32
+    return io_standard_prompt_char(message)
+
+proc io_standard_wait_enter() -> i32
+    return io_standard_discard_line()
+
+proc io_standard_pause() -> i32
+    if not io_standard_prompt("Press Enter to continue...")
+
+        return IO_ERROR
+
+    return io_standard_wait_enter()
+
+proc io_standard_pause_fr() -> i32
+    if not io_standard_prompt("Appuyez sur Entree pour continuer...")
+
+        return IO_ERROR
+
+    return io_standard_wait_enter()
+
+
+# ============================================================
+# Logical redirection
+#
+# Does not replace operating system descriptors.
+# ============================================================
+
+proc io_standard_redirect_initialize(original: i32, destination: i32, output: *IoStandardRedirect) -> Bool
+    if output == null
+        return false
+
+    if not io_standard_is_valid(original)
+        return false
+
+    if destination < 0
+        return false
+
+    (*output).original = original
+    (*output).destination = destination
+    (*output).active = false
+
+    return true
+
+proc io_standard_redirect_valid(redirect: IoStandardRedirect) -> Bool
+    return io_standard_is_valid(redirect.original) and redirect.destination >= 0
+
+proc io_standard_redirect_enable(redirect: *IoStandardRedirect) -> Bool
+    if redirect == null
+        return false
+
+    if not io_standard_redirect_valid(*redirect)
+        return false
+
+    (*redirect).active = true
+
+    return true
+
+proc io_standard_redirect_disable(redirect: *IoStandardRedirect) -> Bool
+    if redirect == null
+        return false
+
+    (*redirect).active = false
+
+    return true
+
+proc io_standard_redirect_active(redirect: IoStandardRedirect) -> Bool
+    return io_standard_redirect_valid(redirect) and redirect.active
+
+proc io_standard_redirect_descriptor(redirect: IoStandardRedirect) -> i32
+    if not io_standard_redirect_valid(redirect)
+        return IO_STANDARD_INVALID
+
+    if redirect.active
+        return redirect.destination
+
+    return redirect.original
+
+proc io_standard_redirect_set_destination(redirect: *IoStandardRedirect, descriptor: i32) -> Bool
+    if redirect == null or descriptor < 0
+        return false
+
+    (*redirect).destination = descriptor
+
+    return true
+
+proc io_standard_redirect_reset(redirect: *IoStandardRedirect) -> Bool
+    if redirect == null
+        return false
+
+    (*redirect).destination = (*redirect).original
+    (*redirect).active = false
+
+    return true
+
+proc io_standard_redirect_write(redirect: IoStandardRedirect, value: String) -> i64
+    if not io_standard_is_output_stream(redirect.original)
+        return -1
+
+    const descriptor = io_standard_redirect_descriptor(redirect)
+
+    if descriptor < 0
+        return -1
+
+    return vitte_io_write_string(descriptor, value)
+
+proc io_standard_redirect_read(redirect: IoStandardRedirect, destination: u8[]) -> i64
+    if redirect.original != IO_STDIN
+        return -1
+
+    const descriptor = io_standard_redirect_descriptor(redirect)
+
+    if descriptor < 0
+        return -1
+
+    return vitte_io_read_slice(descriptor, destination)
+
+proc io_standard_redirect_flush(redirect: IoStandardRedirect) -> Bool
+    if not io_standard_is_output_stream(redirect.original)
+        return false
+
+    const descriptor = io_standard_redirect_descriptor(redirect)
+
+    if descriptor < 0
+        return false
+
+    return vitte_io_flush(descriptor)
+
+
+# ============================================================
+# Configurable standard streams
+# ============================================================
+
+proc io_standard_configuration_initialize(output: *IoStandardConfiguration) -> Bool
+    if output == null
+        return false
+
+    (*output).input = IO_STDIN
+    (*output).output = IO_STDOUT
+    (*output).error = IO_STDERR
+    (*output).flush_output = false
+    (*output).flush_error = true
+
+    return true
+
+proc io_standard_configuration_valid(configuration: IoStandardConfiguration) -> Bool
+    return configuration.input >= 0 and configuration.output >= 0 and configuration.error >= 0
+
+proc io_standard_configuration_reset(configuration: *IoStandardConfiguration) -> Bool
+    return io_standard_configuration_initialize(configuration)
+
+proc io_standard_configuration_set_input(configuration: *IoStandardConfiguration, descriptor: i32) -> Bool
+    if configuration == null or descriptor < 0
+        return false
+
+    (*configuration).input = descriptor
+
+    return true
+
+proc io_standard_configuration_set_output(configuration: *IoStandardConfiguration, descriptor: i32) -> Bool
+    if configuration == null or descriptor < 0
+        return false
+
+    (*configuration).output = descriptor
+
+    return true
+
+proc io_standard_configuration_set_error(configuration: *IoStandardConfiguration, descriptor: i32) -> Bool
+    if configuration == null or descriptor < 0
+        return false
+
+    (*configuration).error = descriptor
+
+    return true
+
+proc io_standard_configuration_set_flush_output(configuration: *IoStandardConfiguration, enabled: Bool) -> Bool
+    if configuration == null
+        return false
+
+    (*configuration).flush_output = enabled
+
+    return true
+
+proc io_standard_configuration_set_flush_error(configuration: *IoStandardConfiguration, enabled: Bool) -> Bool
+    if configuration == null
+        return false
+
+    (*configuration).flush_error = enabled
+
+    return true
+
+proc io_standard_configuration_read(configuration: IoStandardConfiguration, destination: u8[]) -> i64
+    if not io_standard_configuration_valid(configuration)
+        return -1
+
+    return vitte_io_read_slice(configuration.input, destination)
+
+proc io_standard_configuration_read_line(configuration: IoStandardConfiguration, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_standard_configuration_valid(configuration)
+        return IO_INVALID
+
+    return vitte_io_read_line_slice(configuration.input, destination, count)
+
+proc io_standard_configuration_write(configuration: IoStandardConfiguration, value: String) -> i64
+    if not io_standard_configuration_valid(configuration)
+        return -1
+
+    const written = vitte_io_write_string(configuration.output, value)
+
+    if written < 0
+        return written
+
+    if configuration.flush_output
+        if not vitte_io_flush(configuration.output)
+            return -1
+
+    return written
+
+proc io_standard_configuration_write_error(configuration: IoStandardConfiguration, value: String) -> i64
+    if not io_standard_configuration_valid(configuration)
+        return -1
+
+    const written = vitte_io_write_string(configuration.error, value)
+
+    if written < 0
+        return written
+
+    if configuration.flush_error
+        if not vitte_io_flush(configuration.error)
+            return -1
+
+    return written
+
+proc io_standard_configuration_flush(configuration: IoStandardConfiguration) -> Bool
+    if not io_standard_configuration_valid(configuration)
+        return false
+
+    const output_result = vitte_io_flush(configuration.output)
+    const error_result = vitte_io_flush(configuration.error)
+
+    return output_result and error_result
+
+
+# ============================================================
+# Transfer results
+# ============================================================
+
+proc io_standard_transfer_initialize(descriptor: i32, transferred: i64, output: *IoStandardTransfer) -> Bool
+    if output == null
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).transferred = transferred
+
+    if not io_standard_is_valid(descriptor)
+        (*output).status = IO_INVALID
+        return false
+
+    if transferred < 0
+        (*output).status = IO_ERROR
+        return false
+
+    (*output).status = IO_OK
+
+    return true
+
+proc io_standard_transfer_success(transfer: IoStandardTransfer) -> Bool
+    return transfer.status == IO_OK and transfer.transferred >= 0
+
+proc io_standard_transfer_failed(transfer: IoStandardTransfer) -> Bool
+    return not io_standard_transfer_success(transfer)
+
+proc io_standard_transfer_empty(transfer: IoStandardTransfer) -> Bool
+    return io_standard_transfer_success(transfer) and transfer.transferred == 0
+
+proc io_standard_transfer_has_data(transfer: IoStandardTransfer) -> Bool
+    return io_standard_transfer_success(transfer) and transfer.transferred > 0
+
+proc io_standard_transfer_count(transfer: IoStandardTransfer) -> i64
+    return transfer.transferred
+
+proc io_standard_transfer_status(transfer: IoStandardTransfer) -> i32
+    return transfer.status
+
+proc io_standard_transfer_descriptor(transfer: IoStandardTransfer) -> i32
+    return transfer.descriptor
+
+proc io_standard_transfer_complete(transfer: IoStandardTransfer, expected: i64) -> Bool
+    if expected < 0
+        return false
+
+    return io_standard_transfer_success(transfer) and transfer.transferred == expected
+
+proc io_standard_transfer_partial(transfer: IoStandardTransfer, expected: i64) -> Bool
+    if expected <= 0
+        return false
+
+    return io_standard_transfer_success(transfer) and transfer.transferred > 0 and transfer.transferred < expected
+
+proc io_standard_transfer_or(transfer: IoStandardTransfer, fallback: i64) -> i64
+    if io_standard_transfer_success(transfer)
+        return transfer.transferred
+
+    return fallback
+
+proc io_standard_write_result(descriptor: i32, value: String, output: *IoStandardTransfer) -> Bool
+    if output == null
+        return false
+
+    const written = io_standard_write_string(descriptor, value)
+
+    return io_standard_transfer_initialize(descriptor, written, output)
+
+proc io_standard_read_result(destination: u8[], output: *IoStandardTransfer) -> Bool
+    if output == null
+        return false
+
+    const received = io_standard_read(destination)
+
+    return io_standard_transfer_initialize(IO_STDIN, received, output)
+
+
+# ============================================================
+# Diagnostic output
+# ============================================================
+
+proc io_standard_diagnostic(prefix: String, message: String) -> i64
+    const first = io_standard_stderr_string(prefix)
+
+    if first < 0
+        return first
+
+    const second = io_standard_stderr_line(message)
+
+    if second < 0
+        return second
+
+    if first > 9223372036854775807 - second
+        return -1
+
+    return first + second
+
+proc io_standard_debug(message: String) -> i64
+    return io_standard_diagnostic("[DEBUG] ", message)
+
+proc io_standard_trace(message: String) -> i64
+    return io_standard_diagnostic("[TRACE] ", message)
+
+proc io_standard_info(message: String) -> i64
+    return io_standard_diagnostic("[INFO] ", message)
+
+proc io_standard_notice(message: String) -> i64
+    return io_standard_diagnostic("[NOTICE] ", message)
+
+proc io_standard_warning(message: String) -> i64
+    return io_standard_diagnostic("[WARNING] ", message)
+
+proc io_standard_failure(message: String) -> i64
+    return io_standard_diagnostic("[ERROR] ", message)
+
+proc io_standard_critical(message: String) -> i64
+    return io_standard_diagnostic("[CRITICAL] ", message)
+
+proc io_standard_fatal(message: String) -> i64
+    return io_standard_diagnostic("[FATAL] ", message)
+
+proc io_standard_success(message: String) -> i64
+    const first = io_standard_stdout_string("[OK] ")
+
+    if first < 0
+        return first
+
+    const second = io_standard_stdout_line(message)
+
+    if second < 0
+        return second
+
+    if first > 9223372036854775807 - second
+        return -1
+
+    return first + second
+
+
+# ============================================================
+# Conditional output
+# ============================================================
+
+proc io_standard_write_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_standard_write_string(descriptor, value)
+
+proc io_standard_write_line_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_standard_write_line(descriptor, value)
+
+proc io_standard_output_if(condition: Bool, value: String) -> i64
+    return io_standard_write_if(IO_STDOUT, condition, value)
+
+proc io_standard_error_if(condition: Bool, value: String) -> i64
+    return io_standard_write_if(IO_STDERR, condition, value)
+
+proc io_standard_output_line_if(condition: Bool, value: String) -> i64
+    return io_standard_write_line_if(IO_STDOUT, condition, value)
+
+proc io_standard_error_line_if(condition: Bool, value: String) -> i64
+    return io_standard_write_line_if(IO_STDERR, condition, value)
+
+proc io_standard_output_if_terminal(value: String) -> i64
+    return io_standard_output_if(io_standard_output_is_terminal(), value)
+
+proc io_standard_error_if_terminal(value: String) -> i64
+    return io_standard_error_if(io_standard_error_is_terminal(), value)
+
+proc io_standard_output_if_interactive(value: String) -> i64
+    return io_standard_output_if(io_standard_is_interactive(), value)
+
+proc io_standard_warning_if(condition: Bool, message: String) -> i64
+    if not condition
+        return 0
+
+    return io_standard_warning(message)
+
+proc io_standard_failure_if(condition: Bool, message: String) -> i64
+    if not condition
+        return 0
+
+    return io_standard_failure(message)
+
+
+# ============================================================
+# Terminal control
+# ============================================================
+
+proc io_standard_terminal_clear(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_clear(descriptor)
+
+proc io_standard_terminal_clear_line(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_clear_line(descriptor)
+
+proc io_standard_terminal_cursor(descriptor: i32, row: u32, column: u32) -> Bool
+    if row == 0 or column == 0
+        return false
+
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor(descriptor, row, column)
+
+proc io_standard_terminal_home(descriptor: i32) -> Bool
+    return io_standard_terminal_cursor(descriptor, 1, 1)
+
+proc io_standard_terminal_cursor_hide(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_hide(descriptor)
+
+proc io_standard_terminal_cursor_show(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_show(descriptor)
+
+proc io_standard_terminal_cursor_save(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_save(descriptor)
+
+proc io_standard_terminal_cursor_restore(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_cursor_restore(descriptor)
+
+proc io_standard_terminal_cursor_up(descriptor: i32, count: u32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    if count == 0
+        return true
+
+    return vitte_io_terminal_cursor_up(descriptor, count)
+
+proc io_standard_terminal_cursor_down(descriptor: i32, count: u32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    if count == 0
+        return true
+
+    return vitte_io_terminal_cursor_down(descriptor, count)
+
+proc io_standard_terminal_cursor_left(descriptor: i32, count: u32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    if count == 0
+        return true
+
+    return vitte_io_terminal_cursor_left(descriptor, count)
+
+proc io_standard_terminal_cursor_right(descriptor: i32, count: u32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    if count == 0
+        return true
+
+    return vitte_io_terminal_cursor_right(descriptor, count)
+
+proc io_standard_terminal_reset(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_reset(descriptor)
+
+proc io_standard_terminal_restore(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    const reset_result = vitte_io_terminal_reset(descriptor)
+    const cursor_result = vitte_io_terminal_cursor_show(descriptor)
+    const flush_result = vitte_io_flush(descriptor)
+
+    return reset_result and cursor_result and flush_result
+
+proc io_standard_output_clear() -> Bool
+    return io_standard_terminal_clear(IO_STDOUT)
+
+proc io_standard_output_home() -> Bool
+    return io_standard_terminal_home(IO_STDOUT)
+
+proc io_standard_output_reset() -> Bool
+    return io_standard_terminal_reset(IO_STDOUT)
+
+proc io_standard_output_restore() -> Bool
+    return io_standard_terminal_restore(IO_STDOUT)
+
+
+# ============================================================
+# Terminal colors
+# ============================================================
+
+proc io_standard_terminal_color(descriptor: i32, foreground: i32, background: i32, bold: Bool) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_color(descriptor, foreground, background, bold)
+
+proc io_standard_terminal_foreground(descriptor: i32, color: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_foreground(descriptor, color)
+
+proc io_standard_terminal_background(descriptor: i32, color: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_background(descriptor, color)
+
+proc io_standard_terminal_rgb(descriptor: i32, red: u8, green: u8, blue: u8, background: Bool) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_rgb(descriptor, red, green, blue, background)
+
+proc io_standard_terminal_foreground_rgb(descriptor: i32, red: u8, green: u8, blue: u8) -> Bool
+    return io_standard_terminal_rgb(descriptor, red, green, blue, false)
+
+proc io_standard_terminal_background_rgb(descriptor: i32, red: u8, green: u8, blue: u8) -> Bool
+    return io_standard_terminal_rgb(descriptor, red, green, blue, true)
+
+proc io_standard_terminal_style(descriptor: i32, style: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_style(descriptor, style)
+
+proc io_standard_terminal_reset_color(descriptor: i32) -> Bool
+    if not io_standard_ansi_supported(descriptor)
+        return false
+
+    return vitte_io_terminal_reset_color(descriptor)
+
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc io_standard_statistics_initialize(output: *IoStandardStatistics) -> Bool
+    if output == null
+        return false
+
+    (*output).bytes_read = 0
+    (*output).bytes_written = 0
+    (*output).bytes_error = 0
+    (*output).read_operations = 0
+    (*output).write_operations = 0
+    (*output).error_operations = 0
+    (*output).failures = 0
+
+    return true
+
+proc io_standard_statistics_reset(statistics: *IoStandardStatistics) -> Bool
+    return io_standard_statistics_initialize(statistics)
+
+proc io_standard_statistics_add(counter: *u64, value: u64) -> Bool
+    if counter == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if *counter > maximum - value
+        return false
+
+    *counter += value
+
+    return true
+
+proc io_standard_statistics_record_failure(statistics: *IoStandardStatistics) -> Bool
+    if statistics == null
+        return false
+
+    return io_standard_statistics_add(&(*statistics).failures, 1)
+
+proc io_standard_statistics_record_read(statistics: *IoStandardStatistics, count: i64) -> Bool
+    if statistics == null
+        return false
+
+    if not io_standard_statistics_add(&(*statistics).read_operations, 1)
+        return false
+
+    if count < 0
+        return io_standard_statistics_record_failure(statistics)
+
+    const received: u64 = count
+
+    return io_standard_statistics_add(&(*statistics).bytes_read, received)
+
+proc io_standard_statistics_record_write(statistics: *IoStandardStatistics, count: i64) -> Bool
+    if statistics == null
+        return false
+
+    if not io_standard_statistics_add(&(*statistics).write_operations, 1)
+        return false
+
+    if count < 0
+        return io_standard_statistics_record_failure(statistics)
+
+    const written: u64 = count
+
+    return io_standard_statistics_add(&(*statistics).bytes_written, written)
+
+proc io_standard_statistics_record_error(statistics: *IoStandardStatistics, count: i64) -> Bool
+    if statistics == null
+        return false
+
+    if not io_standard_statistics_add(&(*statistics).error_operations, 1)
+        return false
+
+    if count < 0
+        return io_standard_statistics_record_failure(statistics)
+
+    const written: u64 = count
+
+    return io_standard_statistics_add(&(*statistics).bytes_error, written)
+
+proc io_standard_statistics_read(statistics: IoStandardStatistics) -> u64
+    return statistics.bytes_read
+
+proc io_standard_statistics_written(statistics: IoStandardStatistics) -> u64
+    return statistics.bytes_written
+
+proc io_standard_statistics_error_bytes(statistics: IoStandardStatistics) -> u64
+    return statistics.bytes_error
+
+proc io_standard_statistics_failures(statistics: IoStandardStatistics) -> u64
+    return statistics.failures
+
+proc io_standard_statistics_has_failures(statistics: IoStandardStatistics) -> Bool
+    return statistics.failures > 0
+
+proc io_standard_statistics_empty(statistics: IoStandardStatistics) -> Bool
+    return statistics.read_operations == 0 and statistics.write_operations == 0 and statistics.error_operations == 0 and statistics.failures == 0
+
+proc io_standard_statistics_total_output(statistics: IoStandardStatistics, output: *u64) -> Bool
+    if output == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if statistics.bytes_written > maximum - statistics.bytes_error
+        return false
+
+    *output = statistics.bytes_written + statistics.bytes_error
+
+    return true
+
+proc io_standard_statistics_total_bytes(statistics: IoStandardStatistics, output: *u64) -> Bool
+    if output == null
+        return false
+
+    mut written: u64 = 0
+
+    if not io_standard_statistics_total_output(statistics, &written)
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if statistics.bytes_read > maximum - written
+        return false
+
+    *output = statistics.bytes_read + written
+
+    return true
+
+proc io_standard_statistics_total_operations(statistics: IoStandardStatistics, output: *u64) -> Bool
+    if output == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if statistics.read_operations > maximum - statistics.write_operations
+        return false
+
+    const operations = statistics.read_operations + statistics.write_operations
+
+    if operations > maximum - statistics.error_operations
+        return false
+
+    *output = operations + statistics.error_operations
+
+    return true
+
+
+# ============================================================
+# Tracked operations
+# ============================================================
+
+proc io_standard_read_tracked(destination: u8[], statistics: *IoStandardStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const received = io_standard_read(destination)
+
+    io_standard_statistics_record_read(statistics, received)
+
+    return received
+
+proc io_standard_write_tracked(value: String, statistics: *IoStandardStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_standard_stdout_string(value)
+
+    io_standard_statistics_record_write(statistics, written)
+
+    return written
+
+proc io_standard_error_tracked(value: String, statistics: *IoStandardStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_standard_stderr_string(value)
+
+    io_standard_statistics_record_error(statistics, written)
+
+    return written
+
+proc io_standard_write_line_tracked(value: String, statistics: *IoStandardStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_standard_stdout_line(value)
+
+    io_standard_statistics_record_write(statistics, written)
+
+    return written
+
+proc io_standard_error_line_tracked(value: String, statistics: *IoStandardStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_standard_stderr_line(value)
+
+    io_standard_statistics_record_error(statistics, written)
+
+    return written
+
+
+# ============================================================
+# Self-tests: constants
+# ============================================================
+
+proc io_standard_test_constants() -> Bool
+    if IO_STDIN != 0
+        return false
+
+    if IO_STDOUT != 1
+        return false
+
+    if IO_STDERR != 2
+        return false
+
+    return IO_STANDARD_COUNT == 3
+
+proc io_standard_test_descriptors() -> Bool
+    if not io_standard_is_valid(IO_STDIN)
+        return false
+
+    if not io_standard_is_valid(IO_STDOUT)
+        return false
+
+    if not io_standard_is_valid(IO_STDERR)
+        return false
+
+    if io_standard_is_valid(-1)
+        return false
+
+    return not io_standard_is_valid(3)
+
+proc io_standard_test_names() -> Bool
+    if io_standard_name(IO_STDIN) != "stdin"
+        return false
+
+    if io_standard_name(IO_STDOUT) != "stdout"
+        return false
+
+    if io_standard_name(IO_STDERR) != "stderr"
+        return false
+
+    return io_standard_name(-1) == "unknown"
+
+proc io_standard_test_parse() -> Bool
+    if io_standard_parse("stdin") != IO_STDIN
+        return false
+
+    if io_standard_parse("stdout") != IO_STDOUT
+        return false
+
+    if io_standard_parse("stderr") != IO_STDERR
+        return false
+
+    if io_standard_parse("STDIN") != IO_STDIN
+        return false
+
+    if io_standard_parse("1") != IO_STDOUT
+        return false
+
+    return io_standard_parse("invalid") == IO_STANDARD_INVALID
+
+
+# ============================================================
+# Self-tests: modes
+# ============================================================
+
+proc io_standard_test_modes() -> Bool
+    if io_standard_mode(IO_STDIN) != IO_STANDARD_MODE_READ
+        return false
+
+    if io_standard_mode(IO_STDOUT) != IO_STANDARD_MODE_WRITE
+        return false
+
+    if io_standard_mode(IO_STDERR) != IO_STANDARD_MODE_WRITE
+        return false
+
+    return io_standard_mode(-1) == IO_STANDARD_INVALID
+
+proc io_standard_test_permissions() -> Bool
+    if not io_standard_can_read(IO_STDIN)
+        return false
+
+    if io_standard_can_read(IO_STDOUT)
+        return false
+
+    if io_standard_can_write(IO_STDIN)
+        return false
+
+    if not io_standard_can_write(IO_STDOUT)
+        return false
+
+    return io_standard_can_write(IO_STDERR)
+
+proc io_standard_test_mode_permissions() -> Bool
+    if not io_standard_mode_can_read(IO_STANDARD_MODE_READ)
+        return false
+
+    if io_standard_mode_can_write(IO_STANDARD_MODE_READ)
+        return false
+
+    if not io_standard_mode_can_write(IO_STANDARD_MODE_WRITE)
+        return false
+
+    if not io_standard_mode_can_read(IO_STANDARD_MODE_READ_WRITE)
+        return false
+
+    return io_standard_mode_can_write(IO_STANDARD_MODE_READ_WRITE)
+
+
+# ============================================================
+# Self-tests: stream structures
+# ============================================================
+
+proc io_standard_test_stream() -> Bool
+    mut stream: IoStandardStream
+
+    if not io_standard_stream_input(&stream)
+        return false
+
+    if not io_standard_stream_valid(stream)
+        return false
+
+    if not io_standard_stream_can_read(stream)
+        return false
+
+    return not io_standard_stream_can_write(stream)
+
+proc io_standard_test_streams() -> Bool
+    mut streams: IoStandardStreams
+
+    if not io_standard_streams_initialize(&streams)
+        return false
+
+    if not io_standard_streams_valid(streams)
+        return false
+
+    return io_standard_streams_default(streams)
+
+proc io_standard_test_streams_setters() -> Bool
+    mut streams: IoStandardStreams
+
+    if not io_standard_streams_initialize(&streams)
+        return false
+
+    if not io_standard_streams_set_input(&streams, 10)
+        return false
+
+    if not io_standard_streams_set_output(&streams, 11)
+        return false
+
+    if not io_standard_streams_set_error(&streams, 12)
+        return false
+
+    if streams.input != 10
+        return false
+
+    if streams.output != 11
+        return false
+
+    return streams.error == 12
+
+
+# ============================================================
+# Self-tests: logical redirection
+# ============================================================
+
+proc io_standard_test_redirect() -> Bool
+    mut redirect: IoStandardRedirect
+
+    if not io_standard_redirect_initialize(IO_STDOUT, 10, &redirect)
+        return false
+
+    if io_standard_redirect_descriptor(redirect) != IO_STDOUT
+        return false
+
+    if not io_standard_redirect_enable(&redirect)
+        return false
+
+    if io_standard_redirect_descriptor(redirect) != 10
+        return false
+
+    if not io_standard_redirect_disable(&redirect)
+        return false
+
+    return io_standard_redirect_descriptor(redirect) == IO_STDOUT
+
+proc io_standard_test_redirect_reset() -> Bool
+    mut redirect: IoStandardRedirect
+
+    if not io_standard_redirect_initialize(IO_STDERR, 20, &redirect)
+        return false
+
+    if not io_standard_redirect_enable(&redirect)
+        return false
+
+    if not io_standard_redirect_reset(&redirect)
+        return false
+
+    if redirect.active
+        return false
+
+    return redirect.destination == IO_STDERR
+
+
+# ============================================================
+# Self-tests: configuration
+# ============================================================
+
+proc io_standard_test_configuration() -> Bool
+    mut configuration: IoStandardConfiguration
+
+    if not io_standard_configuration_initialize(&configuration)
+        return false
+
+    if not io_standard_configuration_valid(configuration)
+        return false
+
+    if configuration.input != IO_STDIN
+        return false
+
+    if configuration.output != IO_STDOUT
+        return false
+
+    if configuration.error != IO_STDERR
+        return false
+
+    return configuration.flush_error
+
+proc io_standard_test_configuration_flush() -> Bool
+    mut configuration: IoStandardConfiguration
+
+    if not io_standard_configuration_initialize(&configuration)
+        return false
+
+    if not io_standard_configuration_set_flush_output(&configuration, true)
+        return false
+
+    if not io_standard_configuration_set_flush_error(&configuration, false)
+        return false
+
+    return configuration.flush_output and not configuration.flush_error
+
+
+# ============================================================
+# Self-tests: transfer results
+# ============================================================
+
+proc io_standard_test_transfer() -> Bool
+    mut transfer: IoStandardTransfer
+
+    if not io_standard_transfer_initialize(IO_STDOUT, 10, &transfer)
+        return false
+
+    if not io_standard_transfer_success(transfer)
+        return false
+
+    if not io_standard_transfer_complete(transfer, 10)
+        return false
+
+    return io_standard_transfer_partial(transfer, 20)
+
+proc io_standard_test_transfer_failure() -> Bool
+    mut transfer: IoStandardTransfer
+
+    if io_standard_transfer_initialize(IO_STDERR, -1, &transfer)
+        return false
+
+    if not io_standard_transfer_failed(transfer)
+        return false
+
+    return transfer.status == IO_ERROR
+
+
+# ============================================================
+# Self-tests: statistics
+# ============================================================
+
+proc io_standard_test_statistics() -> Bool
+    mut statistics: IoStandardStatistics
+
+    if not io_standard_statistics_initialize(&statistics)
+        return false
+
+    if not io_standard_statistics_empty(statistics)
+        return false
+
+    if not io_standard_statistics_record_read(&statistics, 100)
+        return false
+
+    if not io_standard_statistics_record_write(&statistics, 200)
+        return false
+
+    if not io_standard_statistics_record_error(&statistics, 50)
+        return false
+
+    if statistics.bytes_read != 100
+        return false
+
+    if statistics.bytes_written != 200
+        return false
+
+    return statistics.bytes_error == 50
+
+proc io_standard_test_statistics_failure() -> Bool
+    mut statistics: IoStandardStatistics
+
+    if not io_standard_statistics_initialize(&statistics)
+        return false
+
+    if not io_standard_statistics_record_read(&statistics, -1)
+        return false
+
+    if not io_standard_statistics_has_failures(statistics)
+        return false
+
+    return statistics.failures == 1
+
+proc io_standard_test_statistics_total() -> Bool
+    mut statistics: IoStandardStatistics
+    mut total: u64 = 0
+
+    if not io_standard_statistics_initialize(&statistics)
+        return false
+
+    if not io_standard_statistics_record_read(&statistics, 100)
+        return false
+
+    if not io_standard_statistics_record_write(&statistics, 200)
+        return false
+
+    if not io_standard_statistics_record_error(&statistics, 50)
+        return false
+
+    if not io_standard_statistics_total_bytes(statistics, &total)
+        return false
+
+    return total == 350
+
+proc io_standard_test_statistics_overflow() -> Bool
+    const maximum: u64 = 18446744073709551615
+
+    mut counter: u64 = maximum
+
+    if io_standard_statistics_add(&counter, 1)
+        return false
+
+    return counter == maximum
+
+
+# ============================================================
+# Complete self-test suite
+#
+# These tests do not consume stdin or modify real descriptors.
+# ============================================================
+
+proc io_standard_self_test() -> Bool
+    if not io_standard_test_constants()
+        return false
+
+    if not io_standard_test_descriptors()
+        return false
+
+    if not io_standard_test_names()
+        return false
+
+    if not io_standard_test_parse()
+        return false
+
+    if not io_standard_test_modes()
+        return false
+
+    if not io_standard_test_permissions()
+        return false
+
+    if not io_standard_test_mode_permissions()
+        return false
+
+    if not io_standard_test_stream()
+        return false
+
+    if not io_standard_test_streams()
+        return false
+
+    if not io_standard_test_streams_setters()
+        return false
+
+    if not io_standard_test_redirect()
+        return false
+
+    if not io_standard_test_redirect_reset()
+        return false
+
+    if not io_standard_test_configuration()
+        return false
+
+    if not io_standard_test_configuration_flush()
+        return false
+
+    if not io_standard_test_transfer()
+        return false
+
+    if not io_standard_test_transfer_failure()
+        return false
+
+    if not io_standard_test_statistics()
+        return false
+
+    if not io_standard_test_statistics_failure()
+        return false
+
+    if not io_standard_test_statistics_total()
+        return false
+
+    if not io_standard_test_statistics_overflow()
+        return false
+
+    return true

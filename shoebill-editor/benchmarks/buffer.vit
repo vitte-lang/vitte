@@ -1,0 +1,694 @@
+const BUFFER_CAPACITY: i32 = 65536
+const BENCH_ITERATIONS: i32 = 100000
+const BENCH_TEXT_SIZE: i32 = 16384
+
+extern proc shoebill_monotonic_ns() -> i64
+
+mut storage: u8[65536]
+mut gap_start: i32 = 0
+mut gap_end: i32 = 65536
+
+mut benchmark_checksum: i64 = 0
+mut benchmark_passed: i32 = 0
+mut benchmark_failed: i32 = 0
+
+proc buffer_reset()
+    gap_start = 0
+    gap_end = BUFFER_CAPACITY
+
+proc buffer_length() -> i32
+    return BUFFER_CAPACITY - (gap_end - gap_start)
+
+proc buffer_available() -> i32
+    return gap_end - gap_start
+
+proc buffer_empty() -> Bool
+    return buffer_length() == 0
+
+proc buffer_full() -> Bool
+    return gap_start == gap_end
+
+proc buffer_valid() -> Bool
+    return gap_start >= 0 and gap_end >= gap_start and gap_end <= BUFFER_CAPACITY
+
+proc buffer_move(position: i32) -> Bool
+    if position < 0 or position > buffer_length()
+        return false
+
+    while gap_start > position
+        gap_start -= 1
+        gap_end -= 1
+        storage[gap_end] = storage[gap_start]
+
+    while gap_start < position
+        storage[gap_start] = storage[gap_end]
+        gap_start += 1
+        gap_end += 1
+
+    return true
+
+proc buffer_insert(value: u8) -> Bool
+    if buffer_full()
+        return false
+
+    storage[gap_start] = value
+    gap_start += 1
+
+    return true
+
+proc buffer_insert_at(position: i32, value: u8) -> Bool
+    if buffer_full()
+        return false
+
+    if not buffer_move(position)
+        return false
+
+    return buffer_insert(value)
+
+proc buffer_append(value: u8) -> Bool
+    return buffer_insert_at(buffer_length(), value)
+
+proc buffer_prepend(value: u8) -> Bool
+    return buffer_insert_at(0, value)
+
+proc buffer_backspace() -> Bool
+    if gap_start == 0
+        return false
+
+    gap_start -= 1
+
+    return true
+
+proc buffer_delete() -> Bool
+    if gap_end == BUFFER_CAPACITY
+        return false
+
+    gap_end += 1
+
+    return true
+
+proc buffer_remove_at(position: i32) -> Bool
+    if position < 0 or position >= buffer_length()
+        return false
+
+    if not buffer_move(position)
+        return false
+
+    return buffer_delete()
+
+proc buffer_read(position: i32) -> i32
+    if position < 0 or position >= buffer_length()
+        return -1
+
+    if position < gap_start
+        return storage[position]
+
+    return storage[position + gap_end - gap_start]
+
+proc buffer_replace(position: i32, value: u8) -> Bool
+    if position < 0 or position >= buffer_length()
+        return false
+
+    if position < gap_start
+        storage[position] = value
+    else
+        storage[position + gap_end - gap_start] = value
+
+    return true
+
+proc buffer_fill(count: i32, value: u8) -> i32
+    mut inserted: i32 = 0
+
+    while inserted < count and not buffer_full()
+        buffer_insert(value)
+        inserted += 1
+
+    return inserted
+
+proc buffer_checksum() -> i64
+    mut result: i64 = 0
+    mut index: i32 = 0
+    const length = buffer_length()
+
+    while index < length
+        result += buffer_read(index)
+        index += 1
+
+    return result
+
+proc benchmark_assert(name: String, condition: Bool)
+    if condition
+        benchmark_passed += 1
+        print("[PASS] ")
+    else
+        benchmark_failed += 1
+        print("[FAIL] ")
+
+    println(name)
+
+proc benchmark_report(
+    name: String,
+    operations: i64,
+    elapsed: i64
+)
+    println("----------------------------------------")
+    print("Benchmark: ")
+    println(name)
+
+    print("Operations: ")
+    println(operations)
+
+    print("Elapsed ns: ")
+    println(elapsed)
+
+    print("Elapsed us: ")
+    println(elapsed / 1000)
+
+    print("Elapsed ms: ")
+    println(elapsed / 1000000)
+
+    if operations > 0 and elapsed > 0
+        print("ns/op: ")
+        println(elapsed / operations)
+
+        print("Operations/sec: ")
+        println(operations * 1000000000 / elapsed)
+    else
+        println("Timing unavailable")
+
+proc test_initial_state()
+    buffer_reset()
+
+    benchmark_assert(
+        "Empty buffer",
+        buffer_empty()
+    )
+
+    benchmark_assert(
+        "Initial capacity",
+        buffer_available() == BUFFER_CAPACITY
+    )
+
+    benchmark_assert(
+        "Valid initial state",
+        buffer_valid()
+    )
+
+proc test_insert()
+    buffer_reset()
+
+    buffer_insert(65)
+    buffer_insert(66)
+    buffer_insert(67)
+
+    benchmark_assert(
+        "Insert length",
+        buffer_length() == 3
+    )
+
+    benchmark_assert(
+        "Insert content",
+        buffer_read(0) == 65 and
+        buffer_read(1) == 66 and
+        buffer_read(2) == 67
+    )
+
+proc test_move()
+    buffer_reset()
+    buffer_fill(128, 65)
+
+    benchmark_assert(
+        "Move to beginning",
+        buffer_move(0)
+    )
+
+    benchmark_assert(
+        "Move to middle",
+        buffer_move(64)
+    )
+
+    benchmark_assert(
+        "Move to end",
+        buffer_move(128)
+    )
+
+    benchmark_assert(
+        "Move preserves content",
+        buffer_checksum() == 8320
+    )
+
+proc test_delete()
+    buffer_reset()
+
+    buffer_insert(65)
+    buffer_insert(66)
+    buffer_insert(67)
+
+    buffer_remove_at(1)
+
+    benchmark_assert(
+        "Delete length",
+        buffer_length() == 2
+    )
+
+    benchmark_assert(
+        "Delete content",
+        buffer_read(0) == 65 and buffer_read(1) == 67
+    )
+
+proc test_backspace()
+    buffer_reset()
+
+    buffer_insert(65)
+    buffer_insert(66)
+
+    buffer_backspace()
+
+    benchmark_assert(
+        "Backspace length",
+        buffer_length() == 1
+    )
+
+    benchmark_assert(
+        "Backspace content",
+        buffer_read(0) == 65
+    )
+
+proc test_replace()
+    buffer_reset()
+
+    buffer_insert(65)
+    buffer_insert(66)
+
+    buffer_replace(1, 90)
+
+    benchmark_assert(
+        "Replace content",
+        buffer_read(1) == 90
+    )
+
+proc test_boundaries()
+    buffer_reset()
+
+    benchmark_assert(
+        "Reject negative position",
+        not buffer_move(-1)
+    )
+
+    benchmark_assert(
+        "Reject invalid read",
+        buffer_read(0) == -1
+    )
+
+    benchmark_assert(
+        "Reject empty deletion",
+        not buffer_delete()
+    )
+
+    benchmark_assert(
+        "Reject empty backspace",
+        not buffer_backspace()
+    )
+
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    benchmark_assert(
+        "Full buffer",
+        buffer_full()
+    )
+
+    benchmark_assert(
+        "Reject overflow",
+        not buffer_insert(66)
+    )
+
+    benchmark_assert(
+        "Full buffer remains valid",
+        buffer_valid()
+    )
+
+proc bench_sequential_insert()
+    buffer_reset()
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BUFFER_CAPACITY
+        buffer_insert(65)
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Sequential insertion",
+        index,
+        elapsed
+    )
+
+proc bench_sequential_delete()
+    buffer_reset()
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BUFFER_CAPACITY
+        buffer_backspace()
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_report(
+        "Sequential deletion",
+        index,
+        elapsed
+    )
+
+proc bench_front_insert()
+    buffer_reset()
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_TEXT_SIZE
+        buffer_prepend(65)
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Front insertion",
+        index,
+        elapsed
+    )
+
+proc bench_middle_insert()
+    buffer_reset()
+    buffer_fill(BENCH_TEXT_SIZE, 65)
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_TEXT_SIZE
+        const position = buffer_length() / 2
+
+        buffer_insert_at(position, 66)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Middle insertion",
+        index,
+        elapsed
+    )
+
+proc bench_sequential_read()
+    buffer_reset()
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    mut index: i32 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BUFFER_CAPACITY
+        checksum += buffer_read(index)
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += checksum
+
+    benchmark_report(
+        "Sequential reading",
+        index,
+        elapsed
+    )
+
+proc bench_random_read()
+    buffer_reset()
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    mut index: i32 = 0
+    mut position: i32 = 17
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_ITERATIONS
+        position = (position * 251 + 17) % BUFFER_CAPACITY
+
+        checksum += buffer_read(position)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += checksum
+
+    benchmark_report(
+        "Pseudo-random reading",
+        index,
+        elapsed
+    )
+
+proc bench_random_replace()
+    buffer_reset()
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    mut index: i32 = 0
+    mut position: i32 = 17
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_ITERATIONS
+        position = (position * 251 + 17) % BUFFER_CAPACITY
+
+        buffer_replace(position, 66)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Pseudo-random replacement",
+        index,
+        elapsed
+    )
+
+proc bench_cursor_movement()
+    buffer_reset()
+    buffer_fill(BENCH_TEXT_SIZE, 65)
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < 1000
+        buffer_move(0)
+        buffer_move(BENCH_TEXT_SIZE)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Full-range cursor movement",
+        index * 2,
+        elapsed
+    )
+
+proc bench_local_editing()
+    buffer_reset()
+    buffer_fill(BENCH_TEXT_SIZE, 65)
+    buffer_move(BENCH_TEXT_SIZE / 2)
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_ITERATIONS
+        buffer_insert(66)
+        buffer_backspace()
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Local insertion and backspace",
+        index * 2,
+        elapsed
+    )
+
+proc bench_distributed_editing()
+    buffer_reset()
+    buffer_fill(BENCH_TEXT_SIZE, 65)
+
+    mut index: i32 = 0
+    mut position: i32 = 17
+
+    const start = shoebill_monotonic_ns()
+
+    while index < 10000
+        position = (position * 251 + 17) % BENCH_TEXT_SIZE
+
+        buffer_insert_at(position, 66)
+        buffer_backspace()
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += buffer_checksum()
+
+    benchmark_report(
+        "Distributed editing",
+        index * 2,
+        elapsed
+    )
+
+proc bench_checksum()
+    buffer_reset()
+    buffer_fill(BUFFER_CAPACITY, 65)
+
+    mut index: i32 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < 100
+        checksum += buffer_checksum()
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_checksum += checksum
+
+    benchmark_report(
+        "Buffer checksum",
+        index * BUFFER_CAPACITY,
+        elapsed
+    )
+
+proc bench_reset()
+    buffer_reset()
+
+    mut index: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < BENCH_ITERATIONS
+        buffer_insert(65)
+        buffer_reset()
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    benchmark_report(
+        "Buffer reset",
+        index,
+        elapsed
+    )
+
+proc run_tests()
+    println("========================================")
+    println("SHOEBILL BUFFER VALIDATION")
+    println("========================================")
+
+    test_initial_state()
+    test_insert()
+    test_move()
+    test_delete()
+    test_backspace()
+    test_replace()
+    test_boundaries()
+
+    println("----------------------------------------")
+
+    print("Passed: ")
+    println(benchmark_passed)
+
+    print("Failed: ")
+    println(benchmark_failed)
+
+proc run_benchmarks()
+    println("========================================")
+    println("SHOEBILL BUFFER BENCHMARKS")
+    println("========================================")
+
+    bench_sequential_insert()
+    bench_sequential_delete()
+    bench_front_insert()
+    bench_middle_insert()
+    bench_sequential_read()
+    bench_random_read()
+    bench_random_replace()
+    bench_cursor_movement()
+    bench_local_editing()
+    bench_distributed_editing()
+    bench_checksum()
+    bench_reset()
+
+proc main()
+    println("Shoebill IDE")
+    println("Gap Buffer Benchmark Suite")
+    println("Version 1.0_12.2026")
+
+    print("Buffer capacity: ")
+    println(BUFFER_CAPACITY)
+
+    print("Default iterations: ")
+    println(BENCH_ITERATIONS)
+
+    run_tests()
+
+    if benchmark_failed > 0
+        println("Validation failed. Benchmarks cancelled.")
+        return
+
+    const start = shoebill_monotonic_ns()
+
+    run_benchmarks()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    println("========================================")
+    println("FINAL RESULTS")
+    println("========================================")
+
+    print("Tests passed: ")
+    println(benchmark_passed)
+
+    print("Tests failed: ")
+    println(benchmark_failed)
+
+    print("Total elapsed ns: ")
+    println(elapsed)
+
+    print("Total elapsed ms: ")
+    println(elapsed / 1000000)
+
+    print("Checksum: ")
+    println(benchmark_checksum)
+
+    println("Benchmark suite completed.")

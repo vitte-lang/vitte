@@ -309,6 +309,9 @@ else
 			pkgutil --files org.vitte.toolchain > "$work/legacy-raw" || fail 'could not read the previous Vitte package receipt'
 			while IFS= read -r installed_path; do
 				case $installed_path in usr/local/*) relative=${installed_path#usr/local/} ;; *) continue ;; esac
+				case "${relative##*/}" in
+				    ._*|.DS_Store) continue ;;
+				esac
 				vitte_safe_relative_path "$relative" || fail "unsafe path in the previous Vitte package receipt: $installed_path"
 				printf '%s\n' "$relative" >> "$work/legacy-entries"
 			done < "$work/legacy-raw"

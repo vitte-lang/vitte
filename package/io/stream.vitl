@@ -1,8 +1,113 @@
 #import <io/descriptor>
+#import <io/error>
+
+
+# ============================================================
+# Seek constants
+# ============================================================
 
 const IO_SEEK_START: i32 = 0
 const IO_SEEK_CURRENT: i32 = 1
 const IO_SEEK_END: i32 = 2
+
+
+# ============================================================
+# Stream constants
+# ============================================================
+
+const IO_STREAM_INVALID: i32 = -1
+
+const IO_STREAM_MODE_READ: i32 = 1
+const IO_STREAM_MODE_WRITE: i32 = 2
+const IO_STREAM_MODE_READ_WRITE: i32 = 3
+const IO_STREAM_MODE_APPEND: i32 = 4
+
+const IO_STREAM_STATE_CLOSED: i32 = 0
+const IO_STREAM_STATE_OPEN: i32 = 1
+const IO_STREAM_STATE_EOF: i32 = 2
+const IO_STREAM_STATE_ERROR: i32 = 3
+
+const IO_STREAM_BUFFER_SMALL: u64 = 256
+const IO_STREAM_BUFFER_DEFAULT: u64 = 4096
+const IO_STREAM_BUFFER_LARGE: u64 = 65536
+
+const IO_STREAM_POSITION_INVALID: i64 = -1
+const IO_STREAM_POSITION_MAX: i64 = 9223372036854775807
+
+const IO_STREAM_BYTE_EOF: i32 = -1
+const IO_STREAM_BYTE_ERROR: i32 = -2
+
+const IO_STREAM_ASCII_NUL: u8 = 0
+const IO_STREAM_ASCII_TAB: u8 = 9
+const IO_STREAM_ASCII_LF: u8 = 10
+const IO_STREAM_ASCII_CR: u8 = 13
+const IO_STREAM_ASCII_SPACE: u8 = 32
+
+
+# ============================================================
+# Stream structures
+# ============================================================
+
+struct IoStream
+    descriptor: i32
+    mode: i32
+    state: i32
+    owned: Bool
+
+struct IoStreamPosition
+    descriptor: i32
+    offset: i64
+    valid: Bool
+
+struct IoStreamRange
+    start: i64
+    end: i64
+
+struct IoStreamBookmark
+    descriptor: i32
+    position: i64
+    active: Bool
+
+struct IoStreamTransfer
+    requested: u64
+    transferred: u64
+    status: i32
+    system_error: i32
+
+struct IoStreamStatistics
+    bytes_read: u64
+    bytes_written: u64
+    read_operations: u64
+    write_operations: u64
+    seek_operations: u64
+    flush_operations: u64
+    failures: u64
+
+struct IoStreamOptions
+    mode: i32
+    owned: Bool
+    flush_on_close: Bool
+
+struct IoStreamWindow
+    descriptor: i32
+    start: i64
+    length: i64
+    position: i64
+
+struct IoStreamCopyResult
+    transferred: u64
+    status: i32
+
+struct IoStreamCapabilities
+    readable: Bool
+    writable: Bool
+    seekable: Bool
+    terminal: Bool
+
+
+# ============================================================
+# Original stream API
+# ============================================================
 
 proc io_stream_seek(descriptor: i32, distance: i64, origin: i32) -> i64
     return vitte_io_seek(descriptor, distance, origin)
@@ -15,3 +120,3552 @@ proc io_stream_flush(descriptor: i32) -> Bool
 
 proc io_stream_close(descriptor: i32) -> Bool
     return io_close(descriptor)
+
+
+# ============================================================
+# Descriptor validation
+# ============================================================
+
+proc io_stream_descriptor_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_stream_descriptor_invalid(descriptor: i32) -> Bool
+    return descriptor < 0
+
+proc io_stream_descriptor_equal(left: i32, right: i32) -> Bool
+    return left == right
+
+proc io_stream_descriptor_or(descriptor: i32, fallback: i32) -> i32
+    if io_stream_descriptor_valid(descriptor)
+        return descriptor
+
+    return fallback
+
+proc io_stream_descriptor_standard(descriptor: i32) -> Bool
+    return descriptor >= 0 and descriptor <= 2
+
+proc io_stream_descriptor_available(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    const duplicate = vitte_io_duplicate(descriptor)
+
+    if duplicate < 0
+        return false
+
+    return vitte_io_close(duplicate)
+
+
+# ============================================================
+# Seek origin validation
+# ============================================================
+
+proc io_stream_origin_valid(origin: i32) -> Bool
+    return origin == IO_SEEK_START or origin == IO_SEEK_CURRENT or origin == IO_SEEK_END
+
+proc io_stream_origin_start(origin: i32) -> Bool
+    return origin == IO_SEEK_START
+
+proc io_stream_origin_current(origin: i32) -> Bool
+    return origin == IO_SEEK_CURRENT
+
+proc io_stream_origin_end(origin: i32) -> Bool
+    return origin == IO_SEEK_END
+
+proc io_stream_origin_name(origin: i32) -> String
+    if origin == IO_SEEK_START
+        return "start"
+
+    if origin == IO_SEEK_CURRENT
+        return "current"
+
+    if origin == IO_SEEK_END
+        return "end"
+
+    return "unknown"
+
+proc io_stream_origin_parse(value: String) -> i32
+    if value == "start" or value == "begin"
+        return IO_SEEK_START
+
+    if value == "current" or value == "relative"
+        return IO_SEEK_CURRENT
+
+    if value == "end"
+        return IO_SEEK_END
+
+    return IO_STREAM_INVALID
+
+
+# ============================================================
+# Stream mode validation
+# ============================================================
+
+proc io_stream_mode_valid(mode: i32) -> Bool
+    return mode == IO_STREAM_MODE_READ or mode == IO_STREAM_MODE_WRITE or mode == IO_STREAM_MODE_READ_WRITE or mode == IO_STREAM_MODE_APPEND
+
+proc io_stream_mode_readable(mode: i32) -> Bool
+    return mode == IO_STREAM_MODE_READ or mode == IO_STREAM_MODE_READ_WRITE
+
+proc io_stream_mode_writable(mode: i32) -> Bool
+    return mode == IO_STREAM_MODE_WRITE or mode == IO_STREAM_MODE_READ_WRITE or mode == IO_STREAM_MODE_APPEND
+
+proc io_stream_mode_append(mode: i32) -> Bool
+    return mode == IO_STREAM_MODE_APPEND
+
+proc io_stream_mode_name(mode: i32) -> String
+    if mode == IO_STREAM_MODE_READ
+        return "read"
+
+    if mode == IO_STREAM_MODE_WRITE
+        return "write"
+
+    if mode == IO_STREAM_MODE_READ_WRITE
+        return "read-write"
+
+    if mode == IO_STREAM_MODE_APPEND
+        return "append"
+
+    return "unknown"
+
+proc io_stream_mode_parse(value: String) -> i32
+    if value == "r" or value == "read"
+        return IO_STREAM_MODE_READ
+
+    if value == "w" or value == "write"
+        return IO_STREAM_MODE_WRITE
+
+    if value == "rw" or value == "read-write"
+        return IO_STREAM_MODE_READ_WRITE
+
+    if value == "a" or value == "append"
+        return IO_STREAM_MODE_APPEND
+
+    return IO_STREAM_INVALID
+
+
+# ============================================================
+# Stream state
+# ============================================================
+
+proc io_stream_state_valid(state: i32) -> Bool
+    return state == IO_STREAM_STATE_CLOSED or state == IO_STREAM_STATE_OPEN or state == IO_STREAM_STATE_EOF or state == IO_STREAM_STATE_ERROR
+
+proc io_stream_state_name(state: i32) -> String
+    if state == IO_STREAM_STATE_CLOSED
+        return "closed"
+
+    if state == IO_STREAM_STATE_OPEN
+        return "open"
+
+    if state == IO_STREAM_STATE_EOF
+        return "eof"
+
+    if state == IO_STREAM_STATE_ERROR
+        return "error"
+
+    return "unknown"
+
+proc io_stream_state_closed(state: i32) -> Bool
+    return state == IO_STREAM_STATE_CLOSED
+
+proc io_stream_state_open(state: i32) -> Bool
+    return state == IO_STREAM_STATE_OPEN
+
+proc io_stream_state_eof(state: i32) -> Bool
+    return state == IO_STREAM_STATE_EOF
+
+proc io_stream_state_error(state: i32) -> Bool
+    return state == IO_STREAM_STATE_ERROR
+
+
+# ============================================================
+# Checked positioning
+# ============================================================
+
+proc io_stream_seek_checked(descriptor: i32, distance: i64, origin: i32) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_STREAM_POSITION_INVALID
+
+    if not io_stream_origin_valid(origin)
+        return IO_STREAM_POSITION_INVALID
+
+    if origin == IO_SEEK_START and distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek(descriptor, distance, origin)
+
+proc io_stream_seek_absolute(descriptor: i32, position: i64) -> i64
+    return io_stream_seek_checked(descriptor, position, IO_SEEK_START)
+
+proc io_stream_seek_relative(descriptor: i32, distance: i64) -> i64
+    return io_stream_seek_checked(descriptor, distance, IO_SEEK_CURRENT)
+
+proc io_stream_seek_from_end(descriptor: i32, distance: i64) -> i64
+    return io_stream_seek_checked(descriptor, distance, IO_SEEK_END)
+
+proc io_stream_rewind(descriptor: i32) -> i64
+    return io_stream_seek_absolute(descriptor, 0)
+
+proc io_stream_skip(descriptor: i32, distance: i64) -> i64
+    return io_stream_seek_relative(descriptor, distance)
+
+proc io_stream_forward(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_relative(descriptor, distance)
+
+proc io_stream_backward(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_relative(descriptor, 0 - distance)
+
+proc io_stream_seek_to_end(descriptor: i32) -> i64
+    return io_stream_seek_from_end(descriptor, 0)
+
+proc io_stream_seek_before_end(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_from_end(descriptor, 0 - distance)
+
+proc io_stream_tell_checked(descriptor: i32) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_tell(descriptor)
+
+proc io_stream_position_valid(position: i64) -> Bool
+    return position >= 0
+
+proc io_stream_position_or(position: i64, fallback: i64) -> i64
+    if io_stream_position_valid(position)
+        return position
+
+    return fallback
+
+proc io_stream_tell_or(descriptor: i32, fallback: i64) -> i64
+    return io_stream_position_or(io_stream_tell_checked(descriptor), fallback)
+
+
+# ============================================================
+# Stream positioning capabilities
+# ============================================================
+
+proc io_stream_is_seekable(descriptor: i32) -> Bool
+    return io_stream_tell_checked(descriptor) >= 0
+
+proc io_stream_is_terminal(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    return vitte_io_is_terminal(descriptor)
+
+proc io_stream_ansi_supported(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    return vitte_io_ansi_supported(descriptor)
+
+proc io_stream_at_start(descriptor: i32) -> Bool
+    return io_stream_tell_checked(descriptor) == 0
+
+proc io_stream_position_equal(descriptor: i32, expected: i64) -> Bool
+    if expected < 0
+        return false
+
+    return io_stream_tell_checked(descriptor) == expected
+
+proc io_stream_position_before(descriptor: i32, expected: i64) -> Bool
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0 or expected < 0
+        return false
+
+    return position < expected
+
+proc io_stream_position_after(descriptor: i32, expected: i64) -> Bool
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0 or expected < 0
+        return false
+
+    return position > expected
+
+
+# ============================================================
+# Stream size
+#
+# These operations temporarily change the stream position.
+# ============================================================
+
+proc io_stream_size(descriptor: i32) -> i64
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return IO_STREAM_POSITION_INVALID
+
+    const length = io_stream_seek_to_end(descriptor)
+    const restored = io_stream_seek_absolute(descriptor, original)
+
+    if length < 0 or restored != original
+        return IO_STREAM_POSITION_INVALID
+
+    return length
+
+proc io_stream_size_or(descriptor: i32, fallback: i64) -> i64
+    return io_stream_position_or(io_stream_size(descriptor), fallback)
+
+proc io_stream_remaining(descriptor: i32) -> i64
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return IO_STREAM_POSITION_INVALID
+
+    const length = io_stream_size(descriptor)
+
+    if length < 0
+        return IO_STREAM_POSITION_INVALID
+
+    if position >= length
+        return 0
+
+    return length - position
+
+proc io_stream_is_empty(descriptor: i32) -> Bool
+    return io_stream_size(descriptor) == 0
+
+proc io_stream_has_data(descriptor: i32) -> Bool
+    return io_stream_remaining(descriptor) > 0
+
+proc io_stream_at_end(descriptor: i32) -> Bool
+    return io_stream_remaining(descriptor) == 0
+
+proc io_stream_size_at_least(descriptor: i32, minimum: i64) -> Bool
+    if minimum < 0
+        return false
+
+    const length = io_stream_size(descriptor)
+
+    return length >= minimum
+
+proc io_stream_size_at_most(descriptor: i32, maximum: i64) -> Bool
+    if maximum < 0
+        return false
+
+    const length = io_stream_size(descriptor)
+
+    return length >= 0 and length <= maximum
+
+proc io_stream_contains_position(descriptor: i32, position: i64) -> Bool
+    if position < 0
+        return false
+
+    const length = io_stream_size(descriptor)
+
+    return length >= 0 and position <= length
+
+proc io_stream_contains_byte(descriptor: i32, position: i64) -> Bool
+    if position < 0
+        return false
+
+    const length = io_stream_size(descriptor)
+
+    return length >= 0 and position < length
+
+
+# ============================================================
+# Bounded positioning
+# ============================================================
+
+proc io_stream_seek_clamped(descriptor: i32, position: i64) -> i64
+    const length = io_stream_size(descriptor)
+
+    if length < 0
+        return IO_STREAM_POSITION_INVALID
+
+    if position < 0
+        return io_stream_rewind(descriptor)
+
+    if position > length
+        return io_stream_seek_absolute(descriptor, length)
+
+    return io_stream_seek_absolute(descriptor, position)
+
+proc io_stream_seek_bounded(descriptor: i32, position: i64) -> i64
+    if not io_stream_contains_position(descriptor, position)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_absolute(descriptor, position)
+
+proc io_stream_skip_bounded(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    const remaining = io_stream_remaining(descriptor)
+
+    if remaining < 0 or distance > remaining
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_forward(descriptor, distance)
+
+proc io_stream_backward_bounded(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_STREAM_POSITION_INVALID
+
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0 or distance > position
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_backward(descriptor, distance)
+
+
+# ============================================================
+# Position alignment
+# ============================================================
+
+proc io_stream_alignment_valid(alignment: i64) -> Bool
+    return alignment > 0
+
+proc io_stream_position_aligned(position: i64, alignment: i64) -> Bool
+    if position < 0 or alignment <= 0
+        return false
+
+    return position % alignment == 0
+
+proc io_stream_align_down(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_STREAM_POSITION_INVALID
+
+    return position - position % alignment
+
+proc io_stream_align_up(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_STREAM_POSITION_INVALID
+
+    const remainder = position % alignment
+
+    if remainder == 0
+        return position
+
+    const padding = alignment - remainder
+
+    if position > IO_STREAM_POSITION_MAX - padding
+        return IO_STREAM_POSITION_INVALID
+
+    return position + padding
+
+proc io_stream_alignment_padding(position: i64, alignment: i64) -> i64
+    const aligned = io_stream_align_up(position, alignment)
+
+    if aligned < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return aligned - position
+
+proc io_stream_seek_aligned_forward(descriptor: i32, alignment: i64) -> i64
+    const position = io_stream_tell_checked(descriptor)
+    const aligned = io_stream_align_up(position, alignment)
+
+    if aligned < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_absolute(descriptor, aligned)
+
+proc io_stream_seek_aligned_backward(descriptor: i32, alignment: i64) -> i64
+    const position = io_stream_tell_checked(descriptor)
+    const aligned = io_stream_align_down(position, alignment)
+
+    if aligned < 0
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_absolute(descriptor, aligned)
+
+proc io_stream_is_aligned(descriptor: i32, alignment: i64) -> Bool
+    return io_stream_position_aligned(io_stream_tell_checked(descriptor), alignment)
+
+
+# ============================================================
+# Saved positions
+# ============================================================
+
+proc io_stream_position_capture(descriptor: i32, output: *IoStreamPosition) -> Bool
+    if output == null
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).offset = IO_STREAM_POSITION_INVALID
+    (*output).valid = false
+
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return false
+
+    (*output).offset = position
+    (*output).valid = true
+
+    return true
+
+proc io_stream_position_restore(position: IoStreamPosition) -> Bool
+    if not position.valid
+        return false
+
+    if position.descriptor < 0 or position.offset < 0
+        return false
+
+    return io_stream_seek_absolute(position.descriptor, position.offset) == position.offset
+
+proc io_stream_position_reset(position: *IoStreamPosition) -> Bool
+    if position == null
+        return false
+
+    (*position).descriptor = IO_STREAM_INVALID
+    (*position).offset = IO_STREAM_POSITION_INVALID
+    (*position).valid = false
+
+    return true
+
+proc io_stream_position_matches(position: IoStreamPosition) -> Bool
+    if not position.valid
+        return false
+
+    return io_stream_position_equal(position.descriptor, position.offset)
+
+proc io_stream_position_distance(left: IoStreamPosition, right: IoStreamPosition) -> i64
+    if not left.valid or not right.valid
+        return IO_STREAM_POSITION_INVALID
+
+    if left.descriptor != right.descriptor
+        return IO_STREAM_POSITION_INVALID
+
+    if left.offset < 0 or right.offset < 0
+        return IO_STREAM_POSITION_INVALID
+
+    if left.offset >= right.offset
+        return left.offset - right.offset
+
+    return right.offset - left.offset
+
+
+# ============================================================
+# Bookmarks
+# ============================================================
+
+proc io_stream_bookmark_create(descriptor: i32, output: *IoStreamBookmark) -> Bool
+    if output == null
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).position = IO_STREAM_POSITION_INVALID
+    (*output).active = false
+
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return false
+
+    (*output).position = position
+    (*output).active = true
+
+    return true
+
+proc io_stream_bookmark_valid(bookmark: IoStreamBookmark) -> Bool
+    return bookmark.active and bookmark.descriptor >= 0 and bookmark.position >= 0
+
+proc io_stream_bookmark_restore(bookmark: IoStreamBookmark) -> Bool
+    if not io_stream_bookmark_valid(bookmark)
+        return false
+
+    return io_stream_seek_absolute(bookmark.descriptor, bookmark.position) == bookmark.position
+
+proc io_stream_bookmark_update(bookmark: *IoStreamBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    if not (*bookmark).active
+        return false
+
+    const position = io_stream_tell_checked((*bookmark).descriptor)
+
+    if position < 0
+        return false
+
+    (*bookmark).position = position
+
+    return true
+
+proc io_stream_bookmark_release(bookmark: *IoStreamBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    (*bookmark).descriptor = IO_STREAM_INVALID
+    (*bookmark).position = IO_STREAM_POSITION_INVALID
+    (*bookmark).active = false
+
+    return true
+
+proc io_stream_bookmark_restore_release(bookmark: *IoStreamBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    if not io_stream_bookmark_restore(*bookmark)
+        return false
+
+    return io_stream_bookmark_release(bookmark)
+
+
+# ============================================================
+# Stream ranges
+#
+# Ranges use the half-open interval [start, end).
+# ============================================================
+
+proc io_stream_range_initialize(start: i64, end: i64, output: *IoStreamRange) -> Bool
+    if output == null
+        return false
+
+    if start < 0 or end < start
+        return false
+
+    (*output).start = start
+    (*output).end = end
+
+    return true
+
+proc io_stream_range_from_length(start: i64, length: i64, output: *IoStreamRange) -> Bool
+    if start < 0 or length < 0
+        return false
+
+    if start > IO_STREAM_POSITION_MAX - length
+        return false
+
+    return io_stream_range_initialize(start, start + length, output)
+
+proc io_stream_range_valid(range: IoStreamRange) -> Bool
+    return range.start >= 0 and range.end >= range.start
+
+proc io_stream_range_length(range: IoStreamRange) -> i64
+    if not io_stream_range_valid(range)
+        return IO_STREAM_POSITION_INVALID
+
+    return range.end - range.start
+
+proc io_stream_range_empty(range: IoStreamRange) -> Bool
+    return io_stream_range_length(range) == 0
+
+proc io_stream_range_contains(range: IoStreamRange, position: i64) -> Bool
+    if not io_stream_range_valid(range)
+        return false
+
+    return position >= range.start and position < range.end
+
+proc io_stream_range_contains_cursor(range: IoStreamRange, position: i64) -> Bool
+    if not io_stream_range_valid(range)
+        return false
+
+    return position >= range.start and position <= range.end
+
+proc io_stream_range_contains_range(outer: IoStreamRange, inner: IoStreamRange) -> Bool
+    if not io_stream_range_valid(outer)
+        return false
+
+    if not io_stream_range_valid(inner)
+        return false
+
+    return inner.start >= outer.start and inner.end <= outer.end
+
+proc io_stream_range_equal(left: IoStreamRange, right: IoStreamRange) -> Bool
+    return left.start == right.start and left.end == right.end
+
+proc io_stream_range_overlap(left: IoStreamRange, right: IoStreamRange) -> Bool
+    if not io_stream_range_valid(left)
+        return false
+
+    if not io_stream_range_valid(right)
+        return false
+
+    if io_stream_range_empty(left) or io_stream_range_empty(right)
+        return false
+
+    return left.start < right.end and right.start < left.end
+
+proc io_stream_range_adjacent(left: IoStreamRange, right: IoStreamRange) -> Bool
+    if not io_stream_range_valid(left)
+        return false
+
+    if not io_stream_range_valid(right)
+        return false
+
+    return left.end == right.start or right.end == left.start
+
+proc io_stream_range_intersection(left: IoStreamRange, right: IoStreamRange, output: *IoStreamRange) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_range_overlap(left, right)
+        return false
+
+    mut start = left.start
+    mut end = left.end
+
+    if right.start > start
+        start = right.start
+
+    if right.end < end
+        end = right.end
+
+    return io_stream_range_initialize(start, end, output)
+
+proc io_stream_range_union(left: IoStreamRange, right: IoStreamRange, output: *IoStreamRange) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_range_overlap(left, right) and not io_stream_range_adjacent(left, right)
+        return false
+
+    mut start = left.start
+    mut end = left.end
+
+    if right.start < start
+        start = right.start
+
+    if right.end > end
+        end = right.end
+
+    return io_stream_range_initialize(start, end, output)
+
+proc io_stream_range_clamp(range: IoStreamRange, position: i64) -> i64
+    if not io_stream_range_valid(range)
+        return IO_STREAM_POSITION_INVALID
+
+    if position < range.start
+        return range.start
+
+    if position > range.end
+        return range.end
+
+    return position
+
+proc io_stream_range_seek(descriptor: i32, range: IoStreamRange, position: i64) -> i64
+    if not io_stream_range_contains_cursor(range, position)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_seek_absolute(descriptor, position)
+
+
+# ============================================================
+# Stream initialization
+# ============================================================
+
+proc io_stream_initialize(descriptor: i32, mode: i32, owned: Bool, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    if not io_stream_mode_valid(mode)
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).mode = mode
+    (*output).state = IO_STREAM_STATE_OPEN
+    (*output).owned = owned
+
+    return true
+
+proc io_stream_initialize_closed(output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    (*output).descriptor = IO_STREAM_INVALID
+    (*output).mode = IO_STREAM_INVALID
+    (*output).state = IO_STREAM_STATE_CLOSED
+    (*output).owned = false
+
+    return true
+
+proc io_stream_initialize_read(descriptor: i32, owned: Bool, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, IO_STREAM_MODE_READ, owned, output)
+
+proc io_stream_initialize_write(descriptor: i32, owned: Bool, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, IO_STREAM_MODE_WRITE, owned, output)
+
+proc io_stream_initialize_read_write(descriptor: i32, owned: Bool, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, IO_STREAM_MODE_READ_WRITE, owned, output)
+
+proc io_stream_initialize_append(descriptor: i32, owned: Bool, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, IO_STREAM_MODE_APPEND, owned, output)
+
+proc io_stream_borrow(descriptor: i32, mode: i32, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, mode, false, output)
+
+proc io_stream_adopt(descriptor: i32, mode: i32, output: *IoStream) -> Bool
+    return io_stream_initialize(descriptor, mode, true, output)
+
+
+# ============================================================
+# Stream inspection
+# ============================================================
+
+proc io_stream_valid(stream: IoStream) -> Bool
+    return io_stream_descriptor_valid(stream.descriptor) and io_stream_mode_valid(stream.mode) and io_stream_state_valid(stream.state) and stream.state != IO_STREAM_STATE_CLOSED
+
+proc io_stream_is_open(stream: IoStream) -> Bool
+    return io_stream_valid(stream)
+
+proc io_stream_is_closed(stream: IoStream) -> Bool
+    return stream.state == IO_STREAM_STATE_CLOSED
+
+proc io_stream_is_eof(stream: IoStream) -> Bool
+    return stream.state == IO_STREAM_STATE_EOF
+
+proc io_stream_has_error(stream: IoStream) -> Bool
+    return stream.state == IO_STREAM_STATE_ERROR
+
+proc io_stream_is_owned(stream: IoStream) -> Bool
+    return io_stream_valid(stream) and stream.owned
+
+proc io_stream_is_borrowed(stream: IoStream) -> Bool
+    return io_stream_valid(stream) and not stream.owned
+
+proc io_stream_can_read(stream: IoStream) -> Bool
+    return io_stream_valid(stream) and io_stream_mode_readable(stream.mode)
+
+proc io_stream_can_write(stream: IoStream) -> Bool
+    return io_stream_valid(stream) and io_stream_mode_writable(stream.mode)
+
+proc io_stream_ready(stream: IoStream) -> Bool
+    return io_stream_valid(stream) and stream.state == IO_STREAM_STATE_OPEN
+
+proc io_stream_get_descriptor(stream: IoStream) -> i32
+    return stream.descriptor
+
+proc io_stream_get_mode(stream: IoStream) -> i32
+    return stream.mode
+
+proc io_stream_get_state(stream: IoStream) -> i32
+    return stream.state
+
+proc io_stream_same_descriptor(left: IoStream, right: IoStream) -> Bool
+    return io_stream_valid(left) and io_stream_valid(right) and left.descriptor == right.descriptor
+
+proc io_stream_equal(left: IoStream, right: IoStream) -> Bool
+    return left.descriptor == right.descriptor and left.mode == right.mode and left.state == right.state and left.owned == right.owned
+
+
+# ============================================================
+# Stream state management
+# ============================================================
+
+proc io_stream_set_state(stream: *IoStream, state: i32) -> Bool
+    if stream == null
+        return false
+
+    if not io_stream_valid(*stream)
+        return false
+
+    if not io_stream_state_valid(state)
+        return false
+
+    if state == IO_STREAM_STATE_CLOSED
+        return false
+
+    (*stream).state = state
+
+    return true
+
+proc io_stream_mark_eof(stream: *IoStream) -> Bool
+    return io_stream_set_state(stream, IO_STREAM_STATE_EOF)
+
+proc io_stream_mark_error(stream: *IoStream) -> Bool
+    return io_stream_set_state(stream, IO_STREAM_STATE_ERROR)
+
+proc io_stream_clear_state(stream: *IoStream) -> Bool
+    return io_stream_set_state(stream, IO_STREAM_STATE_OPEN)
+
+proc io_stream_clear_error(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if not io_stream_valid(*stream)
+        return false
+
+    if (*stream).state == IO_STREAM_STATE_ERROR
+        (*stream).state = IO_STREAM_STATE_OPEN
+
+    return true
+
+proc io_stream_clear_eof(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if not io_stream_valid(*stream)
+        return false
+
+    if (*stream).state == IO_STREAM_STATE_EOF
+        (*stream).state = IO_STREAM_STATE_OPEN
+
+    return true
+
+
+# ============================================================
+# File stream opening
+#
+# The output object must not already own an open descriptor.
+# ============================================================
+
+proc io_stream_open_read(path: String, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_read(descriptor, true, output)
+
+proc io_stream_open_write(path: String, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = vitte_io_open_write(path)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_write(descriptor, true, output)
+
+proc io_stream_open_append(path: String, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = vitte_io_open_append(path)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_append(descriptor, true, output)
+
+proc io_stream_open(path: String, mode: i32, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    if mode == IO_STREAM_MODE_READ
+        return io_stream_open_read(path, output)
+
+    if mode == IO_STREAM_MODE_WRITE
+        return io_stream_open_write(path, output)
+
+    if mode == IO_STREAM_MODE_APPEND
+        return io_stream_open_append(path, output)
+
+    return false
+
+
+# ============================================================
+# Standard stream borrowing
+# ============================================================
+
+proc io_stream_standard_input(output: *IoStream) -> Bool
+    return io_stream_borrow(0, IO_STREAM_MODE_READ, output)
+
+proc io_stream_standard_output(output: *IoStream) -> Bool
+    return io_stream_borrow(1, IO_STREAM_MODE_WRITE, output)
+
+proc io_stream_standard_error(output: *IoStream) -> Bool
+    return io_stream_borrow(2, IO_STREAM_MODE_WRITE, output)
+
+
+# ============================================================
+# Stream duplication
+# ============================================================
+
+proc io_stream_duplicate(descriptor: i32) -> i32
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_STREAM_INVALID
+
+    return vitte_io_duplicate(descriptor)
+
+proc io_stream_duplicate_object(stream: IoStream, output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_valid(stream)
+        return false
+
+    const descriptor = io_stream_duplicate(stream.descriptor)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize(descriptor, stream.mode, true, output)
+
+proc io_stream_duplicate_input(output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = io_stream_duplicate(0)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_read(descriptor, true, output)
+
+proc io_stream_duplicate_output(output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = io_stream_duplicate(1)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_write(descriptor, true, output)
+
+proc io_stream_duplicate_error(output: *IoStream) -> Bool
+    if output == null
+        return false
+
+    const descriptor = io_stream_duplicate(2)
+
+    if descriptor < 0
+        return false
+
+    return io_stream_initialize_write(descriptor, true, output)
+
+
+# ============================================================
+# Ownership transfer
+# ============================================================
+
+proc io_stream_detach(stream: *IoStream) -> i32
+    if stream == null
+        return IO_STREAM_INVALID
+
+    if not io_stream_valid(*stream)
+        return IO_STREAM_INVALID
+
+    const descriptor = (*stream).descriptor
+
+    io_stream_initialize_closed(stream)
+
+    return descriptor
+
+proc io_stream_move(source: *IoStream, destination: *IoStream) -> Bool
+    if source == null or destination == null
+        return false
+
+    if source == destination
+        return false
+
+    if not io_stream_valid(*source)
+        return false
+
+    if not io_stream_is_closed(*destination)
+        return false
+
+    *destination = *source
+
+    io_stream_initialize_closed(source)
+
+    return true
+
+proc io_stream_release_ownership(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if not io_stream_valid(*stream)
+        return false
+
+    (*stream).owned = false
+
+    return true
+
+
+# ============================================================
+# Checked closing and flushing
+# ============================================================
+
+proc io_stream_flush_checked(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    return io_stream_flush(descriptor)
+
+proc io_stream_close_checked(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    return io_stream_close(descriptor)
+
+proc io_stream_close_nonstandard(descriptor: i32) -> Bool
+    if io_stream_descriptor_standard(descriptor)
+        return false
+
+    return io_stream_close_checked(descriptor)
+
+proc io_stream_flush_close(descriptor: i32) -> Bool
+    if not io_stream_descriptor_valid(descriptor)
+        return false
+
+    const flushed = io_stream_flush(descriptor)
+    const closed = io_stream_close(descriptor)
+
+    return flushed and closed
+
+proc io_stream_close_pair(first: i32, second: i32) -> Bool
+    if first == second
+        return io_stream_close_checked(first)
+
+    const first_result = io_stream_close_checked(first)
+    const second_result = io_stream_close_checked(second)
+
+    return first_result and second_result
+
+proc io_stream_flush_object(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if not io_stream_can_write(*stream)
+        return false
+
+    if not io_stream_flush((*stream).descriptor)
+        io_stream_mark_error(stream)
+        return false
+
+    return true
+
+proc io_stream_close_object(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if io_stream_is_closed(*stream)
+        return true
+
+    if not io_stream_valid(*stream)
+        return false
+
+    const descriptor = (*stream).descriptor
+    const owned = (*stream).owned
+
+    io_stream_initialize_closed(stream)
+
+    if not owned
+        return true
+
+    return io_stream_close(descriptor)
+
+proc io_stream_flush_close_object(stream: *IoStream) -> Bool
+    if stream == null
+        return false
+
+    if io_stream_is_closed(*stream)
+        return true
+
+    if not io_stream_valid(*stream)
+        return false
+
+    mut flushed: Bool = true
+
+    if io_stream_can_write(*stream)
+        flushed = io_stream_flush_object(stream)
+
+    const closed = io_stream_close_object(stream)
+
+    return flushed and closed
+
+
+# ============================================================
+# Raw stream reading
+# ============================================================
+
+proc io_stream_read(descriptor: i32, destination: u8[]) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    return vitte_io_read_slice(descriptor, destination)
+
+proc io_stream_read_buffer(descriptor: i32, destination: *u8, length: u64) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    if length == 0
+        return 0
+
+    if destination == null
+        return -1
+
+    return vitte_io_read(descriptor, destination, length)
+
+proc io_stream_read_exact(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    return vitte_io_read_exact_slice(descriptor, destination, count)
+
+proc io_stream_read_exact_buffer(descriptor: i32, destination: *u8, length: u64) -> i32
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    if length == 0
+        return IO_OK
+
+    if destination == null
+        return IO_INVALID
+
+    return vitte_io_read_exact(descriptor, destination, length)
+
+proc io_stream_read_all(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    return vitte_io_read_all_slice(descriptor, destination, count)
+
+proc io_stream_read_line(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    return vitte_io_read_line_slice(descriptor, destination, count)
+
+proc io_stream_read_until(descriptor: i32, destination: u8[], delimiter: u8, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    return vitte_io_read_until_slice(descriptor, destination, delimiter, count)
+
+proc io_stream_read_token(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    return vitte_io_read_token_slice(descriptor, destination, count)
+
+proc io_stream_read_byte(descriptor: i32) -> i32
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_STREAM_BYTE_ERROR
+
+    return vitte_io_read_byte(descriptor)
+
+proc io_stream_read_char(descriptor: i32) -> i32
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_STREAM_BYTE_ERROR
+
+    return vitte_io_read_char(descriptor)
+
+proc io_stream_read_byte_or(descriptor: i32, fallback: i32) -> i32
+    const value = io_stream_read_byte(descriptor)
+
+    if value < 0
+        return fallback
+
+    return value
+
+proc io_stream_read_char_or(descriptor: i32, fallback: i32) -> i32
+    const value = io_stream_read_char(descriptor)
+
+    if value < 0
+        return fallback
+
+    return value
+
+
+# ============================================================
+# Raw stream writing
+# ============================================================
+
+proc io_stream_write(descriptor: i32, source: u8[]) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    return vitte_io_write_slice(descriptor, source)
+
+proc io_stream_write_all(descriptor: i32, source: u8[]) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    return vitte_io_write_all_slice(descriptor, source)
+
+proc io_stream_write_buffer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    if length == 0
+        return 0
+
+    if source == null
+        return -1
+
+    return vitte_io_write(descriptor, source, length)
+
+proc io_stream_write_all_buffer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    if length == 0
+        return 0
+
+    if source == null
+        return -1
+
+    return vitte_io_write_all(descriptor, source, length)
+
+proc io_stream_write_string(descriptor: i32, value: String) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    return vitte_io_write_string(descriptor, value)
+
+proc io_stream_write_byte(descriptor: i32, value: u8) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    return vitte_io_write_byte(descriptor, value)
+
+proc io_stream_write_char(descriptor: i32, value: u32) -> i64
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    if value > 1114111
+        return -1
+
+    if value >= 55296 and value <= 57343
+        return -1
+
+    return vitte_io_write_char(descriptor, value)
+
+proc io_stream_write_bool(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_stream_write_string(descriptor, "true")
+
+    return io_stream_write_string(descriptor, "false")
+
+proc io_stream_write_newline(descriptor: i32) -> i64
+    return io_stream_write_byte(descriptor, IO_STREAM_ASCII_LF)
+
+proc io_stream_write_tab(descriptor: i32) -> i64
+    return io_stream_write_byte(descriptor, IO_STREAM_ASCII_TAB)
+
+proc io_stream_write_space(descriptor: i32) -> i64
+    return io_stream_write_byte(descriptor, IO_STREAM_ASCII_SPACE)
+
+proc io_stream_write_null(descriptor: i32) -> i64
+    return io_stream_write_byte(descriptor, IO_STREAM_ASCII_NUL)
+
+proc io_stream_write_carriage_return(descriptor: i32) -> i64
+    return io_stream_write_byte(descriptor, IO_STREAM_ASCII_CR)
+
+proc io_stream_write_crlf(descriptor: i32) -> i64
+    if io_stream_write_carriage_return(descriptor) != 1
+        return -1
+
+    if io_stream_write_newline(descriptor) != 1
+        return -1
+
+    return 2
+
+proc io_stream_write_line(descriptor: i32, value: String) -> i64
+    const written = io_stream_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written == IO_STREAM_POSITION_MAX
+        return -1
+
+    if io_stream_write_newline(descriptor) != 1
+        return -1
+
+    return written + 1
+
+proc io_stream_write_line_crlf(descriptor: i32, value: String) -> i64
+    const written = io_stream_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written > IO_STREAM_POSITION_MAX - 2
+        return -1
+
+    if io_stream_write_crlf(descriptor) != 2
+        return -1
+
+    return written + 2
+
+
+# ============================================================
+# Repeated stream writing
+# ============================================================
+
+proc io_stream_write_repeat_byte(descriptor: i32, value: u8, count: i64) -> i64
+    if count < 0
+        return -1
+
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    mut written: i64 = 0
+
+    while written < count
+        if io_stream_write_byte(descriptor, value) != 1
+            return -1
+
+        written += 1
+
+    return written
+
+proc io_stream_write_repeat_string(descriptor: i32, value: String, count: i64) -> i64
+    if count < 0
+        return -1
+
+    if not io_stream_descriptor_valid(descriptor)
+        return -1
+
+    mut index: i64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_stream_write_string(descriptor, value)
+
+        if written < 0
+            return written
+
+        if total > IO_STREAM_POSITION_MAX - written
+            return -1
+
+        total += written
+        index += 1
+
+    return total
+
+proc io_stream_write_zeros(descriptor: i32, count: i64) -> i64
+    return io_stream_write_repeat_byte(descriptor, 0, count)
+
+proc io_stream_write_spaces(descriptor: i32, count: i64) -> i64
+    return io_stream_write_repeat_byte(descriptor, 32, count)
+
+proc io_stream_write_tabs(descriptor: i32, count: i64) -> i64
+    return io_stream_write_repeat_byte(descriptor, 9, count)
+
+proc io_stream_write_newlines(descriptor: i32, count: i64) -> i64
+    return io_stream_write_repeat_byte(descriptor, 10, count)
+
+proc io_stream_write_padding(descriptor: i32, alignment: i64, value: u8) -> i64
+    const position = io_stream_tell_checked(descriptor)
+    const padding = io_stream_alignment_padding(position, alignment)
+
+    if padding < 0
+        return -1
+
+    return io_stream_write_repeat_byte(descriptor, value, padding)
+
+proc io_stream_write_zero_padding(descriptor: i32, alignment: i64) -> i64
+    return io_stream_write_padding(descriptor, alignment, 0)
+
+
+# ============================================================
+# Object reading
+# ============================================================
+
+proc io_stream_read_object(stream: *IoStream, destination: u8[]) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_read(*stream)
+        return -1
+
+    const received = io_stream_read((*stream).descriptor, destination)
+
+    if received < 0
+        io_stream_mark_error(stream)
+        return received
+
+    # A zero-length slice can also produce a zero result.
+    # Do not infer EOF from the count alone.
+
+    if received > 0
+        io_stream_clear_state(stream)
+
+    return received
+
+proc io_stream_read_byte_object(stream: *IoStream) -> i32
+    if stream == null
+        return IO_STREAM_BYTE_ERROR
+
+    if not io_stream_can_read(*stream)
+        return IO_STREAM_BYTE_ERROR
+
+    const value = io_stream_read_byte((*stream).descriptor)
+
+    if value == IO_STREAM_BYTE_EOF
+        io_stream_mark_eof(stream)
+        return value
+
+    if value < 0
+        io_stream_mark_error(stream)
+        return value
+
+    io_stream_clear_state(stream)
+
+    return value
+
+proc io_stream_read_char_object(stream: *IoStream) -> i32
+    if stream == null
+        return IO_STREAM_BYTE_ERROR
+
+    if not io_stream_can_read(*stream)
+        return IO_STREAM_BYTE_ERROR
+
+    const value = io_stream_read_char((*stream).descriptor)
+
+    if value == IO_STREAM_BYTE_EOF
+        io_stream_mark_eof(stream)
+        return value
+
+    if value < 0
+        io_stream_mark_error(stream)
+        return value
+
+    io_stream_clear_state(stream)
+
+    return value
+
+proc io_stream_update_read_status(stream: *IoStream, status: i32) -> i32
+    if stream == null
+        return IO_INVALID
+
+    if status == IO_EOF
+        io_stream_mark_eof(stream)
+
+    elif status == IO_ERROR
+        io_stream_mark_error(stream)
+
+    elif status == IO_OK
+        io_stream_clear_state(stream)
+
+    return status
+
+proc io_stream_read_exact_object(stream: *IoStream, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if stream == null
+        return IO_INVALID
+
+    if not io_stream_can_read(*stream)
+        return IO_INVALID
+
+    const status = io_stream_read_exact((*stream).descriptor, destination, count)
+
+    return io_stream_update_read_status(stream, status)
+
+proc io_stream_read_line_object(stream: *IoStream, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if stream == null
+        return IO_INVALID
+
+    if not io_stream_can_read(*stream)
+        return IO_INVALID
+
+    const status = io_stream_read_line((*stream).descriptor, destination, count)
+
+    return io_stream_update_read_status(stream, status)
+
+proc io_stream_read_token_object(stream: *IoStream, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if stream == null
+        return IO_INVALID
+
+    if not io_stream_can_read(*stream)
+        return IO_INVALID
+
+    const status = io_stream_read_token((*stream).descriptor, destination, count)
+
+    return io_stream_update_read_status(stream, status)
+
+proc io_stream_read_all_object(stream: *IoStream, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if stream == null
+        return IO_INVALID
+
+    if not io_stream_can_read(*stream)
+        return IO_INVALID
+
+    const status = io_stream_read_all((*stream).descriptor, destination, count)
+
+    return io_stream_update_read_status(stream, status)
+
+
+# ============================================================
+# Object writing
+# ============================================================
+
+proc io_stream_update_write_status(stream: *IoStream, written: i64) -> i64
+    if stream == null
+        return -1
+
+    if written < 0
+        io_stream_mark_error(stream)
+
+    return written
+
+proc io_stream_write_object(stream: *IoStream, source: u8[]) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write((*stream).descriptor, source)
+
+    return io_stream_update_write_status(stream, written)
+
+proc io_stream_write_all_object(stream: *IoStream, source: u8[]) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write_all((*stream).descriptor, source)
+
+    return io_stream_update_write_status(stream, written)
+
+proc io_stream_write_string_object(stream: *IoStream, value: String) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write_string((*stream).descriptor, value)
+
+    return io_stream_update_write_status(stream, written)
+
+proc io_stream_write_line_object(stream: *IoStream, value: String) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write_line((*stream).descriptor, value)
+
+    return io_stream_update_write_status(stream, written)
+
+proc io_stream_write_byte_object(stream: *IoStream, value: u8) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write_byte((*stream).descriptor, value)
+
+    return io_stream_update_write_status(stream, written)
+
+proc io_stream_write_char_object(stream: *IoStream, value: u32) -> i64
+    if stream == null
+        return -1
+
+    if not io_stream_can_write(*stream)
+        return -1
+
+    const written = io_stream_write_char((*stream).descriptor, value)
+
+    return io_stream_update_write_status(stream, written)
+
+
+# ============================================================
+# Object positioning
+# ============================================================
+
+proc io_stream_seek_object(stream: *IoStream, distance: i64, origin: i32) -> i64
+    if stream == null
+        return IO_STREAM_POSITION_INVALID
+
+    if not io_stream_valid(*stream)
+        return IO_STREAM_POSITION_INVALID
+
+    const position = io_stream_seek_checked((*stream).descriptor, distance, origin)
+
+    if position < 0
+        io_stream_mark_error(stream)
+        return position
+
+    io_stream_clear_eof(stream)
+
+    return position
+
+proc io_stream_tell_object(stream: IoStream) -> i64
+    if not io_stream_valid(stream)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_tell_checked(stream.descriptor)
+
+proc io_stream_rewind_object(stream: *IoStream) -> i64
+    return io_stream_seek_object(stream, 0, IO_SEEK_START)
+
+proc io_stream_skip_object(stream: *IoStream, distance: i64) -> i64
+    return io_stream_seek_object(stream, distance, IO_SEEK_CURRENT)
+
+proc io_stream_size_object(stream: IoStream) -> i64
+    if not io_stream_valid(stream)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_size(stream.descriptor)
+
+proc io_stream_remaining_object(stream: IoStream) -> i64
+    if not io_stream_valid(stream)
+        return IO_STREAM_POSITION_INVALID
+
+    return io_stream_remaining(stream.descriptor)
+
+
+# ============================================================
+# Non-consuming reads
+#
+# Requires a seekable descriptor.
+# ============================================================
+
+proc io_stream_peek_byte(descriptor: i32) -> i32
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return IO_STREAM_BYTE_ERROR
+
+    const value = io_stream_read_byte(descriptor)
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        return IO_STREAM_BYTE_ERROR
+
+    return value
+
+proc io_stream_peek_char(descriptor: i32) -> i32
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return IO_STREAM_BYTE_ERROR
+
+    const value = io_stream_read_char(descriptor)
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        return IO_STREAM_BYTE_ERROR
+
+    return value
+
+proc io_stream_peek(descriptor: i32, destination: u8[]) -> i64
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return -1
+
+    const received = io_stream_read(descriptor, destination)
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        return -1
+
+    return received
+
+proc io_stream_peek_exact(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return IO_ERROR
+
+    const status = io_stream_read_exact(descriptor, destination, count)
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        return IO_ERROR
+
+    return status
+
+proc io_stream_peek_line(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return IO_ERROR
+
+    const status = io_stream_read_line(descriptor, destination, count)
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        return IO_ERROR
+
+    return status
+
+
+# ============================================================
+# Positional reading
+#
+# Implemented using seek, read and position restoration.
+# Not equivalent to atomic pread.
+# ============================================================
+
+proc io_stream_read_at(descriptor: i32, position: i64, destination: u8[]) -> i64
+    if position < 0
+        return -1
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return -1
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return -1
+
+    const received = io_stream_read(descriptor, destination)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return -1
+
+    return received
+
+proc io_stream_read_byte_at(descriptor: i32, position: i64) -> i32
+    if position < 0
+        return IO_STREAM_BYTE_ERROR
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return IO_STREAM_BYTE_ERROR
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return IO_STREAM_BYTE_ERROR
+
+    const value = io_stream_read_byte(descriptor)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return IO_STREAM_BYTE_ERROR
+
+    return value
+
+proc io_stream_read_exact_at(descriptor: i32, position: i64, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if position < 0
+        return IO_INVALID
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return IO_ERROR
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return IO_ERROR
+
+    const status = io_stream_read_exact(descriptor, destination, count)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return IO_ERROR
+
+    return status
+
+
+# ============================================================
+# Positional writing
+#
+# The descriptor must not use append-only positioning.
+# Not equivalent to atomic pwrite.
+# ============================================================
+
+proc io_stream_write_at(descriptor: i32, position: i64, source: u8[]) -> i64
+    if position < 0
+        return -1
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return -1
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return -1
+
+    const written = io_stream_write_all(descriptor, source)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return -1
+
+    return written
+
+proc io_stream_write_byte_at(descriptor: i32, position: i64, value: u8) -> i64
+    if position < 0
+        return -1
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return -1
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return -1
+
+    const written = io_stream_write_byte(descriptor, value)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return -1
+
+    return written
+
+proc io_stream_write_string_at(descriptor: i32, position: i64, value: String) -> i64
+    if position < 0
+        return -1
+
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return -1
+
+    if io_stream_seek_absolute(descriptor, position) != position
+        io_stream_seek_absolute(descriptor, original)
+        return -1
+
+    const written = io_stream_write_string(descriptor, value)
+
+    if io_stream_seek_absolute(descriptor, original) != original
+        return -1
+
+    return written
+
+
+# ============================================================
+# Input consumption
+# ============================================================
+
+proc io_stream_discard_byte(descriptor: i32) -> Bool
+    return io_stream_read_byte(descriptor) >= 0
+
+proc io_stream_discard_char(descriptor: i32) -> Bool
+    return io_stream_read_char(descriptor) >= 0
+
+proc io_stream_discard_bytes(descriptor: i32, count: u64) -> u64
+    mut discarded: u64 = 0
+
+    while discarded < count
+        if io_stream_read_byte(descriptor) < 0
+            return discarded
+
+        discarded += 1
+
+    return discarded
+
+proc io_stream_discard_chars(descriptor: i32, count: u64) -> u64
+    mut discarded: u64 = 0
+
+    while discarded < count
+        if io_stream_read_char(descriptor) < 0
+            return discarded
+
+        discarded += 1
+
+    return discarded
+
+proc io_stream_discard_exact(descriptor: i32, length: u64, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if not io_stream_descriptor_valid(descriptor)
+        return IO_INVALID
+
+    while *count < length
+        const value = io_stream_read_byte(descriptor)
+
+        if value == IO_STREAM_BYTE_EOF
+            if *count == 0
+                return IO_EOF
+
+            return IO_TRUNCATED
+
+        if value < 0
+            return IO_ERROR
+
+        *count += 1
+
+    return IO_OK
+
+proc io_stream_discard_until(descriptor: i32, delimiter: u8) -> i32
+    const target: i32 = delimiter
+
+    while true
+        const value = io_stream_read_byte(descriptor)
+
+        if value == IO_STREAM_BYTE_EOF
+            return IO_EOF
+
+        if value < 0
+            return IO_ERROR
+
+        if value == target
+            return IO_OK
+
+    return IO_ERROR
+
+proc io_stream_discard_until_limited(descriptor: i32, delimiter: u8, maximum: u64, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    const target: i32 = delimiter
+
+    while *count < maximum
+        const value = io_stream_read_byte(descriptor)
+
+        if value == IO_STREAM_BYTE_EOF
+            return IO_EOF
+
+        if value < 0
+            return IO_ERROR
+
+        *count += 1
+
+        if value == target
+            return IO_OK
+
+    return IO_TRUNCATED
+
+proc io_stream_discard_line(descriptor: i32) -> i32
+    return io_stream_discard_until(descriptor, IO_STREAM_ASCII_LF)
+
+proc io_stream_discard_lines(descriptor: i32, count: u64) -> u64
+    mut discarded: u64 = 0
+
+    while discarded < count
+        if io_stream_discard_line(descriptor) != IO_OK
+            return discarded
+
+        discarded += 1
+
+    return discarded
+
+
+# ============================================================
+# Byte searching
+# ============================================================
+
+proc io_stream_find_byte(descriptor: i32, target: u8) -> i64
+    const expected: i32 = target
+
+    mut offset: i64 = 0
+
+    while offset < IO_STREAM_POSITION_MAX
+        const value = io_stream_read_byte(descriptor)
+
+        if value < 0
+            return -1
+
+        if value == expected
+            return offset
+
+        offset += 1
+
+    return -1
+
+proc io_stream_find_byte_limited(descriptor: i32, target: u8, maximum: i64) -> i64
+    if maximum < 0
+        return -1
+
+    const expected: i32 = target
+
+    mut offset: i64 = 0
+
+    while offset < maximum
+        const value = io_stream_read_byte(descriptor)
+
+        if value < 0
+            return -1
+
+        if value == expected
+            return offset
+
+        offset += 1
+
+    return -1
+
+proc io_stream_find_byte_absolute(descriptor: i32, target: u8) -> i64
+    const position = io_stream_tell_checked(descriptor)
+
+    if position < 0
+        return -1
+
+    const offset = io_stream_find_byte(descriptor, target)
+
+    if offset < 0
+        return -1
+
+    if position > IO_STREAM_POSITION_MAX - offset
+        return -1
+
+    return position + offset
+
+proc io_stream_contains_value(descriptor: i32, target: u8) -> Bool
+    const original = io_stream_tell_checked(descriptor)
+
+    if original < 0
+        return false
+
+    const found = io_stream_find_byte(descriptor, target)
+    const restored = io_stream_seek_absolute(descriptor, original)
+
+    return found >= 0 and restored == original
+
+
+# ============================================================
+# Copy result management
+# ============================================================
+
+proc io_stream_copy_result_initialize(output: *IoStreamCopyResult) -> Bool
+    if output == null
+        return false
+
+    (*output).transferred = 0
+    (*output).status = IO_OK
+
+    return true
+
+proc io_stream_copy_result_success(result: IoStreamCopyResult) -> Bool
+    return result.status == IO_OK
+
+proc io_stream_copy_result_eof(result: IoStreamCopyResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_stream_copy_result_failed(result: IoStreamCopyResult) -> Bool
+    return result.status < 0
+
+proc io_stream_copy_result_truncated(result: IoStreamCopyResult) -> Bool
+    return result.status == IO_TRUNCATED
+
+
+# ============================================================
+# Buffered stream copying
+#
+# Source and destination must not alias the same underlying
+# open file description.
+#
+# The caller supplies the scratch buffer.
+# ============================================================
+
+proc io_stream_copy_buffered(source: i32, destination: i32, buffer: *u8, capacity: u64, output: *IoStreamCopyResult) -> i32
+    if output == null
+        return IO_INVALID
+
+    io_stream_copy_result_initialize(output)
+
+    if source < 0 or destination < 0 or source == destination
+        (*output).status = IO_INVALID
+        return IO_INVALID
+
+    if buffer == null or capacity == 0
+        (*output).status = IO_INVALID
+        return IO_INVALID
+
+    const maximum: u64 = 18446744073709551615
+
+    while true
+        const received = io_stream_read_buffer(source, buffer, capacity)
+
+        if received < 0
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        if received == 0
+            (*output).status = IO_OK
+            return IO_OK
+
+        const length: u64 = received
+
+        if length > capacity
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        if (*output).transferred > maximum - length
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        const written = io_stream_write_all_buffer(destination, buffer, length)
+
+        if written < 0
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        if written > received
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        const completed: u64 = written
+
+        (*output).transferred += completed
+
+        if written != received
+            (*output).status = IO_TRUNCATED
+            return IO_TRUNCATED
+
+    return IO_ERROR
+
+proc io_stream_copy_limited(source: i32, destination: i32, buffer: *u8, capacity: u64, limit: u64, output: *IoStreamCopyResult) -> i32
+    if output == null
+        return IO_INVALID
+
+    io_stream_copy_result_initialize(output)
+
+    if source < 0 or destination < 0 or source == destination
+        (*output).status = IO_INVALID
+        return IO_INVALID
+
+    if limit == 0
+        return IO_OK
+
+    if buffer == null or capacity == 0
+        (*output).status = IO_INVALID
+        return IO_INVALID
+
+    while (*output).transferred < limit
+        const remaining = limit - (*output).transferred
+
+        mut requested = capacity
+
+        if requested > remaining
+            requested = remaining
+
+        const received = io_stream_read_buffer(source, buffer, requested)
+
+        if received < 0
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        if received == 0
+            (*output).status = IO_EOF
+            return IO_EOF
+
+        const length: u64 = received
+
+        if length > requested
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        const written = io_stream_write_all_buffer(destination, buffer, length)
+
+        if written < 0
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        if written > received
+            (*output).status = IO_ERROR
+            return IO_ERROR
+
+        const completed: u64 = written
+
+        (*output).transferred += completed
+
+        if written != received
+            (*output).status = IO_TRUNCATED
+            return IO_TRUNCATED
+
+    return IO_OK
+
+proc io_stream_copy_exact(source: i32, destination: i32, buffer: *u8, capacity: u64, length: u64, output: *IoStreamCopyResult) -> i32
+    if output == null
+        return IO_INVALID
+
+    const status = io_stream_copy_limited(source, destination, buffer, capacity, length, output)
+
+    if status == IO_EOF
+        if (*output).transferred > 0
+            (*output).status = IO_TRUNCATED
+            return IO_TRUNCATED
+
+    return status
+
+proc io_stream_copy_and_flush(source: i32, destination: i32, buffer: *u8, capacity: u64, output: *IoStreamCopyResult) -> i32
+    const status = io_stream_copy_buffered(source, destination, buffer, capacity, output)
+
+    if status != IO_OK
+        return status
+
+    if not io_stream_flush(destination)
+        (*output).status = IO_ERROR
+        return IO_ERROR
+
+    return IO_OK
+
+
+# ============================================================
+# Byte-wise copying
+#
+# Useful when no scratch buffer is available.
+# ============================================================
+
+proc io_stream_copy_bytes(source: i32, destination: i32, length: u64, count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    *count = 0
+
+    if source < 0 or destination < 0 or source == destination
+        return IO_INVALID
+
+    while *count < length
+        const value = io_stream_read_byte(source)
+
+        if value == IO_STREAM_BYTE_EOF
+            if *count == 0
+                return IO_EOF
+
+            return IO_TRUNCATED
+
+        if value < 0 or value > 255
+            return IO_ERROR
+
+        const byte: u8 = value
+
+        if io_stream_write_byte(destination, byte) != 1
+            return IO_ERROR
+
+        *count += 1
+
+    return IO_OK
+
+
+# ============================================================
+# Stream windows
+#
+# A logical bounded view of a seekable descriptor.
+# Does not own the underlying descriptor.
+# ============================================================
+
+proc io_stream_window_initialize(descriptor: i32, start: i64, length: i64, output: *IoStreamWindow) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0 or start < 0 or length < 0
+        return false
+
+    if start > IO_STREAM_POSITION_MAX - length
+        return false
+
+    const stream_length = io_stream_size(descriptor)
+
+    if stream_length < 0
+        return false
+
+    if start + length > stream_length
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).start = start
+    (*output).length = length
+    (*output).position = 0
+
+    return true
+
+proc io_stream_window_valid(window: IoStreamWindow) -> Bool
+    if window.descriptor < 0
+        return false
+
+    if window.start < 0 or window.length < 0
+        return false
+
+    if window.start > IO_STREAM_POSITION_MAX - window.length
+        return false
+
+    return window.position >= 0 and window.position <= window.length
+
+proc io_stream_window_size(window: IoStreamWindow) -> i64
+    if not io_stream_window_valid(window)
+        return -1
+
+    return window.length
+
+proc io_stream_window_tell(window: IoStreamWindow) -> i64
+    if not io_stream_window_valid(window)
+        return -1
+
+    return window.position
+
+proc io_stream_window_remaining(window: IoStreamWindow) -> i64
+    if not io_stream_window_valid(window)
+        return -1
+
+    return window.length - window.position
+
+proc io_stream_window_absolute(window: IoStreamWindow) -> i64
+    if not io_stream_window_valid(window)
+        return -1
+
+    return window.start + window.position
+
+proc io_stream_window_at_start(window: IoStreamWindow) -> Bool
+    return io_stream_window_valid(window) and window.position == 0
+
+proc io_stream_window_at_end(window: IoStreamWindow) -> Bool
+    return io_stream_window_remaining(window) == 0
+
+proc io_stream_window_seek(window: *IoStreamWindow, position: i64) -> i64
+    if window == null
+        return -1
+
+    if not io_stream_window_valid(*window)
+        return -1
+
+    if position < 0 or position > (*window).length
+        return -1
+
+    (*window).position = position
+
+    return position
+
+proc io_stream_window_rewind(window: *IoStreamWindow) -> i64
+    return io_stream_window_seek(window, 0)
+
+proc io_stream_window_skip(window: *IoStreamWindow, distance: i64) -> i64
+    if window == null
+        return -1
+
+    if not io_stream_window_valid(*window)
+        return -1
+
+    if distance < 0
+        return -1
+
+    if distance > io_stream_window_remaining(*window)
+        return -1
+
+    return io_stream_window_seek(window, (*window).position + distance)
+
+proc io_stream_window_backward(window: *IoStreamWindow, distance: i64) -> i64
+    if window == null
+        return -1
+
+    if not io_stream_window_valid(*window)
+        return -1
+
+    if distance < 0 or distance > (*window).position
+        return -1
+
+    return io_stream_window_seek(window, (*window).position - distance)
+
+proc io_stream_window_read_byte(window: *IoStreamWindow) -> i32
+    if window == null
+        return IO_STREAM_BYTE_ERROR
+
+    if not io_stream_window_valid(*window)
+        return IO_STREAM_BYTE_ERROR
+
+    if io_stream_window_at_end(*window)
+        return IO_STREAM_BYTE_EOF
+
+    const absolute = io_stream_window_absolute(*window)
+
+    const value = io_stream_read_byte_at((*window).descriptor, absolute)
+
+    if value >= 0
+        (*window).position += 1
+
+    return value
+
+proc io_stream_window_peek_byte(window: IoStreamWindow) -> i32
+    if not io_stream_window_valid(window)
+        return IO_STREAM_BYTE_ERROR
+
+    if io_stream_window_at_end(window)
+        return IO_STREAM_BYTE_EOF
+
+    return io_stream_read_byte_at(window.descriptor, io_stream_window_absolute(window))
+
+proc io_stream_window_write_byte(window: *IoStreamWindow, value: u8) -> i64
+    if window == null
+        return -1
+
+    if not io_stream_window_valid(*window)
+        return -1
+
+    if io_stream_window_at_end(*window)
+        return -1
+
+    const absolute = io_stream_window_absolute(*window)
+
+    const written = io_stream_write_byte_at((*window).descriptor, absolute, value)
+
+    if written == 1
+        (*window).position += 1
+
+    return written
+
+
+# ============================================================
+# Stream capabilities
+#
+# Read and write capabilities describe the declared mode.
+# They are not operating system permission probes.
+# ============================================================
+
+proc io_stream_capabilities_capture(stream: IoStream, output: *IoStreamCapabilities) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_valid(stream)
+        return false
+
+    (*output).readable = io_stream_can_read(stream)
+    (*output).writable = io_stream_can_write(stream)
+    (*output).seekable = io_stream_is_seekable(stream.descriptor)
+    (*output).terminal = io_stream_is_terminal(stream.descriptor)
+
+    return true
+
+proc io_stream_capabilities_read_write(capabilities: IoStreamCapabilities) -> Bool
+    return capabilities.readable and capabilities.writable
+
+proc io_stream_capabilities_sequential(capabilities: IoStreamCapabilities) -> Bool
+    return not capabilities.seekable
+
+proc io_stream_capabilities_random_access(capabilities: IoStreamCapabilities) -> Bool
+    return capabilities.seekable
+
+proc io_stream_capabilities_equal(left: IoStreamCapabilities, right: IoStreamCapabilities) -> Bool
+    return left.readable == right.readable and left.writable == right.writable and left.seekable == right.seekable and left.terminal == right.terminal
+
+
+# ============================================================
+# Stream options
+# ============================================================
+
+proc io_stream_options_initialize(mode: i32, output: *IoStreamOptions) -> Bool
+    if output == null
+        return false
+
+    if not io_stream_mode_valid(mode)
+        return false
+
+    (*output).mode = mode
+    (*output).owned = true
+    (*output).flush_on_close = io_stream_mode_writable(mode)
+
+    return true
+
+proc io_stream_options_valid(options: IoStreamOptions) -> Bool
+    return io_stream_mode_valid(options.mode)
+
+proc io_stream_options_set_mode(options: *IoStreamOptions, mode: i32) -> Bool
+    if options == null
+        return false
+
+    if not io_stream_mode_valid(mode)
+        return false
+
+    (*options).mode = mode
+
+    return true
+
+proc io_stream_options_set_owned(options: *IoStreamOptions, owned: Bool) -> Bool
+    if options == null
+        return false
+
+    (*options).owned = owned
+
+    return true
+
+proc io_stream_options_set_flush(options: *IoStreamOptions, enabled: Bool) -> Bool
+    if options == null
+        return false
+
+    (*options).flush_on_close = enabled
+
+    return true
+
+proc io_stream_initialize_with_options(descriptor: i32, options: IoStreamOptions, output: *IoStream) -> Bool
+    if not io_stream_options_valid(options)
+        return false
+
+    return io_stream_initialize(descriptor, options.mode, options.owned, output)
+
+proc io_stream_close_with_options(stream: *IoStream, options: IoStreamOptions) -> Bool
+    if not io_stream_options_valid(options)
+        return false
+
+    if options.flush_on_close
+        return io_stream_flush_close_object(stream)
+
+    return io_stream_close_object(stream)
+
+
+# ============================================================
+# Transfer results
+# ============================================================
+
+proc io_stream_transfer_initialize(requested: u64, output: *IoStreamTransfer) -> Bool
+    if output == null
+        return false
+
+    (*output).requested = requested
+    (*output).transferred = 0
+    (*output).status = IO_OK
+    (*output).system_error = 0
+
+    return true
+
+proc io_stream_transfer_valid(transfer: IoStreamTransfer) -> Bool
+    return transfer.transferred <= transfer.requested
+
+proc io_stream_transfer_complete(transfer: IoStreamTransfer) -> Bool
+    return io_stream_transfer_valid(transfer) and transfer.status == IO_OK and transfer.transferred == transfer.requested
+
+proc io_stream_transfer_partial(transfer: IoStreamTransfer) -> Bool
+    return io_stream_transfer_valid(transfer) and transfer.transferred > 0 and transfer.transferred < transfer.requested
+
+proc io_stream_transfer_empty(transfer: IoStreamTransfer) -> Bool
+    return transfer.transferred == 0
+
+proc io_stream_transfer_failed(transfer: IoStreamTransfer) -> Bool
+    return transfer.status < 0
+
+proc io_stream_transfer_remaining(transfer: IoStreamTransfer) -> u64
+    if not io_stream_transfer_valid(transfer)
+        return 0
+
+    return transfer.requested - transfer.transferred
+
+proc io_stream_transfer_set_count(transfer: *IoStreamTransfer, count: u64) -> Bool
+    if transfer == null
+        return false
+
+    if count > (*transfer).requested
+        return false
+
+    (*transfer).transferred = count
+
+    return true
+
+proc io_stream_transfer_set_status(transfer: *IoStreamTransfer, status: i32) -> Bool
+    if transfer == null
+        return false
+
+    if status != IO_OK and status != IO_EOF and status != IO_TRUNCATED and status != IO_INVALID and status != IO_ERROR
+        return false
+
+    (*transfer).status = status
+
+    return true
+
+proc io_stream_transfer_percentage(transfer: IoStreamTransfer) -> u32
+    if not io_stream_transfer_valid(transfer)
+        return 0
+
+    if transfer.requested == 0
+        if transfer.status == IO_OK
+            return 100
+
+        return 0
+
+    if transfer.transferred == transfer.requested
+        return 100
+
+    mut percentage: u32 = 0
+    mut remainder: u64 = 0
+    mut index: u32 = 0
+
+    while index < 100
+        const threshold = transfer.requested - transfer.transferred
+
+        if remainder >= threshold
+            remainder -= threshold
+            percentage += 1
+        else
+            remainder += transfer.transferred
+
+        index += 1
+
+    return percentage
+
+
+# ============================================================
+# Stream statistics
+# ============================================================
+
+proc io_stream_statistics_initialize(output: *IoStreamStatistics) -> Bool
+    if output == null
+        return false
+
+    (*output).bytes_read = 0
+    (*output).bytes_written = 0
+    (*output).read_operations = 0
+    (*output).write_operations = 0
+    (*output).seek_operations = 0
+    (*output).flush_operations = 0
+    (*output).failures = 0
+
+    return true
+
+proc io_stream_statistics_reset(output: *IoStreamStatistics) -> Bool
+    return io_stream_statistics_initialize(output)
+
+proc io_stream_statistics_add(counter: *u64, value: u64) -> Bool
+    if counter == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if *counter > maximum - value
+        return false
+
+    *counter += value
+
+    return true
+
+proc io_stream_statistics_record_failure(statistics: *IoStreamStatistics) -> Bool
+    if statistics == null
+        return false
+
+    return io_stream_statistics_add(&(*statistics).failures, 1)
+
+proc io_stream_statistics_record_read(statistics: *IoStreamStatistics, received: i64) -> Bool
+    if statistics == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).read_operations == maximum
+        return false
+
+    if received < 0
+        if (*statistics).failures == maximum
+            return false
+
+        (*statistics).read_operations += 1
+        (*statistics).failures += 1
+
+        return true
+
+    const length: u64 = received
+
+    if (*statistics).bytes_read > maximum - length
+        return false
+
+    (*statistics).read_operations += 1
+    (*statistics).bytes_read += length
+
+    return true
+
+proc io_stream_statistics_record_write(statistics: *IoStreamStatistics, written: i64) -> Bool
+    if statistics == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).write_operations == maximum
+        return false
+
+    if written < 0
+        if (*statistics).failures == maximum
+            return false
+
+        (*statistics).write_operations += 1
+        (*statistics).failures += 1
+
+        return true
+
+    const length: u64 = written
+
+    if (*statistics).bytes_written > maximum - length
+        return false
+
+    (*statistics).write_operations += 1
+    (*statistics).bytes_written += length
+
+    return true
+
+proc io_stream_statistics_record_seek(statistics: *IoStreamStatistics, position: i64) -> Bool
+    if statistics == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).seek_operations == maximum
+        return false
+
+    if position < 0
+        if (*statistics).failures == maximum
+            return false
+
+        (*statistics).failures += 1
+
+    (*statistics).seek_operations += 1
+
+    return true
+
+proc io_stream_statistics_record_flush(statistics: *IoStreamStatistics, success: Bool) -> Bool
+    if statistics == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).flush_operations == maximum
+        return false
+
+    if not success
+        if (*statistics).failures == maximum
+            return false
+
+        (*statistics).failures += 1
+
+    (*statistics).flush_operations += 1
+
+    return true
+
+proc io_stream_statistics_total_bytes(statistics: IoStreamStatistics, output: *u64) -> Bool
+    if output == null
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if statistics.bytes_read > maximum - statistics.bytes_written
+        return false
+
+    *output = statistics.bytes_read + statistics.bytes_written
+
+    return true
+
+proc io_stream_statistics_has_failures(statistics: IoStreamStatistics) -> Bool
+    return statistics.failures > 0
+
+proc io_stream_statistics_empty(statistics: IoStreamStatistics) -> Bool
+    return statistics.read_operations == 0 and statistics.write_operations == 0 and statistics.seek_operations == 0 and statistics.flush_operations == 0 and statistics.failures == 0
+
+proc io_stream_statistics_average_read(statistics: IoStreamStatistics) -> u64
+    if statistics.read_operations == 0
+        return 0
+
+    return statistics.bytes_read / statistics.read_operations
+
+proc io_stream_statistics_average_write(statistics: IoStreamStatistics) -> u64
+    if statistics.write_operations == 0
+        return 0
+
+    return statistics.bytes_written / statistics.write_operations
+
+
+# ============================================================
+# Tracked operations
+# ============================================================
+
+proc io_stream_read_tracked(descriptor: i32, destination: u8[], statistics: *IoStreamStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const received = io_stream_read(descriptor, destination)
+
+    io_stream_statistics_record_read(statistics, received)
+
+    return received
+
+proc io_stream_write_tracked(descriptor: i32, source: u8[], statistics: *IoStreamStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_stream_write(descriptor, source)
+
+    io_stream_statistics_record_write(statistics, written)
+
+    return written
+
+proc io_stream_write_all_tracked(descriptor: i32, source: u8[], statistics: *IoStreamStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const written = io_stream_write_all(descriptor, source)
+
+    io_stream_statistics_record_write(statistics, written)
+
+    return written
+
+proc io_stream_seek_tracked(descriptor: i32, distance: i64, origin: i32, statistics: *IoStreamStatistics) -> i64
+    if statistics == null
+        return -1
+
+    const position = io_stream_seek_checked(descriptor, distance, origin)
+
+    io_stream_statistics_record_seek(statistics, position)
+
+    return position
+
+proc io_stream_flush_tracked(descriptor: i32, statistics: *IoStreamStatistics) -> Bool
+    if statistics == null
+        return false
+
+    const success = io_stream_flush_checked(descriptor)
+
+    io_stream_statistics_record_flush(statistics, success)
+
+    return success
+
+
+# ============================================================
+# Stream status conversion
+# ============================================================
+
+proc io_stream_read_status(received: i64, requested: u64) -> i32
+    if received < 0
+        return IO_ERROR
+
+    const count: u64 = received
+
+    if count > requested
+        return IO_ERROR
+
+    if requested == 0
+        return IO_OK
+
+    if count == 0
+        return IO_EOF
+
+    return IO_OK
+
+proc io_stream_exact_status(received: i64, requested: u64) -> i32
+    if received < 0
+        return IO_ERROR
+
+    const count: u64 = received
+
+    if count > requested
+        return IO_ERROR
+
+    if count == requested
+        return IO_OK
+
+    if count == 0
+        return IO_EOF
+
+    return IO_TRUNCATED
+
+proc io_stream_write_status(written: i64, requested: u64) -> i32
+    if written < 0
+        return IO_ERROR
+
+    const count: u64 = written
+
+    if count > requested
+        return IO_ERROR
+
+    if count < requested
+        return IO_TRUNCATED
+
+    return IO_OK
+
+proc io_stream_seek_status(position: i64) -> i32
+    if position < 0
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_stream_flush_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    if not io_stream_flush(descriptor)
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_stream_close_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    if not io_stream_close(descriptor)
+        return IO_ERROR
+
+    return IO_OK
+
+
+# ============================================================
+# Self-tests: constants and validation
+# ============================================================
+
+proc io_stream_test_constants() -> Bool
+    if IO_SEEK_START != 0
+        return false
+
+    if IO_SEEK_CURRENT != 1
+        return false
+
+    return IO_SEEK_END == 2
+
+proc io_stream_test_origins() -> Bool
+    if not io_stream_origin_valid(IO_SEEK_START)
+        return false
+
+    if not io_stream_origin_valid(IO_SEEK_CURRENT)
+        return false
+
+    if not io_stream_origin_valid(IO_SEEK_END)
+        return false
+
+    return not io_stream_origin_valid(3)
+
+proc io_stream_test_origin_parse() -> Bool
+    if io_stream_origin_parse("start") != IO_SEEK_START
+        return false
+
+    if io_stream_origin_parse("current") != IO_SEEK_CURRENT
+        return false
+
+    if io_stream_origin_parse("end") != IO_SEEK_END
+        return false
+
+    return io_stream_origin_parse("invalid") == IO_STREAM_INVALID
+
+proc io_stream_test_modes() -> Bool
+    if not io_stream_mode_readable(IO_STREAM_MODE_READ)
+        return false
+
+    if io_stream_mode_writable(IO_STREAM_MODE_READ)
+        return false
+
+    if not io_stream_mode_writable(IO_STREAM_MODE_WRITE)
+        return false
+
+    if not io_stream_mode_readable(IO_STREAM_MODE_READ_WRITE)
+        return false
+
+    return io_stream_mode_writable(IO_STREAM_MODE_READ_WRITE)
+
+proc io_stream_test_mode_parse() -> Bool
+    if io_stream_mode_parse("r") != IO_STREAM_MODE_READ
+        return false
+
+    if io_stream_mode_parse("w") != IO_STREAM_MODE_WRITE
+        return false
+
+    if io_stream_mode_parse("rw") != IO_STREAM_MODE_READ_WRITE
+        return false
+
+    return io_stream_mode_parse("a") == IO_STREAM_MODE_APPEND
+
+proc io_stream_test_states() -> Bool
+    if not io_stream_state_valid(IO_STREAM_STATE_OPEN)
+        return false
+
+    if not io_stream_state_valid(IO_STREAM_STATE_CLOSED)
+        return false
+
+    if not io_stream_state_valid(IO_STREAM_STATE_EOF)
+        return false
+
+    if not io_stream_state_valid(IO_STREAM_STATE_ERROR)
+        return false
+
+    return not io_stream_state_valid(100)
+
+
+# ============================================================
+# Self-tests: alignment
+# ============================================================
+
+proc io_stream_test_align_down() -> Bool
+    if io_stream_align_down(15, 8) != 8
+        return false
+
+    if io_stream_align_down(16, 8) != 16
+        return false
+
+    return io_stream_align_down(3, 8) == 0
+
+proc io_stream_test_align_up() -> Bool
+    if io_stream_align_up(15, 8) != 16
+        return false
+
+    if io_stream_align_up(16, 8) != 16
+        return false
+
+    return io_stream_align_up(17, 8) == 24
+
+proc io_stream_test_alignment_invalid() -> Bool
+    if io_stream_align_up(-1, 8) != -1
+        return false
+
+    if io_stream_align_down(10, 0) != -1
+        return false
+
+    return io_stream_align_up(10, -1) == -1
+
+proc io_stream_test_alignment_overflow() -> Bool
+    return io_stream_align_up(IO_STREAM_POSITION_MAX, 8) == -1
+
+proc io_stream_test_padding() -> Bool
+    if io_stream_alignment_padding(15, 8) != 1
+        return false
+
+    if io_stream_alignment_padding(16, 8) != 0
+        return false
+
+    return io_stream_alignment_padding(17, 8) == 7
+
+
+# ============================================================
+# Self-tests: ranges
+# ============================================================
+
+proc io_stream_test_range() -> Bool
+    mut range: IoStreamRange
+
+    if not io_stream_range_initialize(10, 20, &range)
+        return false
+
+    if io_stream_range_length(range) != 10
+        return false
+
+    if not io_stream_range_contains(range, 10)
+        return false
+
+    return not io_stream_range_contains(range, 20)
+
+proc io_stream_test_range_length() -> Bool
+    mut range: IoStreamRange
+
+    if not io_stream_range_from_length(100, 50, &range)
+        return false
+
+    return range.start == 100 and range.end == 150
+
+proc io_stream_test_range_invalid() -> Bool
+    mut range: IoStreamRange
+
+    if io_stream_range_initialize(20, 10, &range)
+        return false
+
+    return not io_stream_range_initialize(-1, 10, &range)
+
+proc io_stream_test_range_overlap() -> Bool
+    mut first: IoStreamRange
+    mut second: IoStreamRange
+
+    io_stream_range_initialize(10, 20, &first)
+    io_stream_range_initialize(15, 30, &second)
+
+    return io_stream_range_overlap(first, second)
+
+proc io_stream_test_range_intersection() -> Bool
+    mut first: IoStreamRange
+    mut second: IoStreamRange
+    mut result: IoStreamRange
+
+    io_stream_range_initialize(10, 20, &first)
+    io_stream_range_initialize(15, 30, &second)
+
+    if not io_stream_range_intersection(first, second, &result)
+        return false
+
+    return result.start == 15 and result.end == 20
+
+proc io_stream_test_range_union() -> Bool
+    mut first: IoStreamRange
+    mut second: IoStreamRange
+    mut result: IoStreamRange
+
+    io_stream_range_initialize(10, 20, &first)
+    io_stream_range_initialize(20, 30, &second)
+
+    if not io_stream_range_union(first, second, &result)
+        return false
+
+    return result.start == 10 and result.end == 30
+
+proc io_stream_test_range_clamp() -> Bool
+    mut range: IoStreamRange
+
+    io_stream_range_initialize(10, 20, &range)
+
+    if io_stream_range_clamp(range, 5) != 10
+        return false
+
+    if io_stream_range_clamp(range, 25) != 20
+        return false
+
+    return io_stream_range_clamp(range, 15) == 15
+
+
+# ============================================================
+# Self-tests: stream objects
+# ============================================================
+
+proc io_stream_test_initialize() -> Bool
+    mut stream: IoStream
+
+    if not io_stream_initialize_read(10, false, &stream)
+        return false
+
+    if not io_stream_valid(stream)
+        return false
+
+    if not io_stream_can_read(stream)
+        return false
+
+    return not io_stream_can_write(stream)
+
+proc io_stream_test_closed() -> Bool
+    mut stream: IoStream
+
+    if not io_stream_initialize_closed(&stream)
+        return false
+
+    if not io_stream_is_closed(stream)
+        return false
+
+    return not io_stream_valid(stream)
+
+proc io_stream_test_ownership() -> Bool
+    mut stream: IoStream
+
+    if not io_stream_initialize_read(10, true, &stream)
+        return false
+
+    if not io_stream_is_owned(stream)
+        return false
+
+    if not io_stream_release_ownership(&stream)
+        return false
+
+    return io_stream_is_borrowed(stream)
+
+proc io_stream_test_move() -> Bool
+    mut source: IoStream
+    mut destination: IoStream
+
+    io_stream_initialize_read(10, true, &source)
+    io_stream_initialize_closed(&destination)
+
+    if not io_stream_move(&source, &destination)
+        return false
+
+    if not io_stream_is_closed(source)
+        return false
+
+    return destination.descriptor == 10 and destination.owned
+
+proc io_stream_test_detach() -> Bool
+    mut stream: IoStream
+
+    io_stream_initialize_read(10, true, &stream)
+
+    if io_stream_detach(&stream) != 10
+        return false
+
+    return io_stream_is_closed(stream)
+
+proc io_stream_test_state_management() -> Bool
+    mut stream: IoStream
+
+    io_stream_initialize_read(10, false, &stream)
+
+    if not io_stream_mark_eof(&stream)
+        return false
+
+    if not io_stream_is_eof(stream)
+        return false
+
+    if not io_stream_clear_eof(&stream)
+        return false
+
+    return io_stream_ready(stream)
+
+
+# ============================================================
+# Self-tests: transfer results
+# ============================================================
+
+proc io_stream_test_transfer() -> Bool
+    mut transfer: IoStreamTransfer
+
+    io_stream_transfer_initialize(100, &transfer)
+    io_stream_transfer_set_count(&transfer, 50)
+
+    if not io_stream_transfer_partial(transfer)
+        return false
+
+    if io_stream_transfer_remaining(transfer) != 50
+        return false
+
+    return io_stream_transfer_percentage(transfer) == 50
+
+proc io_stream_test_transfer_complete() -> Bool
+    mut transfer: IoStreamTransfer
+
+    io_stream_transfer_initialize(100, &transfer)
+    io_stream_transfer_set_count(&transfer, 100)
+
+    if not io_stream_transfer_complete(transfer)
+        return false
+
+    return io_stream_transfer_percentage(transfer) == 100
+
+proc io_stream_test_transfer_invalid() -> Bool
+    mut transfer: IoStreamTransfer
+
+    io_stream_transfer_initialize(100, &transfer)
+
+    return not io_stream_transfer_set_count(&transfer, 101)
+
+proc io_stream_test_transfer_percentage() -> Bool
+    mut transfer: IoStreamTransfer
+
+    io_stream_transfer_initialize(3, &transfer)
+    io_stream_transfer_set_count(&transfer, 2)
+
+    return io_stream_transfer_percentage(transfer) == 66
+
+
+# ============================================================
+# Self-tests: statistics
+# ============================================================
+
+proc io_stream_test_statistics() -> Bool
+    mut statistics: IoStreamStatistics
+
+    io_stream_statistics_initialize(&statistics)
+
+    if not io_stream_statistics_empty(statistics)
+        return false
+
+    io_stream_statistics_record_read(&statistics, 100)
+    io_stream_statistics_record_write(&statistics, 200)
+
+    return statistics.bytes_read == 100 and statistics.bytes_written == 200
+
+proc io_stream_test_statistics_failure() -> Bool
+    mut statistics: IoStreamStatistics
+
+    io_stream_statistics_initialize(&statistics)
+    io_stream_statistics_record_read(&statistics, -1)
+
+    return statistics.failures == 1 and statistics.read_operations == 1
+
+proc io_stream_test_statistics_total() -> Bool
+    mut statistics: IoStreamStatistics
+    mut total: u64 = 0
+
+    io_stream_statistics_initialize(&statistics)
+    io_stream_statistics_record_read(&statistics, 100)
+    io_stream_statistics_record_write(&statistics, 200)
+
+    if not io_stream_statistics_total_bytes(statistics, &total)
+        return false
+
+    return total == 300
+
+proc io_stream_test_statistics_overflow() -> Bool
+    const maximum: u64 = 18446744073709551615
+
+    mut counter: u64 = maximum
+
+    if io_stream_statistics_add(&counter, 1)
+        return false
+
+    return counter == maximum
+
+
+# ============================================================
+# Self-tests: status conversion
+# ============================================================
+
+proc io_stream_test_read_status() -> Bool
+    if io_stream_read_status(-1, 10) != IO_ERROR
+        return false
+
+    if io_stream_read_status(0, 10) != IO_EOF
+        return false
+
+    return io_stream_read_status(5, 10) == IO_OK
+
+proc io_stream_test_exact_status() -> Bool
+    if io_stream_exact_status(10, 10) != IO_OK
+        return false
+
+    if io_stream_exact_status(5, 10) != IO_TRUNCATED
+        return false
+
+    return io_stream_exact_status(0, 10) == IO_EOF
+
+proc io_stream_test_write_status() -> Bool
+    if io_stream_write_status(-1, 10) != IO_ERROR
+        return false
+
+    if io_stream_write_status(5, 10) != IO_TRUNCATED
+        return false
+
+    return io_stream_write_status(10, 10) == IO_OK
+
+
+# ============================================================
+# Complete self-test suite
+#
+# No actual files or operating system descriptors are modified.
+# ============================================================
+
+proc io_stream_self_test() -> Bool
+    if not io_stream_test_constants()
+        return false
+
+    if not io_stream_test_origins()
+        return false
+
+    if not io_stream_test_origin_parse()
+        return false
+
+    if not io_stream_test_modes()
+        return false
+
+    if not io_stream_test_mode_parse()
+        return false
+
+    if not io_stream_test_states()
+        return false
+
+    if not io_stream_test_align_down()
+        return false
+
+    if not io_stream_test_align_up()
+        return false
+
+    if not io_stream_test_alignment_invalid()
+        return false
+
+    if not io_stream_test_alignment_overflow()
+        return false
+
+    if not io_stream_test_padding()
+        return false
+
+    if not io_stream_test_range()
+        return false
+
+    if not io_stream_test_range_length()
+        return false
+
+    if not io_stream_test_range_invalid()
+        return false
+
+    if not io_stream_test_range_overlap()
+        return false
+
+    if not io_stream_test_range_intersection()
+        return false
+
+    if not io_stream_test_range_union()
+        return false
+
+    if not io_stream_test_range_clamp()
+        return false
+
+    if not io_stream_test_initialize()
+        return false
+
+    if not io_stream_test_closed()
+        return false
+
+    if not io_stream_test_ownership()
+        return false
+
+    if not io_stream_test_move()
+        return false
+
+    if not io_stream_test_detach()
+        return false
+
+    if not io_stream_test_state_management()
+        return false
+
+    if not io_stream_test_transfer()
+        return false
+
+    if not io_stream_test_transfer_complete()
+        return false
+
+    if not io_stream_test_transfer_invalid()
+        return false
+
+    if not io_stream_test_transfer_percentage()
+        return false
+
+    if not io_stream_test_statistics()
+        return false
+
+    if not io_stream_test_statistics_failure()
+        return false
+
+    if not io_stream_test_statistics_total()
+        return false
+
+    if not io_stream_test_statistics_overflow()
+        return false
+
+    if not io_stream_test_read_status()
+        return false
+
+    if not io_stream_test_exact_status()
+        return false
+
+    if not io_stream_test_write_status()
+        return false
+
+    return true

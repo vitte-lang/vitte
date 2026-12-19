@@ -1,6 +1,96 @@
 #import <io/descriptor>
 #import <io/stream>
 
+
+# ============================================================
+# Constants
+# ============================================================
+
+const IO_SEEK_FAILURE: i64 = -1
+const IO_SEEK_POSITION_MIN: i64 = 0
+const IO_SEEK_POSITION_MAX: i64 = 9223372036854775807
+const IO_SEEK_DISTANCE_MIN: i64 = -9223372036854775807 - 1
+const IO_SEEK_DISTANCE_MAX: i64 = 9223372036854775807
+
+const IO_SEEK_STATUS_OK: i32 = 0
+const IO_SEEK_STATUS_ERROR: i32 = -1
+const IO_SEEK_STATUS_INVALID: i32 = -2
+const IO_SEEK_STATUS_OVERFLOW: i32 = -3
+const IO_SEEK_STATUS_OUT_OF_RANGE: i32 = -4
+const IO_SEEK_STATUS_NOT_SEEKABLE: i32 = -5
+const IO_SEEK_STATUS_RESTORE_FAILED: i32 = -6
+const IO_SEEK_STATUS_NULL_OUTPUT: i32 = -7
+
+const IO_SEEK_BYTE: i64 = 1
+const IO_SEEK_KIB: i64 = 1024
+const IO_SEEK_MIB: i64 = 1048576
+const IO_SEEK_GIB: i64 = 1073741824
+const IO_SEEK_TIB: i64 = 1099511627776
+
+const IO_SEEK_SECTOR_512: i64 = 512
+const IO_SEEK_SECTOR_4096: i64 = 4096
+const IO_SEEK_PAGE_4096: i64 = 4096
+const IO_SEEK_PAGE_8192: i64 = 8192
+const IO_SEEK_PAGE_16384: i64 = 16384
+const IO_SEEK_PAGE_65536: i64 = 65536
+
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct IoSeekResult
+    status: i32
+    position: i64
+
+struct IoSeekRequest
+    descriptor: i32
+    distance: i64
+    origin: i32
+
+struct IoSeekBookmark
+    descriptor: i32
+    position: i64
+    valid: Bool
+
+struct IoSeekRange
+    start: i64
+    end: i64
+
+struct IoSeekWindow
+    descriptor: i32
+    start: i64
+    length: i64
+    position: i64
+
+struct IoSeekSnapshot
+    descriptor: i32
+    position: i64
+    size: i64
+    valid: Bool
+
+struct IoSeekStatistics
+    attempts: u64
+    successful: u64
+    failed: u64
+
+struct IoSeekAlignment
+    position: i64
+    alignment: i64
+
+struct IoSeekBlock
+    index: i64
+    size: i64
+
+struct IoSeekProgress
+    position: i64
+    total: i64
+
+
+# ============================================================
+# Original public interface
+# ============================================================
+
 proc io_seek_start(descriptor: i32, distance: i64) -> i64
     return io_stream_seek(descriptor, distance, IO_SEEK_START)
 
@@ -15,3 +105,2444 @@ proc io_rewind(descriptor: i32) -> i64
 
 proc io_skip(descriptor: i32, distance: i64) -> i64
     return io_seek_current(descriptor, distance)
+
+
+# ============================================================
+# Origin validation
+# ============================================================
+
+proc io_seek_is_valid_origin(origin: i32) -> Bool
+    return origin == IO_SEEK_START or origin == IO_SEEK_CURRENT or origin == IO_SEEK_END
+
+proc io_seek_is_start_origin(origin: i32) -> Bool
+    return origin == IO_SEEK_START
+
+proc io_seek_is_current_origin(origin: i32) -> Bool
+    return origin == IO_SEEK_CURRENT
+
+proc io_seek_is_end_origin(origin: i32) -> Bool
+    return origin == IO_SEEK_END
+
+proc io_seek_origin_name(origin: i32) -> String
+    if origin == IO_SEEK_START
+        return "START"
+
+    if origin == IO_SEEK_CURRENT
+        return "CURRENT"
+
+    if origin == IO_SEEK_END
+        return "END"
+
+    return "UNKNOWN"
+
+proc io_seek_origin_parse(input: String) -> i32
+    if input == "START" or input == "start"
+        return IO_SEEK_START
+
+    if input == "CURRENT" or input == "current"
+        return IO_SEEK_CURRENT
+
+    if input == "END" or input == "end"
+        return IO_SEEK_END
+
+    return -1
+
+
+# ============================================================
+# Position validation
+# ============================================================
+
+proc io_seek_position_valid(position: i64) -> Bool
+    return position >= 0
+
+proc io_seek_position_invalid(position: i64) -> Bool
+    return position < 0
+
+proc io_seek_position_is_zero(position: i64) -> Bool
+    return position == 0
+
+proc io_seek_position_equal(left: i64, right: i64) -> Bool
+    return left == right
+
+proc io_seek_position_before(left: i64, right: i64) -> Bool
+    return left < right
+
+proc io_seek_position_after(left: i64, right: i64) -> Bool
+    return left > right
+
+proc io_seek_position_min(left: i64, right: i64) -> i64
+    if left < right
+        return left
+
+    return right
+
+proc io_seek_position_max(left: i64, right: i64) -> i64
+    if left > right
+        return left
+
+    return right
+
+proc io_seek_position_or(position: i64, fallback: i64) -> i64
+    if position < 0
+        return fallback
+
+    return position
+
+proc io_seek_position_or_zero(position: i64) -> i64
+    return io_seek_position_or(position, 0)
+
+proc io_seek_position_clamp(position: i64, minimum: i64, maximum: i64) -> i64
+    if minimum < 0 or minimum > maximum
+        return IO_SEEK_FAILURE
+
+    if position < minimum
+        return minimum
+
+    if position > maximum
+        return maximum
+
+    return position
+
+
+# ============================================================
+# Overflow-safe arithmetic
+# ============================================================
+
+proc io_seek_can_add(position: i64, distance: i64) -> Bool
+    if position < 0
+        return false
+
+    if distance >= 0
+        return position <= IO_SEEK_POSITION_MAX - distance
+
+    return distance >= -position
+
+proc io_seek_add(position: i64, distance: i64) -> i64
+    if not io_seek_can_add(position, distance)
+        return IO_SEEK_FAILURE
+
+    return position + distance
+
+proc io_seek_can_subtract(position: i64, distance: i64) -> Bool
+    if position < 0 or distance < 0
+        return false
+
+    return distance <= position
+
+proc io_seek_subtract(position: i64, distance: i64) -> i64
+    if not io_seek_can_subtract(position, distance)
+        return IO_SEEK_FAILURE
+
+    return position - distance
+
+proc io_seek_can_multiply(value: i64, multiplier: i64) -> Bool
+    if value < 0 or multiplier < 0
+        return false
+
+    if value == 0 or multiplier == 0
+        return true
+
+    return value <= IO_SEEK_POSITION_MAX / multiplier
+
+proc io_seek_multiply(value: i64, multiplier: i64) -> i64
+    if not io_seek_can_multiply(value, multiplier)
+        return IO_SEEK_FAILURE
+
+    return value * multiplier
+
+proc io_seek_distance_between(first: i64, second: i64) -> i64
+    if first < 0 or second < 0
+        return IO_SEEK_FAILURE
+
+    if first >= second
+        return first - second
+
+    return second - first
+
+proc io_seek_delta(first: i64, second: i64, output: *i64) -> Bool
+    if output == null
+        return false
+
+    if first < 0 or second < 0
+        return false
+
+    *output = second - first
+    return true
+
+
+# ============================================================
+# Checked seeking
+# ============================================================
+
+proc io_seek_execute(descriptor: i32, distance: i64, origin: i32) -> i64
+    if descriptor < 0
+        return IO_SEEK_FAILURE
+
+    if not io_seek_is_valid_origin(origin)
+        return IO_SEEK_FAILURE
+
+    if origin == IO_SEEK_START and distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_stream_seek(descriptor, distance, origin)
+
+proc io_seek_execute_status(descriptor: i32, distance: i64, origin: i32, output: *i64) -> i32
+    if output == null
+        return IO_SEEK_STATUS_NULL_OUTPUT
+
+    if descriptor < 0
+        return IO_SEEK_STATUS_INVALID
+
+    if not io_seek_is_valid_origin(origin)
+        return IO_SEEK_STATUS_INVALID
+
+    if origin == IO_SEEK_START and distance < 0
+        return IO_SEEK_STATUS_OUT_OF_RANGE
+
+    const position = io_seek_execute(descriptor, distance, origin)
+
+    if position < 0
+        return IO_SEEK_STATUS_ERROR
+
+    *output = position
+    return IO_SEEK_STATUS_OK
+
+proc io_seek_execute_request(request: IoSeekRequest) -> i64
+    return io_seek_execute(request.descriptor, request.distance, request.origin)
+
+proc io_seek_execute_request_status(request: IoSeekRequest, output: *i64) -> i32
+    return io_seek_execute_status(request.descriptor, request.distance, request.origin, output)
+
+proc io_seek_try(descriptor: i32, distance: i64, origin: i32) -> Bool
+    return io_seek_execute(descriptor, distance, origin) >= 0
+
+proc io_seek_try_start(descriptor: i32, position: i64) -> Bool
+    return io_seek_try(descriptor, position, IO_SEEK_START)
+
+proc io_seek_try_current(descriptor: i32, distance: i64) -> Bool
+    return io_seek_try(descriptor, distance, IO_SEEK_CURRENT)
+
+proc io_seek_try_end(descriptor: i32, distance: i64) -> Bool
+    return io_seek_try(descriptor, distance, IO_SEEK_END)
+
+
+# ============================================================
+# Current stream position
+# ============================================================
+
+proc io_seek_position(descriptor: i32) -> i64
+    return io_seek_current(descriptor, 0)
+
+proc io_seek_get_position(descriptor: i32, output: *i64) -> i32
+    return io_seek_execute_status(descriptor, 0, IO_SEEK_CURRENT, output)
+
+proc io_seek_position_equals(descriptor: i32, expected: i64) -> Bool
+    if expected < 0
+        return false
+
+    return io_seek_position(descriptor) == expected
+
+proc io_seek_at_beginning(descriptor: i32) -> Bool
+    return io_seek_position(descriptor) == 0
+
+proc io_seek_position_before_offset(descriptor: i32, offset: i64) -> Bool
+    const position = io_seek_position(descriptor)
+
+    return position >= 0 and offset >= 0 and position < offset
+
+proc io_seek_position_after_offset(descriptor: i32, offset: i64) -> Bool
+    const position = io_seek_position(descriptor)
+
+    return position >= 0 and offset >= 0 and position > offset
+
+proc io_seek_position_between(descriptor: i32, minimum: i64, maximum: i64) -> Bool
+    if minimum < 0 or minimum > maximum
+        return false
+
+    const position = io_seek_position(descriptor)
+
+    return position >= minimum and position <= maximum
+
+
+# ============================================================
+# Absolute movement
+# ============================================================
+
+proc io_seek_to(descriptor: i32, position: i64) -> i64
+    return io_seek_execute(descriptor, position, IO_SEEK_START)
+
+proc io_seek_to_beginning(descriptor: i32) -> i64
+    return io_seek_start(descriptor, 0)
+
+proc io_seek_to_end(descriptor: i32) -> i64
+    return io_seek_end(descriptor, 0)
+
+proc io_seek_to_offset(descriptor: i32, offset: i64) -> i64
+    return io_seek_to(descriptor, offset)
+
+proc io_seek_to_first_byte(descriptor: i32) -> i64
+    return io_seek_to_beginning(descriptor)
+
+proc io_seek_to_last_byte(descriptor: i32) -> i64
+    const size = io_seek_size(descriptor)
+
+    if size <= 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, size - 1)
+
+proc io_seek_to_clamped(descriptor: i32, position: i64, minimum: i64, maximum: i64) -> i64
+    const target = io_seek_position_clamp(position, minimum, maximum)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+
+# ============================================================
+# Relative movement
+# ============================================================
+
+proc io_seek_forward(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_current(descriptor, distance)
+
+proc io_seek_back(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_current(descriptor, -distance)
+
+proc io_seek_next_byte(descriptor: i32) -> i64
+    return io_seek_forward(descriptor, 1)
+
+proc io_seek_previous_byte(descriptor: i32) -> i64
+    return io_seek_back(descriptor, 1)
+
+proc io_seek_forward_checked(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+    const target = io_seek_add(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_back_checked(descriptor: i32, distance: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_subtract(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_move_checked(descriptor: i32, distance: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_add(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_before_end(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_end(descriptor, -distance)
+
+proc io_seek_after_end(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_end(descriptor, distance)
+
+
+# ============================================================
+# Seekability
+# ============================================================
+
+proc io_seek_supported(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return io_seek_position(descriptor) >= 0
+
+proc io_seek_unsupported(descriptor: i32) -> Bool
+    return not io_seek_supported(descriptor)
+
+proc io_seek_probe(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_SEEK_STATUS_INVALID
+
+    if not io_seek_supported(descriptor)
+        return IO_SEEK_STATUS_ERROR
+
+    return IO_SEEK_STATUS_OK
+
+
+# ============================================================
+# Stream size
+#
+# The original position is restored before returning.
+# Requires exclusive control of the stream position.
+# ============================================================
+
+proc io_seek_size_status(descriptor: i32, output: *i64) -> i32
+    if output == null
+        return IO_SEEK_STATUS_NULL_OUTPUT
+
+    if descriptor < 0
+        return IO_SEEK_STATUS_INVALID
+
+    const original = io_seek_position(descriptor)
+
+    if original < 0
+        return IO_SEEK_STATUS_ERROR
+
+    const size = io_seek_end(descriptor, 0)
+
+    if size < 0
+        if io_seek_start(descriptor, original) != original
+            return IO_SEEK_STATUS_RESTORE_FAILED
+
+        return IO_SEEK_STATUS_ERROR
+
+    if io_seek_start(descriptor, original) != original
+        return IO_SEEK_STATUS_RESTORE_FAILED
+
+    *output = size
+    return IO_SEEK_STATUS_OK
+
+proc io_seek_size(descriptor: i32) -> i64
+    mut size: i64 = 0
+
+    if io_seek_size_status(descriptor, &size) != IO_SEEK_STATUS_OK
+        return IO_SEEK_FAILURE
+
+    return size
+
+proc io_seek_size_or(descriptor: i32, fallback: i64) -> i64
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return fallback
+
+    return size
+
+proc io_seek_size_or_zero(descriptor: i32) -> i64
+    return io_seek_size_or(descriptor, 0)
+
+proc io_seek_size_known(descriptor: i32) -> Bool
+    return io_seek_size(descriptor) >= 0
+
+proc io_seek_is_empty(descriptor: i32) -> Bool
+    return io_seek_size(descriptor) == 0
+
+proc io_seek_has_content(descriptor: i32) -> Bool
+    return io_seek_size(descriptor) > 0
+
+proc io_seek_size_at_least(descriptor: i32, minimum: i64) -> Bool
+    if minimum < 0
+        return false
+
+    const size = io_seek_size(descriptor)
+
+    return size >= minimum
+
+proc io_seek_size_at_most(descriptor: i32, maximum: i64) -> Bool
+    if maximum < 0
+        return false
+
+    const size = io_seek_size(descriptor)
+
+    return size >= 0 and size <= maximum
+
+proc io_seek_size_between(descriptor: i32, minimum: i64, maximum: i64) -> Bool
+    if minimum < 0 or minimum > maximum
+        return false
+
+    const size = io_seek_size(descriptor)
+
+    return size >= minimum and size <= maximum
+
+
+# ============================================================
+# End-of-stream positioning
+# ============================================================
+
+proc io_seek_remaining(descriptor: i32) -> i64
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return IO_SEEK_FAILURE
+
+    if position >= size
+        return 0
+
+    return size - position
+
+proc io_seek_consumed(descriptor: i32) -> i64
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_position_min(position, size)
+
+proc io_seek_at_end(descriptor: i32) -> Bool
+    return io_seek_remaining(descriptor) == 0
+
+proc io_seek_exactly_at_end(descriptor: i32) -> Bool
+    const position = io_seek_position(descriptor)
+    const size = io_seek_size(descriptor)
+
+    return position >= 0 and size >= 0 and position == size
+
+proc io_seek_beyond_end(descriptor: i32) -> Bool
+    const position = io_seek_position(descriptor)
+    const size = io_seek_size(descriptor)
+
+    return position >= 0 and size >= 0 and position > size
+
+proc io_seek_before_eof(descriptor: i32) -> Bool
+    return io_seek_remaining(descriptor) > 0
+
+proc io_seek_has_remaining(descriptor: i32, count: i64) -> Bool
+    if count < 0
+        return false
+
+    const remaining = io_seek_remaining(descriptor)
+
+    return remaining >= count
+
+proc io_seek_clamp_to_end(descriptor: i32) -> i64
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return IO_SEEK_FAILURE
+
+    if position <= size
+        return position
+
+    return io_seek_to(descriptor, size)
+
+
+# ============================================================
+# Bounded movement
+# ============================================================
+
+proc io_seek_to_bounded(descriptor: i32, position: i64) -> i64
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0 or position > size
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, position)
+
+proc io_seek_forward_bounded(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+    const target = io_seek_add(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to_bounded(descriptor, target)
+
+proc io_seek_back_bounded(descriptor: i32, distance: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_subtract(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to_bounded(descriptor, target)
+
+proc io_seek_move_bounded(descriptor: i32, distance: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_add(position, distance)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to_bounded(descriptor, target)
+
+proc io_seek_forward_clamped(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+    const size = io_seek_size(descriptor)
+
+    if position < 0 or size < 0
+        return IO_SEEK_FAILURE
+
+    if position >= size
+        return io_seek_to(descriptor, size)
+
+    if distance >= size - position
+        return io_seek_to(descriptor, size)
+
+    return io_seek_to(descriptor, position + distance)
+
+proc io_seek_back_clamped(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    if distance >= position
+        return io_seek_to(descriptor, 0)
+
+    return io_seek_to(descriptor, position - distance)
+
+
+# ============================================================
+# Bookmark management
+# ============================================================
+
+proc io_seek_bookmark_save(descriptor: i32, bookmark: *IoSeekBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    (*bookmark).descriptor = descriptor
+    (*bookmark).position = IO_SEEK_FAILURE
+    (*bookmark).valid = false
+
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return false
+
+    (*bookmark).position = position
+    (*bookmark).valid = true
+
+    return true
+
+proc io_seek_bookmark_restore(bookmark: IoSeekBookmark) -> i64
+    if not bookmark.valid
+        return IO_SEEK_FAILURE
+
+    if bookmark.descriptor < 0 or bookmark.position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(bookmark.descriptor, bookmark.position)
+
+proc io_seek_bookmark_restore_checked(bookmark: IoSeekBookmark) -> Bool
+    if not bookmark.valid
+        return false
+
+    const position = io_seek_bookmark_restore(bookmark)
+
+    return position >= 0 and position == bookmark.position
+
+proc io_seek_bookmark_invalidate(bookmark: *IoSeekBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    (*bookmark).descriptor = -1
+    (*bookmark).position = IO_SEEK_FAILURE
+    (*bookmark).valid = false
+
+    return true
+
+proc io_seek_bookmark_valid(bookmark: IoSeekBookmark) -> Bool
+    return bookmark.valid and bookmark.descriptor >= 0 and bookmark.position >= 0
+
+proc io_seek_bookmark_position(bookmark: IoSeekBookmark) -> i64
+    if not io_seek_bookmark_valid(bookmark)
+        return IO_SEEK_FAILURE
+
+    return bookmark.position
+
+proc io_seek_bookmark_descriptor(bookmark: IoSeekBookmark) -> i32
+    if not io_seek_bookmark_valid(bookmark)
+        return -1
+
+    return bookmark.descriptor
+
+proc io_seek_bookmark_equal(left: IoSeekBookmark, right: IoSeekBookmark) -> Bool
+    return left.valid == right.valid and left.descriptor == right.descriptor and left.position == right.position
+
+proc io_seek_bookmark_matches(bookmark: IoSeekBookmark) -> Bool
+    if not io_seek_bookmark_valid(bookmark)
+        return false
+
+    return io_seek_position(bookmark.descriptor) == bookmark.position
+
+proc io_seek_bookmark_distance(bookmark: IoSeekBookmark) -> i64
+    if not io_seek_bookmark_valid(bookmark)
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(bookmark.descriptor)
+
+    return io_seek_distance_between(position, bookmark.position)
+
+proc io_seek_bookmark_update(bookmark: *IoSeekBookmark) -> Bool
+    if bookmark == null
+        return false
+
+    const descriptor = (*bookmark).descriptor
+
+    return io_seek_bookmark_save(descriptor, bookmark)
+
+
+# ============================================================
+# Snapshot management
+# ============================================================
+
+proc io_seek_snapshot_capture(descriptor: i32, snapshot: *IoSeekSnapshot) -> Bool
+    if snapshot == null
+        return false
+
+    (*snapshot).descriptor = descriptor
+    (*snapshot).position = IO_SEEK_FAILURE
+    (*snapshot).size = IO_SEEK_FAILURE
+    (*snapshot).valid = false
+
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return false
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return false
+
+    (*snapshot).position = position
+    (*snapshot).size = size
+    (*snapshot).valid = true
+
+    return true
+
+proc io_seek_snapshot_valid(snapshot: IoSeekSnapshot) -> Bool
+    return snapshot.valid and snapshot.descriptor >= 0 and snapshot.position >= 0 and snapshot.size >= 0
+
+proc io_seek_snapshot_restore(snapshot: IoSeekSnapshot) -> i64
+    if not io_seek_snapshot_valid(snapshot)
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(snapshot.descriptor, snapshot.position)
+
+proc io_seek_snapshot_position(snapshot: IoSeekSnapshot) -> i64
+    return snapshot.position
+
+proc io_seek_snapshot_size(snapshot: IoSeekSnapshot) -> i64
+    return snapshot.size
+
+proc io_seek_snapshot_remaining(snapshot: IoSeekSnapshot) -> i64
+    if not io_seek_snapshot_valid(snapshot)
+        return IO_SEEK_FAILURE
+
+    if snapshot.position >= snapshot.size
+        return 0
+
+    return snapshot.size - snapshot.position
+
+proc io_seek_snapshot_size_changed(snapshot: IoSeekSnapshot) -> Bool
+    if not io_seek_snapshot_valid(snapshot)
+        return false
+
+    const size = io_seek_size(snapshot.descriptor)
+
+    return size >= 0 and size != snapshot.size
+
+proc io_seek_snapshot_position_changed(snapshot: IoSeekSnapshot) -> Bool
+    if not io_seek_snapshot_valid(snapshot)
+        return false
+
+    const position = io_seek_position(snapshot.descriptor)
+
+    return position >= 0 and position != snapshot.position
+
+proc io_seek_snapshot_matches(snapshot: IoSeekSnapshot) -> Bool
+    if not io_seek_snapshot_valid(snapshot)
+        return false
+
+    const position = io_seek_position(snapshot.descriptor)
+    const size = io_seek_size(snapshot.descriptor)
+
+    return position == snapshot.position and size == snapshot.size
+
+
+# ============================================================
+# Range management
+#
+# Ranges use the half-open interval [start, end).
+# ============================================================
+
+proc io_seek_range_valid(range: IoSeekRange) -> Bool
+    return range.start >= 0 and range.end >= range.start
+
+proc io_seek_range_length(range: IoSeekRange) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    return range.end - range.start
+
+proc io_seek_range_empty(range: IoSeekRange) -> Bool
+    return io_seek_range_valid(range) and range.start == range.end
+
+proc io_seek_range_contains(range: IoSeekRange, position: i64) -> Bool
+    if not io_seek_range_valid(range)
+        return false
+
+    return position >= range.start and position < range.end
+
+proc io_seek_range_contains_cursor(range: IoSeekRange, position: i64) -> Bool
+    if not io_seek_range_valid(range)
+        return false
+
+    return position >= range.start and position <= range.end
+
+proc io_seek_range_contains_range(outer: IoSeekRange, inner: IoSeekRange) -> Bool
+    if not io_seek_range_valid(outer) or not io_seek_range_valid(inner)
+        return false
+
+    return inner.start >= outer.start and inner.end <= outer.end
+
+proc io_seek_range_overlaps(left: IoSeekRange, right: IoSeekRange) -> Bool
+    if not io_seek_range_valid(left) or not io_seek_range_valid(right)
+        return false
+
+    if io_seek_range_empty(left) or io_seek_range_empty(right)
+        return false
+
+    return left.start < right.end and right.start < left.end
+
+proc io_seek_range_adjacent(left: IoSeekRange, right: IoSeekRange) -> Bool
+    if not io_seek_range_valid(left) or not io_seek_range_valid(right)
+        return false
+
+    return left.end == right.start or right.end == left.start
+
+proc io_seek_range_equal(left: IoSeekRange, right: IoSeekRange) -> Bool
+    return left.start == right.start and left.end == right.end
+
+proc io_seek_range_initialize(start: i64, end: i64, output: *IoSeekRange) -> Bool
+    if output == null
+        return false
+
+    if start < 0 or end < start
+        return false
+
+    (*output).start = start
+    (*output).end = end
+
+    return true
+
+proc io_seek_range_from_length(start: i64, length: i64, output: *IoSeekRange) -> Bool
+    if length < 0
+        return false
+
+    const end = io_seek_add(start, length)
+
+    if end < 0
+        return false
+
+    return io_seek_range_initialize(start, end, output)
+
+proc io_seek_range_intersection(left: IoSeekRange, right: IoSeekRange, output: *IoSeekRange) -> Bool
+    if output == null
+        return false
+
+    if not io_seek_range_overlaps(left, right)
+        return false
+
+    const start = io_seek_position_max(left.start, right.start)
+    const end = io_seek_position_min(left.end, right.end)
+
+    return io_seek_range_initialize(start, end, output)
+
+proc io_seek_range_union(left: IoSeekRange, right: IoSeekRange, output: *IoSeekRange) -> Bool
+    if output == null
+        return false
+
+    if not io_seek_range_overlaps(left, right) and not io_seek_range_adjacent(left, right)
+        return false
+
+    const start = io_seek_position_min(left.start, right.start)
+    const end = io_seek_position_max(left.end, right.end)
+
+    return io_seek_range_initialize(start, end, output)
+
+proc io_seek_range_clamp(range: IoSeekRange, position: i64) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    return io_seek_position_clamp(position, range.start, range.end)
+
+proc io_seek_range_relative(range: IoSeekRange, position: i64) -> i64
+    if not io_seek_range_contains_cursor(range, position)
+        return IO_SEEK_FAILURE
+
+    return position - range.start
+
+proc io_seek_range_absolute(range: IoSeekRange, offset: i64) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    if offset < 0 or offset > io_seek_range_length(range)
+        return IO_SEEK_FAILURE
+
+    return range.start + offset
+
+proc io_seek_range_shift(range: IoSeekRange, distance: i64, output: *IoSeekRange) -> Bool
+    if not io_seek_range_valid(range)
+        return false
+
+    const start = io_seek_add(range.start, distance)
+    const end = io_seek_add(range.end, distance)
+
+    if start < 0 or end < 0
+        return false
+
+    return io_seek_range_initialize(start, end, output)
+
+proc io_seek_range_start(descriptor: i32, range: IoSeekRange) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, range.start)
+
+proc io_seek_range_end(descriptor: i32, range: IoSeekRange) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, range.end)
+
+proc io_seek_range_last(descriptor: i32, range: IoSeekRange) -> i64
+    if not io_seek_range_valid(range)
+        return IO_SEEK_FAILURE
+
+    if io_seek_range_empty(range)
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, range.end - 1)
+
+proc io_seek_range_move(descriptor: i32, range: IoSeekRange, offset: i64) -> i64
+    const position = io_seek_range_absolute(range, offset)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, position)
+
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc io_seek_alignment_valid(alignment: i64) -> Bool
+    return alignment > 0
+
+proc io_seek_is_aligned(position: i64, alignment: i64) -> Bool
+    if position < 0 or alignment <= 0
+        return false
+
+    return position % alignment == 0
+
+proc io_seek_align_down(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_SEEK_FAILURE
+
+    return position - position % alignment
+
+proc io_seek_align_up(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_SEEK_FAILURE
+
+    const remainder = position % alignment
+
+    if remainder == 0
+        return position
+
+    return io_seek_add(position, alignment - remainder)
+
+proc io_seek_align_nearest(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_SEEK_FAILURE
+
+    const remainder = position % alignment
+
+    if remainder == 0
+        return position
+
+    const distance_up = alignment - remainder
+
+    if remainder <= distance_up
+        return io_seek_align_down(position, alignment)
+
+    return io_seek_align_up(position, alignment)
+
+proc io_seek_alignment_padding(position: i64, alignment: i64) -> i64
+    const aligned = io_seek_align_up(position, alignment)
+
+    if aligned < 0
+        return IO_SEEK_FAILURE
+
+    return aligned - position
+
+proc io_seek_alignment_offset(position: i64, alignment: i64) -> i64
+    if position < 0 or alignment <= 0
+        return IO_SEEK_FAILURE
+
+    return position % alignment
+
+proc io_seek_alignment_power_of_two(alignment: i64) -> Bool
+    if alignment <= 0
+        return false
+
+    mut value = alignment
+
+    while value > 1
+        if value % 2 != 0
+            return false
+
+        value /= 2
+
+    return true
+
+proc io_seek_current_aligned(descriptor: i32, alignment: i64) -> Bool
+    const position = io_seek_position(descriptor)
+
+    return io_seek_is_aligned(position, alignment)
+
+proc io_seek_align_current_up(descriptor: i32, alignment: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_align_up(position, alignment)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_align_current_down(descriptor: i32, alignment: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_align_down(position, alignment)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_align_current_nearest(descriptor: i32, alignment: i64) -> i64
+    const position = io_seek_position(descriptor)
+    const target = io_seek_align_nearest(position, alignment)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_next_alignment(descriptor: i32, alignment: i64) -> i64
+    if alignment <= 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    const remainder = position % alignment
+    const target = io_seek_add(position, alignment - remainder)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+proc io_seek_previous_alignment(descriptor: i32, alignment: i64) -> i64
+    if alignment <= 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_position(descriptor)
+
+    if position <= 0
+        return IO_SEEK_FAILURE
+
+    const target = io_seek_align_down(position - 1, alignment)
+
+    return io_seek_to(descriptor, target)
+
+
+# ============================================================
+# Block addressing
+# ============================================================
+
+proc io_seek_block_valid(index: i64, block_size: i64) -> Bool
+    return index >= 0 and block_size > 0
+
+proc io_seek_block_offset(index: i64, block_size: i64) -> i64
+    if not io_seek_block_valid(index, block_size)
+        return IO_SEEK_FAILURE
+
+    return io_seek_multiply(index, block_size)
+
+proc io_seek_block_index(position: i64, block_size: i64) -> i64
+    if position < 0 or block_size <= 0
+        return IO_SEEK_FAILURE
+
+    return position / block_size
+
+proc io_seek_block_inner_offset(position: i64, block_size: i64) -> i64
+    if position < 0 or block_size <= 0
+        return IO_SEEK_FAILURE
+
+    return position % block_size
+
+proc io_seek_block_count(size: i64, block_size: i64) -> i64
+    if size < 0 or block_size <= 0
+        return IO_SEEK_FAILURE
+
+    mut count = size / block_size
+
+    if size % block_size != 0
+        count += 1
+
+    return count
+
+proc io_seek_block_complete_count(size: i64, block_size: i64) -> i64
+    if size < 0 or block_size <= 0
+        return IO_SEEK_FAILURE
+
+    return size / block_size
+
+proc io_seek_block_remainder(size: i64, block_size: i64) -> i64
+    if size < 0 or block_size <= 0
+        return IO_SEEK_FAILURE
+
+    return size % block_size
+
+proc io_seek_block_start(position: i64, block_size: i64) -> i64
+    return io_seek_align_down(position, block_size)
+
+proc io_seek_block_end(position: i64, block_size: i64) -> i64
+    const start = io_seek_block_start(position, block_size)
+
+    if start < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_add(start, block_size)
+
+proc io_seek_to_block(descriptor: i32, index: i64, block_size: i64) -> i64
+    const offset = io_seek_block_offset(index, block_size)
+
+    if offset < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, offset)
+
+proc io_seek_to_block_offset(descriptor: i32, index: i64, block_size: i64, offset: i64) -> i64
+    if offset < 0 or offset >= block_size
+        return IO_SEEK_FAILURE
+
+    const start = io_seek_block_offset(index, block_size)
+
+    if start < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_add(start, offset)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, position)
+
+proc io_seek_current_block(descriptor: i32, block_size: i64) -> i64
+    return io_seek_block_index(io_seek_position(descriptor), block_size)
+
+proc io_seek_current_block_offset(descriptor: i32, block_size: i64) -> i64
+    return io_seek_block_inner_offset(io_seek_position(descriptor), block_size)
+
+proc io_seek_next_block(descriptor: i32, block_size: i64) -> i64
+    return io_seek_next_alignment(descriptor, block_size)
+
+proc io_seek_previous_block(descriptor: i32, block_size: i64) -> i64
+    return io_seek_previous_alignment(descriptor, block_size)
+
+proc io_seek_skip_blocks(descriptor: i32, count: i64, block_size: i64) -> i64
+    if block_size <= 0
+        return IO_SEEK_FAILURE
+
+    const distance = io_seek_multiply(count, block_size)
+
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_forward(descriptor, distance)
+
+proc io_seek_back_blocks(descriptor: i32, count: i64, block_size: i64) -> i64
+    if block_size <= 0
+        return IO_SEEK_FAILURE
+
+    const distance = io_seek_multiply(count, block_size)
+
+    if distance < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_back(descriptor, distance)
+
+proc io_seek_total_blocks(descriptor: i32, block_size: i64) -> i64
+    const size = io_seek_size(descriptor)
+
+    return io_seek_block_count(size, block_size)
+
+proc io_seek_remaining_blocks(descriptor: i32, block_size: i64) -> i64
+    const remaining = io_seek_remaining(descriptor)
+
+    return io_seek_block_count(remaining, block_size)
+
+
+# ============================================================
+# Sector addressing
+# ============================================================
+
+proc io_seek_sector_offset(sector: i64, sector_size: i64) -> i64
+    return io_seek_block_offset(sector, sector_size)
+
+proc io_seek_to_sector(descriptor: i32, sector: i64, sector_size: i64) -> i64
+    return io_seek_to_block(descriptor, sector, sector_size)
+
+proc io_seek_to_sector_512(descriptor: i32, sector: i64) -> i64
+    return io_seek_to_sector(descriptor, sector, IO_SEEK_SECTOR_512)
+
+proc io_seek_to_sector_4096(descriptor: i32, sector: i64) -> i64
+    return io_seek_to_sector(descriptor, sector, IO_SEEK_SECTOR_4096)
+
+proc io_seek_current_sector(descriptor: i32, sector_size: i64) -> i64
+    return io_seek_current_block(descriptor, sector_size)
+
+proc io_seek_next_sector(descriptor: i32, sector_size: i64) -> i64
+    return io_seek_next_block(descriptor, sector_size)
+
+proc io_seek_previous_sector(descriptor: i32, sector_size: i64) -> i64
+    return io_seek_previous_block(descriptor, sector_size)
+
+proc io_seek_skip_sectors(descriptor: i32, count: i64, sector_size: i64) -> i64
+    return io_seek_skip_blocks(descriptor, count, sector_size)
+
+proc io_seek_back_sectors(descriptor: i32, count: i64, sector_size: i64) -> i64
+    return io_seek_back_blocks(descriptor, count, sector_size)
+
+proc io_seek_sector_aligned(descriptor: i32, sector_size: i64) -> Bool
+    return io_seek_current_aligned(descriptor, sector_size)
+
+
+# ============================================================
+# Page addressing
+# ============================================================
+
+proc io_seek_page_offset(page: i64, page_size: i64) -> i64
+    return io_seek_block_offset(page, page_size)
+
+proc io_seek_to_page(descriptor: i32, page: i64, page_size: i64) -> i64
+    return io_seek_to_block(descriptor, page, page_size)
+
+proc io_seek_to_page_4096(descriptor: i32, page: i64) -> i64
+    return io_seek_to_page(descriptor, page, IO_SEEK_PAGE_4096)
+
+proc io_seek_to_page_8192(descriptor: i32, page: i64) -> i64
+    return io_seek_to_page(descriptor, page, IO_SEEK_PAGE_8192)
+
+proc io_seek_to_page_16384(descriptor: i32, page: i64) -> i64
+    return io_seek_to_page(descriptor, page, IO_SEEK_PAGE_16384)
+
+proc io_seek_to_page_65536(descriptor: i32, page: i64) -> i64
+    return io_seek_to_page(descriptor, page, IO_SEEK_PAGE_65536)
+
+proc io_seek_current_page(descriptor: i32, page_size: i64) -> i64
+    return io_seek_current_block(descriptor, page_size)
+
+proc io_seek_next_page(descriptor: i32, page_size: i64) -> i64
+    return io_seek_next_block(descriptor, page_size)
+
+proc io_seek_previous_page(descriptor: i32, page_size: i64) -> i64
+    return io_seek_previous_block(descriptor, page_size)
+
+proc io_seek_skip_pages(descriptor: i32, count: i64, page_size: i64) -> i64
+    return io_seek_skip_blocks(descriptor, count, page_size)
+
+proc io_seek_back_pages(descriptor: i32, count: i64, page_size: i64) -> i64
+    return io_seek_back_blocks(descriptor, count, page_size)
+
+proc io_seek_page_aligned(descriptor: i32, page_size: i64) -> Bool
+    return io_seek_current_aligned(descriptor, page_size)
+
+
+# ============================================================
+# Fixed-size record addressing
+# ============================================================
+
+proc io_seek_record_offset(header_size: i64, index: i64, record_size: i64) -> i64
+    if header_size < 0
+        return IO_SEEK_FAILURE
+
+    const offset = io_seek_block_offset(index, record_size)
+
+    if offset < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_add(header_size, offset)
+
+proc io_seek_to_record(descriptor: i32, header_size: i64, index: i64, record_size: i64) -> i64
+    const offset = io_seek_record_offset(header_size, index, record_size)
+
+    if offset < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, offset)
+
+proc io_seek_record_index(position: i64, header_size: i64, record_size: i64) -> i64
+    if header_size < 0 or position < header_size or record_size <= 0
+        return IO_SEEK_FAILURE
+
+    return (position - header_size) / record_size
+
+proc io_seek_record_inner_offset(position: i64, header_size: i64, record_size: i64) -> i64
+    if header_size < 0 or position < header_size or record_size <= 0
+        return IO_SEEK_FAILURE
+
+    return (position - header_size) % record_size
+
+proc io_seek_record_count(size: i64, header_size: i64, record_size: i64) -> i64
+    if header_size < 0 or size < header_size or record_size <= 0
+        return IO_SEEK_FAILURE
+
+    return (size - header_size) / record_size
+
+proc io_seek_record_remainder(size: i64, header_size: i64, record_size: i64) -> i64
+    if header_size < 0 or size < header_size or record_size <= 0
+        return IO_SEEK_FAILURE
+
+    return (size - header_size) % record_size
+
+proc io_seek_total_records(descriptor: i32, header_size: i64, record_size: i64) -> i64
+    const size = io_seek_size(descriptor)
+
+    return io_seek_record_count(size, header_size, record_size)
+
+proc io_seek_to_record_field(descriptor: i32, header_size: i64, index: i64, record_size: i64, field_offset: i64) -> i64
+    if field_offset < 0 or field_offset >= record_size
+        return IO_SEEK_FAILURE
+
+    const start = io_seek_record_offset(header_size, index, record_size)
+
+    if start < 0
+        return IO_SEEK_FAILURE
+
+    const target = io_seek_add(start, field_offset)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_to(descriptor, target)
+
+
+# ============================================================
+# Binary size units
+# ============================================================
+
+proc io_seek_bytes_from_kib(value: i64) -> i64
+    return io_seek_multiply(value, IO_SEEK_KIB)
+
+proc io_seek_bytes_from_mib(value: i64) -> i64
+    return io_seek_multiply(value, IO_SEEK_MIB)
+
+proc io_seek_bytes_from_gib(value: i64) -> i64
+    return io_seek_multiply(value, IO_SEEK_GIB)
+
+proc io_seek_bytes_from_tib(value: i64) -> i64
+    return io_seek_multiply(value, IO_SEEK_TIB)
+
+proc io_seek_bytes_to_kib(value: i64) -> i64
+    if value < 0
+        return IO_SEEK_FAILURE
+
+    return value / IO_SEEK_KIB
+
+proc io_seek_bytes_to_mib(value: i64) -> i64
+    if value < 0
+        return IO_SEEK_FAILURE
+
+    return value / IO_SEEK_MIB
+
+proc io_seek_bytes_to_gib(value: i64) -> i64
+    if value < 0
+        return IO_SEEK_FAILURE
+
+    return value / IO_SEEK_GIB
+
+proc io_seek_bytes_to_tib(value: i64) -> i64
+    if value < 0
+        return IO_SEEK_FAILURE
+
+    return value / IO_SEEK_TIB
+
+proc io_seek_to_kib(descriptor: i32, value: i64) -> i64
+    return io_seek_to(descriptor, io_seek_bytes_from_kib(value))
+
+proc io_seek_to_mib(descriptor: i32, value: i64) -> i64
+    return io_seek_to(descriptor, io_seek_bytes_from_mib(value))
+
+proc io_seek_to_gib(descriptor: i32, value: i64) -> i64
+    return io_seek_to(descriptor, io_seek_bytes_from_gib(value))
+
+proc io_seek_to_tib(descriptor: i32, value: i64) -> i64
+    return io_seek_to(descriptor, io_seek_bytes_from_tib(value))
+
+proc io_seek_skip_kib(descriptor: i32, value: i64) -> i64
+    return io_seek_forward(descriptor, io_seek_bytes_from_kib(value))
+
+proc io_seek_skip_mib(descriptor: i32, value: i64) -> i64
+    return io_seek_forward(descriptor, io_seek_bytes_from_mib(value))
+
+proc io_seek_skip_gib(descriptor: i32, value: i64) -> i64
+    return io_seek_forward(descriptor, io_seek_bytes_from_gib(value))
+
+proc io_seek_skip_tib(descriptor: i32, value: i64) -> i64
+    return io_seek_forward(descriptor, io_seek_bytes_from_tib(value))
+
+proc io_seek_back_kib(descriptor: i32, value: i64) -> i64
+    return io_seek_back(descriptor, io_seek_bytes_from_kib(value))
+
+proc io_seek_back_mib(descriptor: i32, value: i64) -> i64
+    return io_seek_back(descriptor, io_seek_bytes_from_mib(value))
+
+proc io_seek_back_gib(descriptor: i32, value: i64) -> i64
+    return io_seek_back(descriptor, io_seek_bytes_from_gib(value))
+
+proc io_seek_back_tib(descriptor: i32, value: i64) -> i64
+    return io_seek_back(descriptor, io_seek_bytes_from_tib(value))
+
+
+# ============================================================
+# Percentage and proportional positioning
+# ============================================================
+
+proc io_seek_percentage_valid(percentage: i32) -> Bool
+    return percentage >= 0 and percentage <= 100
+
+proc io_seek_percentage_offset(size: i64, percentage: i32) -> i64
+    if size < 0
+        return IO_SEEK_FAILURE
+
+    if not io_seek_percentage_valid(percentage)
+        return IO_SEEK_FAILURE
+
+    const factor: i64 = percentage
+    const quotient = size / 100
+    const remainder = size % 100
+
+    return quotient * factor + remainder * factor / 100
+
+proc io_seek_to_percentage(descriptor: i32, percentage: i32) -> i64
+    if not io_seek_percentage_valid(percentage)
+        return IO_SEEK_FAILURE
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_percentage_offset(size, percentage)
+
+    return io_seek_to(descriptor, position)
+
+proc io_seek_to_middle(descriptor: i32) -> i64
+    return io_seek_to_percentage(descriptor, 50)
+
+proc io_seek_to_first_quarter(descriptor: i32) -> i64
+    return io_seek_to_percentage(descriptor, 25)
+
+proc io_seek_to_last_quarter(descriptor: i32) -> i64
+    return io_seek_to_percentage(descriptor, 75)
+
+proc io_seek_calculate_percentage(position: i64, total: i64) -> i32
+    if position < 0 or total < 0
+        return -1
+
+    if total == 0
+        return 100
+
+    if position >= total
+        return 100
+
+    mut remainder: i64 = 0
+    mut percentage: i32 = 0
+    mut index: i32 = 0
+
+    while index < 100
+        if remainder >= total - position
+            remainder -= total - position
+            percentage += 1
+
+        else
+            remainder += position
+
+        index += 1
+
+    return percentage
+
+proc io_seek_percentage(descriptor: i32) -> i32
+    const position = io_seek_position(descriptor)
+    const size = io_seek_size(descriptor)
+
+    return io_seek_calculate_percentage(position, size)
+
+proc io_seek_percentage_remaining(descriptor: i32) -> i32
+    const percentage = io_seek_percentage(descriptor)
+
+    if percentage < 0
+        return -1
+
+    return 100 - percentage
+
+proc io_seek_progress_ratio(descriptor: i32) -> f64
+    const position = io_seek_position(descriptor)
+    const size = io_seek_size(descriptor)
+
+    if position < 0 or size < 0
+        return -1.0
+
+    if size == 0 or position >= size
+        return 1.0
+
+    const numerator: f64 = position
+    const denominator: f64 = size
+
+    return numerator / denominator
+
+
+# ============================================================
+# Logical stream windows
+#
+# A window restricts positioning to a logical subrange.
+# It does not independently restrict read/write operations.
+# ============================================================
+
+proc io_seek_window_valid(window: IoSeekWindow) -> Bool
+    if window.descriptor < 0
+        return false
+
+    if window.start < 0 or window.length < 0
+        return false
+
+    if window.position < 0 or window.position > window.length
+        return false
+
+    return io_seek_can_add(window.start, window.length)
+
+proc io_seek_window_initialize(descriptor: i32, start: i64, length: i64, output: *IoSeekWindow) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0 or start < 0 or length < 0
+        return false
+
+    if not io_seek_can_add(start, length)
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).start = start
+    (*output).length = length
+    (*output).position = 0
+
+    return true
+
+proc io_seek_window_initialize_bounded(descriptor: i32, start: i64, length: i64, output: *IoSeekWindow) -> Bool
+    if output == null
+        return false
+
+    if start < 0 or length < 0
+        return false
+
+    const end = io_seek_add(start, length)
+
+    if end < 0
+        return false
+
+    const size = io_seek_size(descriptor)
+
+    if size < 0 or end > size
+        return false
+
+    return io_seek_window_initialize(descriptor, start, length, output)
+
+proc io_seek_window_absolute(window: IoSeekWindow) -> i64
+    if not io_seek_window_valid(window)
+        return IO_SEEK_FAILURE
+
+    return window.start + window.position
+
+proc io_seek_window_end(window: IoSeekWindow) -> i64
+    if not io_seek_window_valid(window)
+        return IO_SEEK_FAILURE
+
+    return window.start + window.length
+
+proc io_seek_window_remaining(window: IoSeekWindow) -> i64
+    if not io_seek_window_valid(window)
+        return IO_SEEK_FAILURE
+
+    return window.length - window.position
+
+proc io_seek_window_consumed(window: IoSeekWindow) -> i64
+    if not io_seek_window_valid(window)
+        return IO_SEEK_FAILURE
+
+    return window.position
+
+proc io_seek_window_empty(window: IoSeekWindow) -> Bool
+    return io_seek_window_valid(window) and window.length == 0
+
+proc io_seek_window_at_start(window: IoSeekWindow) -> Bool
+    return io_seek_window_valid(window) and window.position == 0
+
+proc io_seek_window_at_end(window: IoSeekWindow) -> Bool
+    return io_seek_window_valid(window) and window.position == window.length
+
+proc io_seek_window_contains(window: IoSeekWindow, position: i64) -> Bool
+    if not io_seek_window_valid(window)
+        return false
+
+    return position >= 0 and position < window.length
+
+proc io_seek_window_contains_cursor(window: IoSeekWindow, position: i64) -> Bool
+    if not io_seek_window_valid(window)
+        return false
+
+    return position >= 0 and position <= window.length
+
+proc io_seek_window_move(window: *IoSeekWindow, position: i64) -> i64
+    if window == null
+        return IO_SEEK_FAILURE
+
+    if not io_seek_window_valid(*window)
+        return IO_SEEK_FAILURE
+
+    if position < 0 or position > (*window).length
+        return IO_SEEK_FAILURE
+
+    const target = io_seek_add((*window).start, position)
+
+    if target < 0
+        return IO_SEEK_FAILURE
+
+    const result = io_seek_to((*window).descriptor, target)
+
+    if result != target
+        return IO_SEEK_FAILURE
+
+    (*window).position = position
+
+    return position
+
+proc io_seek_window_forward(window: *IoSeekWindow, distance: i64) -> i64
+    if window == null or distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_add((*window).position, distance)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_window_move(window, position)
+
+proc io_seek_window_back(window: *IoSeekWindow, distance: i64) -> i64
+    if window == null or distance < 0
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_subtract((*window).position, distance)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_window_move(window, position)
+
+proc io_seek_window_rewind(window: *IoSeekWindow) -> i64
+    return io_seek_window_move(window, 0)
+
+proc io_seek_window_to_end(window: *IoSeekWindow) -> i64
+    if window == null
+        return IO_SEEK_FAILURE
+
+    return io_seek_window_move(window, (*window).length)
+
+proc io_seek_window_sync(window: *IoSeekWindow) -> Bool
+    if window == null
+        return false
+
+    if not io_seek_window_valid(*window)
+        return false
+
+    const position = io_seek_position((*window).descriptor)
+
+    if position < (*window).start
+        return false
+
+    const relative = position - (*window).start
+
+    if relative > (*window).length
+        return false
+
+    (*window).position = relative
+
+    return true
+
+proc io_seek_window_percentage(window: IoSeekWindow) -> i32
+    if not io_seek_window_valid(window)
+        return -1
+
+    return io_seek_calculate_percentage(window.position, window.length)
+
+proc io_seek_window_to_percentage(window: *IoSeekWindow, percentage: i32) -> i64
+    if window == null
+        return IO_SEEK_FAILURE
+
+    if not io_seek_window_valid(*window)
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_percentage_offset((*window).length, percentage)
+
+    if position < 0
+        return IO_SEEK_FAILURE
+
+    return io_seek_window_move(window, position)
+
+proc io_seek_window_subwindow(parent: IoSeekWindow, offset: i64, length: i64, output: *IoSeekWindow) -> Bool
+    if not io_seek_window_valid(parent)
+        return false
+
+    if offset < 0 or length < 0
+        return false
+
+    if offset > parent.length
+        return false
+
+    if length > parent.length - offset
+        return false
+
+    const start = parent.start + offset
+
+    return io_seek_window_initialize(parent.descriptor, start, length, output)
+
+
+# ============================================================
+# Request management
+# ============================================================
+
+proc io_seek_request_valid(request: IoSeekRequest) -> Bool
+    if request.descriptor < 0
+        return false
+
+    if not io_seek_is_valid_origin(request.origin)
+        return false
+
+    if request.origin == IO_SEEK_START and request.distance < 0
+        return false
+
+    return true
+
+proc io_seek_request_initialize(descriptor: i32, distance: i64, origin: i32, output: *IoSeekRequest) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0 or not io_seek_is_valid_origin(origin)
+        return false
+
+    if origin == IO_SEEK_START and distance < 0
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).distance = distance
+    (*output).origin = origin
+
+    return true
+
+proc io_seek_request_equal(left: IoSeekRequest, right: IoSeekRequest) -> Bool
+    return left.descriptor == right.descriptor and left.distance == right.distance and left.origin == right.origin
+
+proc io_seek_request_descriptor(request: IoSeekRequest) -> i32
+    return request.descriptor
+
+proc io_seek_request_distance(request: IoSeekRequest) -> i64
+    return request.distance
+
+proc io_seek_request_origin(request: IoSeekRequest) -> i32
+    return request.origin
+
+proc io_seek_request_is_absolute(request: IoSeekRequest) -> Bool
+    return request.origin == IO_SEEK_START
+
+proc io_seek_request_is_relative(request: IoSeekRequest) -> Bool
+    return request.origin == IO_SEEK_CURRENT
+
+proc io_seek_request_is_end_relative(request: IoSeekRequest) -> Bool
+    return request.origin == IO_SEEK_END
+
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc io_seek_result_ok(result: IoSeekResult) -> Bool
+    return result.status == IO_SEEK_STATUS_OK and result.position >= 0
+
+proc io_seek_result_failed(result: IoSeekResult) -> Bool
+    return not io_seek_result_ok(result)
+
+proc io_seek_result_status(result: IoSeekResult) -> i32
+    return result.status
+
+proc io_seek_result_position(result: IoSeekResult) -> i64
+    return result.position
+
+proc io_seek_result_or(result: IoSeekResult, fallback: i64) -> i64
+    if io_seek_result_ok(result)
+        return result.position
+
+    return fallback
+
+proc io_seek_result_equal(left: IoSeekResult, right: IoSeekResult) -> Bool
+    return left.status == right.status and left.position == right.position
+
+proc io_seek_execute_result(descriptor: i32, distance: i64, origin: i32, output: *IoSeekResult) -> Bool
+    if output == null
+        return false
+
+    mut position: i64 = IO_SEEK_FAILURE
+
+    const status = io_seek_execute_status(descriptor, distance, origin, &position)
+
+    (*output).status = status
+    (*output).position = position
+
+    return status == IO_SEEK_STATUS_OK
+
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc io_seek_statistics_reset(statistics: *IoSeekStatistics) -> Bool
+    if statistics == null
+        return false
+
+    (*statistics).attempts = 0
+    (*statistics).successful = 0
+    (*statistics).failed = 0
+
+    return true
+
+proc io_seek_statistics_valid(statistics: IoSeekStatistics) -> Bool
+    if statistics.successful > statistics.attempts
+        return false
+
+    return statistics.failed == statistics.attempts - statistics.successful
+
+proc io_seek_statistics_record(statistics: *IoSeekStatistics, success: Bool) -> Bool
+    if statistics == null
+        return false
+
+    if not io_seek_statistics_valid(*statistics)
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).attempts == maximum
+        return false
+
+    (*statistics).attempts += 1
+
+    if success
+        (*statistics).successful += 1
+
+    else
+        (*statistics).failed += 1
+
+    return true
+
+proc io_seek_statistics_attempts(statistics: IoSeekStatistics) -> u64
+    return statistics.attempts
+
+proc io_seek_statistics_successful(statistics: IoSeekStatistics) -> u64
+    return statistics.successful
+
+proc io_seek_statistics_failed(statistics: IoSeekStatistics) -> u64
+    return statistics.failed
+
+proc io_seek_statistics_success_rate(statistics: IoSeekStatistics) -> f64
+    if statistics.attempts == 0
+        return 0.0
+
+    const successful: f64 = statistics.successful
+    const attempts: f64 = statistics.attempts
+
+    return successful / attempts * 100.0
+
+proc io_seek_statistics_failure_rate(statistics: IoSeekStatistics) -> f64
+    if statistics.attempts == 0
+        return 0.0
+
+    const failed: f64 = statistics.failed
+    const attempts: f64 = statistics.attempts
+
+    return failed / attempts * 100.0
+
+proc io_seek_execute_tracked(descriptor: i32, distance: i64, origin: i32, statistics: *IoSeekStatistics) -> i64
+    if statistics == null
+        return IO_SEEK_FAILURE
+
+    if not io_seek_statistics_valid(*statistics)
+        return IO_SEEK_FAILURE
+
+    const maximum: u64 = 18446744073709551615
+
+    if (*statistics).attempts == maximum
+        return IO_SEEK_FAILURE
+
+    const position = io_seek_execute(descriptor, distance, origin)
+
+    io_seek_statistics_record(statistics, position >= 0)
+
+    return position
+
+
+# ============================================================
+# Status classification
+# ============================================================
+
+proc io_seek_status_ok(status: i32) -> Bool
+    return status == IO_SEEK_STATUS_OK
+
+proc io_seek_status_failed(status: i32) -> Bool
+    return status != IO_SEEK_STATUS_OK
+
+proc io_seek_status_valid(status: i32) -> Bool
+    return status >= IO_SEEK_STATUS_NULL_OUTPUT and status <= IO_SEEK_STATUS_OK
+
+proc io_seek_status_is_overflow(status: i32) -> Bool
+    return status == IO_SEEK_STATUS_OVERFLOW
+
+proc io_seek_status_is_out_of_range(status: i32) -> Bool
+    return status == IO_SEEK_STATUS_OUT_OF_RANGE
+
+proc io_seek_status_is_restore_failed(status: i32) -> Bool
+    return status == IO_SEEK_STATUS_RESTORE_FAILED
+
+proc io_seek_status_name(status: i32) -> String
+    if status == IO_SEEK_STATUS_OK
+        return "OK"
+
+    if status == IO_SEEK_STATUS_ERROR
+        return "ERROR"
+
+    if status == IO_SEEK_STATUS_INVALID
+        return "INVALID"
+
+    if status == IO_SEEK_STATUS_OVERFLOW
+        return "OVERFLOW"
+
+    if status == IO_SEEK_STATUS_OUT_OF_RANGE
+        return "OUT_OF_RANGE"
+
+    if status == IO_SEEK_STATUS_NOT_SEEKABLE
+        return "NOT_SEEKABLE"
+
+    if status == IO_SEEK_STATUS_RESTORE_FAILED
+        return "RESTORE_FAILED"
+
+    if status == IO_SEEK_STATUS_NULL_OUTPUT
+        return "NULL_OUTPUT"
+
+    return "UNKNOWN"
+
+proc io_seek_status_message(status: i32) -> String
+    if status == IO_SEEK_STATUS_OK
+        return "Seek completed successfully"
+
+    if status == IO_SEEK_STATUS_ERROR
+        return "Stream positioning failed"
+
+    if status == IO_SEEK_STATUS_INVALID
+        return "Invalid descriptor or seek origin"
+
+    if status == IO_SEEK_STATUS_OVERFLOW
+        return "Position arithmetic overflow"
+
+    if status == IO_SEEK_STATUS_OUT_OF_RANGE
+        return "Position is outside the permitted range"
+
+    if status == IO_SEEK_STATUS_NOT_SEEKABLE
+        return "Stream does not support seeking"
+
+    if status == IO_SEEK_STATUS_RESTORE_FAILED
+        return "Original stream position could not be restored"
+
+    if status == IO_SEEK_STATUS_NULL_OUTPUT
+        return "Output pointer is null"
+
+    return "Unknown seek error"
+
+
+# ============================================================
+# Self-tests: position arithmetic
+# ============================================================
+
+proc io_seek_test_position() -> Bool
+    if not io_seek_position_valid(0)
+        return false
+
+    if io_seek_position_valid(-1)
+        return false
+
+    if io_seek_position_min(10, 20) != 10
+        return false
+
+    if io_seek_position_max(10, 20) != 20
+        return false
+
+    return io_seek_position_clamp(100, 0, 50) == 50
+
+proc io_seek_test_addition() -> Bool
+    if io_seek_add(10, 20) != 30
+        return false
+
+    if io_seek_add(10, -5) != 5
+        return false
+
+    if io_seek_add(10, -10) != 0
+        return false
+
+    if io_seek_add(10, -11) != IO_SEEK_FAILURE
+        return false
+
+    return io_seek_add(IO_SEEK_POSITION_MAX, 1) == IO_SEEK_FAILURE
+
+proc io_seek_test_subtraction() -> Bool
+    if io_seek_subtract(100, 25) != 75
+        return false
+
+    if io_seek_subtract(100, 100) != 0
+        return false
+
+    return io_seek_subtract(100, 101) == IO_SEEK_FAILURE
+
+proc io_seek_test_multiplication() -> Bool
+    if io_seek_multiply(10, 20) != 200
+        return false
+
+    if io_seek_multiply(0, 100) != 0
+        return false
+
+    if io_seek_multiply(-1, 100) != IO_SEEK_FAILURE
+        return false
+
+    return io_seek_multiply(IO_SEEK_POSITION_MAX, 2) == IO_SEEK_FAILURE
+
+proc io_seek_test_distance() -> Bool
+    if io_seek_distance_between(10, 30) != 20
+        return false
+
+    if io_seek_distance_between(30, 10) != 20
+        return false
+
+    if io_seek_distance_between(10, 10) != 0
+        return false
+
+    return io_seek_distance_between(-1, 10) == IO_SEEK_FAILURE
+
+
+# ============================================================
+# Self-tests: alignment
+# ============================================================
+
+proc io_seek_test_alignment_down() -> Bool
+    if io_seek_align_down(4097, 4096) != 4096
+        return false
+
+    if io_seek_align_down(4096, 4096) != 4096
+        return false
+
+    return io_seek_align_down(4095, 4096) == 0
+
+proc io_seek_test_alignment_up() -> Bool
+    if io_seek_align_up(4097, 4096) != 8192
+        return false
+
+    if io_seek_align_up(4096, 4096) != 4096
+        return false
+
+    if io_seek_align_up(1, 4096) != 4096
+        return false
+
+    return io_seek_align_up(IO_SEEK_POSITION_MAX, 2) == IO_SEEK_FAILURE
+
+proc io_seek_test_alignment_nearest() -> Bool
+    if io_seek_align_nearest(10, 8) != 8
+        return false
+
+    if io_seek_align_nearest(15, 8) != 16
+        return false
+
+    return io_seek_align_nearest(12, 8) == 8
+
+proc io_seek_test_alignment_padding() -> Bool
+    if io_seek_alignment_padding(4096, 4096) != 0
+        return false
+
+    if io_seek_alignment_padding(4095, 4096) != 1
+        return false
+
+    return io_seek_alignment_padding(4097, 4096) == 4095
+
+proc io_seek_test_power_of_two() -> Bool
+    if not io_seek_alignment_power_of_two(1)
+        return false
+
+    if not io_seek_alignment_power_of_two(4096)
+        return false
+
+    if io_seek_alignment_power_of_two(0)
+        return false
+
+    return not io_seek_alignment_power_of_two(3000)
+
+
+# ============================================================
+# Self-tests: blocks and records
+# ============================================================
+
+proc io_seek_test_block_offset() -> Bool
+    if io_seek_block_offset(0, 4096) != 0
+        return false
+
+    if io_seek_block_offset(1, 4096) != 4096
+        return false
+
+    if io_seek_block_offset(10, 4096) != 40960
+        return false
+
+    return io_seek_block_offset(-1, 4096) == IO_SEEK_FAILURE
+
+proc io_seek_test_block_index() -> Bool
+    if io_seek_block_index(0, 4096) != 0
+        return false
+
+    if io_seek_block_index(4095, 4096) != 0
+        return false
+
+    return io_seek_block_index(4096, 4096) == 1
+
+proc io_seek_test_block_count() -> Bool
+    if io_seek_block_count(0, 4096) != 0
+        return false
+
+    if io_seek_block_count(4096, 4096) != 1
+        return false
+
+    if io_seek_block_count(4097, 4096) != 2
+        return false
+
+    return io_seek_block_count(8192, 4096) == 2
+
+proc io_seek_test_sector() -> Bool
+    if io_seek_sector_offset(2, 512) != 1024
+        return false
+
+    return io_seek_sector_offset(2, 4096) == 8192
+
+proc io_seek_test_page() -> Bool
+    if io_seek_page_offset(4, 4096) != 16384
+        return false
+
+    return io_seek_page_offset(2, 16384) == 32768
+
+proc io_seek_test_record() -> Bool
+    if io_seek_record_offset(128, 0, 32) != 128
+        return false
+
+    if io_seek_record_offset(128, 1, 32) != 160
+        return false
+
+    if io_seek_record_index(192, 128, 32) != 2
+        return false
+
+    if io_seek_record_inner_offset(197, 128, 32) != 5
+        return false
+
+    return io_seek_record_count(256, 128, 32) == 4
+
+
+# ============================================================
+# Self-tests: units
+# ============================================================
+
+proc io_seek_test_units() -> Bool
+    if io_seek_bytes_from_kib(1) != 1024
+        return false
+
+    if io_seek_bytes_from_mib(1) != 1048576
+        return false
+
+    if io_seek_bytes_from_gib(1) != 1073741824
+        return false
+
+    if io_seek_bytes_from_tib(1) != 1099511627776
+        return false
+
+    if io_seek_bytes_to_kib(2048) != 2
+        return false
+
+    return io_seek_bytes_to_mib(2097152) == 2
+
+
+# ============================================================
+# Self-tests: percentages
+# ============================================================
+
+proc io_seek_test_percentage_offset() -> Bool
+    if io_seek_percentage_offset(1000, 0) != 0
+        return false
+
+    if io_seek_percentage_offset(1000, 25) != 250
+        return false
+
+    if io_seek_percentage_offset(1000, 50) != 500
+        return false
+
+    if io_seek_percentage_offset(1000, 75) != 750
+        return false
+
+    if io_seek_percentage_offset(1000, 100) != 1000
+        return false
+
+    return io_seek_percentage_offset(1000, 101) == IO_SEEK_FAILURE
+
+proc io_seek_test_percentage_calculation() -> Bool
+    if io_seek_calculate_percentage(0, 100) != 0
+        return false
+
+    if io_seek_calculate_percentage(25, 100) != 25
+        return false
+
+    if io_seek_calculate_percentage(50, 100) != 50
+        return false
+
+    if io_seek_calculate_percentage(100, 100) != 100
+        return false
+
+    if io_seek_calculate_percentage(1, 3) != 33
+        return false
+
+    return io_seek_calculate_percentage(2, 3) == 66
+
+proc io_seek_test_percentage_large() -> Bool
+    const maximum = IO_SEEK_POSITION_MAX
+
+    if io_seek_percentage_offset(maximum, 100) != maximum
+        return false
+
+    if io_seek_percentage_offset(maximum, 0) != 0
+        return false
+
+    return io_seek_calculate_percentage(maximum - 1, maximum) == 99
+
+
+# ============================================================
+# Self-tests: ranges
+# ============================================================
+
+proc io_seek_test_range() -> Bool
+    mut range: IoSeekRange
+
+    if not io_seek_range_initialize(100, 200, &range)
+        return false
+
+    if io_seek_range_length(range) != 100
+        return false
+
+    if not io_seek_range_contains(range, 100)
+        return false
+
+    if io_seek_range_contains(range, 200)
+        return false
+
+    return io_seek_range_contains_cursor(range, 200)
+
+proc io_seek_test_range_intersection() -> Bool
+    mut left: IoSeekRange
+    mut right: IoSeekRange
+    mut result: IoSeekRange
+
+    if not io_seek_range_initialize(0, 100, &left)
+        return false
+
+    if not io_seek_range_initialize(50, 150, &right)
+        return false
+
+    if not io_seek_range_intersection(left, right, &result)
+        return false
+
+    return result.start == 50 and result.end == 100
+
+proc io_seek_test_range_union() -> Bool
+    mut left: IoSeekRange
+    mut right: IoSeekRange
+    mut result: IoSeekRange
+
+    if not io_seek_range_initialize(0, 100, &left)
+        return false
+
+    if not io_seek_range_initialize(100, 200, &right)
+        return false
+
+    if not io_seek_range_union(left, right, &result)
+        return false
+
+    return result.start == 0 and result.end == 200
+
+
+# ============================================================
+# Self-tests: status and origin
+# ============================================================
+
+proc io_seek_test_origin() -> Bool
+    if not io_seek_is_valid_origin(IO_SEEK_START)
+        return false
+
+    if not io_seek_is_valid_origin(IO_SEEK_CURRENT)
+        return false
+
+    if not io_seek_is_valid_origin(IO_SEEK_END)
+        return false
+
+    return not io_seek_is_valid_origin(-100)
+
+proc io_seek_test_status() -> Bool
+    if not io_seek_status_ok(IO_SEEK_STATUS_OK)
+        return false
+
+    if not io_seek_status_failed(IO_SEEK_STATUS_ERROR)
+        return false
+
+    if not io_seek_status_valid(IO_SEEK_STATUS_OVERFLOW)
+        return false
+
+    return not io_seek_status_valid(100)
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc io_seek_self_test() -> Bool
+    if not io_seek_test_position()
+        return false
+
+    if not io_seek_test_addition()
+        return false
+
+    if not io_seek_test_subtraction()
+        return false
+
+    if not io_seek_test_multiplication()
+        return false
+
+    if not io_seek_test_distance()
+        return false
+
+    if not io_seek_test_alignment_down()
+        return false
+
+    if not io_seek_test_alignment_up()
+        return false
+
+    if not io_seek_test_alignment_nearest()
+        return false
+
+    if not io_seek_test_alignment_padding()
+        return false
+
+    if not io_seek_test_power_of_two()
+        return false
+
+    if not io_seek_test_block_offset()
+        return false
+
+    if not io_seek_test_block_index()
+        return false
+
+    if not io_seek_test_block_count()
+        return false
+
+    if not io_seek_test_sector()
+        return false
+
+    if not io_seek_test_page()
+        return false
+
+    if not io_seek_test_record()
+        return false
+
+    if not io_seek_test_units()
+        return false
+
+    if not io_seek_test_percentage_offset()
+        return false
+
+    if not io_seek_test_percentage_calculation()
+        return false
+
+    if not io_seek_test_percentage_large()
+        return false
+
+    if not io_seek_test_range()
+        return false
+
+    if not io_seek_test_range_intersection()
+        return false
+
+    if not io_seek_test_range_union()
+        return false
+
+    if not io_seek_test_origin()
+        return false
+
+    if not io_seek_test_status()
+        return false
+
+    return true

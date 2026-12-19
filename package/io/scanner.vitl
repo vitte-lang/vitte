@@ -1,46 +1,3135 @@
 #import <io/error>
 
-extern proc vitte_io_parse_i32(input: String, output: *i32) -> Bool
-extern proc vitte_io_parse_i64(input: String, output: *i64) -> Bool
+
+# ============================================================
+# Native runtime interface
+# ============================================================
+
 extern proc vitte_io_parse_i8(input: String, output: *i8) -> Bool
 extern proc vitte_io_parse_i16(input: String, output: *i16) -> Bool
+extern proc vitte_io_parse_i32(input: String, output: *i32) -> Bool
+extern proc vitte_io_parse_i64(input: String, output: *i64) -> Bool
+
 extern proc vitte_io_parse_u8(input: String, output: *u8) -> Bool
 extern proc vitte_io_parse_u16(input: String, output: *u16) -> Bool
 extern proc vitte_io_parse_u32(input: String, output: *u32) -> Bool
 extern proc vitte_io_parse_u64(input: String, output: *u64) -> Bool
+
 extern proc vitte_io_parse_f32(input: String, output: *f32) -> Bool
 extern proc vitte_io_parse_f64(input: String, output: *f64) -> Bool
 extern proc vitte_io_parse_bool(input: String, output: *Bool) -> Bool
 
+
+# ============================================================
+# Constants
+# ============================================================
+
+const IO_SCAN_OK: i32 = 0
+const IO_SCAN_INVALID: i32 = -2
+const IO_SCAN_OVERFLOW: i32 = -3
+const IO_SCAN_UNDERFLOW: i32 = -4
+const IO_SCAN_EMPTY: i32 = -5
+const IO_SCAN_INVALID_BASE: i32 = -6
+const IO_SCAN_OUT_OF_RANGE: i32 = -7
+const IO_SCAN_NULL_OUTPUT: i32 = -8
+const IO_SCAN_INVALID_DIGIT: i32 = -9
+
+const IO_SCAN_BASE_MIN: u32 = 2
+const IO_SCAN_BASE_MAX: u32 = 36
+
+const IO_SCAN_BASE_BINARY: u32 = 2
+const IO_SCAN_BASE_OCTAL: u32 = 8
+const IO_SCAN_BASE_DECIMAL: u32 = 10
+const IO_SCAN_BASE_HEXADECIMAL: u32 = 16
+
+const IO_SCAN_I8_MIN: i8 = -128
+const IO_SCAN_I8_MAX: i8 = 127
+
+const IO_SCAN_I16_MIN: i16 = -32768
+const IO_SCAN_I16_MAX: i16 = 32767
+
+const IO_SCAN_I32_MIN: i32 = -2147483647 - 1
+const IO_SCAN_I32_MAX: i32 = 2147483647
+
+const IO_SCAN_I64_MIN: i64 = -9223372036854775807 - 1
+const IO_SCAN_I64_MAX: i64 = 9223372036854775807
+
+const IO_SCAN_U8_MAX: u8 = 255
+const IO_SCAN_U16_MAX: u16 = 65535
+const IO_SCAN_U32_MAX: u32 = 4294967295
+
+const IO_SCAN_U64_MAX: u64 = 18446744073709551615
+
+const IO_SCAN_I8_MAX_LENGTH: u64 = 4
+const IO_SCAN_I16_MAX_LENGTH: u64 = 6
+const IO_SCAN_I32_MAX_LENGTH: u64 = 11
+const IO_SCAN_I64_MAX_LENGTH: u64 = 20
+
+const IO_SCAN_U8_MAX_LENGTH: u64 = 3
+const IO_SCAN_U16_MAX_LENGTH: u64 = 5
+const IO_SCAN_U32_MAX_LENGTH: u64 = 10
+const IO_SCAN_U64_MAX_LENGTH: u64 = 20
+
+const IO_SCAN_BINARY_MAX_LENGTH: u64 = 64
+const IO_SCAN_OCTAL_MAX_LENGTH: u64 = 22
+const IO_SCAN_HEX_MAX_LENGTH: u64 = 16
+
+const IO_SCAN_ASCII_NULL: i32 = 0
+const IO_SCAN_ASCII_TAB: i32 = 9
+const IO_SCAN_ASCII_LF: i32 = 10
+const IO_SCAN_ASCII_CR: i32 = 13
+const IO_SCAN_ASCII_SPACE: i32 = 32
+const IO_SCAN_ASCII_PLUS: i32 = 43
+const IO_SCAN_ASCII_MINUS: i32 = 45
+const IO_SCAN_ASCII_DOT: i32 = 46
+const IO_SCAN_ASCII_UNDERSCORE: i32 = 95
+
+
+# ============================================================
+# Result structures
+# ============================================================
+
+struct IoScanResult<T>
+    status: i32
+    value: T
+
+struct IoScanPosition
+    offset: u64
+    line: u64
+    column: u64
+
+struct IoScanError
+    status: i32
+    position: u64
+    character: i32
+
+struct IoScanOptions
+    base: u32
+    allow_sign: Bool
+    allow_whitespace: Bool
+    allow_prefix: Bool
+    allow_separator: Bool
+
+struct IoScanStatistics
+    attempts: u64
+    successful: u64
+    failed: u64
+    invalid: u64
+    overflow: u64
+    underflow: u64
+
+
+# ============================================================
+# Signed integer parsing
+# ============================================================
+
 proc io_scan_i8(input: String, output: *i8) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_i8(input, output)
 
 proc io_scan_i16(input: String, output: *i16) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_i16(input, output)
 
 proc io_scan_i32(input: String, output: *i32) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_i32(input, output)
 
 proc io_scan_i64(input: String, output: *i64) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_i64(input, output)
 
-proc io_scan_u32(input: String, output: *u32) -> Bool
-    return vitte_io_parse_u32(input, output)
+
+# ============================================================
+# Unsigned integer parsing
+# ============================================================
 
 proc io_scan_u8(input: String, output: *u8) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_u8(input, output)
 
 proc io_scan_u16(input: String, output: *u16) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_u16(input, output)
 
+proc io_scan_u32(input: String, output: *u32) -> Bool
+    if output == null
+        return false
+
+    return vitte_io_parse_u32(input, output)
+
 proc io_scan_u64(input: String, output: *u64) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_u64(input, output)
 
-proc io_scan_f64(input: String, output: *f64) -> Bool
-    return vitte_io_parse_f64(input, output)
+
+# ============================================================
+# Floating-point parsing
+# ============================================================
 
 proc io_scan_f32(input: String, output: *f32) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_f32(input, output)
 
+proc io_scan_f64(input: String, output: *f64) -> Bool
+    if output == null
+        return false
+
+    return vitte_io_parse_f64(input, output)
+
+
+# ============================================================
+# Boolean parsing
+# ============================================================
+
 proc io_scan_bool(input: String, output: *Bool) -> Bool
+    if output == null
+        return false
+
     return vitte_io_parse_bool(input, output)
+
+
+# ============================================================
+# Input validation
+# ============================================================
+
+proc io_scan_is_empty(input: String) -> Bool
+    return input == ""
+
+proc io_scan_is_not_empty(input: String) -> Bool
+    return input != ""
+
+proc io_scan_input_status(input: String) -> i32
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    return IO_SCAN_OK
+
+proc io_scan_base_valid(base: u32) -> Bool
+    return base >= IO_SCAN_BASE_MIN and base <= IO_SCAN_BASE_MAX
+
+proc io_scan_base_invalid(base: u32) -> Bool
+    return not io_scan_base_valid(base)
+
+proc io_scan_base_status(base: u32) -> i32
+    if not io_scan_base_valid(base)
+        return IO_SCAN_INVALID_BASE
+
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Status-based signed parsing
+# ============================================================
+
+proc io_scan_i8_status(input: String, output: *i8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_i8(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_i16_status(input: String, output: *i16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_i16(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_i32_status(input: String, output: *i32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_i32(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_i64_status(input: String, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_i64(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Status-based unsigned parsing
+# ============================================================
+
+proc io_scan_u8_status(input: String, output: *u8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_u8(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_u16_status(input: String, output: *u16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_u16(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_u32_status(input: String, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_u32(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_u64_status(input: String, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_u64(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Status-based floating-point parsing
+# ============================================================
+
+proc io_scan_f32_status(input: String, output: *f32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_f32(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_f64_status(input: String, output: *f64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_f64(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+proc io_scan_bool_status(input: String, output: *Bool) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if io_scan_is_empty(input)
+        return IO_SCAN_EMPTY
+
+    if not io_scan_bool(input, output)
+        return IO_SCAN_INVALID
+
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Value-based signed parsing
+# ============================================================
+
+proc io_scan_i8_or(input: String, fallback: i8) -> i8
+    mut value: i8 = 0
+
+    if io_scan_i8(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_i16_or(input: String, fallback: i16) -> i16
+    mut value: i16 = 0
+
+    if io_scan_i16(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_i32_or(input: String, fallback: i32) -> i32
+    mut value: i32 = 0
+
+    if io_scan_i32(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_i64_or(input: String, fallback: i64) -> i64
+    mut value: i64 = 0
+
+    if io_scan_i64(input, &value)
+        return value
+
+    return fallback
+
+
+# ============================================================
+# Value-based unsigned parsing
+# ============================================================
+
+proc io_scan_u8_or(input: String, fallback: u8) -> u8
+    mut value: u8 = 0
+
+    if io_scan_u8(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_u16_or(input: String, fallback: u16) -> u16
+    mut value: u16 = 0
+
+    if io_scan_u16(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_u32_or(input: String, fallback: u32) -> u32
+    mut value: u32 = 0
+
+    if io_scan_u32(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_u64_or(input: String, fallback: u64) -> u64
+    mut value: u64 = 0
+
+    if io_scan_u64(input, &value)
+        return value
+
+    return fallback
+
+
+# ============================================================
+# Value-based floating-point parsing
+# ============================================================
+
+proc io_scan_f32_or(input: String, fallback: f32) -> f32
+    mut value: f32 = 0.0
+
+    if io_scan_f32(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_f64_or(input: String, fallback: f64) -> f64
+    mut value: f64 = 0.0
+
+    if io_scan_f64(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_bool_or(input: String, fallback: Bool) -> Bool
+    mut value: Bool = false
+
+    if io_scan_bool(input, &value)
+        return value
+
+    return fallback
+
+
+# ============================================================
+# Default-value parsing
+# ============================================================
+
+proc io_scan_i8_or_zero(input: String) -> i8
+    return io_scan_i8_or(input, 0)
+
+proc io_scan_i16_or_zero(input: String) -> i16
+    return io_scan_i16_or(input, 0)
+
+proc io_scan_i32_or_zero(input: String) -> i32
+    return io_scan_i32_or(input, 0)
+
+proc io_scan_i64_or_zero(input: String) -> i64
+    return io_scan_i64_or(input, 0)
+
+proc io_scan_u8_or_zero(input: String) -> u8
+    return io_scan_u8_or(input, 0)
+
+proc io_scan_u16_or_zero(input: String) -> u16
+    return io_scan_u16_or(input, 0)
+
+proc io_scan_u32_or_zero(input: String) -> u32
+    return io_scan_u32_or(input, 0)
+
+proc io_scan_u64_or_zero(input: String) -> u64
+    return io_scan_u64_or(input, 0)
+
+proc io_scan_f32_or_zero(input: String) -> f32
+    return io_scan_f32_or(input, 0.0)
+
+proc io_scan_f64_or_zero(input: String) -> f64
+    return io_scan_f64_or(input, 0.0)
+
+proc io_scan_bool_or_false(input: String) -> Bool
+    return io_scan_bool_or(input, false)
+
+proc io_scan_bool_or_true(input: String) -> Bool
+    return io_scan_bool_or(input, true)
+
+
+# ============================================================
+# Type validation
+# ============================================================
+
+proc io_scan_is_i8(input: String) -> Bool
+    mut value: i8 = 0
+    return io_scan_i8(input, &value)
+
+proc io_scan_is_i16(input: String) -> Bool
+    mut value: i16 = 0
+    return io_scan_i16(input, &value)
+
+proc io_scan_is_i32(input: String) -> Bool
+    mut value: i32 = 0
+    return io_scan_i32(input, &value)
+
+proc io_scan_is_i64(input: String) -> Bool
+    mut value: i64 = 0
+    return io_scan_i64(input, &value)
+
+proc io_scan_is_u8(input: String) -> Bool
+    mut value: u8 = 0
+    return io_scan_u8(input, &value)
+
+proc io_scan_is_u16(input: String) -> Bool
+    mut value: u16 = 0
+    return io_scan_u16(input, &value)
+
+proc io_scan_is_u32(input: String) -> Bool
+    mut value: u32 = 0
+    return io_scan_u32(input, &value)
+
+proc io_scan_is_u64(input: String) -> Bool
+    mut value: u64 = 0
+    return io_scan_u64(input, &value)
+
+proc io_scan_is_f32(input: String) -> Bool
+    mut value: f32 = 0.0
+    return io_scan_f32(input, &value)
+
+proc io_scan_is_f64(input: String) -> Bool
+    mut value: f64 = 0.0
+    return io_scan_f64(input, &value)
+
+proc io_scan_is_bool(input: String) -> Bool
+    mut value: Bool = false
+    return io_scan_bool(input, &value)
+
+proc io_scan_is_signed_integer(input: String) -> Bool
+    return io_scan_is_i64(input)
+
+proc io_scan_is_unsigned_integer(input: String) -> Bool
+    return io_scan_is_u64(input)
+
+proc io_scan_is_integer(input: String) -> Bool
+    return io_scan_is_i64(input) or io_scan_is_u64(input)
+
+proc io_scan_is_float(input: String) -> Bool
+    return io_scan_is_f64(input)
+
+proc io_scan_is_numeric(input: String) -> Bool
+    return io_scan_is_integer(input) or io_scan_is_float(input)
+
+
+# ============================================================
+# Signed range validation
+# ============================================================
+
+proc io_scan_i8_in_range(value: i8, minimum: i8, maximum: i8) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_i16_in_range(value: i16, minimum: i16, maximum: i16) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_i32_in_range(value: i32, minimum: i32, maximum: i32) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_i64_in_range(value: i64, minimum: i64, maximum: i64) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+
+# ============================================================
+# Unsigned range validation
+# ============================================================
+
+proc io_scan_u8_in_range(value: u8, minimum: u8, maximum: u8) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_u16_in_range(value: u16, minimum: u16, maximum: u16) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_u32_in_range(value: u32, minimum: u32, maximum: u32) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_u64_in_range(value: u64, minimum: u64, maximum: u64) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+
+# ============================================================
+# Floating-point range validation
+# ============================================================
+
+proc io_scan_f32_in_range(value: f32, minimum: f32, maximum: f32) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_f64_in_range(value: f64, minimum: f64, maximum: f64) -> Bool
+    return minimum <= maximum and value >= minimum and value <= maximum
+
+proc io_scan_f32_is_nan(value: f32) -> Bool
+    return value != value
+
+proc io_scan_f64_is_nan(value: f64) -> Bool
+    return value != value
+
+proc io_scan_f32_is_zero(value: f32) -> Bool
+    return value == 0.0
+
+proc io_scan_f64_is_zero(value: f64) -> Bool
+    return value == 0.0
+
+proc io_scan_f32_is_positive(value: f32) -> Bool
+    return value > 0.0
+
+proc io_scan_f64_is_positive(value: f64) -> Bool
+    return value > 0.0
+
+proc io_scan_f32_is_negative(value: f32) -> Bool
+    return value < 0.0
+
+proc io_scan_f64_is_negative(value: f64) -> Bool
+    return value < 0.0
+
+
+# ============================================================
+# Bounded signed parsing
+# ============================================================
+
+proc io_scan_i8_range(input: String, minimum: i8, maximum: i8, output: *i8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: i8 = 0
+    const status = io_scan_i8_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_i8_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i16_range(input: String, minimum: i16, maximum: i16, output: *i16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: i16 = 0
+    const status = io_scan_i16_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_i16_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i32_range(input: String, minimum: i32, maximum: i32, output: *i32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: i32 = 0
+    const status = io_scan_i32_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_i32_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i64_range(input: String, minimum: i64, maximum: i64, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: i64 = 0
+    const status = io_scan_i64_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_i64_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Bounded unsigned parsing
+# ============================================================
+
+proc io_scan_u8_range(input: String, minimum: u8, maximum: u8, output: *u8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: u8 = 0
+    const status = io_scan_u8_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_u8_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u16_range(input: String, minimum: u16, maximum: u16, output: *u16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: u16 = 0
+    const status = io_scan_u16_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_u16_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u32_range(input: String, minimum: u32, maximum: u32, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: u32 = 0
+    const status = io_scan_u32_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_u32_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u64_range(input: String, minimum: u64, maximum: u64, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if minimum > maximum
+        return IO_SCAN_INVALID
+
+    mut value: u64 = 0
+    const status = io_scan_u64_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_u64_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Bounded floating-point parsing
+# ============================================================
+
+proc io_scan_f32_range(input: String, minimum: f32, maximum: f32, output: *f32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if not (minimum <= maximum)
+        return IO_SCAN_INVALID
+
+    mut value: f32 = 0.0
+    const status = io_scan_f32_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_f32_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_f64_range(input: String, minimum: f64, maximum: f64, output: *f64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if not (minimum <= maximum)
+        return IO_SCAN_INVALID
+
+    mut value: f64 = 0.0
+    const status = io_scan_f64_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_f64_in_range(value, minimum, maximum)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Specialized numeric parsing
+# ============================================================
+
+proc io_scan_positive_i32(input: String, output: *i32) -> i32
+    return io_scan_i32_range(input, 1, IO_SCAN_I32_MAX, output)
+
+proc io_scan_positive_i64(input: String, output: *i64) -> i32
+    return io_scan_i64_range(input, 1, IO_SCAN_I64_MAX, output)
+
+proc io_scan_negative_i32(input: String, output: *i32) -> i32
+    return io_scan_i32_range(input, IO_SCAN_I32_MIN, -1, output)
+
+proc io_scan_negative_i64(input: String, output: *i64) -> i32
+    return io_scan_i64_range(input, IO_SCAN_I64_MIN, -1, output)
+
+proc io_scan_nonnegative_i32(input: String, output: *i32) -> i32
+    return io_scan_i32_range(input, 0, IO_SCAN_I32_MAX, output)
+
+proc io_scan_nonnegative_i64(input: String, output: *i64) -> i32
+    return io_scan_i64_range(input, 0, IO_SCAN_I64_MAX, output)
+
+proc io_scan_nonpositive_i32(input: String, output: *i32) -> i32
+    return io_scan_i32_range(input, IO_SCAN_I32_MIN, 0, output)
+
+proc io_scan_nonpositive_i64(input: String, output: *i64) -> i32
+    return io_scan_i64_range(input, IO_SCAN_I64_MIN, 0, output)
+
+proc io_scan_nonzero_i32(input: String, output: *i32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: i32 = 0
+    const status = io_scan_i32_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value == 0
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_nonzero_i64(input: String, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: i64 = 0
+    const status = io_scan_i64_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value == 0
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_percentage(input: String, output: *f64) -> i32
+    return io_scan_f64_range(input, 0.0, 100.0, output)
+
+proc io_scan_ratio(input: String, output: *f64) -> i32
+    return io_scan_f64_range(input, 0.0, 1.0, output)
+
+proc io_scan_probability(input: String, output: *f64) -> i32
+    return io_scan_ratio(input, output)
+
+proc io_scan_port(input: String, output: *u16) -> i32
+    return io_scan_u16_range(input, 1, 65535, output)
+
+proc io_scan_octet(input: String, output: *u8) -> i32
+    return io_scan_u8_status(input, output)
+
+proc io_scan_byte(input: String, output: *u8) -> i32
+    return io_scan_u8_status(input, output)
+
+
+# ============================================================
+# ASCII classification
+# ============================================================
+
+proc io_scan_ascii_valid(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_scan_ascii_is_control(value: i32) -> Bool
+    return (value >= 0 and value <= 31) or value == 127
+
+proc io_scan_ascii_is_printable(value: i32) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_scan_ascii_is_whitespace(value: i32) -> Bool
+    return value == 32 or (value >= 9 and value <= 13)
+
+proc io_scan_ascii_is_space(value: i32) -> Bool
+    return value == 32
+
+proc io_scan_ascii_is_tab(value: i32) -> Bool
+    return value == 9
+
+proc io_scan_ascii_is_newline(value: i32) -> Bool
+    return value == 10 or value == 13
+
+proc io_scan_ascii_is_digit(value: i32) -> Bool
+    return value >= 48 and value <= 57
+
+proc io_scan_ascii_is_uppercase(value: i32) -> Bool
+    return value >= 65 and value <= 90
+
+proc io_scan_ascii_is_lowercase(value: i32) -> Bool
+    return value >= 97 and value <= 122
+
+proc io_scan_ascii_is_alpha(value: i32) -> Bool
+    return io_scan_ascii_is_uppercase(value) or io_scan_ascii_is_lowercase(value)
+
+proc io_scan_ascii_is_alphanumeric(value: i32) -> Bool
+    return io_scan_ascii_is_alpha(value) or io_scan_ascii_is_digit(value)
+
+proc io_scan_ascii_is_binary(value: i32) -> Bool
+    return value == 48 or value == 49
+
+proc io_scan_ascii_is_octal(value: i32) -> Bool
+    return value >= 48 and value <= 55
+
+proc io_scan_ascii_is_decimal(value: i32) -> Bool
+    return io_scan_ascii_is_digit(value)
+
+proc io_scan_ascii_is_hexadecimal(value: i32) -> Bool
+    if io_scan_ascii_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc io_scan_ascii_is_sign(value: i32) -> Bool
+    return value == 43 or value == 45
+
+proc io_scan_ascii_is_plus(value: i32) -> Bool
+    return value == 43
+
+proc io_scan_ascii_is_minus(value: i32) -> Bool
+    return value == 45
+
+proc io_scan_ascii_is_decimal_point(value: i32) -> Bool
+    return value == 46
+
+proc io_scan_ascii_is_exponent(value: i32) -> Bool
+    return value == 69 or value == 101
+
+proc io_scan_ascii_is_separator(value: i32) -> Bool
+    return value == 95
+
+proc io_scan_ascii_is_identifier_start(value: i32) -> Bool
+    return io_scan_ascii_is_alpha(value) or value == 95
+
+proc io_scan_ascii_is_identifier_continue(value: i32) -> Bool
+    return io_scan_ascii_is_alphanumeric(value) or value == 95
+
+proc io_scan_ascii_is_punctuation(value: i32) -> Bool
+    if value >= 33 and value <= 47
+        return true
+
+    if value >= 58 and value <= 64
+        return true
+
+    if value >= 91 and value <= 96
+        return true
+
+    return value >= 123 and value <= 126
+
+
+# ============================================================
+# ASCII transformations
+# ============================================================
+
+proc io_scan_ascii_lowercase(value: i32) -> i32
+    if io_scan_ascii_is_uppercase(value)
+        return value + 32
+
+    return value
+
+proc io_scan_ascii_uppercase(value: i32) -> i32
+    if io_scan_ascii_is_lowercase(value)
+        return value - 32
+
+    return value
+
+proc io_scan_ascii_digit_value(value: i32) -> i32
+    if not io_scan_ascii_is_digit(value)
+        return IO_SCAN_INVALID_DIGIT
+
+    return value - 48
+
+proc io_scan_ascii_hex_value(value: i32) -> i32
+    if io_scan_ascii_is_digit(value)
+        return value - 48
+
+    if value >= 65 and value <= 70
+        return value - 55
+
+    if value >= 97 and value <= 102
+        return value - 87
+
+    return IO_SCAN_INVALID_DIGIT
+
+proc io_scan_ascii_base_value(value: i32) -> i32
+    if io_scan_ascii_is_digit(value)
+        return value - 48
+
+    if io_scan_ascii_is_uppercase(value)
+        return value - 55
+
+    if io_scan_ascii_is_lowercase(value)
+        return value - 87
+
+    return IO_SCAN_INVALID_DIGIT
+
+proc io_scan_ascii_digit_character(value: i32) -> i32
+    if value < 0 or value > 9
+        return IO_SCAN_INVALID_DIGIT
+
+    return value + 48
+
+proc io_scan_ascii_hex_character(value: i32, uppercase: Bool) -> i32
+    if value < 0 or value > 15
+        return IO_SCAN_INVALID_DIGIT
+
+    if value < 10
+        return value + 48
+
+    if uppercase
+        return value + 55
+
+    return value + 87
+
+proc io_scan_ascii_base_character(value: i32, uppercase: Bool) -> i32
+    if value < 0 or value > 35
+        return IO_SCAN_INVALID_DIGIT
+
+    if value < 10
+        return value + 48
+
+    if uppercase
+        return value + 55
+
+    return value + 87
+
+
+# ============================================================
+# Arbitrary-base digit validation
+# ============================================================
+
+proc io_scan_digit_valid(value: i32, base: u32) -> Bool
+    if not io_scan_base_valid(base)
+        return false
+
+    const digit = io_scan_ascii_base_value(value)
+
+    if digit < 0
+        return false
+
+    const unsigned_digit: u32 = digit
+
+    return unsigned_digit < base
+
+proc io_scan_digit_in_base(value: i32, base: u32) -> i32
+    if not io_scan_base_valid(base)
+        return IO_SCAN_INVALID_BASE
+
+    const digit = io_scan_ascii_base_value(value)
+
+    if digit < 0
+        return IO_SCAN_INVALID_DIGIT
+
+    const unsigned_digit: u32 = digit
+
+    if unsigned_digit >= base
+        return IO_SCAN_INVALID_DIGIT
+
+    return digit
+
+proc io_scan_binary_digit(value: i32) -> i32
+    return io_scan_digit_in_base(value, IO_SCAN_BASE_BINARY)
+
+proc io_scan_octal_digit(value: i32) -> i32
+    return io_scan_digit_in_base(value, IO_SCAN_BASE_OCTAL)
+
+proc io_scan_decimal_digit(value: i32) -> i32
+    return io_scan_digit_in_base(value, IO_SCAN_BASE_DECIMAL)
+
+proc io_scan_hex_digit(value: i32) -> i32
+    return io_scan_digit_in_base(value, IO_SCAN_BASE_HEXADECIMAL)
+
+
+# ============================================================
+# Overflow-safe numeric accumulation
+# ============================================================
+
+proc io_scan_u64_can_accumulate(value: u64, digit: u64, base: u64) -> Bool
+    if base < 2 or base > 36
+        return false
+
+    if digit >= base
+        return false
+
+    return value <= (IO_SCAN_U64_MAX - digit) / base
+
+proc io_scan_u64_accumulate(value: u64, digit: u64, base: u64, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if base < 2 or base > 36
+        return IO_SCAN_INVALID_BASE
+
+    if digit >= base
+        return IO_SCAN_INVALID_DIGIT
+
+    if not io_scan_u64_can_accumulate(value, digit, base)
+        return IO_SCAN_OVERFLOW
+
+    *output = value * base + digit
+    return IO_SCAN_OK
+
+proc io_scan_u32_can_accumulate(value: u32, digit: u32, base: u32) -> Bool
+    if base < 2 or base > 36
+        return false
+
+    if digit >= base
+        return false
+
+    return value <= (IO_SCAN_U32_MAX - digit) / base
+
+proc io_scan_u32_accumulate(value: u32, digit: u32, base: u32, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if base < 2 or base > 36
+        return IO_SCAN_INVALID_BASE
+
+    if digit >= base
+        return IO_SCAN_INVALID_DIGIT
+
+    if not io_scan_u32_can_accumulate(value, digit, base)
+        return IO_SCAN_OVERFLOW
+
+    *output = value * base + digit
+    return IO_SCAN_OK
+
+proc io_scan_i64_accumulate_positive(value: i64, digit: i64, base: i64, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if base < 2 or base > 36
+        return IO_SCAN_INVALID_BASE
+
+    if digit < 0 or digit >= base
+        return IO_SCAN_INVALID_DIGIT
+
+    if value < 0
+        return IO_SCAN_INVALID
+
+    if value > (IO_SCAN_I64_MAX - digit) / base
+        return IO_SCAN_OVERFLOW
+
+    *output = value * base + digit
+    return IO_SCAN_OK
+
+proc io_scan_i64_accumulate_negative(value: i64, digit: i64, base: i64, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if base < 2 or base > 36
+        return IO_SCAN_INVALID_BASE
+
+    if digit < 0 or digit >= base
+        return IO_SCAN_INVALID_DIGIT
+
+    if value > 0
+        return IO_SCAN_INVALID
+
+    if value < IO_SCAN_I64_MIN / base
+        return IO_SCAN_UNDERFLOW
+
+    const product = value * base
+
+    if product < IO_SCAN_I64_MIN + digit
+        return IO_SCAN_UNDERFLOW
+
+    *output = product - digit
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Arbitrary-base byte-buffer parsing
+#
+# The caller must provide a valid readable buffer.
+# No prefix, whitespace or separator is accepted.
+# ============================================================
+
+proc io_scan_u64_base_bytes(input: *const u8, length: u64, base: u32, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if not io_scan_base_valid(base)
+        return IO_SCAN_INVALID_BASE
+
+    if length == 0
+        return IO_SCAN_EMPTY
+
+    if input == null
+        return IO_SCAN_INVALID
+
+    mut value: u64 = 0
+    mut index: u64 = 0
+
+    const radix: u64 = base
+
+    while index < length
+        const character: i32 = input[index]
+        const digit = io_scan_digit_in_base(character, base)
+
+        if digit < 0
+            return digit
+
+        const unsigned_digit: u64 = digit
+
+        const status = io_scan_u64_accumulate(value, unsigned_digit, radix, &value)
+
+        if status != IO_SCAN_OK
+            return status
+
+        index += 1
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u32_base_bytes(input: *const u8, length: u64, base: u32, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u64 = 0
+
+    const status = io_scan_u64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value > IO_SCAN_U32_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u16_base_bytes(input: *const u8, length: u64, base: u32, output: *u16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u64 = 0
+
+    const status = io_scan_u64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value > IO_SCAN_U16_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u8_base_bytes(input: *const u8, length: u64, base: u32, output: *u8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u64 = 0
+
+    const status = io_scan_u64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value > IO_SCAN_U8_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Signed arbitrary-base parsing
+# ============================================================
+
+proc io_scan_i64_base_bytes(input: *const u8, length: u64, base: u32, output: *i64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if not io_scan_base_valid(base)
+        return IO_SCAN_INVALID_BASE
+
+    if length == 0
+        return IO_SCAN_EMPTY
+
+    if input == null
+        return IO_SCAN_INVALID
+
+    mut index: u64 = 0
+    mut negative: Bool = false
+    mut value: i64 = 0
+
+    const radix: i64 = base
+
+    if input[0] == 45
+        negative = true
+        index = 1
+
+    elif input[0] == 43
+        index = 1
+
+    if index == length
+        return IO_SCAN_INVALID
+
+    while index < length
+        const character: i32 = input[index]
+        const digit = io_scan_digit_in_base(character, base)
+
+        if digit < 0
+            return digit
+
+        const wide_digit: i64 = digit
+
+        mut status: i32 = IO_SCAN_OK
+
+        if negative
+            status = io_scan_i64_accumulate_negative(value, wide_digit, radix, &value)
+
+        else
+            status = io_scan_i64_accumulate_positive(value, wide_digit, radix, &value)
+
+        if status != IO_SCAN_OK
+            return status
+
+        index += 1
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i32_base_bytes(input: *const u8, length: u64, base: u32, output: *i32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: i64 = 0
+
+    const status = io_scan_i64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value < IO_SCAN_I32_MIN
+        return IO_SCAN_UNDERFLOW
+
+    if value > IO_SCAN_I32_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i16_base_bytes(input: *const u8, length: u64, base: u32, output: *i16) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: i64 = 0
+
+    const status = io_scan_i64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value < IO_SCAN_I16_MIN
+        return IO_SCAN_UNDERFLOW
+
+    if value > IO_SCAN_I16_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_i8_base_bytes(input: *const u8, length: u64, base: u32, output: *i8) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: i64 = 0
+
+    const status = io_scan_i64_base_bytes(input, length, base, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value < IO_SCAN_I8_MIN
+        return IO_SCAN_UNDERFLOW
+
+    if value > IO_SCAN_I8_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Binary parsing
+# ============================================================
+
+proc io_scan_binary_u8(input: *const u8, length: u64, output: *u8) -> i32
+    return io_scan_u8_base_bytes(input, length, 2, output)
+
+proc io_scan_binary_u16(input: *const u8, length: u64, output: *u16) -> i32
+    return io_scan_u16_base_bytes(input, length, 2, output)
+
+proc io_scan_binary_u32(input: *const u8, length: u64, output: *u32) -> i32
+    return io_scan_u32_base_bytes(input, length, 2, output)
+
+proc io_scan_binary_u64(input: *const u8, length: u64, output: *u64) -> i32
+    return io_scan_u64_base_bytes(input, length, 2, output)
+
+proc io_scan_binary_i32(input: *const u8, length: u64, output: *i32) -> i32
+    return io_scan_i32_base_bytes(input, length, 2, output)
+
+proc io_scan_binary_i64(input: *const u8, length: u64, output: *i64) -> i32
+    return io_scan_i64_base_bytes(input, length, 2, output)
+
+
+# ============================================================
+# Octal parsing
+# ============================================================
+
+proc io_scan_octal_u8(input: *const u8, length: u64, output: *u8) -> i32
+    return io_scan_u8_base_bytes(input, length, 8, output)
+
+proc io_scan_octal_u16(input: *const u8, length: u64, output: *u16) -> i32
+    return io_scan_u16_base_bytes(input, length, 8, output)
+
+proc io_scan_octal_u32(input: *const u8, length: u64, output: *u32) -> i32
+    return io_scan_u32_base_bytes(input, length, 8, output)
+
+proc io_scan_octal_u64(input: *const u8, length: u64, output: *u64) -> i32
+    return io_scan_u64_base_bytes(input, length, 8, output)
+
+proc io_scan_octal_i32(input: *const u8, length: u64, output: *i32) -> i32
+    return io_scan_i32_base_bytes(input, length, 8, output)
+
+proc io_scan_octal_i64(input: *const u8, length: u64, output: *i64) -> i32
+    return io_scan_i64_base_bytes(input, length, 8, output)
+
+
+# ============================================================
+# Decimal byte-buffer parsing
+# ============================================================
+
+proc io_scan_decimal_u8(input: *const u8, length: u64, output: *u8) -> i32
+    return io_scan_u8_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_u16(input: *const u8, length: u64, output: *u16) -> i32
+    return io_scan_u16_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_u32(input: *const u8, length: u64, output: *u32) -> i32
+    return io_scan_u32_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_u64(input: *const u8, length: u64, output: *u64) -> i32
+    return io_scan_u64_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_i8(input: *const u8, length: u64, output: *i8) -> i32
+    return io_scan_i8_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_i16(input: *const u8, length: u64, output: *i16) -> i32
+    return io_scan_i16_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_i32(input: *const u8, length: u64, output: *i32) -> i32
+    return io_scan_i32_base_bytes(input, length, 10, output)
+
+proc io_scan_decimal_i64(input: *const u8, length: u64, output: *i64) -> i32
+    return io_scan_i64_base_bytes(input, length, 10, output)
+
+
+# ============================================================
+# Hexadecimal parsing
+# ============================================================
+
+proc io_scan_hex_u8(input: *const u8, length: u64, output: *u8) -> i32
+    return io_scan_u8_base_bytes(input, length, 16, output)
+
+proc io_scan_hex_u16(input: *const u8, length: u64, output: *u16) -> i32
+    return io_scan_u16_base_bytes(input, length, 16, output)
+
+proc io_scan_hex_u32(input: *const u8, length: u64, output: *u32) -> i32
+    return io_scan_u32_base_bytes(input, length, 16, output)
+
+proc io_scan_hex_u64(input: *const u8, length: u64, output: *u64) -> i32
+    return io_scan_u64_base_bytes(input, length, 16, output)
+
+proc io_scan_hex_i32(input: *const u8, length: u64, output: *i32) -> i32
+    return io_scan_i32_base_bytes(input, length, 16, output)
+
+proc io_scan_hex_i64(input: *const u8, length: u64, output: *i64) -> i32
+    return io_scan_i64_base_bytes(input, length, 16, output)
+
+
+# ============================================================
+# Base prefix detection
+# ============================================================
+
+proc io_scan_prefix_base(first: i32, second: i32) -> u32
+    if first != 48
+        return 10
+
+    if second == 98 or second == 66
+        return 2
+
+    if second == 111 or second == 79
+        return 8
+
+    if second == 120 or second == 88
+        return 16
+
+    return 10
+
+proc io_scan_has_binary_prefix(first: i32, second: i32) -> Bool
+    return io_scan_prefix_base(first, second) == 2
+
+proc io_scan_has_octal_prefix(first: i32, second: i32) -> Bool
+    return io_scan_prefix_base(first, second) == 8
+
+proc io_scan_has_hex_prefix(first: i32, second: i32) -> Bool
+    return io_scan_prefix_base(first, second) == 16
+
+proc io_scan_has_base_prefix(first: i32, second: i32) -> Bool
+    return io_scan_prefix_base(first, second) != 10
+
+proc io_scan_detect_base(input: *const u8, length: u64) -> u32
+    if input == null or length < 2
+        return 10
+
+    const first: i32 = input[0]
+    const second: i32 = input[1]
+
+    return io_scan_prefix_base(first, second)
+
+
+# ============================================================
+# Automatic unsigned base detection
+# ============================================================
+
+proc io_scan_u64_auto(input: *const u8, length: u64, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if length == 0
+        return IO_SCAN_EMPTY
+
+    if input == null
+        return IO_SCAN_INVALID
+
+    const base = io_scan_detect_base(input, length)
+
+    mut index: u64 = 0
+    mut value: u64 = 0
+
+    if base != 10
+        index = 2
+
+    if index == length
+        return IO_SCAN_INVALID
+
+    const radix: u64 = base
+
+    while index < length
+        const character: i32 = input[index]
+        const digit = io_scan_digit_in_base(character, base)
+
+        if digit < 0
+            return digit
+
+        const unsigned_digit: u64 = digit
+
+        const status = io_scan_u64_accumulate(value, unsigned_digit, radix, &value)
+
+        if status != IO_SCAN_OK
+            return status
+
+        index += 1
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_u32_auto(input: *const u8, length: u64, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u64 = 0
+
+    const status = io_scan_u64_auto(input, length, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if value > IO_SCAN_U32_MAX
+        return IO_SCAN_OVERFLOW
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Extended boolean parsing
+# ============================================================
+
+proc io_scan_bool_extended(input: String, output: *Bool) -> Bool
+    if output == null
+        return false
+
+    if input == "true" or input == "True" or input == "TRUE"
+        *output = true
+        return true
+
+    if input == "false" or input == "False" or input == "FALSE"
+        *output = false
+        return true
+
+    if input == "1" or input == "yes" or input == "YES"
+        *output = true
+        return true
+
+    if input == "0" or input == "no" or input == "NO"
+        *output = false
+        return true
+
+    if input == "on" or input == "ON"
+        *output = true
+        return true
+
+    if input == "off" or input == "OFF"
+        *output = false
+        return true
+
+    if input == "enabled" or input == "ENABLED"
+        *output = true
+        return true
+
+    if input == "disabled" or input == "DISABLED"
+        *output = false
+        return true
+
+    return false
+
+proc io_scan_bool_french(input: String, output: *Bool) -> Bool
+    if output == null
+        return false
+
+    if input == "oui" or input == "Oui" or input == "OUI"
+        *output = true
+        return true
+
+    if input == "non" or input == "Non" or input == "NON"
+        *output = false
+        return true
+
+    if input == "vrai" or input == "Vrai" or input == "VRAI"
+        *output = true
+        return true
+
+    if input == "faux" or input == "Faux" or input == "FAUX"
+        *output = false
+        return true
+
+    return false
+
+proc io_scan_bool_numeric(input: String, output: *Bool) -> Bool
+    if output == null
+        return false
+
+    if input == "1"
+        *output = true
+        return true
+
+    if input == "0"
+        *output = false
+        return true
+
+    return false
+
+proc io_scan_bool_any(input: String, output: *Bool) -> Bool
+    if output == null
+        return false
+
+    if io_scan_bool_extended(input, output)
+        return true
+
+    return io_scan_bool_french(input, output)
+
+proc io_scan_bool_any_or(input: String, fallback: Bool) -> Bool
+    mut value: Bool = false
+
+    if io_scan_bool_any(input, &value)
+        return value
+
+    return fallback
+
+proc io_scan_is_bool_extended(input: String) -> Bool
+    mut value: Bool = false
+    return io_scan_bool_extended(input, &value)
+
+proc io_scan_is_bool_french(input: String) -> Bool
+    mut value: Bool = false
+    return io_scan_bool_french(input, &value)
+
+proc io_scan_is_bool_any(input: String) -> Bool
+    mut value: Bool = false
+    return io_scan_bool_any(input, &value)
+
+
+# ============================================================
+# Byte-buffer validation
+# ============================================================
+
+proc io_scan_bytes_are_ascii(input: *const u8, length: u64) -> Bool
+    if length == 0
+        return true
+
+    if input == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if input[index] > 127
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_digits(input: *const u8, length: u64) -> Bool
+    if input == null or length == 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_digit(character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_alpha(input: *const u8, length: u64) -> Bool
+    if input == null or length == 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_alpha(character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_alphanumeric(input: *const u8, length: u64) -> Bool
+    if input == null or length == 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_alphanumeric(character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_whitespace(input: *const u8, length: u64) -> Bool
+    if length == 0
+        return true
+
+    if input == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_whitespace(character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_base_digits(input: *const u8, length: u64, base: u32) -> Bool
+    if not io_scan_base_valid(base)
+        return false
+
+    if input == null or length == 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_digit_valid(character, base)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_scan_bytes_are_binary(input: *const u8, length: u64) -> Bool
+    return io_scan_bytes_are_base_digits(input, length, 2)
+
+proc io_scan_bytes_are_octal(input: *const u8, length: u64) -> Bool
+    return io_scan_bytes_are_base_digits(input, length, 8)
+
+proc io_scan_bytes_are_hexadecimal(input: *const u8, length: u64) -> Bool
+    return io_scan_bytes_are_base_digits(input, length, 16)
+
+proc io_scan_bytes_are_identifier(input: *const u8, length: u64) -> Bool
+    if input == null or length == 0
+        return false
+
+    const first: i32 = input[0]
+
+    if not io_scan_ascii_is_identifier_start(first)
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_identifier_continue(character)
+            return false
+
+        index += 1
+
+    return true
+
+
+# ============================================================
+# Whitespace scanning
+# ============================================================
+
+proc io_scan_skip_whitespace(input: *const u8, length: u64, offset: u64) -> u64
+    if input == null or offset > length
+        return offset
+
+    mut index = offset
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_whitespace(character)
+            return index
+
+        index += 1
+
+    return index
+
+proc io_scan_skip_spaces(input: *const u8, length: u64, offset: u64) -> u64
+    if input == null or offset > length
+        return offset
+
+    mut index = offset
+
+    while index < length
+        if input[index] != 32
+            return index
+
+        index += 1
+
+    return index
+
+proc io_scan_skip_digits(input: *const u8, length: u64, offset: u64) -> u64
+    if input == null or offset > length
+        return offset
+
+    mut index = offset
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_digit(character)
+            return index
+
+        index += 1
+
+    return index
+
+proc io_scan_skip_base_digits(input: *const u8, length: u64, offset: u64, base: u32) -> u64
+    if not io_scan_base_valid(base)
+        return offset
+
+    if input == null or offset > length
+        return offset
+
+    mut index = offset
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_digit_valid(character, base)
+            return index
+
+        index += 1
+
+    return index
+
+proc io_scan_skip_identifier(input: *const u8, length: u64, offset: u64) -> u64
+    if input == null or offset >= length
+        return offset
+
+    const first: i32 = input[offset]
+
+    if not io_scan_ascii_is_identifier_start(first)
+        return offset
+
+    mut index = offset + 1
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_identifier_continue(character)
+            return index
+
+        index += 1
+
+    return index
+
+proc io_scan_trim_start(input: *const u8, length: u64) -> u64
+    return io_scan_skip_whitespace(input, length, 0)
+
+proc io_scan_trim_end(input: *const u8, length: u64) -> u64
+    if input == null
+        return 0
+
+    mut end = length
+
+    while end > 0
+        const character: i32 = input[end - 1]
+
+        if not io_scan_ascii_is_whitespace(character)
+            return end
+
+        end -= 1
+
+    return end
+
+proc io_scan_trimmed_length(input: *const u8, length: u64) -> u64
+    const start = io_scan_trim_start(input, length)
+    const end = io_scan_trim_end(input, length)
+
+    if end <= start
+        return 0
+
+    return end - start
+
+
+# ============================================================
+# Configurable unsigned parser
+# ============================================================
+
+proc io_scan_u64_configured(input: *const u8, length: u64, options: IoScanOptions, output: *u64) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    if not io_scan_base_valid(options.base)
+        return IO_SCAN_INVALID_BASE
+
+    if length == 0
+        return IO_SCAN_EMPTY
+
+    if input == null
+        return IO_SCAN_INVALID
+
+    mut start: u64 = 0
+    mut end: u64 = length
+    mut base: u32 = options.base
+
+    if options.allow_whitespace
+        start = io_scan_trim_start(input, length)
+        end = io_scan_trim_end(input, length)
+
+    if start >= end
+        return IO_SCAN_EMPTY
+
+    if input[start] == 43
+        if not options.allow_sign
+            return IO_SCAN_INVALID
+
+        start += 1
+
+    if start >= end
+        return IO_SCAN_INVALID
+
+    if options.allow_prefix and end - start >= 2
+        const first: i32 = input[start]
+        const second: i32 = input[start + 1]
+
+        const detected = io_scan_prefix_base(first, second)
+
+        if detected != 10
+            base = detected
+            start += 2
+
+    if start >= end
+        return IO_SCAN_INVALID
+
+    mut value: u64 = 0
+    mut index = start
+    mut previous_digit: Bool = false
+    mut digits: u64 = 0
+
+    const radix: u64 = base
+
+    while index < end
+        const character: i32 = input[index]
+
+        if character == 95
+            if not options.allow_separator
+                return IO_SCAN_INVALID_DIGIT
+
+            if not previous_digit
+                return IO_SCAN_INVALID
+
+            previous_digit = false
+
+        else
+            const digit = io_scan_digit_in_base(character, base)
+
+            if digit < 0
+                return digit
+
+            const unsigned_digit: u64 = digit
+
+            const status = io_scan_u64_accumulate(value, unsigned_digit, radix, &value)
+
+            if status != IO_SCAN_OK
+                return status
+
+            previous_digit = true
+            digits += 1
+
+        index += 1
+
+    if digits == 0 or not previous_digit
+        return IO_SCAN_INVALID
+
+    *output = value
+    return IO_SCAN_OK
+
+
+# ============================================================
+# Decimal floating-point syntax validation
+#
+# Accepted syntax:
+# optional sign
+# decimal digits and optional decimal point
+# optional exponent with optional sign
+# ============================================================
+
+proc io_scan_bytes_are_float(input: *const u8, length: u64) -> Bool
+    if input == null or length == 0
+        return false
+
+    mut index: u64 = 0
+    mut digits: u64 = 0
+
+    if input[index] == 43 or input[index] == 45
+        index += 1
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_digit(character)
+            break
+
+        digits += 1
+        index += 1
+
+    if index < length
+        if input[index] == 46
+            index += 1
+
+            while index < length
+                const character: i32 = input[index]
+
+                if not io_scan_ascii_is_digit(character)
+                    break
+
+                digits += 1
+                index += 1
+
+    if digits == 0
+        return false
+
+    if index == length
+        return true
+
+    if input[index] != 69 and input[index] != 101
+        return false
+
+    index += 1
+
+    if index < length
+        if input[index] == 43 or input[index] == 45
+            index += 1
+
+    mut exponent_digits: u64 = 0
+
+    while index < length
+        const character: i32 = input[index]
+
+        if not io_scan_ascii_is_digit(character)
+            return false
+
+        exponent_digits += 1
+        index += 1
+
+    return exponent_digits > 0
+
+
+# ============================================================
+# Unicode scalar validation
+# ============================================================
+
+proc io_scan_unicode_valid(value: u32) -> Bool
+    if value > 1114111
+        return false
+
+    if value >= 55296 and value <= 57343
+        return false
+
+    return true
+
+proc io_scan_unicode(input: String, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u32 = 0
+
+    const status = io_scan_u32_status(input, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_unicode_valid(value)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_unicode_hex(input: *const u8, length: u64, output: *u32) -> i32
+    if output == null
+        return IO_SCAN_NULL_OUTPUT
+
+    mut value: u32 = 0
+
+    const status = io_scan_hex_u32(input, length, &value)
+
+    if status != IO_SCAN_OK
+        return status
+
+    if not io_scan_unicode_valid(value)
+        return IO_SCAN_OUT_OF_RANGE
+
+    *output = value
+    return IO_SCAN_OK
+
+proc io_scan_unicode_utf8_width(value: u32) -> i32
+    if not io_scan_unicode_valid(value)
+        return IO_SCAN_INVALID
+
+    if value <= 127
+        return 1
+
+    if value <= 2047
+        return 2
+
+    if value <= 65535
+        return 3
+
+    return 4
+
+
+# ============================================================
+# Status classification
+# ============================================================
+
+proc io_scan_status_is_ok(status: i32) -> Bool
+    return status == IO_SCAN_OK
+
+proc io_scan_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc io_scan_status_is_invalid(status: i32) -> Bool
+    return status == IO_SCAN_INVALID
+
+proc io_scan_status_is_overflow(status: i32) -> Bool
+    return status == IO_SCAN_OVERFLOW
+
+proc io_scan_status_is_underflow(status: i32) -> Bool
+    return status == IO_SCAN_UNDERFLOW
+
+proc io_scan_status_is_empty(status: i32) -> Bool
+    return status == IO_SCAN_EMPTY
+
+proc io_scan_status_is_invalid_base(status: i32) -> Bool
+    return status == IO_SCAN_INVALID_BASE
+
+proc io_scan_status_is_out_of_range(status: i32) -> Bool
+    return status == IO_SCAN_OUT_OF_RANGE
+
+proc io_scan_status_is_null_output(status: i32) -> Bool
+    return status == IO_SCAN_NULL_OUTPUT
+
+proc io_scan_status_is_invalid_digit(status: i32) -> Bool
+    return status == IO_SCAN_INVALID_DIGIT
+
+proc io_scan_status_is_numeric_error(status: i32) -> Bool
+    return status == IO_SCAN_OVERFLOW or status == IO_SCAN_UNDERFLOW or status == IO_SCAN_OUT_OF_RANGE
+
+proc io_scan_status_valid(status: i32) -> Bool
+    if status == IO_SCAN_OK
+        return true
+
+    return status >= IO_SCAN_INVALID_DIGIT and status <= IO_SCAN_INVALID
+
+proc io_scan_status_to_io(status: i32) -> i32
+    if status == IO_SCAN_OK
+        return IO_OK
+
+    return IO_INVALID
+
+proc io_scan_status_name(status: i32) -> String
+    if status == IO_SCAN_OK
+        return "OK"
+
+    if status == IO_SCAN_INVALID
+        return "INVALID"
+
+    if status == IO_SCAN_OVERFLOW
+        return "OVERFLOW"
+
+    if status == IO_SCAN_UNDERFLOW
+        return "UNDERFLOW"
+
+    if status == IO_SCAN_EMPTY
+        return "EMPTY"
+
+    if status == IO_SCAN_INVALID_BASE
+        return "INVALID_BASE"
+
+    if status == IO_SCAN_OUT_OF_RANGE
+        return "OUT_OF_RANGE"
+
+    if status == IO_SCAN_NULL_OUTPUT
+        return "NULL_OUTPUT"
+
+    if status == IO_SCAN_INVALID_DIGIT
+        return "INVALID_DIGIT"
+
+    return "UNKNOWN"
+
+proc io_scan_status_message(status: i32) -> String
+    if status == IO_SCAN_OK
+        return "Parsing completed successfully"
+
+    if status == IO_SCAN_INVALID
+        return "Invalid input"
+
+    if status == IO_SCAN_OVERFLOW
+        return "Numeric overflow"
+
+    if status == IO_SCAN_UNDERFLOW
+        return "Numeric underflow"
+
+    if status == IO_SCAN_EMPTY
+        return "Input is empty"
+
+    if status == IO_SCAN_INVALID_BASE
+        return "Numeric base must be between 2 and 36"
+
+    if status == IO_SCAN_OUT_OF_RANGE
+        return "Value is outside the permitted range"
+
+    if status == IO_SCAN_NULL_OUTPUT
+        return "Output pointer is null"
+
+    if status == IO_SCAN_INVALID_DIGIT
+        return "Digit is invalid for the selected base"
+
+    return "Unknown scanning error"
+
+
+# ============================================================
+# Position accessors
+# ============================================================
+
+proc io_scan_position_offset(position: IoScanPosition) -> u64
+    return position.offset
+
+proc io_scan_position_line(position: IoScanPosition) -> u64
+    return position.line
+
+proc io_scan_position_column(position: IoScanPosition) -> u64
+    return position.column
+
+proc io_scan_position_equal(left: IoScanPosition, right: IoScanPosition) -> Bool
+    return left.offset == right.offset and left.line == right.line and left.column == right.column
+
+proc io_scan_position_before(left: IoScanPosition, right: IoScanPosition) -> Bool
+    return left.offset < right.offset
+
+proc io_scan_position_after(left: IoScanPosition, right: IoScanPosition) -> Bool
+    return left.offset > right.offset
+
+
+# ============================================================
+# Error accessors
+# ============================================================
+
+proc io_scan_error_status(error: IoScanError) -> i32
+    return error.status
+
+proc io_scan_error_position(error: IoScanError) -> u64
+    return error.position
+
+proc io_scan_error_character(error: IoScanError) -> i32
+    return error.character
+
+proc io_scan_error_message(error: IoScanError) -> String
+    return io_scan_status_message(error.status)
+
+proc io_scan_error_name(error: IoScanError) -> String
+    return io_scan_status_name(error.status)
+
+proc io_scan_error_is_overflow(error: IoScanError) -> Bool
+    return error.status == IO_SCAN_OVERFLOW
+
+proc io_scan_error_is_underflow(error: IoScanError) -> Bool
+    return error.status == IO_SCAN_UNDERFLOW
+
+proc io_scan_error_is_invalid(error: IoScanError) -> Bool
+    return error.status == IO_SCAN_INVALID
+
+proc io_scan_error_equal(left: IoScanError, right: IoScanError) -> Bool
+    return left.status == right.status and left.position == right.position and left.character == right.character
+
+
+# ============================================================
+# Options accessors
+# ============================================================
+
+proc io_scan_options_valid(options: IoScanOptions) -> Bool
+    return io_scan_base_valid(options.base)
+
+proc io_scan_options_base(options: IoScanOptions) -> u32
+    return options.base
+
+proc io_scan_options_allow_sign(options: IoScanOptions) -> Bool
+    return options.allow_sign
+
+proc io_scan_options_allow_whitespace(options: IoScanOptions) -> Bool
+    return options.allow_whitespace
+
+proc io_scan_options_allow_prefix(options: IoScanOptions) -> Bool
+    return options.allow_prefix
+
+proc io_scan_options_allow_separator(options: IoScanOptions) -> Bool
+    return options.allow_separator
+
+proc io_scan_options_equal(left: IoScanOptions, right: IoScanOptions) -> Bool
+    return left.base == right.base and left.allow_sign == right.allow_sign and left.allow_whitespace == right.allow_whitespace and left.allow_prefix == right.allow_prefix and left.allow_separator == right.allow_separator
+
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc io_scan_statistics_reset(statistics: *IoScanStatistics) -> Bool
+    if statistics == null
+        return false
+
+    (*statistics).attempts = 0
+    (*statistics).successful = 0
+    (*statistics).failed = 0
+    (*statistics).invalid = 0
+    (*statistics).overflow = 0
+    (*statistics).underflow = 0
+
+    return true
+
+proc io_scan_statistics_record(statistics: *IoScanStatistics, status: i32) -> Bool
+    if statistics == null
+        return false
+
+    if not io_scan_status_valid(status)
+        return false
+
+    if (*statistics).attempts == IO_SCAN_U64_MAX
+        return false
+
+    if status == IO_SCAN_OK
+        if (*statistics).successful == IO_SCAN_U64_MAX
+            return false
+
+    else
+        if (*statistics).failed == IO_SCAN_U64_MAX
+            return false
+
+        if status == IO_SCAN_INVALID
+            if (*statistics).invalid == IO_SCAN_U64_MAX
+                return false
+
+        elif status == IO_SCAN_OVERFLOW
+            if (*statistics).overflow == IO_SCAN_U64_MAX
+                return false
+
+        elif status == IO_SCAN_UNDERFLOW
+            if (*statistics).underflow == IO_SCAN_U64_MAX
+                return false
+
+    (*statistics).attempts += 1
+
+    if status == IO_SCAN_OK
+        (*statistics).successful += 1
+
+    else
+        (*statistics).failed += 1
+
+        if status == IO_SCAN_INVALID
+            (*statistics).invalid += 1
+
+        elif status == IO_SCAN_OVERFLOW
+            (*statistics).overflow += 1
+
+        elif status == IO_SCAN_UNDERFLOW
+            (*statistics).underflow += 1
+
+    return true
+
+proc io_scan_statistics_attempts(statistics: IoScanStatistics) -> u64
+    return statistics.attempts
+
+proc io_scan_statistics_successful(statistics: IoScanStatistics) -> u64
+    return statistics.successful
+
+proc io_scan_statistics_failed(statistics: IoScanStatistics) -> u64
+    return statistics.failed
+
+proc io_scan_statistics_invalid(statistics: IoScanStatistics) -> u64
+    return statistics.invalid
+
+proc io_scan_statistics_overflow(statistics: IoScanStatistics) -> u64
+    return statistics.overflow
+
+proc io_scan_statistics_underflow(statistics: IoScanStatistics) -> u64
+    return statistics.underflow
+
+proc io_scan_statistics_has_errors(statistics: IoScanStatistics) -> Bool
+    return statistics.failed > 0
+
+proc io_scan_statistics_is_empty(statistics: IoScanStatistics) -> Bool
+    return statistics.attempts == 0
+
+proc io_scan_statistics_success_rate(statistics: IoScanStatistics) -> f64
+    if statistics.attempts == 0
+        return 0.0
+
+    const successful: f64 = statistics.successful
+    const attempts: f64 = statistics.attempts
+
+    return successful / attempts * 100.0
+
+proc io_scan_statistics_failure_rate(statistics: IoScanStatistics) -> f64
+    if statistics.attempts == 0
+        return 0.0
+
+    const failed: f64 = statistics.failed
+    const attempts: f64 = statistics.attempts
+
+    return failed / attempts * 100.0
+
+
+# ============================================================
+# Self-tests: native integer parsing
+# ============================================================
+
+proc io_scan_test_i8() -> Bool
+    mut value: i8 = 0
+
+    if not io_scan_i8("127", &value)
+        return false
+
+    if value != 127
+        return false
+
+    if not io_scan_i8("-128", &value)
+        return false
+
+    if value != -128
+        return false
+
+    if io_scan_i8("128", &value)
+        return false
+
+    return not io_scan_i8("-129", &value)
+
+proc io_scan_test_i16() -> Bool
+    mut value: i16 = 0
+
+    if not io_scan_i16("32767", &value)
+        return false
+
+    if value != 32767
+        return false
+
+    if not io_scan_i16("-32768", &value)
+        return false
+
+    if value != -32768
+        return false
+
+    return not io_scan_i16("32768", &value)
+
+proc io_scan_test_i32() -> Bool
+    mut value: i32 = 0
+
+    if not io_scan_i32("2147483647", &value)
+        return false
+
+    if value != IO_SCAN_I32_MAX
+        return false
+
+    if not io_scan_i32("-2147483648", &value)
+        return false
+
+    if value != IO_SCAN_I32_MIN
+        return false
+
+    return not io_scan_i32("2147483648", &value)
+
+proc io_scan_test_i64() -> Bool
+    mut value: i64 = 0
+
+    if not io_scan_i64("9223372036854775807", &value)
+        return false
+
+    if value != IO_SCAN_I64_MAX
+        return false
+
+    if not io_scan_i64("-9223372036854775808", &value)
+        return false
+
+    if value != IO_SCAN_I64_MIN
+        return false
+
+    return not io_scan_i64("9223372036854775808", &value)
+
+
+# ============================================================
+# Self-tests: unsigned parsing
+# ============================================================
+
+proc io_scan_test_u8() -> Bool
+    mut value: u8 = 0
+
+    if not io_scan_u8("255", &value)
+        return false
+
+    if value != 255
+        return false
+
+    if io_scan_u8("256", &value)
+        return false
+
+    return not io_scan_u8("-1", &value)
+
+proc io_scan_test_u16() -> Bool
+    mut value: u16 = 0
+
+    if not io_scan_u16("65535", &value)
+        return false
+
+    if value != 65535
+        return false
+
+    return not io_scan_u16("65536", &value)
+
+proc io_scan_test_u32() -> Bool
+    mut value: u32 = 0
+
+    if not io_scan_u32("4294967295", &value)
+        return false
+
+    if value != IO_SCAN_U32_MAX
+        return false
+
+    return not io_scan_u32("4294967296", &value)
+
+proc io_scan_test_u64() -> Bool
+    mut value: u64 = 0
+
+    if not io_scan_u64("18446744073709551615", &value)
+        return false
+
+    if value != IO_SCAN_U64_MAX
+        return false
+
+    return not io_scan_u64("18446744073709551616", &value)
+
+
+# ============================================================
+# Self-tests: floating-point parsing
+# ============================================================
+
+proc io_scan_test_f32() -> Bool
+    mut value: f32 = 0.0
+
+    if not io_scan_f32("1.5", &value)
+        return false
+
+    if value != 1.5
+        return false
+
+    return not io_scan_f32("invalid", &value)
+
+proc io_scan_test_f64() -> Bool
+    mut value: f64 = 0.0
+
+    if not io_scan_f64("3.125", &value)
+        return false
+
+    if value != 3.125
+        return false
+
+    if not io_scan_f64("1e3", &value)
+        return false
+
+    if value != 1000.0
+        return false
+
+    return not io_scan_f64("invalid", &value)
+
+
+# ============================================================
+# Self-tests: boolean parsing
+# ============================================================
+
+proc io_scan_test_bool() -> Bool
+    mut value: Bool = false
+
+    if not io_scan_bool("true", &value)
+        return false
+
+    if not value
+        return false
+
+    if not io_scan_bool("false", &value)
+        return false
+
+    if value
+        return false
+
+    return not io_scan_bool("invalid", &value)
+
+proc io_scan_test_bool_extended() -> Bool
+    mut value: Bool = false
+
+    if not io_scan_bool_extended("yes", &value)
+        return false
+
+    if not value
+        return false
+
+    if not io_scan_bool_extended("off", &value)
+        return false
+
+    if value
+        return false
+
+    return not io_scan_bool_extended("unknown", &value)
+
+proc io_scan_test_bool_french() -> Bool
+    mut value: Bool = false
+
+    if not io_scan_bool_french("oui", &value)
+        return false
+
+    if not value
+        return false
+
+    if not io_scan_bool_french("non", &value)
+        return false
+
+    return not value
+
+
+# ============================================================
+# Self-tests: fallback values
+# ============================================================
+
+proc io_scan_test_fallbacks() -> Bool
+    if io_scan_i32_or("42", 0) != 42
+        return false
+
+    if io_scan_i32_or("invalid", 100) != 100
+        return false
+
+    if io_scan_u64_or("invalid", 200) != 200
+        return false
+
+    if io_scan_f64_or("invalid", 1.5) != 1.5
+        return false
+
+    return io_scan_bool_or("invalid", true)
+
+
+# ============================================================
+# Self-tests: ASCII
+# ============================================================
+
+proc io_scan_test_ascii() -> Bool
+    if not io_scan_ascii_is_digit(48)
+        return false
+
+    if not io_scan_ascii_is_digit(57)
+        return false
+
+    if io_scan_ascii_is_digit(65)
+        return false
+
+    if not io_scan_ascii_is_alpha(65)
+        return false
+
+    if not io_scan_ascii_is_alpha(122)
+        return false
+
+    if io_scan_ascii_is_alpha(48)
+        return false
+
+    if not io_scan_ascii_is_whitespace(32)
+        return false
+
+    return not io_scan_ascii_is_whitespace(65)
+
+proc io_scan_test_ascii_case() -> Bool
+    if io_scan_ascii_lowercase(65) != 97
+        return false
+
+    if io_scan_ascii_uppercase(97) != 65
+        return false
+
+    if io_scan_ascii_lowercase(48) != 48
+        return false
+
+    return io_scan_ascii_uppercase(48) == 48
+
+proc io_scan_test_digits() -> Bool
+    if io_scan_binary_digit(49) != 1
+        return false
+
+    if io_scan_binary_digit(50) != IO_SCAN_INVALID_DIGIT
+        return false
+
+    if io_scan_octal_digit(55) != 7
+        return false
+
+    if io_scan_decimal_digit(57) != 9
+        return false
+
+    if io_scan_hex_digit(70) != 15
+        return false
+
+    return io_scan_hex_digit(102) == 15
+
+proc io_scan_test_bases() -> Bool
+    if io_scan_base_valid(1)
+        return false
+
+    if not io_scan_base_valid(2)
+        return false
+
+    if not io_scan_base_valid(36)
+        return false
+
+    if io_scan_base_valid(37)
+        return false
+
+    if io_scan_digit_in_base(90, 36) != 35
+        return false
+
+    return io_scan_digit_in_base(90, 35) == IO_SCAN_INVALID_DIGIT
+
+
+# ============================================================
+# Self-tests: accumulation
+# ============================================================
+
+proc io_scan_test_accumulation() -> Bool
+    mut value: u64 = 0
+
+    if io_scan_u64_accumulate(12, 3, 10, &value) != IO_SCAN_OK
+        return false
+
+    if value != 123
+        return false
+
+    if io_scan_u64_accumulate(15, 15, 16, &value) != IO_SCAN_OK
+        return false
+
+    if value != 255
+        return false
+
+    return io_scan_u64_accumulate(IO_SCAN_U64_MAX, 1, 10, &value) == IO_SCAN_OVERFLOW
+
+proc io_scan_test_signed_accumulation() -> Bool
+    mut value: i64 = 0
+
+    if io_scan_i64_accumulate_positive(12, 3, 10, &value) != IO_SCAN_OK
+        return false
+
+    if value != 123
+        return false
+
+    if io_scan_i64_accumulate_negative(-12, 3, 10, &value) != IO_SCAN_OK
+        return false
+
+    if value != -123
+        return false
+
+    if io_scan_i64_accumulate_positive(IO_SCAN_I64_MAX, 1, 10, &value) != IO_SCAN_OVERFLOW
+        return false
+
+    return io_scan_i64_accumulate_negative(IO_SCAN_I64_MIN, 1, 10, &value) == IO_SCAN_UNDERFLOW
+
+
+# ============================================================
+# Self-tests: prefixes
+# ============================================================
+
+proc io_scan_test_prefixes() -> Bool
+    if io_scan_prefix_base(48, 98) != 2
+        return false
+
+    if io_scan_prefix_base(48, 111) != 8
+        return false
+
+    if io_scan_prefix_base(48, 120) != 16
+        return false
+
+    if io_scan_prefix_base(48, 88) != 16
+        return false
+
+    return io_scan_prefix_base(49, 50) == 10
+
+
+# ============================================================
+# Self-tests: ranges
+# ============================================================
+
+proc io_scan_test_ranges() -> Bool
+    mut value: i32 = 0
+
+    if io_scan_i32_range("50", 0, 100, &value) != IO_SCAN_OK
+        return false
+
+    if value != 50
+        return false
+
+    if io_scan_i32_range("101", 0, 100, &value) != IO_SCAN_OUT_OF_RANGE
+        return false
+
+    if io_scan_i32_range("-1", 0, 100, &value) != IO_SCAN_OUT_OF_RANGE
+        return false
+
+    return value == 50
+
+proc io_scan_test_port() -> Bool
+    mut value: u16 = 0
+
+    if io_scan_port("443", &value) != IO_SCAN_OK
+        return false
+
+    if value != 443
+        return false
+
+    return io_scan_port("0", &value) == IO_SCAN_OUT_OF_RANGE
+
+proc io_scan_test_percentage() -> Bool
+    mut value: f64 = 0.0
+
+    if io_scan_percentage("50.0", &value) != IO_SCAN_OK
+        return false
+
+    if value != 50.0
+        return false
+
+    return io_scan_percentage("101.0", &value) == IO_SCAN_OUT_OF_RANGE
+
+
+# ============================================================
+# Self-tests: Unicode
+# ============================================================
+
+proc io_scan_test_unicode() -> Bool
+    if not io_scan_unicode_valid(65)
+        return false
+
+    if io_scan_unicode_valid(55296)
+        return false
+
+    if io_scan_unicode_valid(57343)
+        return false
+
+    if not io_scan_unicode_valid(1114111)
+        return false
+
+    if io_scan_unicode_valid(1114112)
+        return false
+
+    return true
+
+proc io_scan_test_unicode_width() -> Bool
+    if io_scan_unicode_utf8_width(65) != 1
+        return false
+
+    if io_scan_unicode_utf8_width(233) != 2
+        return false
+
+    if io_scan_unicode_utf8_width(8364) != 3
+        return false
+
+    if io_scan_unicode_utf8_width(128512) != 4
+        return false
+
+    return io_scan_unicode_utf8_width(55296) == IO_SCAN_INVALID
+
+
+# ============================================================
+# Self-tests: status
+# ============================================================
+
+proc io_scan_test_status() -> Bool
+    if not io_scan_status_is_ok(IO_SCAN_OK)
+        return false
+
+    if not io_scan_status_is_overflow(IO_SCAN_OVERFLOW)
+        return false
+
+    if not io_scan_status_is_underflow(IO_SCAN_UNDERFLOW)
+        return false
+
+    if not io_scan_status_is_invalid_base(IO_SCAN_INVALID_BASE)
+        return false
+
+    if not io_scan_status_is_null_output(IO_SCAN_NULL_OUTPUT)
+        return false
+
+    return not io_scan_status_valid(100)
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc io_scan_self_test() -> Bool
+    if not io_scan_test_i8()
+        return false
+
+    if not io_scan_test_i16()
+        return false
+
+    if not io_scan_test_i32()
+        return false
+
+    if not io_scan_test_i64()
+        return false
+
+    if not io_scan_test_u8()
+        return false
+
+    if not io_scan_test_u16()
+        return false
+
+    if not io_scan_test_u32()
+        return false
+
+    if not io_scan_test_u64()
+        return false
+
+    if not io_scan_test_f32()
+        return false
+
+    if not io_scan_test_f64()
+        return false
+
+    if not io_scan_test_bool()
+        return false
+
+    if not io_scan_test_bool_extended()
+        return false
+
+    if not io_scan_test_bool_french()
+        return false
+
+    if not io_scan_test_fallbacks()
+        return false
+
+    if not io_scan_test_ascii()
+        return false
+
+    if not io_scan_test_ascii_case()
+        return false
+
+    if not io_scan_test_digits()
+        return false
+
+    if not io_scan_test_bases()
+        return false
+
+    if not io_scan_test_accumulation()
+        return false
+
+    if not io_scan_test_signed_accumulation()
+        return false
+
+    if not io_scan_test_prefixes()
+        return false
+
+    if not io_scan_test_ranges()
+        return false
+
+    if not io_scan_test_port()
+        return false
+
+    if not io_scan_test_percentage()
+        return false
+
+    if not io_scan_test_unicode()
+        return false
+
+    if not io_scan_test_unicode_width()
+        return false
+
+    if not io_scan_test_status()
+        return false
+
+    return true

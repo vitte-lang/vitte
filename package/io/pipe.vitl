@@ -1,13 +1,1706 @@
 #import <io/descriptor>
+#import <io/error>
+#import <io/standard>
+
+
+# Pipe constants
+
+const IO_PIPE_INVALID_DESCRIPTOR: i32 = -1
+
+const IO_PIPE_READ_END: i32 = 0
+const IO_PIPE_WRITE_END: i32 = 1
+
+const IO_PIPE_OK: i32 = 0
+const IO_PIPE_ERROR: i32 = -1
+const IO_PIPE_INVALID: i32 = -2
+const IO_PIPE_EOF: i32 = 1
+const IO_PIPE_TRUNCATED: i32 = 2
+
+const IO_PIPE_STATE_CLOSED: i32 = 0
+const IO_PIPE_STATE_READ_ONLY: i32 = 1
+const IO_PIPE_STATE_WRITE_ONLY: i32 = 2
+const IO_PIPE_STATE_OPEN: i32 = 3
+
+const IO_PIPE_DEFAULT_BUFFER_SIZE: u64 = 4096
+const IO_PIPE_SMALL_BUFFER_SIZE: u64 = 1024
+const IO_PIPE_LARGE_BUFFER_SIZE: u64 = 65536
+
+const IO_PIPE_BYTE_EOF: i32 = -1
+const IO_PIPE_BYTE_ERROR: i32 = -2
+
+const IO_PIPE_I64_MAX: i64 = 9223372036854775807
+
+
+# Pipe structures
+
+struct IoPipe
+    read_descriptor: i32
+    write_descriptor: i32
+
+struct IoPipeReader
+    descriptor: i32
+
+struct IoPipeWriter
+    descriptor: i32
+
+struct IoPipePair
+    incoming: IoPipe
+    outgoing: IoPipe
+
+struct IoPipeResult
+    status: i32
+    transferred: i64
+
+struct IoPipeStatistics
+    bytes_read: u64
+    bytes_written: u64
+    read_operations: u64
+    write_operations: u64
+    errors: u64
+
+struct IoPipeOptions
+    close_read_after_use: Bool
+    close_write_after_use: Bool
+    flush_after_write: Bool
+
+
+# Descriptor validation
+
+proc io_pipe_descriptor_is_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_pipe_descriptor_is_invalid(descriptor: i32) -> Bool
+    return descriptor < 0
+
+proc io_pipe_descriptors_are_distinct(read_descriptor: i32, write_descriptor: i32) -> Bool
+    return read_descriptor != write_descriptor
+
+proc io_pipe_descriptors_are_valid(read_descriptor: i32, write_descriptor: i32) -> Bool
+    if not io_pipe_descriptor_is_valid(read_descriptor)
+        return false
+
+    if not io_pipe_descriptor_is_valid(write_descriptor)
+        return false
+
+    return io_pipe_descriptors_are_distinct(read_descriptor, write_descriptor)
+
+proc io_pipe_endpoint_is_valid(endpoint: i32) -> Bool
+    return endpoint == IO_PIPE_READ_END or endpoint == IO_PIPE_WRITE_END
+
+
+# Pipe creation
 
 proc io_pipe_create(read_descriptor: *i32, write_descriptor: *i32) -> Bool
+    if read_descriptor == write_descriptor
+        return false
+
     return vitte_io_pipe(read_descriptor, write_descriptor)
 
-proc io_pipe_read(descriptor: i32, destination: u8[]) -> i64
-    return io_read_bytes(descriptor, destination)
+proc io_pipe_open(read_descriptor: *i32, write_descriptor: *i32) -> i32
+    if read_descriptor == write_descriptor
+        return IO_PIPE_INVALID
 
-proc io_pipe_write(descriptor: i32, source: u8[]) -> i64
-    return io_write_all_bytes(descriptor, source)
+    if not io_pipe_create(read_descriptor, write_descriptor)
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+
+# Pipe state
+
+proc io_pipe_is_valid(pipe: IoPipe) -> Bool
+    return io_pipe_descriptors_are_valid(pipe.read_descriptor, pipe.write_descriptor)
+
+proc io_pipe_has_reader(pipe: IoPipe) -> Bool
+    return io_pipe_descriptor_is_valid(pipe.read_descriptor)
+
+proc io_pipe_has_writer(pipe: IoPipe) -> Bool
+    return io_pipe_descriptor_is_valid(pipe.write_descriptor)
+
+proc io_pipe_is_open(pipe: IoPipe) -> Bool
+    return io_pipe_is_valid(pipe)
+
+proc io_pipe_is_closed(pipe: IoPipe) -> Bool
+    return not io_pipe_has_reader(pipe) and not io_pipe_has_writer(pipe)
+
+proc io_pipe_is_read_only(pipe: IoPipe) -> Bool
+    return io_pipe_has_reader(pipe) and not io_pipe_has_writer(pipe)
+
+proc io_pipe_is_write_only(pipe: IoPipe) -> Bool
+    return not io_pipe_has_reader(pipe) and io_pipe_has_writer(pipe)
+
+proc io_pipe_state(pipe: IoPipe) -> i32
+    if io_pipe_is_closed(pipe)
+        return IO_PIPE_STATE_CLOSED
+
+    if io_pipe_is_read_only(pipe)
+        return IO_PIPE_STATE_READ_ONLY
+
+    if io_pipe_is_write_only(pipe)
+        return IO_PIPE_STATE_WRITE_ONLY
+
+    if io_pipe_is_valid(pipe)
+        return IO_PIPE_STATE_OPEN
+
+    return IO_PIPE_INVALID
+
+proc io_pipe_state_name(state: i32) -> String
+    if state == IO_PIPE_STATE_CLOSED
+        return "closed"
+
+    if state == IO_PIPE_STATE_READ_ONLY
+        return "read-only"
+
+    if state == IO_PIPE_STATE_WRITE_ONLY
+        return "write-only"
+
+    if state == IO_PIPE_STATE_OPEN
+        return "open"
+
+    return "invalid"
+
+
+# Endpoint access
+
+proc io_pipe_read_descriptor(pipe: IoPipe) -> i32
+    return pipe.read_descriptor
+
+proc io_pipe_write_descriptor(pipe: IoPipe) -> i32
+    return pipe.write_descriptor
+
+proc io_pipe_get_descriptor(pipe: IoPipe, endpoint: i32) -> i32
+    if endpoint == IO_PIPE_READ_END
+        return pipe.read_descriptor
+
+    if endpoint == IO_PIPE_WRITE_END
+        return pipe.write_descriptor
+
+    return IO_PIPE_INVALID_DESCRIPTOR
+
+proc io_pipe_contains_descriptor(pipe: IoPipe, descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return pipe.read_descriptor == descriptor or pipe.write_descriptor == descriptor
+
+proc io_pipe_reader_is_valid(reader: IoPipeReader) -> Bool
+    return reader.descriptor >= 0
+
+proc io_pipe_writer_is_valid(writer: IoPipeWriter) -> Bool
+    return writer.descriptor >= 0
+
+proc io_pipe_reader_descriptor(reader: IoPipeReader) -> i32
+    return reader.descriptor
+
+proc io_pipe_writer_descriptor(writer: IoPipeWriter) -> i32
+    return writer.descriptor
+
+
+# Pipe comparison
+
+proc io_pipe_equal(left: IoPipe, right: IoPipe) -> Bool
+    return left.read_descriptor == right.read_descriptor and left.write_descriptor == right.write_descriptor
+
+proc io_pipe_reader_equal(left: IoPipeReader, right: IoPipeReader) -> Bool
+    return left.descriptor == right.descriptor
+
+proc io_pipe_writer_equal(left: IoPipeWriter, right: IoPipeWriter) -> Bool
+    return left.descriptor == right.descriptor
+
+proc io_pipe_share_reader(left: IoPipe, right: IoPipe) -> Bool
+    if left.read_descriptor < 0
+        return false
+
+    return left.read_descriptor == right.read_descriptor
+
+proc io_pipe_share_writer(left: IoPipe, right: IoPipe) -> Bool
+    if left.write_descriptor < 0
+        return false
+
+    return left.write_descriptor == right.write_descriptor
+
+
+# Transfer result operations
+
+proc io_pipe_transfer_is_valid(transferred: i64) -> Bool
+    return transferred >= 0
+
+proc io_pipe_transfer_is_error(transferred: i64) -> Bool
+    return transferred < 0
+
+proc io_pipe_transfer_is_empty(transferred: i64) -> Bool
+    return transferred == 0
+
+proc io_pipe_transfer_has_data(transferred: i64) -> Bool
+    return transferred > 0
+
+proc io_pipe_transfer_add(left: i64, right: i64) -> i64
+    if left < 0
+        return left
+
+    if right < 0
+        return right
+
+    if left > IO_PIPE_I64_MAX - right
+        return IO_PIPE_ERROR
+
+    return left + right
+
+proc io_pipe_read_status(transferred: i64) -> i32
+    if transferred < 0
+        return IO_PIPE_ERROR
+
+    if transferred == 0
+        return IO_PIPE_EOF
+
+    return IO_PIPE_OK
+
+proc io_pipe_write_status(transferred: i64) -> i32
+    if transferred < 0
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+
+# Raw pointer reading
+
+proc io_pipe_read(descriptor: i32, destination: *u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if length == 0
+        return 0
+
+    return vitte_io_read(descriptor, destination, length)
+
+proc io_pipe_read_exact(descriptor: i32, destination: *u8, length: u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if length == 0
+        return IO_PIPE_OK
+
+    return vitte_io_read_exact(descriptor, destination, length)
+
+proc io_pipe_read_line(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_line(descriptor, destination, capacity, count)
+
+proc io_pipe_read_until(descriptor: i32, destination: *u8, capacity: u64, delimiter: u8, count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_until(descriptor, destination, capacity, delimiter, count)
+
+proc io_pipe_read_token(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_token(descriptor, destination, capacity, count)
+
+proc io_pipe_read_all(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_all(descriptor, destination, capacity, count)
+
+
+# Slice reading
+
+proc io_pipe_read_bytes(descriptor: i32, destination: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_slice(descriptor, destination)
+
+proc io_pipe_read_exact_bytes(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_exact_slice(descriptor, destination, count)
+
+proc io_pipe_read_line_bytes(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_line_slice(descriptor, destination, count)
+
+proc io_pipe_read_until_bytes(descriptor: i32, destination: u8[], delimiter: u8, count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_until_slice(descriptor, destination, delimiter, count)
+
+proc io_pipe_read_token_bytes(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_token_slice(descriptor, destination, count)
+
+proc io_pipe_read_all_bytes(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_read_all_slice(descriptor, destination, count)
+
+
+# Individual byte and Unicode reading
+
+proc io_pipe_read_byte(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_PIPE_BYTE_ERROR
+
+    return vitte_io_read_byte(descriptor)
+
+proc io_pipe_read_char(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_PIPE_BYTE_ERROR
+
+    return vitte_io_read_char(descriptor)
+
+proc io_pipe_byte_is_valid(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc io_pipe_byte_is_eof(value: i32) -> Bool
+    return value == IO_PIPE_BYTE_EOF
+
+proc io_pipe_byte_is_error(value: i32) -> Bool
+    return value < IO_PIPE_BYTE_EOF
+
+proc io_pipe_char_is_valid(value: i32) -> Bool
+    if value < 0 or value > 1114111
+        return false
+
+    if value >= 55296 and value <= 57343
+        return false
+
+    return true
+
+
+# Raw pointer writing
+
+proc io_pipe_write(descriptor: i32, source: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if length == 0
+        return 0
+
+    return vitte_io_write(descriptor, source, length)
+
+proc io_pipe_write_all(descriptor: i32, source: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if length == 0
+        return 0
+
+    return vitte_io_write_all(descriptor, source, length)
+
+
+# Slice writing
+
+proc io_pipe_write_bytes(descriptor: i32, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_write_slice(descriptor, source)
+
+proc io_pipe_write_all_bytes(descriptor: i32, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_write_all_slice(descriptor, source)
+
+
+# Byte and character writing
+
+proc io_pipe_write_byte(descriptor: i32, value: u8) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_write_byte(descriptor, value)
+
+proc io_pipe_write_char(descriptor: i32, value: u32) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if value > 1114111
+        return IO_PIPE_INVALID
+
+    if value >= 55296 and value <= 57343
+        return IO_PIPE_INVALID
+
+    return vitte_io_write_char(descriptor, value)
+
+proc io_pipe_write_newline(descriptor: i32) -> i64
+    return io_pipe_write_byte(descriptor, 10)
+
+proc io_pipe_write_carriage_return(descriptor: i32) -> i64
+    return io_pipe_write_byte(descriptor, 13)
+
+proc io_pipe_write_tab(descriptor: i32) -> i64
+    return io_pipe_write_byte(descriptor, 9)
+
+proc io_pipe_write_space(descriptor: i32) -> i64
+    return io_pipe_write_byte(descriptor, 32)
+
+proc io_pipe_write_null(descriptor: i32) -> i64
+    return io_pipe_write_byte(descriptor, 0)
+
+
+# String writing
+
+proc io_pipe_write_string(descriptor: i32, value: String) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_write_string(descriptor, value)
+
+proc io_pipe_write_line(descriptor: i32, value: String) -> i64
+    const written = io_pipe_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    const ending = io_pipe_write_newline(descriptor)
+
+    if ending != 1
+        return IO_PIPE_ERROR
+
+    return io_pipe_transfer_add(written, ending)
+
+proc io_pipe_write_crlf(descriptor: i32, value: String) -> i64
+    const written = io_pipe_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if io_pipe_write_carriage_return(descriptor) != 1
+        return IO_PIPE_ERROR
+
+    if io_pipe_write_newline(descriptor) != 1
+        return IO_PIPE_ERROR
+
+    return io_pipe_transfer_add(written, 2)
+
+proc io_pipe_write_terminated(descriptor: i32, value: String, delimiter: u8) -> i64
+    const written = io_pipe_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    const ending = io_pipe_write_byte(descriptor, delimiter)
+
+    if ending != 1
+        return IO_PIPE_ERROR
+
+    return io_pipe_transfer_add(written, ending)
+
+proc io_pipe_write_cstring(descriptor: i32, value: String) -> i64
+    return io_pipe_write_terminated(descriptor, value, 0)
+
+proc io_pipe_write_bool(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_pipe_write_string(descriptor, "true")
+
+    return io_pipe_write_string(descriptor, "false")
+
+proc io_pipe_write_bool_byte(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_pipe_write_byte(descriptor, 1)
+
+    return io_pipe_write_byte(descriptor, 0)
+
+
+# Composite writing
+
+proc io_pipe_write_pair(descriptor: i32, first: String, second: String) -> i64
+    const written = io_pipe_write_string(descriptor, first)
+
+    if written < 0
+        return written
+
+    return io_pipe_transfer_add(written, io_pipe_write_string(descriptor, second))
+
+proc io_pipe_write_triple(descriptor: i32, first: String, second: String, third: String) -> i64
+    const written = io_pipe_write_pair(descriptor, first, second)
+
+    if written < 0
+        return written
+
+    return io_pipe_transfer_add(written, io_pipe_write_string(descriptor, third))
+
+proc io_pipe_write_separated(descriptor: i32, first: String, separator: String, second: String) -> i64
+    return io_pipe_write_triple(descriptor, first, separator, second)
+
+proc io_pipe_write_key_value(descriptor: i32, key: String, value: String) -> i64
+    return io_pipe_write_triple(descriptor, key, ": ", value)
+
+proc io_pipe_write_key_value_line(descriptor: i32, key: String, value: String) -> i64
+    const written = io_pipe_write_key_value(descriptor, key, value)
+
+    if written < 0
+        return written
+
+    return io_pipe_transfer_add(written, io_pipe_write_newline(descriptor))
+
+
+# Repeated writing
+
+proc io_pipe_write_repeat_byte(descriptor: i32, value: u8, count: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        if total == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const written = io_pipe_write_byte(descriptor, value)
+
+        if written != 1
+            return IO_PIPE_ERROR
+
+        total += 1
+        index += 1
+
+    return total
+
+proc io_pipe_write_repeat_string(descriptor: i32, value: String, count: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_pipe_write_string(descriptor, value)
+
+        total = io_pipe_transfer_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_pipe_write_zeros(descriptor: i32, count: u64) -> i64
+    return io_pipe_write_repeat_byte(descriptor, 0, count)
+
+proc io_pipe_write_spaces(descriptor: i32, count: u64) -> i64
+    return io_pipe_write_repeat_byte(descriptor, 32, count)
+
+proc io_pipe_write_newlines(descriptor: i32, count: u64) -> i64
+    return io_pipe_write_repeat_byte(descriptor, 10, count)
+
+
+# Pipe flushing
+# A pipe has no persistent storage to synchronize.
+# Flush semantics are provided by the runtime.
+
+proc io_pipe_flush(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_flush(descriptor)
+
+proc io_pipe_flush_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if not io_pipe_flush(descriptor)
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+proc io_pipe_write_string_flush(descriptor: i32, value: String) -> i64
+    const written = io_pipe_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_pipe_flush(descriptor)
+        return IO_PIPE_ERROR
+
+    return written
+
+proc io_pipe_write_line_flush(descriptor: i32, value: String) -> i64
+    const written = io_pipe_write_line(descriptor, value)
+
+    if written < 0
+        return written
+
+    if not io_pipe_flush(descriptor)
+        return IO_PIPE_ERROR
+
+    return written
+
+proc io_pipe_write_bytes_flush(descriptor: i32, source: u8[]) -> i64
+    const written = io_pipe_write_all_bytes(descriptor, source)
+
+    if written < 0
+        return written
+
+    if not io_pipe_flush(descriptor)
+        return IO_PIPE_ERROR
+
+    return written
+
+
+# Descriptor duplication
+
+proc io_pipe_duplicate(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID_DESCRIPTOR
+
+    return vitte_io_duplicate(descriptor)
+
+proc io_pipe_duplicate_reader(pipe: IoPipe) -> i32
+    return io_pipe_duplicate(pipe.read_descriptor)
+
+proc io_pipe_duplicate_writer(pipe: IoPipe) -> i32
+    return io_pipe_duplicate(pipe.write_descriptor)
+
+proc io_pipe_duplicate_endpoint(pipe: IoPipe, endpoint: i32) -> i32
+    const descriptor = io_pipe_get_descriptor(pipe, endpoint)
+
+    if descriptor < 0
+        return IO_PIPE_INVALID_DESCRIPTOR
+
+    return io_pipe_duplicate(descriptor)
+
+
+# Descriptor closure
 
 proc io_pipe_close(descriptor: i32) -> Bool
-    return io_close(descriptor)
+    if descriptor < 0
+        return false
+
+    return vitte_io_close(descriptor)
+
+proc io_pipe_close_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    if not io_pipe_close(descriptor)
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+proc io_pipe_close_if_valid(descriptor: i32) -> Bool
+    if descriptor < 0
+        return true
+
+    return io_pipe_close(descriptor)
+
+proc io_pipe_close_read(pipe: IoPipe) -> Bool
+    return io_pipe_close(pipe.read_descriptor)
+
+proc io_pipe_close_write(pipe: IoPipe) -> Bool
+    return io_pipe_close(pipe.write_descriptor)
+
+proc io_pipe_close_endpoint(pipe: IoPipe, endpoint: i32) -> Bool
+    if not io_pipe_endpoint_is_valid(endpoint)
+        return false
+
+    return io_pipe_close(io_pipe_get_descriptor(pipe, endpoint))
+
+proc io_pipe_close_descriptors(read_descriptor: i32, write_descriptor: i32) -> Bool
+    if read_descriptor == write_descriptor
+        return io_pipe_close_if_valid(read_descriptor)
+
+    const read_result = io_pipe_close_if_valid(read_descriptor)
+    const write_result = io_pipe_close_if_valid(write_descriptor)
+
+    return read_result and write_result
+
+proc io_pipe_close_all(pipe: IoPipe) -> Bool
+    return io_pipe_close_descriptors(pipe.read_descriptor, pipe.write_descriptor)
+
+proc io_pipe_close_all_status(pipe: IoPipe) -> i32
+    if not io_pipe_close_all(pipe)
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+
+# Write and close
+# Closing the final write descriptor allows readers to observe EOF.
+
+proc io_pipe_write_string_close(descriptor: i32, value: String) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const written = io_pipe_write_string(descriptor, value)
+    const closed = io_pipe_close(descriptor)
+
+    if written < 0
+        return written
+
+    if not closed
+        return IO_PIPE_ERROR
+
+    return written
+
+proc io_pipe_write_line_close(descriptor: i32, value: String) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const written = io_pipe_write_line(descriptor, value)
+    const closed = io_pipe_close(descriptor)
+
+    if written < 0
+        return written
+
+    if not closed
+        return IO_PIPE_ERROR
+
+    return written
+
+proc io_pipe_write_bytes_close(descriptor: i32, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const written = io_pipe_write_all_bytes(descriptor, source)
+    const closed = io_pipe_close(descriptor)
+
+    if written < 0
+        return written
+
+    if not closed
+        return IO_PIPE_ERROR
+
+    return written
+
+
+# Read and close
+
+proc io_pipe_read_all_close(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const status = io_pipe_read_all_bytes(descriptor, destination, count)
+    const closed = io_pipe_close(descriptor)
+
+    if status < 0
+        return status
+
+    if not closed
+        return IO_PIPE_ERROR
+
+    return status
+
+proc io_pipe_read_line_close(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const status = io_pipe_read_line_bytes(descriptor, destination, count)
+    const closed = io_pipe_close(descriptor)
+
+    if status < 0
+        return status
+
+    if not closed
+        return IO_PIPE_ERROR
+
+    return status
+
+
+# Reader abstraction
+
+proc io_pipe_reader_read(reader: IoPipeReader, destination: u8[]) -> i64
+    return io_pipe_read_bytes(reader.descriptor, destination)
+
+proc io_pipe_reader_read_pointer(reader: IoPipeReader, destination: *u8, length: u64) -> i64
+    return io_pipe_read(reader.descriptor, destination, length)
+
+proc io_pipe_reader_read_exact(reader: IoPipeReader, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_exact_bytes(reader.descriptor, destination, count)
+
+proc io_pipe_reader_read_line(reader: IoPipeReader, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_line_bytes(reader.descriptor, destination, count)
+
+proc io_pipe_reader_read_until(reader: IoPipeReader, destination: u8[], delimiter: u8, count: *u64) -> i32
+    return io_pipe_read_until_bytes(reader.descriptor, destination, delimiter, count)
+
+proc io_pipe_reader_read_token(reader: IoPipeReader, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_token_bytes(reader.descriptor, destination, count)
+
+proc io_pipe_reader_read_all(reader: IoPipeReader, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_all_bytes(reader.descriptor, destination, count)
+
+proc io_pipe_reader_read_byte(reader: IoPipeReader) -> i32
+    return io_pipe_read_byte(reader.descriptor)
+
+proc io_pipe_reader_read_char(reader: IoPipeReader) -> i32
+    return io_pipe_read_char(reader.descriptor)
+
+proc io_pipe_reader_duplicate(reader: IoPipeReader) -> i32
+    return io_pipe_duplicate(reader.descriptor)
+
+proc io_pipe_reader_close(reader: IoPipeReader) -> Bool
+    return io_pipe_close(reader.descriptor)
+
+
+# Writer abstraction
+
+proc io_pipe_writer_write(writer: IoPipeWriter, source: u8[]) -> i64
+    return io_pipe_write_bytes(writer.descriptor, source)
+
+proc io_pipe_writer_write_all(writer: IoPipeWriter, source: u8[]) -> i64
+    return io_pipe_write_all_bytes(writer.descriptor, source)
+
+proc io_pipe_writer_write_pointer(writer: IoPipeWriter, source: *const u8, length: u64) -> i64
+    return io_pipe_write(writer.descriptor, source, length)
+
+proc io_pipe_writer_write_all_pointer(writer: IoPipeWriter, source: *const u8, length: u64) -> i64
+    return io_pipe_write_all(writer.descriptor, source, length)
+
+proc io_pipe_writer_write_string(writer: IoPipeWriter, value: String) -> i64
+    return io_pipe_write_string(writer.descriptor, value)
+
+proc io_pipe_writer_write_line(writer: IoPipeWriter, value: String) -> i64
+    return io_pipe_write_line(writer.descriptor, value)
+
+proc io_pipe_writer_write_byte(writer: IoPipeWriter, value: u8) -> i64
+    return io_pipe_write_byte(writer.descriptor, value)
+
+proc io_pipe_writer_write_char(writer: IoPipeWriter, value: u32) -> i64
+    return io_pipe_write_char(writer.descriptor, value)
+
+proc io_pipe_writer_write_bool(writer: IoPipeWriter, value: Bool) -> i64
+    return io_pipe_write_bool(writer.descriptor, value)
+
+proc io_pipe_writer_newline(writer: IoPipeWriter) -> i64
+    return io_pipe_write_newline(writer.descriptor)
+
+proc io_pipe_writer_flush(writer: IoPipeWriter) -> Bool
+    return io_pipe_flush(writer.descriptor)
+
+proc io_pipe_writer_duplicate(writer: IoPipeWriter) -> i32
+    return io_pipe_duplicate(writer.descriptor)
+
+proc io_pipe_writer_close(writer: IoPipeWriter) -> Bool
+    return io_pipe_close(writer.descriptor)
+
+
+# Direct pipe operations
+
+proc io_pipe_receive(pipe: IoPipe, destination: u8[]) -> i64
+    return io_pipe_read_bytes(pipe.read_descriptor, destination)
+
+proc io_pipe_receive_exact(pipe: IoPipe, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_exact_bytes(pipe.read_descriptor, destination, count)
+
+proc io_pipe_receive_line(pipe: IoPipe, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_line_bytes(pipe.read_descriptor, destination, count)
+
+proc io_pipe_receive_token(pipe: IoPipe, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_token_bytes(pipe.read_descriptor, destination, count)
+
+proc io_pipe_receive_all(pipe: IoPipe, destination: u8[], count: *u64) -> i32
+    return io_pipe_read_all_bytes(pipe.read_descriptor, destination, count)
+
+proc io_pipe_receive_byte(pipe: IoPipe) -> i32
+    return io_pipe_read_byte(pipe.read_descriptor)
+
+proc io_pipe_receive_char(pipe: IoPipe) -> i32
+    return io_pipe_read_char(pipe.read_descriptor)
+
+proc io_pipe_send(pipe: IoPipe, source: u8[]) -> i64
+    return io_pipe_write_bytes(pipe.write_descriptor, source)
+
+proc io_pipe_send_all(pipe: IoPipe, source: u8[]) -> i64
+    return io_pipe_write_all_bytes(pipe.write_descriptor, source)
+
+proc io_pipe_send_string(pipe: IoPipe, value: String) -> i64
+    return io_pipe_write_string(pipe.write_descriptor, value)
+
+proc io_pipe_send_line(pipe: IoPipe, value: String) -> i64
+    return io_pipe_write_line(pipe.write_descriptor, value)
+
+proc io_pipe_send_byte(pipe: IoPipe, value: u8) -> i64
+    return io_pipe_write_byte(pipe.write_descriptor, value)
+
+proc io_pipe_send_char(pipe: IoPipe, value: u32) -> i64
+    return io_pipe_write_char(pipe.write_descriptor, value)
+
+proc io_pipe_send_bool(pipe: IoPipe, value: Bool) -> i64
+    return io_pipe_write_bool(pipe.write_descriptor, value)
+
+proc io_pipe_send_flush(pipe: IoPipe) -> Bool
+    return io_pipe_flush(pipe.write_descriptor)
+
+proc io_pipe_send_finish(pipe: IoPipe) -> Bool
+    return io_pipe_close_write(pipe)
+
+
+# Byte forwarding
+
+proc io_pipe_forward_byte(source: i32, destination: i32) -> i32
+    if source < 0 or destination < 0
+        return IO_PIPE_INVALID
+
+    if source == destination
+        return IO_PIPE_INVALID
+
+    const value = io_pipe_read_byte(source)
+
+    if value == IO_PIPE_BYTE_EOF
+        return IO_PIPE_EOF
+
+    if not io_pipe_byte_is_valid(value)
+        return IO_PIPE_ERROR
+
+    const byte_value: u8 = value
+
+    if io_pipe_write_byte(destination, byte_value) != 1
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+
+# Bounded forwarding
+# Transfers at most limit bytes.
+
+proc io_pipe_forward_limit(source: i32, destination: i32, limit: u64) -> i64
+    if source < 0 or destination < 0
+        return IO_PIPE_INVALID
+
+    if source == destination
+        return IO_PIPE_INVALID
+
+    mut transferred: i64 = 0
+    mut index: u64 = 0
+
+    while index < limit
+        if transferred == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const status = io_pipe_forward_byte(source, destination)
+
+        if status == IO_PIPE_EOF
+            return transferred
+
+        if status != IO_PIPE_OK
+            return status
+
+        transferred += 1
+        index += 1
+
+    return transferred
+
+
+# Forwarding until EOF
+
+proc io_pipe_forward_all(source: i32, destination: i32) -> i64
+    if source < 0 or destination < 0
+        return IO_PIPE_INVALID
+
+    if source == destination
+        return IO_PIPE_INVALID
+
+    mut transferred: i64 = 0
+
+    while true
+        if transferred == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const status = io_pipe_forward_byte(source, destination)
+
+        if status == IO_PIPE_EOF
+            return transferred
+
+        if status != IO_PIPE_OK
+            return status
+
+        transferred += 1
+
+    return transferred
+
+proc io_pipe_forward_to_stdout(source: i32) -> i64
+    return io_pipe_forward_all(source, IO_STDOUT)
+
+proc io_pipe_forward_to_stderr(source: i32) -> i64
+    return io_pipe_forward_all(source, IO_STDERR)
+
+proc io_pipe_forward_from_stdin(destination: i32) -> i64
+    return io_pipe_forward_all(IO_STDIN, destination)
+
+proc io_pipe_forward_stdout_limit(source: i32, limit: u64) -> i64
+    return io_pipe_forward_limit(source, IO_STDOUT, limit)
+
+proc io_pipe_forward_stderr_limit(source: i32, limit: u64) -> i64
+    return io_pipe_forward_limit(source, IO_STDERR, limit)
+
+proc io_pipe_forward_stdin_limit(destination: i32, limit: u64) -> i64
+    return io_pipe_forward_limit(IO_STDIN, destination, limit)
+
+
+# Pipe-to-pipe forwarding
+
+proc io_pipe_transfer(source: IoPipe, destination: IoPipe) -> i64
+    if io_pipe_equal(source, destination)
+        return IO_PIPE_INVALID
+
+    return io_pipe_forward_all(source.read_descriptor, destination.write_descriptor)
+
+proc io_pipe_transfer_limit(source: IoPipe, destination: IoPipe, limit: u64) -> i64
+    if io_pipe_equal(source, destination)
+        return IO_PIPE_INVALID
+
+    return io_pipe_forward_limit(source.read_descriptor, destination.write_descriptor, limit)
+
+proc io_pipe_drain_to_stdout(pipe: IoPipe) -> i64
+    return io_pipe_forward_to_stdout(pipe.read_descriptor)
+
+proc io_pipe_drain_to_stderr(pipe: IoPipe) -> i64
+    return io_pipe_forward_to_stderr(pipe.read_descriptor)
+
+proc io_pipe_fill_from_stdin(pipe: IoPipe) -> i64
+    return io_pipe_forward_from_stdin(pipe.write_descriptor)
+
+
+# Discarding data
+
+proc io_pipe_discard_byte(descriptor: i32) -> i32
+    const value = io_pipe_read_byte(descriptor)
+
+    if value == IO_PIPE_BYTE_EOF
+        return IO_PIPE_EOF
+
+    if not io_pipe_byte_is_valid(value)
+        return IO_PIPE_ERROR
+
+    return IO_PIPE_OK
+
+proc io_pipe_discard(descriptor: i32, count: u64) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    mut discarded: i64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if discarded == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const status = io_pipe_discard_byte(descriptor)
+
+        if status == IO_PIPE_EOF
+            return discarded
+
+        if status != IO_PIPE_OK
+            return status
+
+        discarded += 1
+        index += 1
+
+    return discarded
+
+proc io_pipe_discard_all(descriptor: i32) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    mut discarded: i64 = 0
+
+    while true
+        if discarded == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const status = io_pipe_discard_byte(descriptor)
+
+        if status == IO_PIPE_EOF
+            return discarded
+
+        if status != IO_PIPE_OK
+            return status
+
+        discarded += 1
+
+    return discarded
+
+proc io_pipe_discard_until(descriptor: i32, delimiter: u8) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    mut discarded: i64 = 0
+
+    while true
+        if discarded == IO_PIPE_I64_MAX
+            return IO_PIPE_ERROR
+
+        const value = io_pipe_read_byte(descriptor)
+
+        if value == IO_PIPE_BYTE_EOF
+            return discarded
+
+        if not io_pipe_byte_is_valid(value)
+            return IO_PIPE_ERROR
+
+        discarded += 1
+
+        const delimiter_value: i32 = delimiter
+
+        if value == delimiter_value
+            return discarded
+
+    return discarded
+
+proc io_pipe_discard_line(descriptor: i32) -> i64
+    return io_pipe_discard_until(descriptor, 10)
+
+
+# Duplex pipe pairs
+# Two independent anonymous pipes are required for bidirectional IPC.
+
+proc io_pipe_pair_is_valid(pair: IoPipePair) -> Bool
+    if not io_pipe_is_valid(pair.incoming)
+        return false
+
+    if not io_pipe_is_valid(pair.outgoing)
+        return false
+
+    if io_pipe_contains_descriptor(pair.incoming, pair.outgoing.read_descriptor)
+        return false
+
+    if io_pipe_contains_descriptor(pair.incoming, pair.outgoing.write_descriptor)
+        return false
+
+    return true
+
+proc io_pipe_pair_receive_descriptor(pair: IoPipePair) -> i32
+    return pair.incoming.read_descriptor
+
+proc io_pipe_pair_send_descriptor(pair: IoPipePair) -> i32
+    return pair.outgoing.write_descriptor
+
+proc io_pipe_pair_peer_receive_descriptor(pair: IoPipePair) -> i32
+    return pair.outgoing.read_descriptor
+
+proc io_pipe_pair_peer_send_descriptor(pair: IoPipePair) -> i32
+    return pair.incoming.write_descriptor
+
+proc io_pipe_pair_receive(pair: IoPipePair, destination: u8[]) -> i64
+    return io_pipe_receive(pair.incoming, destination)
+
+proc io_pipe_pair_receive_exact(pair: IoPipePair, destination: u8[], count: *u64) -> i32
+    return io_pipe_receive_exact(pair.incoming, destination, count)
+
+proc io_pipe_pair_receive_line(pair: IoPipePair, destination: u8[], count: *u64) -> i32
+    return io_pipe_receive_line(pair.incoming, destination, count)
+
+proc io_pipe_pair_receive_byte(pair: IoPipePair) -> i32
+    return io_pipe_receive_byte(pair.incoming)
+
+proc io_pipe_pair_send(pair: IoPipePair, source: u8[]) -> i64
+    return io_pipe_send_all(pair.outgoing, source)
+
+proc io_pipe_pair_send_string(pair: IoPipePair, value: String) -> i64
+    return io_pipe_send_string(pair.outgoing, value)
+
+proc io_pipe_pair_send_line(pair: IoPipePair, value: String) -> i64
+    return io_pipe_send_line(pair.outgoing, value)
+
+proc io_pipe_pair_send_byte(pair: IoPipePair, value: u8) -> i64
+    return io_pipe_send_byte(pair.outgoing, value)
+
+proc io_pipe_pair_flush(pair: IoPipePair) -> Bool
+    return io_pipe_send_flush(pair.outgoing)
+
+proc io_pipe_pair_close_receive(pair: IoPipePair) -> Bool
+    return io_pipe_close_read(pair.incoming)
+
+proc io_pipe_pair_close_send(pair: IoPipePair) -> Bool
+    return io_pipe_close_write(pair.outgoing)
+
+proc io_pipe_pair_close_local(pair: IoPipePair) -> Bool
+    if not io_pipe_pair_is_valid(pair)
+        return false
+
+    const receive_result = io_pipe_pair_close_receive(pair)
+    const send_result = io_pipe_pair_close_send(pair)
+
+    return receive_result and send_result
+
+proc io_pipe_pair_close_peer(pair: IoPipePair) -> Bool
+    if not io_pipe_pair_is_valid(pair)
+        return false
+
+    const read_result = io_pipe_close_read(pair.outgoing)
+    const write_result = io_pipe_close_write(pair.incoming)
+
+    return read_result and write_result
+
+proc io_pipe_pair_close_all(pair: IoPipePair) -> Bool
+    if not io_pipe_pair_is_valid(pair)
+        return false
+
+    const incoming_result = io_pipe_close_all(pair.incoming)
+    const outgoing_result = io_pipe_close_all(pair.outgoing)
+
+    return incoming_result and outgoing_result
+
+
+# Buffered pipe reading
+
+proc io_pipe_buffered_read_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_BYTE_ERROR
+
+    return vitte_io_buffered_read_byte_slice(descriptor, buffer, position, available)
+
+proc io_pipe_buffered_peek_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_BYTE_ERROR
+
+    return vitte_io_buffered_peek_byte_slice(descriptor, buffer, position, available)
+
+proc io_pipe_buffered_read(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_buffered_read_slice(descriptor, buffer, position, available, destination)
+
+proc io_pipe_buffered_read_line(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_buffered_read_line_slice(descriptor, buffer, position, available, destination, count)
+
+
+# Buffered pipe writing
+
+proc io_pipe_buffered_write(descriptor: i32, buffer: u8[], length: *u64, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_buffered_write_slice(descriptor, buffer, length, source)
+
+proc io_pipe_buffered_flush(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    return vitte_io_buffered_flush_slice(descriptor, buffer, length)
+
+proc io_pipe_buffered_close(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    if descriptor < 0
+        return IO_PIPE_INVALID
+
+    const status = io_pipe_buffered_flush(descriptor, buffer, length)
+
+    if status != IO_PIPE_OK
+        return status
+
+    return io_pipe_close_status(descriptor)
+
+
+# Configurable writing
+
+proc io_pipe_write_with_options(pipe: IoPipe, source: u8[], options: IoPipeOptions) -> i64
+    if not io_pipe_has_writer(pipe)
+        return IO_PIPE_INVALID
+
+    mut written = io_pipe_send_all(pipe, source)
+
+    if written >= 0 and options.flush_after_write
+        if not io_pipe_send_flush(pipe)
+            written = IO_PIPE_ERROR
+
+    if options.close_write_after_use
+        if not io_pipe_close_write(pipe)
+            if written >= 0
+                written = IO_PIPE_ERROR
+
+    return written
+
+proc io_pipe_write_string_with_options(pipe: IoPipe, value: String, options: IoPipeOptions) -> i64
+    if not io_pipe_has_writer(pipe)
+        return IO_PIPE_INVALID
+
+    mut written = io_pipe_send_string(pipe, value)
+
+    if written >= 0 and options.flush_after_write
+        if not io_pipe_send_flush(pipe)
+            written = IO_PIPE_ERROR
+
+    if options.close_write_after_use
+        if not io_pipe_close_write(pipe)
+            if written >= 0
+                written = IO_PIPE_ERROR
+
+    return written
+
+
+# Configurable reading
+
+proc io_pipe_read_with_options(pipe: IoPipe, destination: u8[], options: IoPipeOptions) -> i64
+    if not io_pipe_has_reader(pipe)
+        return IO_PIPE_INVALID
+
+    mut received = io_pipe_receive(pipe, destination)
+
+    if options.close_read_after_use
+        if not io_pipe_close_read(pipe)
+            if received >= 0
+                received = IO_PIPE_ERROR
+
+    return received
+
+proc io_pipe_read_all_with_options(pipe: IoPipe, destination: u8[], count: *u64, options: IoPipeOptions) -> i32
+    if not io_pipe_has_reader(pipe)
+        return IO_PIPE_INVALID
+
+    mut status = io_pipe_receive_all(pipe, destination, count)
+
+    if options.close_read_after_use
+        if not io_pipe_close_read(pipe)
+            if status >= 0
+                status = IO_PIPE_ERROR
+
+    return status
+
+
+# Status operations
+
+proc io_pipe_status_is_valid(status: i32) -> Bool
+    return status == IO_PIPE_OK or status == IO_PIPE_ERROR or status == IO_PIPE_INVALID or status == IO_PIPE_EOF or status == IO_PIPE_TRUNCATED
+
+proc io_pipe_status_is_ok(status: i32) -> Bool
+    return status == IO_PIPE_OK
+
+proc io_pipe_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc io_pipe_status_is_eof(status: i32) -> Bool
+    return status == IO_PIPE_EOF
+
+proc io_pipe_status_is_truncated(status: i32) -> Bool
+    return status == IO_PIPE_TRUNCATED
+
+proc io_pipe_status_is_invalid(status: i32) -> Bool
+    return status == IO_PIPE_INVALID
+
+proc io_pipe_status_name(status: i32) -> String
+    if status == IO_PIPE_OK
+        return "OK"
+
+    if status == IO_PIPE_ERROR
+        return "ERROR"
+
+    if status == IO_PIPE_INVALID
+        return "INVALID"
+
+    if status == IO_PIPE_EOF
+        return "EOF"
+
+    if status == IO_PIPE_TRUNCATED
+        return "TRUNCATED"
+
+    return "UNKNOWN"
+
+proc io_pipe_status_message(status: i32) -> String
+    if status == IO_PIPE_OK
+        return "Pipe operation completed successfully"
+
+    if status == IO_PIPE_ERROR
+        return "Pipe operation failed"
+
+    if status == IO_PIPE_INVALID
+        return "Invalid pipe descriptor or argument"
+
+    if status == IO_PIPE_EOF
+        return "End of pipe stream"
+
+    if status == IO_PIPE_TRUNCATED
+        return "Pipe data exceeds destination capacity"
+
+    return "Unknown pipe status"
+
+proc io_pipe_last_error() -> i32
+    return io_last_error()
+
+
+# Result accessors
+
+proc io_pipe_result_status(result: IoPipeResult) -> i32
+    return result.status
+
+proc io_pipe_result_transferred(result: IoPipeResult) -> i64
+    return result.transferred
+
+proc io_pipe_result_is_ok(result: IoPipeResult) -> Bool
+    return result.status == IO_PIPE_OK and result.transferred >= 0
+
+proc io_pipe_result_is_error(result: IoPipeResult) -> Bool
+    return result.status < 0 or result.transferred < 0
+
+proc io_pipe_result_is_eof(result: IoPipeResult) -> Bool
+    return result.status == IO_PIPE_EOF
+
+proc io_pipe_result_is_truncated(result: IoPipeResult) -> Bool
+    return result.status == IO_PIPE_TRUNCATED
+
+proc io_pipe_result_has_data(result: IoPipeResult) -> Bool
+    return result.transferred > 0
+
+proc io_pipe_result_is_empty(result: IoPipeResult) -> Bool
+    return result.transferred == 0
+
+proc io_pipe_result_equal(left: IoPipeResult, right: IoPipeResult) -> Bool
+    return left.status == right.status and left.transferred == right.transferred
+
+
+# Statistics accessors
+
+proc io_pipe_statistics_bytes_read(statistics: IoPipeStatistics) -> u64
+    return statistics.bytes_read
+
+proc io_pipe_statistics_bytes_written(statistics: IoPipeStatistics) -> u64
+    return statistics.bytes_written
+
+proc io_pipe_statistics_read_operations(statistics: IoPipeStatistics) -> u64
+    return statistics.read_operations
+
+proc io_pipe_statistics_write_operations(statistics: IoPipeStatistics) -> u64
+    return statistics.write_operations
+
+proc io_pipe_statistics_errors(statistics: IoPipeStatistics) -> u64
+    return statistics.errors
+
+proc io_pipe_statistics_has_errors(statistics: IoPipeStatistics) -> Bool
+    return statistics.errors > 0
+
+proc io_pipe_statistics_has_reads(statistics: IoPipeStatistics) -> Bool
+    return statistics.read_operations > 0
+
+proc io_pipe_statistics_has_writes(statistics: IoPipeStatistics) -> Bool
+    return statistics.write_operations > 0
+
+proc io_pipe_statistics_is_empty(statistics: IoPipeStatistics) -> Bool
+    return statistics.bytes_read == 0 and statistics.bytes_written == 0 and statistics.read_operations == 0 and statistics.write_operations == 0 and statistics.errors == 0
+
+proc io_pipe_statistics_equal(left: IoPipeStatistics, right: IoPipeStatistics) -> Bool
+    return left.bytes_read == right.bytes_read and left.bytes_written == right.bytes_written and left.read_operations == right.read_operations and left.write_operations == right.write_operations and left.errors == right.errors
+
+
+# Pipe capabilities
+
+proc io_pipe_supports_reading() -> Bool
+    return true
+
+proc io_pipe_supports_writing() -> Bool
+    return true
+
+proc io_pipe_supports_seeking() -> Bool
+    return false
+
+proc io_pipe_supports_telling() -> Bool
+    return false
+
+proc io_pipe_supports_random_access() -> Bool
+    return false
+
+proc io_pipe_supports_binary_data() -> Bool
+    return true
+
+proc io_pipe_supports_text_data() -> Bool
+    return true
+
+proc io_pipe_supports_duplication() -> Bool
+    return true
+
+proc io_pipe_is_persistent() -> Bool
+    return false
+
+proc io_pipe_is_unidirectional() -> Bool
+    return true
+
+proc io_pipe_pair_is_bidirectional() -> Bool
+    return true
+
+
+# Pure self-tests
+
+proc io_pipe_test_descriptors() -> Bool
+    if io_pipe_descriptor_is_valid(-1)
+        return false
+
+    if not io_pipe_descriptor_is_valid(0)
+        return false
+
+    if not io_pipe_descriptor_is_valid(3)
+        return false
+
+    if io_pipe_descriptors_are_valid(3, 3)
+        return false
+
+    if io_pipe_descriptors_are_valid(-1, 4)
+        return false
+
+    return io_pipe_descriptors_are_valid(3, 4)
+
+proc io_pipe_test_endpoints() -> Bool
+    if not io_pipe_endpoint_is_valid(IO_PIPE_READ_END)
+        return false
+
+    if not io_pipe_endpoint_is_valid(IO_PIPE_WRITE_END)
+        return false
+
+    if io_pipe_endpoint_is_valid(-1)
+        return false
+
+    return not io_pipe_endpoint_is_valid(2)
+
+proc io_pipe_test_transfer_counts() -> Bool
+    if io_pipe_transfer_add(10, 20) != 30
+        return false
+
+    if io_pipe_transfer_add(-1, 10) != -1
+        return false
+
+    if io_pipe_transfer_add(10, -2) != -2
+        return false
+
+    return io_pipe_transfer_add(IO_PIPE_I64_MAX, 1) == IO_PIPE_ERROR
+
+proc io_pipe_test_read_status() -> Bool
+    if io_pipe_read_status(-1) != IO_PIPE_ERROR
+        return false
+
+    if io_pipe_read_status(0) != IO_PIPE_EOF
+        return false
+
+    return io_pipe_read_status(10) == IO_PIPE_OK
+
+proc io_pipe_test_write_status() -> Bool
+    if io_pipe_write_status(-1) != IO_PIPE_ERROR
+        return false
+
+    if io_pipe_write_status(0) != IO_PIPE_OK
+        return false
+
+    return io_pipe_write_status(10) == IO_PIPE_OK
+
+proc io_pipe_test_byte_values() -> Bool
+    if io_pipe_byte_is_valid(-1)
+        return false
+
+    if not io_pipe_byte_is_valid(0)
+        return false
+
+    if not io_pipe_byte_is_valid(255)
+        return false
+
+    if io_pipe_byte_is_valid(256)
+        return false
+
+    if not io_pipe_byte_is_eof(-1)
+        return false
+
+    return io_pipe_byte_is_error(-2)
+
+proc io_pipe_test_char_values() -> Bool
+    if io_pipe_char_is_valid(-1)
+        return false
+
+    if not io_pipe_char_is_valid(65)
+        return false
+
+    if io_pipe_char_is_valid(55296)
+        return false
+
+    if io_pipe_char_is_valid(57343)
+        return false
+
+    if not io_pipe_char_is_valid(1114111)
+        return false
+
+    return not io_pipe_char_is_valid(1114112)
+
+proc io_pipe_test_status_values() -> Bool
+    if not io_pipe_status_is_ok(IO_PIPE_OK)
+        return false
+
+    if not io_pipe_status_is_error(IO_PIPE_ERROR)
+        return false
+
+    if not io_pipe_status_is_invalid(IO_PIPE_INVALID)
+        return false
+
+    if not io_pipe_status_is_eof(IO_PIPE_EOF)
+        return false
+
+    if not io_pipe_status_is_truncated(IO_PIPE_TRUNCATED)
+        return false
+
+    return not io_pipe_status_is_valid(100)
+
+proc io_pipe_test_state_names() -> Bool
+    if io_pipe_state_name(IO_PIPE_STATE_CLOSED) != "closed"
+        return false
+
+    if io_pipe_state_name(IO_PIPE_STATE_READ_ONLY) != "read-only"
+        return false
+
+    if io_pipe_state_name(IO_PIPE_STATE_WRITE_ONLY) != "write-only"
+        return false
+
+    return io_pipe_state_name(IO_PIPE_STATE_OPEN) == "open"
+
+proc io_pipe_test_capabilities() -> Bool
+    if not io_pipe_supports_reading()
+        return false
+
+    if not io_pipe_supports_writing()
+        return false
+
+    if io_pipe_supports_seeking()
+        return false
+
+    if io_pipe_supports_random_access()
+        return false
+
+    if io_pipe_is_persistent()
+        return false
+
+    return io_pipe_is_unidirectional()
+
+proc io_pipe_self_test() -> Bool
+    if not io_pipe_test_descriptors()
+        return false
+
+    if not io_pipe_test_endpoints()
+        return false
+
+    if not io_pipe_test_transfer_counts()
+        return false
+
+    if not io_pipe_test_read_status()
+        return false
+
+    if not io_pipe_test_write_status()
+        return false
+
+    if not io_pipe_test_byte_values()
+        return false
+
+    if not io_pipe_test_char_values()
+        return false
+
+    if not io_pipe_test_status_values()
+        return false
+
+    if not io_pipe_test_state_names()
+        return false
+
+    if not io_pipe_test_capabilities()
+        return false
+
+    return true

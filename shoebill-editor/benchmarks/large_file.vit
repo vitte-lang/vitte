@@ -1,0 +1,1368 @@
+const LARGE_FILE_KIB: i64 = 1024
+const LARGE_FILE_MIB: i64 = 1048576
+const LARGE_FILE_CAPACITY: i64 = 67108864
+
+const LARGE_FILE_LINE_CAPACITY: i64 = 2097152
+const LARGE_FILE_ITERATIONS: i32 = 100000
+
+const LARGE_FILE_NEWLINE: u8 = 10
+const LARGE_FILE_SPACE: u8 = 32
+const LARGE_FILE_TAB: u8 = 9
+
+extern proc shoebill_monotonic_ns() -> i64
+
+struct LargeFileStatistics
+    bytes: i64
+    lines: i64
+    words: i64
+    characters: i64
+    spaces: i64
+    tabs: i64
+    checksum: i64
+    longest_line: i64
+    shortest_line: i64
+
+struct LargeFileResult
+    bytes: i64
+    operations: i64
+    elapsed_ns: i64
+    checksum: i64
+    success: Bool
+
+mut large_file_data: u8[67108864]
+mut large_file_lines: i64[2097152]
+
+mut large_file_size: i64 = 0
+mut large_file_line_count: i64 = 0
+
+mut large_file_checksum: i64 = 0
+mut large_file_tests_passed: i32 = 0
+mut large_file_tests_failed: i32 = 0
+mut large_file_benchmarks: i32 = 0
+
+proc large_file_min(left: i64, right: i64) -> i64
+    if left < right
+        return left
+
+    return right
+
+proc large_file_max(left: i64, right: i64) -> i64
+    if left > right
+        return left
+
+    return right
+
+proc large_file_reset()
+    large_file_size = 0
+    large_file_line_count = 0
+
+proc large_file_capacity() -> i64
+    return LARGE_FILE_CAPACITY
+
+proc large_file_length() -> i64
+    return large_file_size
+
+proc large_file_available() -> i64
+    return LARGE_FILE_CAPACITY - large_file_size
+
+proc large_file_empty() -> Bool
+    return large_file_size == 0
+
+proc large_file_full() -> Bool
+    return large_file_size == LARGE_FILE_CAPACITY
+
+proc large_file_valid() -> Bool
+    return large_file_size >= 0 and large_file_size <= LARGE_FILE_CAPACITY
+
+proc large_file_valid_position(position: i64) -> Bool
+    return position >= 0 and position < large_file_size
+
+proc large_file_is_whitespace(value: u8) -> Bool
+    return value == 32 or value == 9 or value == 10 or value == 13
+
+proc large_file_is_ascii(value: u8) -> Bool
+    return value <= 127
+
+proc large_file_is_digit(value: u8) -> Bool
+    return value >= 48 and value <= 57
+
+proc large_file_is_uppercase(value: u8) -> Bool
+    return value >= 65 and value <= 90
+
+proc large_file_is_lowercase(value: u8) -> Bool
+    return value >= 97 and value <= 122
+
+proc large_file_is_alpha(value: u8) -> Bool
+    return large_file_is_uppercase(value) or large_file_is_lowercase(value)
+
+proc large_file_is_alphanumeric(value: u8) -> Bool
+    return large_file_is_alpha(value) or large_file_is_digit(value)
+
+proc large_file_read(position: i64) -> i32
+    if not large_file_valid_position(position)
+        return -1
+
+    return large_file_data[position]
+
+proc large_file_write(position: i64, value: u8) -> Bool
+    if not large_file_valid_position(position)
+        return false
+
+    large_file_data[position] = value
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_append(value: u8) -> Bool
+    if large_file_full()
+        return false
+
+    large_file_data[large_file_size] = value
+    large_file_size += 1
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_truncate(length: i64) -> Bool
+    if length < 0 or length > large_file_size
+        return false
+
+    large_file_size = length
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_fill(length: i64, value: u8) -> Bool
+    if length < 0 or length > LARGE_FILE_CAPACITY
+        return false
+
+    mut index: i64 = 0
+
+    while index < length
+        large_file_data[index] = value
+        index += 1
+
+    large_file_size = length
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_generate(length: i64) -> Bool
+    if length < 0 or length > LARGE_FILE_CAPACITY
+        return false
+
+    mut index: i64 = 0
+    mut column: i32 = 0
+    mut letter: u8 = 65
+
+    while index < length
+        if column == 79
+            large_file_data[index] = 10
+            column = 0
+        elif column % 8 == 7
+            large_file_data[index] = 32
+            column += 1
+        else
+            large_file_data[index] = letter
+
+            letter += 1
+
+            if letter > 90
+                letter = 65
+
+            column += 1
+
+        index += 1
+
+    large_file_size = length
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_generate_binary(length: i64) -> Bool
+    if length < 0 or length > LARGE_FILE_CAPACITY
+        return false
+
+    mut index: i64 = 0
+    mut value: u8 = 0
+
+    while index < length
+        large_file_data[index] = value
+
+        if value == 255
+            value = 0
+        else
+            value += 1
+
+        index += 1
+
+    large_file_size = length
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_count_byte(value: u8) -> i64
+    mut index: i64 = 0
+    mut count: i64 = 0
+
+    while index < large_file_size
+        if large_file_data[index] == value
+            count += 1
+
+        index += 1
+
+    return count
+
+proc large_file_count_lines() -> i64
+    if large_file_size == 0
+        return 0
+
+    return large_file_count_byte(10) + 1
+
+proc large_file_count_spaces() -> i64
+    return large_file_count_byte(32)
+
+proc large_file_count_tabs() -> i64
+    return large_file_count_byte(9)
+
+proc large_file_count_digits() -> i64
+    mut index: i64 = 0
+    mut count: i64 = 0
+
+    while index < large_file_size
+        if large_file_is_digit(large_file_data[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc large_file_count_letters() -> i64
+    mut index: i64 = 0
+    mut count: i64 = 0
+
+    while index < large_file_size
+        if large_file_is_alpha(large_file_data[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+proc large_file_count_words() -> i64
+    mut index: i64 = 0
+    mut count: i64 = 0
+    mut inside_word: Bool = false
+
+    while index < large_file_size
+        if large_file_is_whitespace(large_file_data[index])
+            inside_word = false
+        elif not inside_word
+            count += 1
+            inside_word = true
+
+        index += 1
+
+    return count
+
+proc large_file_validate_ascii() -> Bool
+    mut index: i64 = 0
+
+    while index < large_file_size
+        if not large_file_is_ascii(large_file_data[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc large_file_calculate_checksum() -> i64
+    mut index: i64 = 0
+    mut checksum: i64 = 0
+
+    while index < large_file_size
+        checksum += large_file_data[index]
+        index += 1
+
+    return checksum
+
+proc large_file_find(value: u8, start: i64) -> i64
+    if start < 0 or start >= large_file_size
+        return -1
+
+    mut index = start
+
+    while index < large_file_size
+        if large_file_data[index] == value
+            return index
+
+        index += 1
+
+    return -1
+
+proc large_file_find_last(value: u8) -> i64
+    if large_file_empty()
+        return -1
+
+    mut index = large_file_size - 1
+
+    while index >= 0
+        if large_file_data[index] == value
+            return index
+
+        index -= 1
+
+    return -1
+
+proc large_file_find_pair(first: u8, second: u8, start: i64) -> i64
+    if start < 0 or start >= large_file_size
+        return -1
+
+    mut index = start
+
+    while index + 1 < large_file_size
+        if large_file_data[index] == first
+            if large_file_data[index + 1] == second
+                return index
+
+        index += 1
+
+    return -1
+
+proc large_file_find_triplet(first: u8, second: u8, third: u8, start: i64) -> i64
+    if start < 0 or start >= large_file_size
+        return -1
+
+    mut index = start
+
+    while index + 2 < large_file_size
+        if large_file_data[index] == first
+            if large_file_data[index + 1] == second
+                if large_file_data[index + 2] == third
+                    return index
+
+        index += 1
+
+    return -1
+
+proc large_file_replace_byte(source: u8, destination: u8) -> i64
+    mut index: i64 = 0
+    mut replaced: i64 = 0
+
+    while index < large_file_size
+        if large_file_data[index] == source
+            large_file_data[index] = destination
+            replaced += 1
+
+        index += 1
+
+    large_file_line_count = 0
+
+    return replaced
+
+proc large_file_to_uppercase() -> i64
+    mut index: i64 = 0
+    mut converted: i64 = 0
+
+    while index < large_file_size
+        if large_file_is_lowercase(large_file_data[index])
+            large_file_data[index] -= 32
+            converted += 1
+
+        index += 1
+
+    return converted
+
+proc large_file_to_lowercase() -> i64
+    mut index: i64 = 0
+    mut converted: i64 = 0
+
+    while index < large_file_size
+        if large_file_is_uppercase(large_file_data[index])
+            large_file_data[index] += 32
+            converted += 1
+
+        index += 1
+
+    return converted
+
+proc large_file_reverse()
+    if large_file_size < 2
+        return
+
+    mut left: i64 = 0
+    mut right = large_file_size - 1
+
+    while left < right
+        const value = large_file_data[left]
+
+        large_file_data[left] = large_file_data[right]
+        large_file_data[right] = value
+
+        left += 1
+        right -= 1
+
+    large_file_line_count = 0
+
+proc large_file_insert(position: i64, value: u8) -> Bool
+    if position < 0 or position > large_file_size
+        return false
+
+    if large_file_full()
+        return false
+
+    mut index = large_file_size
+
+    while index > position
+        large_file_data[index] = large_file_data[index - 1]
+        index -= 1
+
+    large_file_data[position] = value
+    large_file_size += 1
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_remove(position: i64) -> Bool
+    if not large_file_valid_position(position)
+        return false
+
+    mut index = position
+
+    while index + 1 < large_file_size
+        large_file_data[index] = large_file_data[index + 1]
+        index += 1
+
+    large_file_size -= 1
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_remove_range(position: i64, count: i64) -> Bool
+    if position < 0 or position > large_file_size
+        return false
+
+    if count < 0 or count > large_file_size - position
+        return false
+
+    if count == 0
+        return true
+
+    mut destination = position
+    mut source = position + count
+
+    while source < large_file_size
+        large_file_data[destination] = large_file_data[source]
+
+        destination += 1
+        source += 1
+
+    large_file_size -= count
+    large_file_line_count = 0
+
+    return true
+
+proc large_file_build_line_index() -> Bool
+    large_file_line_count = 0
+
+    if large_file_empty()
+        return true
+
+    large_file_lines[0] = 0
+    large_file_line_count = 1
+
+    mut index: i64 = 0
+
+    while index < large_file_size
+        if large_file_data[index] == 10
+            if large_file_line_count >= LARGE_FILE_LINE_CAPACITY
+                large_file_line_count = 0
+                return false
+
+            large_file_lines[large_file_line_count] = index + 1
+            large_file_line_count += 1
+
+        index += 1
+
+    return true
+
+proc large_file_index_valid() -> Bool
+    if large_file_empty()
+        return large_file_line_count == 0
+
+    return large_file_line_count > 0
+
+proc large_file_line_start(line: i64) -> i64
+    if line < 0 or line >= large_file_line_count
+        return -1
+
+    return large_file_lines[line]
+
+proc large_file_line_end(line: i64) -> i64
+    if line < 0 or line >= large_file_line_count
+        return -1
+
+    if line + 1 == large_file_line_count
+        return large_file_size
+
+    return large_file_lines[line + 1] - 1
+
+proc large_file_line_length(line: i64) -> i64
+    const start = large_file_line_start(line)
+    const end = large_file_line_end(line)
+
+    if start < 0 or end < start
+        return -1
+
+    return end - start
+
+proc large_file_position_to_line(position: i64) -> i64
+    if position < 0 or position > large_file_size
+        return -1
+
+    if large_file_line_count == 0
+        return -1
+
+    mut left: i64 = 0
+    mut right = large_file_line_count - 1
+
+    while left <= right
+        const middle = left + (right - left) / 2
+
+        if large_file_lines[middle] <= position
+            if middle + 1 == large_file_line_count
+                return middle
+
+            if large_file_lines[middle + 1] > position
+                return middle
+
+            left = middle + 1
+        else
+            right = middle - 1
+
+    return -1
+
+proc large_file_position_to_column(position: i64) -> i64
+    const line = large_file_position_to_line(position)
+
+    if line < 0
+        return -1
+
+    return position - large_file_lines[line]
+
+proc large_file_longest_line() -> i64
+    mut index: i64 = 0
+    mut current: i64 = 0
+    mut longest: i64 = 0
+
+    while index < large_file_size
+        if large_file_data[index] == 10
+            longest = large_file_max(longest, current)
+            current = 0
+        else
+            current += 1
+
+        index += 1
+
+    return large_file_max(longest, current)
+
+proc large_file_shortest_line() -> i64
+    if large_file_empty()
+        return 0
+
+    mut index: i64 = 0
+    mut current: i64 = 0
+    mut shortest = large_file_size
+
+    while index < large_file_size
+        if large_file_data[index] == 10
+            shortest = large_file_min(shortest, current)
+            current = 0
+        else
+            current += 1
+
+        index += 1
+
+    return large_file_min(shortest, current)
+
+proc large_file_statistics() -> LargeFileStatistics
+    mut result: LargeFileStatistics
+
+    result.bytes = large_file_size
+    result.lines = large_file_count_lines()
+    result.words = large_file_count_words()
+    result.characters = large_file_size
+    result.spaces = large_file_count_spaces()
+    result.tabs = large_file_count_tabs()
+    result.checksum = large_file_calculate_checksum()
+    result.longest_line = large_file_longest_line()
+    result.shortest_line = large_file_shortest_line()
+
+    return result
+
+proc large_file_print_statistics()
+    const result = large_file_statistics()
+
+    println("----------------------------------------")
+    println("FILE STATISTICS")
+
+    print("Bytes: ")
+    println(result.bytes)
+
+    print("KiB: ")
+    println(result.bytes / LARGE_FILE_KIB)
+
+    print("MiB: ")
+    println(result.bytes / LARGE_FILE_MIB)
+
+    print("Lines: ")
+    println(result.lines)
+
+    print("Words: ")
+    println(result.words)
+
+    print("Characters (bytes): ")
+    println(result.characters)
+
+    print("Spaces: ")
+    println(result.spaces)
+
+    print("Tabs: ")
+    println(result.tabs)
+
+    print("Longest line: ")
+    println(result.longest_line)
+
+    print("Shortest line: ")
+    println(result.shortest_line)
+
+    print("Checksum: ")
+    println(result.checksum)
+
+proc large_file_assert(name: String, condition: Bool)
+    if condition
+        large_file_tests_passed += 1
+        print("[PASS] ")
+    else
+        large_file_tests_failed += 1
+        print("[FAIL] ")
+
+    println(name)
+
+proc large_file_report(name: String, bytes: i64, operations: i64, elapsed: i64)
+    large_file_benchmarks += 1
+
+    println("----------------------------------------")
+
+    print("Benchmark: ")
+    println(name)
+
+    print("Bytes processed: ")
+    println(bytes)
+
+    print("Operations: ")
+    println(operations)
+
+    print("Elapsed ns: ")
+    println(elapsed)
+
+    print("Elapsed us: ")
+    println(elapsed / 1000)
+
+    print("Elapsed ms: ")
+    println(elapsed / 1000000)
+
+    if elapsed > 0
+        if operations > 0
+            print("ns/op: ")
+            println(elapsed / operations)
+
+            print("Operations/sec: ")
+            println(operations * 1000000000 / elapsed)
+
+        if bytes > 0
+            const bytes_per_second = bytes * 1000000000 / elapsed
+
+            print("Bytes/sec: ")
+            println(bytes_per_second)
+
+            print("MiB/sec: ")
+            println(bytes_per_second / LARGE_FILE_MIB)
+    else
+        println("Invalid timing measurement")
+
+proc test_large_file_empty()
+    large_file_reset()
+
+    large_file_assert("Empty file", large_file_empty())
+    large_file_assert("Empty size", large_file_length() == 0)
+    large_file_assert("Valid state", large_file_valid())
+    large_file_assert("Empty read", large_file_read(0) == -1)
+    large_file_assert("Empty checksum", large_file_calculate_checksum() == 0)
+    large_file_assert("Empty lines", large_file_count_lines() == 0)
+
+proc test_large_file_append()
+    large_file_reset()
+
+    large_file_append(65)
+    large_file_append(66)
+    large_file_append(67)
+
+    large_file_assert("Append length", large_file_length() == 3)
+    large_file_assert("Append first", large_file_read(0) == 65)
+    large_file_assert("Append last", large_file_read(2) == 67)
+    large_file_assert("Append checksum", large_file_calculate_checksum() == 198)
+
+proc test_large_file_fill()
+    large_file_reset()
+
+    large_file_assert("Fill success", large_file_fill(1024, 65))
+    large_file_assert("Fill size", large_file_length() == 1024)
+    large_file_assert("Fill checksum", large_file_calculate_checksum() == 66560)
+    large_file_assert("Fill ASCII", large_file_validate_ascii())
+
+proc test_large_file_generate()
+    large_file_generate(800)
+
+    large_file_assert("Generated size", large_file_length() == 800)
+    large_file_assert("Generated lines", large_file_count_lines() == 11)
+    large_file_assert("Generated newlines", large_file_count_byte(10) == 10)
+    large_file_assert("Generated ASCII", large_file_validate_ascii())
+
+proc test_large_file_search()
+    large_file_reset()
+
+    large_file_append(65)
+    large_file_append(66)
+    large_file_append(67)
+    large_file_append(65)
+
+    large_file_assert("Find first", large_file_find(65, 0) == 0)
+    large_file_assert("Find last", large_file_find_last(65) == 3)
+    large_file_assert("Find missing", large_file_find(90, 0) == -1)
+    large_file_assert("Find pair", large_file_find_pair(65, 66, 0) == 0)
+    large_file_assert("Find triplet", large_file_find_triplet(65, 66, 67, 0) == 0)
+
+proc test_large_file_replace()
+    large_file_fill(100, 65)
+
+    const replaced = large_file_replace_byte(65, 66)
+
+    large_file_assert("Replace count", replaced == 100)
+    large_file_assert("Replace checksum", large_file_calculate_checksum() == 6600)
+
+proc test_large_file_case()
+    large_file_fill(100, 65)
+
+    const lower = large_file_to_lowercase()
+
+    large_file_assert("Lowercase count", lower == 100)
+    large_file_assert("Lowercase value", large_file_read(0) == 97)
+
+    const upper = large_file_to_uppercase()
+
+    large_file_assert("Uppercase count", upper == 100)
+    large_file_assert("Uppercase value", large_file_read(0) == 65)
+
+proc test_large_file_reverse()
+    large_file_reset()
+
+    large_file_append(65)
+    large_file_append(66)
+    large_file_append(67)
+
+    large_file_reverse()
+
+    large_file_assert("Reverse first", large_file_read(0) == 67)
+    large_file_assert("Reverse middle", large_file_read(1) == 66)
+    large_file_assert("Reverse last", large_file_read(2) == 65)
+
+proc test_large_file_insert()
+    large_file_reset()
+
+    large_file_append(65)
+    large_file_append(67)
+
+    large_file_insert(1, 66)
+
+    large_file_assert("Insert size", large_file_length() == 3)
+    large_file_assert("Insert value", large_file_read(1) == 66)
+    large_file_assert("Insert preserves suffix", large_file_read(2) == 67)
+
+proc test_large_file_remove()
+    large_file_reset()
+
+    large_file_append(65)
+    large_file_append(66)
+    large_file_append(67)
+
+    large_file_remove(1)
+
+    large_file_assert("Remove size", large_file_length() == 2)
+    large_file_assert("Remove content", large_file_read(1) == 67)
+
+proc test_large_file_remove_range()
+    large_file_fill(100, 65)
+
+    large_file_assert("Remove range success", large_file_remove_range(20, 40))
+    large_file_assert("Remove range size", large_file_length() == 60)
+    large_file_assert("Remove range checksum", large_file_calculate_checksum() == 3900)
+
+proc test_large_file_truncate()
+    large_file_fill(1024, 65)
+
+    large_file_assert("Truncate success", large_file_truncate(512))
+    large_file_assert("Truncate size", large_file_length() == 512)
+    large_file_assert("Reject extension", not large_file_truncate(1024))
+
+proc test_large_file_line_index()
+    large_file_generate(800)
+
+    large_file_assert("Build line index", large_file_build_line_index())
+    large_file_assert("Line count", large_file_line_count == 11)
+    large_file_assert("First line", large_file_line_start(0) == 0)
+    large_file_assert("Second line", large_file_line_start(1) == 80)
+    large_file_assert("Line length", large_file_line_length(0) == 79)
+    large_file_assert("Position to line", large_file_position_to_line(85) == 1)
+    large_file_assert("Position to column", large_file_position_to_column(85) == 5)
+
+proc test_large_file_binary()
+    large_file_generate_binary(256)
+
+    large_file_assert("Binary length", large_file_length() == 256)
+    large_file_assert("Binary first", large_file_read(0) == 0)
+    large_file_assert("Binary last", large_file_read(255) == 255)
+    large_file_assert("Binary checksum", large_file_calculate_checksum() == 32640)
+    large_file_assert("Binary not ASCII", not large_file_validate_ascii())
+
+proc test_large_file_boundaries()
+    large_file_reset()
+
+    large_file_assert("Reject negative read", large_file_read(-1) == -1)
+    large_file_assert("Reject negative fill", not large_file_fill(-1, 65))
+    large_file_assert("Reject excessive fill", not large_file_fill(LARGE_FILE_CAPACITY + 1, 65))
+    large_file_assert("Reject invalid insertion", not large_file_insert(1, 65))
+    large_file_assert("Reject invalid removal", not large_file_remove(0))
+    large_file_assert("Reject invalid range", not large_file_remove_range(0, 1))
+
+proc test_large_file_index_invalidation()
+    large_file_generate(800)
+    large_file_build_line_index()
+
+    large_file_assert("Initial index valid", large_file_index_valid())
+
+    large_file_write(0, 10)
+
+    large_file_assert("Index invalidated", not large_file_index_valid())
+    large_file_assert("Index rebuilt", large_file_build_line_index())
+    large_file_assert("Updated line count", large_file_line_count == 12)
+
+proc run_large_file_tests()
+    println("========================================")
+    println("LARGE FILE VALIDATION")
+    println("========================================")
+
+    test_large_file_empty()
+    test_large_file_append()
+    test_large_file_fill()
+    test_large_file_generate()
+    test_large_file_search()
+    test_large_file_replace()
+    test_large_file_case()
+    test_large_file_reverse()
+    test_large_file_insert()
+    test_large_file_remove()
+    test_large_file_remove_range()
+    test_large_file_truncate()
+    test_large_file_line_index()
+    test_large_file_binary()
+    test_large_file_boundaries()
+    test_large_file_index_invalidation()
+
+    print("Tests passed: ")
+    println(large_file_tests_passed)
+
+    print("Tests failed: ")
+    println(large_file_tests_failed)
+
+proc bench_large_file_generation(length: i64)
+    large_file_reset()
+
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_generate(length)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        println("Generation failed")
+        return
+
+    large_file_checksum += large_file_calculate_checksum()
+
+    large_file_report("Synthetic text generation", length, length, elapsed)
+
+proc bench_large_file_fill(length: i64)
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_fill(length, 65)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        println("Fill failed")
+        return
+
+    large_file_checksum += large_file_calculate_checksum()
+
+    large_file_report("Sequential fill", length, length, elapsed)
+
+proc bench_large_file_sequential_read()
+    mut index: i64 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < large_file_size
+        checksum += large_file_data[index]
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Sequential read", large_file_size, index, elapsed)
+
+proc bench_large_file_reverse_read()
+    mut index = large_file_size - 1
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index >= 0
+        checksum += large_file_data[index]
+        index -= 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Reverse sequential read", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_random_read()
+    if large_file_empty()
+        return
+
+    mut index: i32 = 0
+    mut position: i64 = 17
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < LARGE_FILE_ITERATIONS
+        position = (position * 251 + 17) % large_file_size
+
+        checksum += large_file_data[position]
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Pseudo-random read", index, index, elapsed)
+
+proc bench_large_file_random_write()
+    if large_file_empty()
+        return
+
+    mut index: i32 = 0
+    mut position: i64 = 17
+
+    const start = shoebill_monotonic_ns()
+
+    while index < LARGE_FILE_ITERATIONS
+        position = (position * 251 + 17) % large_file_size
+
+        large_file_data[position] = 90
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_line_count = 0
+    large_file_checksum += large_file_calculate_checksum()
+
+    large_file_report("Pseudo-random write", index, index, elapsed)
+
+proc bench_large_file_line_count()
+    const start = shoebill_monotonic_ns()
+
+    const count = large_file_count_lines()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += count
+
+    large_file_report("Line counting", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_word_count()
+    const start = shoebill_monotonic_ns()
+
+    const count = large_file_count_words()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += count
+
+    large_file_report("Word counting", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_line_index()
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_build_line_index()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        println("Line index capacity exceeded")
+        return
+
+    large_file_checksum += large_file_line_count
+
+    large_file_report("Line index construction", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_line_lookup()
+    if large_file_line_count == 0
+        return
+
+    mut index: i32 = 0
+    mut line: i64 = 17
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < LARGE_FILE_ITERATIONS
+        line = (line * 251 + 17) % large_file_line_count
+
+        checksum += large_file_line_start(line)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Random line lookup", 0, index, elapsed)
+
+proc bench_large_file_position_lookup()
+    if large_file_empty() or large_file_line_count == 0
+        return
+
+    mut index: i32 = 0
+    mut position: i64 = 17
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while index < LARGE_FILE_ITERATIONS
+        position = (position * 251 + 17) % large_file_size
+
+        checksum += large_file_position_to_line(position)
+
+        index += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Position to line binary search", 0, index, elapsed)
+
+proc bench_large_file_ascii()
+    const start = shoebill_monotonic_ns()
+
+    const valid = large_file_validate_ascii()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not valid
+        println("Unexpected non-ASCII byte")
+        return
+
+    large_file_checksum += 1
+
+    large_file_report("ASCII validation", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_checksum()
+    const start = shoebill_monotonic_ns()
+
+    const checksum = large_file_calculate_checksum()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += checksum
+
+    large_file_report("Checksum calculation", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_search_missing()
+    const start = shoebill_monotonic_ns()
+
+    const position = large_file_find(255, 0)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if position != -1
+        println("Unexpected search result")
+        return
+
+    large_file_report("Full-file unsuccessful search", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_pattern_search()
+    const start = shoebill_monotonic_ns()
+
+    const position = large_file_find_triplet(255, 254, 253, 0)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if position != -1
+        println("Unexpected pattern match")
+        return
+
+    large_file_report("Full-file pattern search", large_file_size, large_file_size - 2, elapsed)
+
+proc bench_large_file_replace()
+    const start = shoebill_monotonic_ns()
+
+    const replaced = large_file_replace_byte(65, 90)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += replaced
+
+    large_file_report("Global byte replacement", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_lowercase()
+    const start = shoebill_monotonic_ns()
+
+    const converted = large_file_to_lowercase()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += converted
+
+    large_file_report("ASCII lowercase conversion", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_uppercase()
+    const start = shoebill_monotonic_ns()
+
+    const converted = large_file_to_uppercase()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += converted
+
+    large_file_report("ASCII uppercase conversion", large_file_size, large_file_size, elapsed)
+
+proc bench_large_file_reverse()
+    const start = shoebill_monotonic_ns()
+
+    large_file_reverse()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += large_file_calculate_checksum()
+
+    large_file_report("Complete byte reversal", large_file_size, large_file_size / 2, elapsed)
+
+proc bench_large_file_front_insert()
+    if large_file_full()
+        return
+
+    const moved = large_file_size
+
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_insert(0, 65)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        return
+
+    large_file_report("Contiguous front insertion", moved, 1, elapsed)
+
+    large_file_remove(0)
+
+proc bench_large_file_middle_insert()
+    if large_file_full()
+        return
+
+    const position = large_file_size / 2
+    const moved = large_file_size - position
+
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_insert(position, 65)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        return
+
+    large_file_report("Contiguous middle insertion", moved, 1, elapsed)
+
+    large_file_remove(position)
+
+proc bench_large_file_front_remove()
+    if large_file_empty()
+        return
+
+    const moved = large_file_size - 1
+    const value = large_file_data[0]
+
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_remove(0)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        return
+
+    large_file_report("Contiguous front removal", moved, 1, elapsed)
+
+    large_file_insert(0, value)
+
+proc bench_large_file_statistics()
+    const start = shoebill_monotonic_ns()
+
+    const result = large_file_statistics()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_checksum += result.checksum
+
+    large_file_report("Complete file statistics", 0, 1, elapsed)
+
+proc bench_large_file_binary(length: i64)
+    const start = shoebill_monotonic_ns()
+
+    const success = large_file_generate_binary(length)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    if not success
+        return
+
+    large_file_checksum += large_file_calculate_checksum()
+
+    large_file_report("Binary data generation", length, length, elapsed)
+
+proc bench_large_file_reset()
+    const start = shoebill_monotonic_ns()
+
+    large_file_reset()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    large_file_report("Logical file reset", 0, 1, elapsed)
+
+proc run_large_file_suite(length: i64)
+    println("========================================")
+    println("LARGE FILE BENCHMARK SUITE")
+    println("========================================")
+
+    print("Target bytes: ")
+    println(length)
+
+    print("Target MiB: ")
+    println(length / LARGE_FILE_MIB)
+
+    bench_large_file_fill(length)
+    bench_large_file_generation(length)
+
+    large_file_print_statistics()
+
+    bench_large_file_sequential_read()
+    bench_large_file_reverse_read()
+    bench_large_file_random_read()
+    bench_large_file_line_count()
+    bench_large_file_word_count()
+    bench_large_file_line_index()
+    bench_large_file_line_lookup()
+    bench_large_file_position_lookup()
+    bench_large_file_ascii()
+    bench_large_file_checksum()
+    bench_large_file_search_missing()
+    bench_large_file_pattern_search()
+    bench_large_file_statistics()
+    bench_large_file_replace()
+    bench_large_file_lowercase()
+    bench_large_file_uppercase()
+    bench_large_file_reverse()
+    bench_large_file_random_write()
+    bench_large_file_front_insert()
+    bench_large_file_middle_insert()
+    bench_large_file_front_remove()
+    bench_large_file_binary(length)
+    bench_large_file_reset()
+
+proc main()
+    println("========================================")
+    println("SHOEBILL IDE")
+    println("LARGE FILE BENCHMARKS")
+    println("Version 1.0_12.2026")
+    println("========================================")
+
+    print("Maximum file size: ")
+    println(LARGE_FILE_CAPACITY)
+
+    print("Line index capacity: ")
+    println(LARGE_FILE_LINE_CAPACITY)
+
+    print("Reserved data memory MiB: ")
+    println(LARGE_FILE_CAPACITY / LARGE_FILE_MIB)
+
+    print("Reserved line index memory MiB: ")
+    println(LARGE_FILE_LINE_CAPACITY * 8 / LARGE_FILE_MIB)
+
+    run_large_file_tests()
+
+    if large_file_tests_failed > 0
+        println("Validation failed")
+        return
+
+    const start = shoebill_monotonic_ns()
+
+    run_large_file_suite(1048576)
+    run_large_file_suite(4194304)
+    run_large_file_suite(16777216)
+    run_large_file_suite(67108864)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    println("========================================")
+    println("FINAL BENCHMARK REPORT")
+    println("========================================")
+
+    print("Tests passed: ")
+    println(large_file_tests_passed)
+
+    print("Tests failed: ")
+    println(large_file_tests_failed)
+
+    print("Benchmarks executed: ")
+    println(large_file_benchmarks)
+
+    print("Total elapsed ns: ")
+    println(elapsed)
+
+    print("Total elapsed ms: ")
+    println(elapsed / 1000000)
+
+    print("Total elapsed seconds: ")
+    println(elapsed / 1000000000)
+
+    print("Final checksum: ")
+    println(large_file_checksum)
+
+    println("Large file benchmark suite completed.")

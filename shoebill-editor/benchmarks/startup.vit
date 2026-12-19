@@ -1,0 +1,2462 @@
+const STARTUP_VERSION = "1.0_12.2026"
+
+const STARTUP_ITERATIONS: i32 = 100
+const STARTUP_WARMUP_ITERATIONS: i32 = 10
+const STARTUP_SAMPLE_CAPACITY: i32 = 1024
+const STARTUP_PHASE_COUNT: i32 = 16
+
+const STARTUP_CONFIG_CAPACITY: i32 = 4096
+const STARTUP_COMMAND_CAPACITY: i32 = 4096
+const STARTUP_DOCUMENT_CAPACITY: i32 = 1024
+const STARTUP_WORKSPACE_CAPACITY: i32 = 65536
+const STARTUP_SYMBOL_CAPACITY: i32 = 65536
+const STARTUP_EXTENSION_CAPACITY: i32 = 1024
+const STARTUP_FONT_CAPACITY: i32 = 4096
+const STARTUP_BUFFER_CAPACITY: i32 = 1048576
+
+const STARTUP_PHASE_CORE: i32 = 0
+const STARTUP_PHASE_MEMORY: i32 = 1
+const STARTUP_PHASE_CONFIGURATION: i32 = 2
+const STARTUP_PHASE_THEME: i32 = 3
+const STARTUP_PHASE_COMMANDS: i32 = 4
+const STARTUP_PHASE_KEYMAP: i32 = 5
+const STARTUP_PHASE_FILESYSTEM: i32 = 6
+const STARTUP_PHASE_WORKSPACE: i32 = 7
+const STARTUP_PHASE_DOCUMENTS: i32 = 8
+const STARTUP_PHASE_SYNTAX: i32 = 9
+const STARTUP_PHASE_SYMBOLS: i32 = 10
+const STARTUP_PHASE_EXTENSIONS: i32 = 11
+const STARTUP_PHASE_FONTS: i32 = 12
+const STARTUP_PHASE_LAYOUT: i32 = 13
+const STARTUP_PHASE_SESSION: i32 = 14
+const STARTUP_PHASE_RENDER: i32 = 15
+
+const STARTUP_PROFILE_MINIMAL: i32 = 0
+const STARTUP_PROFILE_STANDARD: i32 = 1
+const STARTUP_PROFILE_DEVELOPER: i32 = 2
+const STARTUP_PROFILE_LARGE: i32 = 3
+const STARTUP_PROFILE_STRESS: i32 = 4
+
+const STARTUP_STATE_IDLE: i32 = 0
+const STARTUP_STATE_INITIALIZING: i32 = 1
+const STARTUP_STATE_READY: i32 = 2
+const STARTUP_STATE_FAILED: i32 = 3
+
+const STARTUP_OK: i32 = 0
+const STARTUP_ERROR: i32 = -1
+const STARTUP_INVALID: i32 = -2
+const STARTUP_OVERFLOW: i32 = -3
+const STARTUP_CLOCK_ERROR: i32 = -4
+
+const STARTUP_NS_PER_US: i64 = 1000
+const STARTUP_NS_PER_MS: i64 = 1000000
+const STARTUP_NS_PER_SECOND: i64 = 1000000000
+
+const STARTUP_TARGET_FAST_NS: i64 = 100000000
+const STARTUP_TARGET_STANDARD_NS: i64 = 250000000
+const STARTUP_TARGET_ACCEPTABLE_NS: i64 = 500000000
+const STARTUP_TARGET_MAXIMUM_NS: i64 = 1000000000
+
+extern proc shoebill_monotonic_ns() -> i64
+
+// ============================================================
+// Data structures
+// ============================================================
+
+struct StartupProfile
+    identifier: i32
+    configuration_entries: i32
+    commands: i32
+    shortcuts: i32
+    workspace_entries: i32
+    documents: i32
+    symbols: i32
+    extensions: i32
+    glyphs: i32
+    buffer_bytes: i32
+    restore_session: Bool
+    initialize_extensions: Bool
+    initialize_symbols: Bool
+
+struct StartupPhase
+    identifier: i32
+    enabled: Bool
+    completed: Bool
+    elapsed_ns: i64
+    operations: i64
+
+struct StartupStatistics
+    samples: i32
+    minimum_ns: i64
+    maximum_ns: i64
+    total_ns: i64
+    average_ns: i64
+    median_ns: i64
+    percentile_90_ns: i64
+    percentile_95_ns: i64
+    percentile_99_ns: i64
+    standard_deviation_ns: f64
+
+struct StartupResult
+    status: i32
+    profile: i32
+    elapsed_ns: i64
+    completed_phases: i32
+    initialized_documents: i32
+    initialized_commands: i32
+    initialized_symbols: i32
+    initialized_extensions: i32
+    checksum: i64
+
+struct StartupConfiguration
+    window_width: i32
+    window_height: i32
+    font_size: i32
+    tab_width: i32
+    autosave: Bool
+    line_numbers: Bool
+    minimap: Bool
+    syntax_highlighting: Bool
+    restore_session: Bool
+    dark_theme: Bool
+
+struct StartupDocument
+    identifier: i32
+    length: i32
+    cursor: i32
+    first_visible_line: i32
+    modified: Bool
+    active: Bool
+
+struct StartupLayout
+    width: i32
+    height: i32
+    sidebar_width: i32
+    terminal_height: i32
+    statusbar_height: i32
+    editor_width: i32
+    editor_height: i32
+
+struct StartupSession
+    documents: i32
+    active_document: i32
+    workspace: i32
+    restored: Bool
+
+// ============================================================
+// Global storage
+// ============================================================
+
+mut startup_configuration_keys: i32[4096]
+mut startup_configuration_values: i64[4096]
+
+mut startup_command_identifiers: i32[4096]
+mut startup_command_handlers: i32[4096]
+mut startup_shortcut_keys: i32[4096]
+mut startup_shortcut_commands: i32[4096]
+
+mut startup_workspace_identifiers: i32[65536]
+mut startup_workspace_parents: i32[65536]
+mut startup_workspace_types: i32[65536]
+
+mut startup_document_identifiers: i32[1024]
+mut startup_document_lengths: i32[1024]
+mut startup_document_cursors: i32[1024]
+mut startup_document_scrolls: i32[1024]
+
+mut startup_symbol_identifiers: i32[65536]
+mut startup_symbol_positions: i32[65536]
+mut startup_symbol_types: i32[65536]
+
+mut startup_extension_identifiers: i32[1024]
+mut startup_extension_states: i32[1024]
+
+mut startup_font_glyphs: i32[4096]
+mut startup_font_widths: i32[4096]
+
+mut startup_theme_colors: u32[256]
+mut startup_syntax_classes: i32[256]
+
+mut startup_document_buffer: u8[1048576]
+mut startup_render_buffer: u32[262144]
+
+mut startup_samples: i64[1024]
+mut startup_sorted_samples: i64[1024]
+
+mut startup_phase_times: i64[16]
+mut startup_phase_totals: i64[16]
+mut startup_phase_minimums: i64[16]
+mut startup_phase_maximums: i64[16]
+mut startup_phase_operations: i64[16]
+mut startup_phase_counts: i32[16]
+
+mut startup_configuration_count: i32 = 0
+mut startup_command_count: i32 = 0
+mut startup_shortcut_count: i32 = 0
+mut startup_workspace_count: i32 = 0
+mut startup_document_count: i32 = 0
+mut startup_symbol_count: i32 = 0
+mut startup_extension_count: i32 = 0
+mut startup_font_count: i32 = 0
+mut startup_buffer_length: i32 = 0
+
+mut startup_sample_count: i32 = 0
+mut startup_completed_phases: i32 = 0
+mut startup_state: i32 = STARTUP_STATE_IDLE
+
+mut startup_active_document: i32 = -1
+mut startup_session_restored: Bool = false
+mut startup_first_frame_ready: Bool = false
+
+mut startup_checksum: i64 = 0
+mut startup_total_checksum: i64 = 0
+
+mut startup_tests_passed: i32 = 0
+mut startup_tests_failed: i32 = 0
+mut startup_benchmarks_executed: i32 = 0
+mut startup_invalid_measurements: i32 = 0
+
+// ============================================================
+// Numeric utilities
+// ============================================================
+
+proc startup_min(left: i32, right: i32) -> i32
+    if left < right
+        return left
+
+    return right
+
+proc startup_max(left: i32, right: i32) -> i32
+    if left > right
+        return left
+
+    return right
+
+proc startup_clamp(value: i32, minimum: i32, maximum: i32) -> i32
+    if value < minimum
+        return minimum
+
+    if value > maximum
+        return maximum
+
+    return value
+
+proc startup_min_i64(left: i64, right: i64) -> i64
+    if left < right
+        return left
+
+    return right
+
+proc startup_max_i64(left: i64, right: i64) -> i64
+    if left > right
+        return left
+
+    return right
+
+proc startup_sqrt(value: f64) -> f64
+    if value <= 0.0
+        return 0.0
+
+    mut estimate = value
+
+    if estimate < 1.0
+        estimate = 1.0
+
+    mut iteration: i32 = 0
+
+    while iteration < 128
+        const next = (estimate + value / estimate) / 2.0
+
+        mut difference = next - estimate
+
+        if difference < 0.0
+            difference = -difference
+
+        estimate = next
+
+        if difference <= estimate * 0.000000001
+            return estimate
+
+        iteration += 1
+
+    return estimate
+
+proc startup_ns_to_us(value: i64) -> i64
+    return value / STARTUP_NS_PER_US
+
+proc startup_ns_to_ms(value: i64) -> i64
+    return value / STARTUP_NS_PER_MS
+
+proc startup_ns_to_seconds(value: i64) -> f64
+    const converted: f64 = value
+
+    return converted / 1000000000.0
+
+// ============================================================
+// Clock validation
+// ============================================================
+
+proc startup_elapsed(start: i64, end: i64) -> i64
+    if start < 0 or end < start
+        return STARTUP_CLOCK_ERROR
+
+    return end - start
+
+proc startup_clock_valid() -> Bool
+    const first = shoebill_monotonic_ns()
+    const second = shoebill_monotonic_ns()
+
+    return first >= 0 and second >= first
+
+proc startup_measure_clock_overhead() -> i64
+    mut iteration: i32 = 0
+    mut total: i64 = 0
+
+    while iteration < 1000
+        const start = shoebill_monotonic_ns()
+        const end = shoebill_monotonic_ns()
+
+        const elapsed = startup_elapsed(start, end)
+
+        if elapsed < 0
+            return STARTUP_CLOCK_ERROR
+
+        total += elapsed
+        iteration += 1
+
+    return total / 1000
+
+// ============================================================
+// Startup profiles
+// ============================================================
+
+proc startup_profile_minimal() -> StartupProfile
+    mut profile: StartupProfile
+
+    profile.identifier = STARTUP_PROFILE_MINIMAL
+    profile.configuration_entries = 32
+    profile.commands = 32
+    profile.shortcuts = 16
+    profile.workspace_entries = 0
+    profile.documents = 0
+    profile.symbols = 0
+    profile.extensions = 0
+    profile.glyphs = 96
+    profile.buffer_bytes = 4096
+    profile.restore_session = false
+    profile.initialize_extensions = false
+    profile.initialize_symbols = false
+
+    return profile
+
+proc startup_profile_standard() -> StartupProfile
+    mut profile: StartupProfile
+
+    profile.identifier = STARTUP_PROFILE_STANDARD
+    profile.configuration_entries = 128
+    profile.commands = 256
+    profile.shortcuts = 128
+    profile.workspace_entries = 1024
+    profile.documents = 4
+    profile.symbols = 2048
+    profile.extensions = 8
+    profile.glyphs = 256
+    profile.buffer_bytes = 65536
+    profile.restore_session = true
+    profile.initialize_extensions = true
+    profile.initialize_symbols = true
+
+    return profile
+
+proc startup_profile_developer() -> StartupProfile
+    mut profile: StartupProfile
+
+    profile.identifier = STARTUP_PROFILE_DEVELOPER
+    profile.configuration_entries = 512
+    profile.commands = 1024
+    profile.shortcuts = 512
+    profile.workspace_entries = 8192
+    profile.documents = 32
+    profile.symbols = 16384
+    profile.extensions = 32
+    profile.glyphs = 1024
+    profile.buffer_bytes = 262144
+    profile.restore_session = true
+    profile.initialize_extensions = true
+    profile.initialize_symbols = true
+
+    return profile
+
+proc startup_profile_large() -> StartupProfile
+    mut profile: StartupProfile
+
+    profile.identifier = STARTUP_PROFILE_LARGE
+    profile.configuration_entries = 2048
+    profile.commands = 2048
+    profile.shortcuts = 1024
+    profile.workspace_entries = 32768
+    profile.documents = 128
+    profile.symbols = 32768
+    profile.extensions = 128
+    profile.glyphs = 2048
+    profile.buffer_bytes = 524288
+    profile.restore_session = true
+    profile.initialize_extensions = true
+    profile.initialize_symbols = true
+
+    return profile
+
+proc startup_profile_stress() -> StartupProfile
+    mut profile: StartupProfile
+
+    profile.identifier = STARTUP_PROFILE_STRESS
+    profile.configuration_entries = STARTUP_CONFIG_CAPACITY
+    profile.commands = STARTUP_COMMAND_CAPACITY
+    profile.shortcuts = STARTUP_COMMAND_CAPACITY
+    profile.workspace_entries = STARTUP_WORKSPACE_CAPACITY
+    profile.documents = STARTUP_DOCUMENT_CAPACITY
+    profile.symbols = STARTUP_SYMBOL_CAPACITY
+    profile.extensions = STARTUP_EXTENSION_CAPACITY
+    profile.glyphs = STARTUP_FONT_CAPACITY
+    profile.buffer_bytes = STARTUP_BUFFER_CAPACITY
+    profile.restore_session = true
+    profile.initialize_extensions = true
+    profile.initialize_symbols = true
+
+    return profile
+
+proc startup_profile_name(identifier: i32) -> String
+    if identifier == STARTUP_PROFILE_MINIMAL
+        return "Minimal"
+
+    if identifier == STARTUP_PROFILE_STANDARD
+        return "Standard"
+
+    if identifier == STARTUP_PROFILE_DEVELOPER
+        return "Developer"
+
+    if identifier == STARTUP_PROFILE_LARGE
+        return "Large workspace"
+
+    if identifier == STARTUP_PROFILE_STRESS
+        return "Stress"
+
+    return "Unknown"
+
+proc startup_profile_valid(profile: StartupProfile) -> Bool
+    if profile.identifier < 0 or profile.identifier > 4
+        return false
+
+    if profile.configuration_entries < 0 or profile.configuration_entries > STARTUP_CONFIG_CAPACITY
+        return false
+
+    if profile.commands < 0 or profile.commands > STARTUP_COMMAND_CAPACITY
+        return false
+
+    if profile.shortcuts < 0 or profile.shortcuts > STARTUP_COMMAND_CAPACITY
+        return false
+
+    if profile.shortcuts > 0 and profile.commands == 0
+        return false
+
+    if profile.workspace_entries < 0 or profile.workspace_entries > STARTUP_WORKSPACE_CAPACITY
+        return false
+
+    if profile.documents < 0 or profile.documents > STARTUP_DOCUMENT_CAPACITY
+        return false
+
+    if profile.symbols < 0 or profile.symbols > STARTUP_SYMBOL_CAPACITY
+        return false
+
+    if profile.extensions < 0 or profile.extensions > STARTUP_EXTENSION_CAPACITY
+        return false
+
+    if profile.glyphs < 0 or profile.glyphs > STARTUP_FONT_CAPACITY
+        return false
+
+    if profile.buffer_bytes < 0 or profile.buffer_bytes > STARTUP_BUFFER_CAPACITY
+        return false
+
+    return true
+
+// ============================================================
+// Phase management
+// ============================================================
+
+proc startup_phase_name(identifier: i32) -> String
+    if identifier == STARTUP_PHASE_CORE
+        return "Core initialization"
+
+    if identifier == STARTUP_PHASE_MEMORY
+        return "Memory initialization"
+
+    if identifier == STARTUP_PHASE_CONFIGURATION
+        return "Configuration"
+
+    if identifier == STARTUP_PHASE_THEME
+        return "Theme initialization"
+
+    if identifier == STARTUP_PHASE_COMMANDS
+        return "Command registry"
+
+    if identifier == STARTUP_PHASE_KEYMAP
+        return "Keyboard shortcuts"
+
+    if identifier == STARTUP_PHASE_FILESYSTEM
+        return "Filesystem metadata"
+
+    if identifier == STARTUP_PHASE_WORKSPACE
+        return "Workspace indexing"
+
+    if identifier == STARTUP_PHASE_DOCUMENTS
+        return "Document initialization"
+
+    if identifier == STARTUP_PHASE_SYNTAX
+        return "Syntax tables"
+
+    if identifier == STARTUP_PHASE_SYMBOLS
+        return "Symbol indexing"
+
+    if identifier == STARTUP_PHASE_EXTENSIONS
+        return "Extension registry"
+
+    if identifier == STARTUP_PHASE_FONTS
+        return "Glyph metadata"
+
+    if identifier == STARTUP_PHASE_LAYOUT
+        return "Window layout"
+
+    if identifier == STARTUP_PHASE_SESSION
+        return "Session restoration"
+
+    if identifier == STARTUP_PHASE_RENDER
+        return "First synthetic frame"
+
+    return "Unknown phase"
+
+proc startup_reset_phases()
+    mut index: i32 = 0
+
+    while index < STARTUP_PHASE_COUNT
+        startup_phase_times[index] = 0
+        startup_phase_operations[index] = 0
+
+        index += 1
+
+    startup_completed_phases = 0
+
+proc startup_reset_phase_statistics()
+    mut index: i32 = 0
+
+    while index < STARTUP_PHASE_COUNT
+        startup_phase_totals[index] = 0
+        startup_phase_minimums[index] = 0
+        startup_phase_maximums[index] = 0
+        startup_phase_counts[index] = 0
+
+        index += 1
+
+proc startup_record_phase(identifier: i32, elapsed: i64, operations: i64) -> Bool
+    if identifier < 0 or identifier >= STARTUP_PHASE_COUNT
+        return false
+
+    if elapsed < 0 or operations < 0
+        return false
+
+    startup_phase_times[identifier] = elapsed
+    startup_phase_operations[identifier] = operations
+
+    startup_completed_phases += 1
+
+    return true
+
+proc startup_accumulate_phases()
+    mut index: i32 = 0
+
+    while index < STARTUP_PHASE_COUNT
+        const elapsed = startup_phase_times[index]
+
+        if startup_phase_counts[index] == 0
+            startup_phase_minimums[index] = elapsed
+            startup_phase_maximums[index] = elapsed
+        else
+            startup_phase_minimums[index] = startup_min_i64(startup_phase_minimums[index], elapsed)
+            startup_phase_maximums[index] = startup_max_i64(startup_phase_maximums[index], elapsed)
+
+        startup_phase_totals[index] += elapsed
+        startup_phase_counts[index] += 1
+
+        index += 1
+
+proc startup_phase_average(identifier: i32) -> i64
+    if identifier < 0 or identifier >= STARTUP_PHASE_COUNT
+        return 0
+
+    if startup_phase_counts[identifier] == 0
+        return 0
+
+    return startup_phase_totals[identifier] / startup_phase_counts[identifier]
+
+proc startup_slowest_phase() -> i32
+    mut index: i32 = 0
+    mut slowest: i32 = 0
+
+    while index < STARTUP_PHASE_COUNT
+        if startup_phase_average(index) > startup_phase_average(slowest)
+            slowest = index
+
+        index += 1
+
+    return slowest
+
+// ============================================================
+// Core initialization
+// ============================================================
+
+proc startup_reset_runtime()
+    startup_configuration_count = 0
+    startup_command_count = 0
+    startup_shortcut_count = 0
+    startup_workspace_count = 0
+    startup_document_count = 0
+    startup_symbol_count = 0
+    startup_extension_count = 0
+    startup_font_count = 0
+    startup_buffer_length = 0
+
+    startup_active_document = -1
+    startup_session_restored = false
+    startup_first_frame_ready = false
+
+    startup_checksum = 0
+
+    startup_state = STARTUP_STATE_IDLE
+
+    startup_reset_phases()
+
+proc startup_initialize_core() -> i64
+    startup_state = STARTUP_STATE_INITIALIZING
+
+    startup_checksum += STARTUP_VERSION == "1.0_12.2026"
+
+    return 1
+
+proc startup_initialize_memory(length: i32) -> i64
+    mut index: i32 = 0
+
+    while index < length
+        startup_document_buffer[index] = 0
+
+        index += 1
+
+    startup_buffer_length = length
+
+    return length
+
+// ============================================================
+// Configuration
+// ============================================================
+
+proc startup_default_configuration() -> StartupConfiguration
+    mut configuration: StartupConfiguration
+
+    configuration.window_width = 1280
+    configuration.window_height = 800
+    configuration.font_size = 14
+    configuration.tab_width = 4
+    configuration.autosave = true
+    configuration.line_numbers = true
+    configuration.minimap = true
+    configuration.syntax_highlighting = true
+    configuration.restore_session = true
+    configuration.dark_theme = true
+
+    return configuration
+
+proc startup_configuration_valid(configuration: StartupConfiguration) -> Bool
+    if configuration.window_width < 320
+        return false
+
+    if configuration.window_height < 240
+        return false
+
+    if configuration.font_size < 6 or configuration.font_size > 96
+        return false
+
+    if configuration.tab_width < 1 or configuration.tab_width > 16
+        return false
+
+    return true
+
+proc startup_configuration_insert(key: i32, value: i64) -> Bool
+    if startup_configuration_count >= STARTUP_CONFIG_CAPACITY
+        return false
+
+    const index = startup_configuration_count
+
+    startup_configuration_keys[index] = key
+    startup_configuration_values[index] = value
+
+    startup_configuration_count += 1
+
+    return true
+
+proc startup_configuration_find(key: i32) -> i64
+    mut index: i32 = 0
+
+    while index < startup_configuration_count
+        if startup_configuration_keys[index] == key
+            return startup_configuration_values[index]
+
+        index += 1
+
+    return -1
+
+proc startup_initialize_configuration(count: i32) -> i64
+    startup_configuration_count = 0
+
+    mut index: i32 = 0
+
+    while index < count
+        const value: i64 = index * 17 + 42
+
+        startup_configuration_insert(index, value)
+
+        startup_checksum += value
+
+        index += 1
+
+    return count
+
+// ============================================================
+// Theme initialization
+// ============================================================
+
+proc startup_initialize_theme() -> i64
+    mut index: i32 = 0
+
+    while index < 256
+        const red: u32 = index
+        const green: u32 = index * 3 % 256
+        const blue: u32 = index * 7 % 256
+
+        const color: u32 = 4278190080 + red * 65536 + green * 256 + blue
+
+        startup_theme_colors[index] = color
+
+        index += 1
+
+    startup_theme_colors[0] = 4280163870
+    startup_theme_colors[1] = 4292927712
+    startup_theme_colors[2] = 4280756007
+    startup_theme_colors[3] = 4281545523
+
+    return 256
+
+proc startup_theme_color(index: i32) -> u32
+    if index < 0 or index >= 256
+        return 0
+
+    return startup_theme_colors[index]
+
+// ============================================================
+// Command registry
+// ============================================================
+
+proc startup_register_command(identifier: i32, handler: i32) -> Bool
+    if startup_command_count >= STARTUP_COMMAND_CAPACITY
+        return false
+
+    const index = startup_command_count
+
+    startup_command_identifiers[index] = identifier
+    startup_command_handlers[index] = handler
+
+    startup_command_count += 1
+
+    return true
+
+proc startup_find_command(identifier: i32) -> i32
+    mut low: i32 = 0
+    mut high = startup_command_count - 1
+
+    while low <= high
+        const middle = low + (high - low) / 2
+        const current = startup_command_identifiers[middle]
+
+        if current == identifier
+            return startup_command_handlers[middle]
+
+        if current < identifier
+            low = middle + 1
+        else
+            high = middle - 1
+
+    return -1
+
+proc startup_initialize_commands(count: i32) -> i64
+    startup_command_count = 0
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_register_command(index, index * 2 + 1)
+
+        index += 1
+
+    return count
+
+// ============================================================
+// Keyboard shortcuts
+// ============================================================
+
+proc startup_register_shortcut(key: i32, command: i32) -> Bool
+    if startup_shortcut_count >= STARTUP_COMMAND_CAPACITY
+        return false
+
+    if startup_find_command(command) < 0
+        return false
+
+    const index = startup_shortcut_count
+
+    startup_shortcut_keys[index] = key
+    startup_shortcut_commands[index] = command
+
+    startup_shortcut_count += 1
+
+    return true
+
+proc startup_find_shortcut(key: i32) -> i32
+    mut index: i32 = 0
+
+    while index < startup_shortcut_count
+        if startup_shortcut_keys[index] == key
+            return startup_shortcut_commands[index]
+
+        index += 1
+
+    return -1
+
+proc startup_initialize_keymap(count: i32) -> i64
+    startup_shortcut_count = 0
+
+    if startup_command_count == 0
+        return 0
+
+    mut index: i32 = 0
+
+    while index < count
+        const command = index % startup_command_count
+
+        startup_register_shortcut(index + 32, command)
+
+        index += 1
+
+    return startup_shortcut_count
+
+// ============================================================
+// Filesystem and workspace metadata
+// ============================================================
+
+proc startup_initialize_filesystem(count: i32) -> i64
+    startup_workspace_count = count
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_workspace_identifiers[index] = index
+
+        if index == 0
+            startup_workspace_parents[index] = -1
+        else
+            startup_workspace_parents[index] = (index - 1) / 8
+
+        if index % 8 == 0
+            startup_workspace_types[index] = 1
+        else
+            startup_workspace_types[index] = 0
+
+        index += 1
+
+    return count
+
+proc startup_initialize_workspace() -> i64
+    mut index: i32 = 0
+
+    while index < startup_workspace_count
+        const identifier = startup_workspace_identifiers[index]
+        const parent = startup_workspace_parents[index]
+        const kind = startup_workspace_types[index]
+
+        startup_checksum += identifier
+        startup_checksum += parent
+        startup_checksum += kind
+
+        index += 1
+
+    return startup_workspace_count
+
+proc startup_workspace_find(identifier: i32) -> i32
+    if identifier < 0 or identifier >= startup_workspace_count
+        return -1
+
+    if startup_workspace_identifiers[identifier] != identifier
+        return -1
+
+    return identifier
+
+proc startup_workspace_depth(identifier: i32) -> i32
+    if startup_workspace_find(identifier) < 0
+        return -1
+
+    mut current = identifier
+    mut depth: i32 = 0
+
+    while current > 0
+        current = startup_workspace_parents[current]
+
+        depth += 1
+
+        if depth > startup_workspace_count
+            return -1
+
+    return depth
+
+// ============================================================
+// Document initialization
+// ============================================================
+
+proc startup_initialize_documents(count: i32) -> i64
+    startup_document_count = count
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_document_identifiers[index] = index
+        startup_document_lengths[index] = 128 + index * 32
+        startup_document_cursors[index] = 0
+        startup_document_scrolls[index] = 0
+
+        startup_checksum += startup_document_lengths[index]
+
+        index += 1
+
+    if count > 0
+        startup_active_document = 0
+    else
+        startup_active_document = -1
+
+    return count
+
+proc startup_document_valid(identifier: i32) -> Bool
+    return identifier >= 0 and identifier < startup_document_count
+
+proc startup_document_get(identifier: i32) -> StartupDocument
+    mut document: StartupDocument
+
+    document.identifier = -1
+    document.length = 0
+    document.cursor = 0
+    document.first_visible_line = 0
+    document.modified = false
+    document.active = false
+
+    if startup_document_valid(identifier)
+        document.identifier = startup_document_identifiers[identifier]
+        document.length = startup_document_lengths[identifier]
+        document.cursor = startup_document_cursors[identifier]
+        document.first_visible_line = startup_document_scrolls[identifier]
+        document.active = identifier == startup_active_document
+
+    return document
+
+proc startup_document_activate(identifier: i32) -> Bool
+    if not startup_document_valid(identifier)
+        return false
+
+    startup_active_document = identifier
+
+    return true
+
+// ============================================================
+// Syntax initialization
+// ============================================================
+
+proc startup_initialize_syntax() -> i64
+    mut index: i32 = 0
+
+    while index < 256
+        mut kind: i32 = 0
+
+        if index >= 65 and index <= 90
+            kind = 1
+        elif index >= 97 and index <= 122
+            kind = 1
+        elif index >= 48 and index <= 57
+            kind = 2
+        elif index == 32 or index == 9
+            kind = 3
+        elif index == 10 or index == 13
+            kind = 4
+        elif index == 34 or index == 39
+            kind = 5
+        elif index == 95
+            kind = 1
+        else
+            kind = 6
+
+        startup_syntax_classes[index] = kind
+
+        index += 1
+
+    return 256
+
+proc startup_syntax_class(value: u8) -> i32
+    return startup_syntax_classes[value]
+
+// ============================================================
+// Symbol initialization
+// ============================================================
+
+proc startup_initialize_symbols(count: i32) -> i64
+    startup_symbol_count = count
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_symbol_identifiers[index] = index
+        startup_symbol_positions[index] = index * 32
+        startup_symbol_types[index] = index % 8
+
+        startup_checksum += startup_symbol_positions[index]
+
+        index += 1
+
+    return count
+
+proc startup_find_symbol(identifier: i32) -> i32
+    mut low: i32 = 0
+    mut high = startup_symbol_count - 1
+
+    while low <= high
+        const middle = low + (high - low) / 2
+        const current = startup_symbol_identifiers[middle]
+
+        if current == identifier
+            return startup_symbol_positions[middle]
+
+        if current < identifier
+            low = middle + 1
+        else
+            high = middle - 1
+
+    return -1
+
+// ============================================================
+// Extension initialization
+// ============================================================
+
+proc startup_initialize_extensions(count: i32) -> i64
+    startup_extension_count = count
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_extension_identifiers[index] = index
+        startup_extension_states[index] = 1
+
+        startup_checksum += index
+
+        index += 1
+
+    return count
+
+proc startup_extension_enabled(identifier: i32) -> Bool
+    if identifier < 0 or identifier >= startup_extension_count
+        return false
+
+    return startup_extension_states[identifier] == 1
+
+proc startup_extension_disable(identifier: i32) -> Bool
+    if identifier < 0 or identifier >= startup_extension_count
+        return false
+
+    startup_extension_states[identifier] = 0
+
+    return true
+
+// ============================================================
+// Font metadata
+// ============================================================
+
+proc startup_initialize_fonts(count: i32) -> i64
+    startup_font_count = count
+
+    mut index: i32 = 0
+
+    while index < count
+        startup_font_glyphs[index] = index + 32
+        startup_font_widths[index] = 6 + index % 8
+
+        startup_checksum += startup_font_widths[index]
+
+        index += 1
+
+    return count
+
+proc startup_font_width(identifier: i32) -> i32
+    if identifier < 0 or identifier >= startup_font_count
+        return 0
+
+    return startup_font_widths[identifier]
+
+// ============================================================
+// Window layout
+// ============================================================
+
+proc startup_create_layout(width: i32, height: i32) -> StartupLayout
+    mut layout: StartupLayout
+
+    layout.width = startup_max(width, 320)
+    layout.height = startup_max(height, 240)
+
+    layout.sidebar_width = startup_min(240, layout.width / 3)
+    layout.terminal_height = layout.height / 4
+    layout.statusbar_height = 24
+
+    layout.editor_width = layout.width - layout.sidebar_width
+    layout.editor_height = layout.height - layout.terminal_height - layout.statusbar_height
+
+    return layout
+
+proc startup_layout_valid(layout: StartupLayout) -> Bool
+    if layout.width <= 0 or layout.height <= 0
+        return false
+
+    if layout.editor_width <= 0 or layout.editor_height <= 0
+        return false
+
+    if layout.sidebar_width + layout.editor_width != layout.width
+        return false
+
+    return layout.editor_height + layout.terminal_height + layout.statusbar_height == layout.height
+
+proc startup_initialize_layout() -> i64
+    const configuration = startup_default_configuration()
+
+    const layout = startup_create_layout(configuration.window_width, configuration.window_height)
+
+    startup_checksum += layout.editor_width
+    startup_checksum += layout.editor_height
+
+    return 1
+
+// ============================================================
+// Session restoration
+// ============================================================
+
+proc startup_restore_session() -> i64
+    mut index: i32 = 0
+
+    while index < startup_document_count
+        const length = startup_document_lengths[index]
+
+        startup_document_cursors[index] = length / 2
+        startup_document_scrolls[index] = index * 4
+
+        startup_checksum += startup_document_cursors[index]
+
+        index += 1
+
+    if startup_document_count > 0
+        startup_active_document = startup_document_count - 1
+
+    startup_session_restored = true
+
+    return startup_document_count
+
+proc startup_session_information() -> StartupSession
+    mut session: StartupSession
+
+    session.documents = startup_document_count
+    session.active_document = startup_active_document
+    session.workspace = startup_workspace_count
+    session.restored = startup_session_restored
+
+    return session
+
+// ============================================================
+// First synthetic frame
+// ============================================================
+
+proc startup_initialize_render() -> i64
+    mut index: i32 = 0
+
+    while index < 262144
+        startup_render_buffer[index] = startup_theme_colors[0]
+
+        index += 1
+
+    mut row: i32 = 0
+
+    while row < 512
+        mut column: i32 = 0
+
+        while column < 96
+            startup_render_buffer[row * 512 + column] = startup_theme_colors[2]
+
+            column += 1
+
+        row += 1
+
+    const sample: i64 = startup_render_buffer[0]
+
+    startup_checksum += sample
+
+    startup_first_frame_ready = true
+
+    return 311296
+
+// ============================================================
+// Phase execution
+// ============================================================
+
+proc startup_execute_phase(identifier: i32, profile: StartupProfile) -> i64
+    if identifier == STARTUP_PHASE_CORE
+        startup_state = STARTUP_STATE_INITIALIZING
+
+        return 1
+
+    if identifier == STARTUP_PHASE_MEMORY
+        return startup_initialize_memory(profile.buffer_bytes)
+
+    if identifier == STARTUP_PHASE_CONFIGURATION
+        return startup_initialize_configuration(profile.configuration_entries)
+
+    if identifier == STARTUP_PHASE_THEME
+        return startup_initialize_theme()
+
+    if identifier == STARTUP_PHASE_COMMANDS
+        return startup_initialize_commands(profile.commands)
+
+    if identifier == STARTUP_PHASE_KEYMAP
+        return startup_initialize_keymap(profile.shortcuts)
+
+    if identifier == STARTUP_PHASE_FILESYSTEM
+        return startup_initialize_filesystem(profile.workspace_entries)
+
+    if identifier == STARTUP_PHASE_WORKSPACE
+        return startup_initialize_workspace()
+
+    if identifier == STARTUP_PHASE_DOCUMENTS
+        return startup_initialize_documents(profile.documents)
+
+    if identifier == STARTUP_PHASE_SYNTAX
+        return startup_initialize_syntax()
+
+    if identifier == STARTUP_PHASE_SYMBOLS
+        if profile.initialize_symbols
+            return startup_initialize_symbols(profile.symbols)
+
+        return 0
+
+    if identifier == STARTUP_PHASE_EXTENSIONS
+        if profile.initialize_extensions
+            return startup_initialize_extensions(profile.extensions)
+
+        return 0
+
+    if identifier == STARTUP_PHASE_FONTS
+        return startup_initialize_fonts(profile.glyphs)
+
+    if identifier == STARTUP_PHASE_LAYOUT
+        return startup_initialize_layout()
+
+    if identifier == STARTUP_PHASE_SESSION
+        if profile.restore_session
+            return startup_restore_session()
+
+        return 0
+
+    if identifier == STARTUP_PHASE_RENDER
+        return startup_initialize_render()
+
+    return STARTUP_INVALID
+
+proc startup_measure_phase(identifier: i32, profile: StartupProfile) -> Bool
+    const start = shoebill_monotonic_ns()
+
+    const operations = startup_execute_phase(identifier, profile)
+
+    const end = shoebill_monotonic_ns()
+
+    const elapsed = startup_elapsed(start, end)
+
+    if elapsed < 0 or operations < 0
+        return false
+
+    return startup_record_phase(identifier, elapsed, operations)
+
+// ============================================================
+// Complete startup
+// ============================================================
+
+proc startup_create_result(profile: StartupProfile, status: i32, elapsed: i64) -> StartupResult
+    mut result: StartupResult
+
+    result.status = status
+    result.profile = profile.identifier
+    result.elapsed_ns = elapsed
+    result.completed_phases = startup_completed_phases
+    result.initialized_documents = startup_document_count
+    result.initialized_commands = startup_command_count
+    result.initialized_symbols = startup_symbol_count
+    result.initialized_extensions = startup_extension_count
+    result.checksum = startup_checksum
+
+    return result
+
+proc startup_run(profile: StartupProfile) -> StartupResult
+    startup_reset_runtime()
+
+    if not startup_profile_valid(profile)
+        startup_state = STARTUP_STATE_FAILED
+
+        return startup_create_result(profile, STARTUP_INVALID, 0)
+
+    const start = shoebill_monotonic_ns()
+
+    startup_state = STARTUP_STATE_INITIALIZING
+
+    mut phase: i32 = 0
+
+    while phase < STARTUP_PHASE_COUNT
+        if not startup_measure_phase(phase, profile)
+            startup_state = STARTUP_STATE_FAILED
+
+            return startup_create_result(profile, STARTUP_ERROR, 0)
+
+        phase += 1
+
+    const end = shoebill_monotonic_ns()
+    const elapsed = startup_elapsed(start, end)
+
+    if elapsed < 0
+        startup_state = STARTUP_STATE_FAILED
+
+        return startup_create_result(profile, STARTUP_CLOCK_ERROR, 0)
+
+    if not startup_first_frame_ready
+        startup_state = STARTUP_STATE_FAILED
+
+        return startup_create_result(profile, STARTUP_ERROR, elapsed)
+
+    startup_state = STARTUP_STATE_READY
+
+    return startup_create_result(profile, STARTUP_OK, elapsed)
+
+// ============================================================
+// Sample management
+// ============================================================
+
+proc startup_reset_samples()
+    startup_sample_count = 0
+
+proc startup_add_sample(elapsed: i64) -> Bool
+    if elapsed < 0
+        return false
+
+    if startup_sample_count >= STARTUP_SAMPLE_CAPACITY
+        return false
+
+    startup_samples[startup_sample_count] = elapsed
+
+    startup_sample_count += 1
+
+    return true
+
+proc startup_sort_samples()
+    mut index: i32 = 0
+
+    while index < startup_sample_count
+        startup_sorted_samples[index] = startup_samples[index]
+
+        index += 1
+
+    index = 1
+
+    while index < startup_sample_count
+        const value = startup_sorted_samples[index]
+
+        mut position = index
+
+        while position > 0
+            if startup_sorted_samples[position - 1] <= value
+                position = position
+                break
+
+            startup_sorted_samples[position] = startup_sorted_samples[position - 1]
+
+            position -= 1
+
+        startup_sorted_samples[position] = value
+
+        index += 1
+
+proc startup_samples_total() -> i64
+    mut index: i32 = 0
+    mut total: i64 = 0
+
+    while index < startup_sample_count
+        total += startup_samples[index]
+
+        index += 1
+
+    return total
+
+proc startup_samples_average() -> i64
+    if startup_sample_count == 0
+        return 0
+
+    return startup_samples_total() / startup_sample_count
+
+proc startup_samples_minimum() -> i64
+    if startup_sample_count == 0
+        return 0
+
+    mut minimum = startup_samples[0]
+    mut index: i32 = 1
+
+    while index < startup_sample_count
+        minimum = startup_min_i64(minimum, startup_samples[index])
+
+        index += 1
+
+    return minimum
+
+proc startup_samples_maximum() -> i64
+    if startup_sample_count == 0
+        return 0
+
+    mut maximum = startup_samples[0]
+    mut index: i32 = 1
+
+    while index < startup_sample_count
+        maximum = startup_max_i64(maximum, startup_samples[index])
+
+        index += 1
+
+    return maximum
+
+proc startup_samples_median() -> i64
+    if startup_sample_count == 0
+        return 0
+
+    startup_sort_samples()
+
+    const middle = startup_sample_count / 2
+
+    if startup_sample_count % 2 != 0
+        return startup_sorted_samples[middle]
+
+    const left = startup_sorted_samples[middle - 1]
+    const right = startup_sorted_samples[middle]
+
+    return left + (right - left) / 2
+
+proc startup_samples_percentile(percentile: i32) -> i64
+    if startup_sample_count == 0
+        return 0
+
+    startup_sort_samples()
+
+    const normalized = startup_clamp(percentile, 0, 100)
+
+    mut rank = (startup_sample_count * normalized + 99) / 100 - 1
+
+    rank = startup_clamp(rank, 0, startup_sample_count - 1)
+
+    return startup_sorted_samples[rank]
+
+proc startup_samples_variance() -> f64
+    if startup_sample_count == 0
+        return 0.0
+
+    const total: f64 = startup_samples_total()
+    const count: f64 = startup_sample_count
+    const average = total / count
+
+    mut index: i32 = 0
+    mut variance: f64 = 0.0
+
+    while index < startup_sample_count
+        const value: f64 = startup_samples[index]
+        const difference = value - average
+
+        variance += difference * difference
+
+        index += 1
+
+    return variance / count
+
+proc startup_samples_standard_deviation() -> f64
+    return startup_sqrt(startup_samples_variance())
+
+proc startup_statistics() -> StartupStatistics
+    mut statistics: StartupStatistics
+
+    statistics.samples = startup_sample_count
+    statistics.minimum_ns = startup_samples_minimum()
+    statistics.maximum_ns = startup_samples_maximum()
+    statistics.total_ns = startup_samples_total()
+    statistics.average_ns = startup_samples_average()
+    statistics.median_ns = startup_samples_median()
+    statistics.percentile_90_ns = startup_samples_percentile(90)
+    statistics.percentile_95_ns = startup_samples_percentile(95)
+    statistics.percentile_99_ns = startup_samples_percentile(99)
+    statistics.standard_deviation_ns = startup_samples_standard_deviation()
+
+    return statistics
+
+// ============================================================
+// Reporting
+// ============================================================
+
+proc startup_performance_class(elapsed: i64) -> String
+    if elapsed < 0
+        return "INVALID"
+
+    if elapsed <= STARTUP_TARGET_FAST_NS
+        return "EXCELLENT"
+
+    if elapsed <= STARTUP_TARGET_STANDARD_NS
+        return "FAST"
+
+    if elapsed <= STARTUP_TARGET_ACCEPTABLE_NS
+        return "ACCEPTABLE"
+
+    if elapsed <= STARTUP_TARGET_MAXIMUM_NS
+        return "SLOW"
+
+    return "VERY SLOW"
+
+proc startup_report_duration(name: String, elapsed: i64)
+    print(name)
+    print(": ")
+    print(elapsed)
+    print(" ns / ")
+    print(startup_ns_to_us(elapsed))
+    print(" us / ")
+    print(startup_ns_to_ms(elapsed))
+    println(" ms")
+
+proc startup_report_profile(profile: StartupProfile)
+    println("----------------------------------------")
+
+    print("Profile: ")
+    println(startup_profile_name(profile.identifier))
+
+    print("Configuration entries: ")
+    println(profile.configuration_entries)
+
+    print("Commands: ")
+    println(profile.commands)
+
+    print("Keyboard shortcuts: ")
+    println(profile.shortcuts)
+
+    print("Workspace entries: ")
+    println(profile.workspace_entries)
+
+    print("Documents: ")
+    println(profile.documents)
+
+    print("Symbols: ")
+    println(profile.symbols)
+
+    print("Extensions: ")
+    println(profile.extensions)
+
+    print("Glyphs: ")
+    println(profile.glyphs)
+
+    print("Buffer bytes: ")
+    println(profile.buffer_bytes)
+
+proc startup_report_statistics()
+    const statistics = startup_statistics()
+
+    println("----------------------------------------")
+    println("STARTUP LATENCY STATISTICS")
+    println("----------------------------------------")
+
+    print("Samples: ")
+    println(statistics.samples)
+
+    startup_report_duration("Minimum", statistics.minimum_ns)
+    startup_report_duration("Maximum", statistics.maximum_ns)
+    startup_report_duration("Average", statistics.average_ns)
+    startup_report_duration("Median", statistics.median_ns)
+    startup_report_duration("P90", statistics.percentile_90_ns)
+    startup_report_duration("P95", statistics.percentile_95_ns)
+    startup_report_duration("P99", statistics.percentile_99_ns)
+
+    print("Standard deviation ns: ")
+    println(statistics.standard_deviation_ns)
+
+    print("Performance class: ")
+    println(startup_performance_class(statistics.median_ns))
+
+    if statistics.total_ns > 0
+        const count: i64 = statistics.samples
+
+        print("Synthetic startups/sec: ")
+        println(count * STARTUP_NS_PER_SECOND / statistics.total_ns)
+
+proc startup_report_phases()
+    println("----------------------------------------")
+    println("STARTUP PHASE STATISTICS")
+    println("----------------------------------------")
+
+    mut index: i32 = 0
+
+    while index < STARTUP_PHASE_COUNT
+        println(startup_phase_name(index))
+
+        startup_report_duration("  Minimum", startup_phase_minimums[index])
+        startup_report_duration("  Maximum", startup_phase_maximums[index])
+        startup_report_duration("  Average", startup_phase_average(index))
+
+        print("  Operations in last run: ")
+        println(startup_phase_operations[index])
+
+        index += 1
+
+    const slowest = startup_slowest_phase()
+
+    print("Slowest phase: ")
+    println(startup_phase_name(slowest))
+
+    startup_report_duration("Slowest phase average", startup_phase_average(slowest))
+
+// ============================================================
+// Benchmark execution
+// ============================================================
+
+proc startup_warmup(profile: StartupProfile, iterations: i32) -> Bool
+    mut iteration: i32 = 0
+
+    while iteration < iterations
+        const result = startup_run(profile)
+
+        if result.status != STARTUP_OK
+            return false
+
+        startup_total_checksum += result.checksum
+
+        iteration += 1
+
+    return true
+
+proc startup_benchmark_profile(profile: StartupProfile, iterations: i32)
+    if not startup_profile_valid(profile)
+        println("Invalid benchmark profile")
+
+        return
+
+    if iterations <= 0 or iterations > STARTUP_SAMPLE_CAPACITY
+        println("Invalid benchmark iteration count")
+
+        return
+
+    startup_report_profile(profile)
+
+    println("Warming up...")
+
+    if not startup_warmup(profile, STARTUP_WARMUP_ITERATIONS)
+        println("Warmup failed")
+
+        return
+
+    startup_reset_samples()
+    startup_reset_phase_statistics()
+
+    mut iteration: i32 = 0
+
+    while iteration < iterations
+        const result = startup_run(profile)
+
+        if result.status == STARTUP_OK
+            if startup_add_sample(result.elapsed_ns)
+                startup_accumulate_phases()
+
+                startup_total_checksum += result.checksum
+            else
+                startup_invalid_measurements += 1
+        else
+            startup_invalid_measurements += 1
+
+        iteration += 1
+
+    if startup_sample_count == 0
+        println("No valid startup measurements")
+
+        return
+
+    startup_benchmarks_executed += 1
+
+    startup_report_statistics()
+    startup_report_phases()
+
+proc bench_startup_minimal()
+    const profile = startup_profile_minimal()
+
+    startup_benchmark_profile(profile, STARTUP_ITERATIONS)
+
+proc bench_startup_standard()
+    const profile = startup_profile_standard()
+
+    startup_benchmark_profile(profile, STARTUP_ITERATIONS)
+
+proc bench_startup_developer()
+    const profile = startup_profile_developer()
+
+    startup_benchmark_profile(profile, STARTUP_ITERATIONS)
+
+proc bench_startup_large()
+    const profile = startup_profile_large()
+
+    startup_benchmark_profile(profile, 50)
+
+proc bench_startup_stress()
+    const profile = startup_profile_stress()
+
+    startup_benchmark_profile(profile, 25)
+
+// ============================================================
+// Isolated phase benchmarks
+// ============================================================
+
+proc startup_benchmark_phase(identifier: i32, profile: StartupProfile, iterations: i32)
+    if identifier < 0 or identifier >= STARTUP_PHASE_COUNT
+        return
+
+    if iterations <= 0 or iterations > STARTUP_SAMPLE_CAPACITY
+        return
+
+    const initial = startup_run(profile)
+
+    if initial.status != STARTUP_OK
+        println("Phase preparation failed")
+
+        return
+
+    startup_reset_samples()
+
+    mut iteration: i32 = 0
+    mut operations: i64 = 0
+
+    while iteration < iterations
+        const start = shoebill_monotonic_ns()
+
+        const count = startup_execute_phase(identifier, profile)
+
+        const end = shoebill_monotonic_ns()
+
+        const elapsed = startup_elapsed(start, end)
+
+        if elapsed >= 0 and count >= 0
+            startup_add_sample(elapsed)
+
+            operations += count
+        else
+            startup_invalid_measurements += 1
+
+        iteration += 1
+
+    if startup_sample_count == 0
+        return
+
+    startup_benchmarks_executed += 1
+    startup_total_checksum += startup_checksum
+
+    println("========================================")
+
+    print("Isolated phase: ")
+    println(startup_phase_name(identifier))
+
+    print("Operations: ")
+    println(operations)
+
+    startup_report_statistics()
+
+proc bench_startup_all_phases()
+    const profile = startup_profile_developer()
+
+    mut identifier: i32 = 0
+
+    while identifier < STARTUP_PHASE_COUNT
+        startup_benchmark_phase(identifier, profile, 50)
+
+        identifier += 1
+
+// ============================================================
+// Feature impact benchmarks
+// ============================================================
+
+proc bench_startup_without_extensions()
+    mut profile = startup_profile_developer()
+
+    profile.initialize_extensions = false
+    profile.extensions = 0
+
+    println("FEATURE IMPACT: EXTENSIONS DISABLED")
+
+    startup_benchmark_profile(profile, 50)
+
+proc bench_startup_without_symbols()
+    mut profile = startup_profile_developer()
+
+    profile.initialize_symbols = false
+    profile.symbols = 0
+
+    println("FEATURE IMPACT: SYMBOL INDEX DISABLED")
+
+    startup_benchmark_profile(profile, 50)
+
+proc bench_startup_without_session()
+    mut profile = startup_profile_developer()
+
+    profile.restore_session = false
+
+    println("FEATURE IMPACT: SESSION RESTORATION DISABLED")
+
+    startup_benchmark_profile(profile, 50)
+
+proc bench_startup_without_optional_features()
+    mut profile = startup_profile_developer()
+
+    profile.initialize_extensions = false
+    profile.initialize_symbols = false
+    profile.restore_session = false
+
+    profile.extensions = 0
+    profile.symbols = 0
+
+    println("FEATURE IMPACT: OPTIONAL FEATURES DISABLED")
+
+    startup_benchmark_profile(profile, 50)
+
+// ============================================================
+// Workspace scaling
+// ============================================================
+
+proc bench_startup_workspace_scaling()
+    mut profile = startup_profile_standard()
+
+    mut size: i32 = 1024
+
+    while size <= STARTUP_WORKSPACE_CAPACITY
+        profile.workspace_entries = size
+
+        println("WORKSPACE SCALING")
+
+        startup_benchmark_profile(profile, 20)
+
+        size *= 2
+
+// ============================================================
+// Document scaling
+// ============================================================
+
+proc bench_startup_document_scaling()
+    mut profile = startup_profile_standard()
+
+    mut count: i32 = 1
+
+    while count <= STARTUP_DOCUMENT_CAPACITY
+        profile.documents = count
+
+        println("DOCUMENT SCALING")
+
+        startup_benchmark_profile(profile, 20)
+
+        count *= 4
+
+// ============================================================
+// Symbol scaling
+// ============================================================
+
+proc bench_startup_symbol_scaling()
+    mut profile = startup_profile_standard()
+
+    mut count: i32 = 1024
+
+    while count <= STARTUP_SYMBOL_CAPACITY
+        profile.symbols = count
+
+        println("SYMBOL INDEX SCALING")
+
+        startup_benchmark_profile(profile, 20)
+
+        count *= 4
+
+// ============================================================
+// Extension scaling
+// ============================================================
+
+proc bench_startup_extension_scaling()
+    mut profile = startup_profile_standard()
+
+    mut count: i32 = 1
+
+    while count <= STARTUP_EXTENSION_CAPACITY
+        profile.extensions = count
+
+        println("EXTENSION REGISTRY SCALING")
+
+        startup_benchmark_profile(profile, 20)
+
+        count *= 4
+
+// ============================================================
+// Registry lookup benchmarks
+// ============================================================
+
+proc bench_startup_command_lookup()
+    startup_initialize_commands(STARTUP_COMMAND_CAPACITY)
+
+    mut iteration: i32 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000000
+        const identifier = iteration % STARTUP_COMMAND_CAPACITY
+
+        checksum += startup_find_command(identifier)
+
+        iteration += 1
+
+    const elapsed = startup_elapsed(start, shoebill_monotonic_ns())
+
+    startup_total_checksum += checksum
+
+    println("Command registry lookup")
+
+    startup_report_duration("Total", elapsed)
+
+    if elapsed > 0
+        println(elapsed / iteration)
+
+    startup_benchmarks_executed += 1
+
+proc bench_startup_symbol_lookup()
+    startup_initialize_symbols(STARTUP_SYMBOL_CAPACITY)
+
+    mut iteration: i32 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000000
+        const identifier = iteration % STARTUP_SYMBOL_CAPACITY
+
+        checksum += startup_find_symbol(identifier)
+
+        iteration += 1
+
+    const elapsed = startup_elapsed(start, shoebill_monotonic_ns())
+
+    startup_total_checksum += checksum
+
+    println("Symbol index lookup")
+
+    startup_report_duration("Total", elapsed)
+
+    if elapsed > 0
+        println(elapsed / iteration)
+
+    startup_benchmarks_executed += 1
+
+proc bench_startup_configuration_lookup()
+    startup_initialize_configuration(STARTUP_CONFIG_CAPACITY)
+
+    mut iteration: i32 = 0
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 100000
+        const identifier = iteration % STARTUP_CONFIG_CAPACITY
+
+        checksum += startup_configuration_find(identifier)
+
+        iteration += 1
+
+    const elapsed = startup_elapsed(start, shoebill_monotonic_ns())
+
+    startup_total_checksum += checksum
+
+    println("Configuration registry lookup")
+
+    startup_report_duration("Total", elapsed)
+
+    if elapsed > 0
+        println(elapsed / iteration)
+
+    startup_benchmarks_executed += 1
+
+// ============================================================
+// Validation utilities
+// ============================================================
+
+proc startup_assert(name: String, condition: Bool)
+    if condition
+        startup_tests_passed += 1
+
+        print("[PASS] ")
+    else
+        startup_tests_failed += 1
+
+        print("[FAIL] ")
+
+    println(name)
+
+// ============================================================
+// Validation tests
+// ============================================================
+
+proc test_startup_clock()
+    startup_assert("Monotonic clock", startup_clock_valid())
+
+    startup_assert("Elapsed duration", startup_elapsed(100, 200) == 100)
+    startup_assert("Negative duration rejected", startup_elapsed(200, 100) == STARTUP_CLOCK_ERROR)
+
+proc test_startup_profiles()
+    startup_assert("Minimal profile", startup_profile_valid(startup_profile_minimal()))
+    startup_assert("Standard profile", startup_profile_valid(startup_profile_standard()))
+    startup_assert("Developer profile", startup_profile_valid(startup_profile_developer()))
+    startup_assert("Large profile", startup_profile_valid(startup_profile_large()))
+    startup_assert("Stress profile", startup_profile_valid(startup_profile_stress()))
+
+proc test_startup_invalid_profile()
+    mut profile = startup_profile_standard()
+
+    profile.documents = STARTUP_DOCUMENT_CAPACITY + 1
+
+    startup_assert("Oversized document count rejected", not startup_profile_valid(profile))
+
+    profile = startup_profile_standard()
+    profile.commands = -1
+
+    startup_assert("Negative command count rejected", not startup_profile_valid(profile))
+
+proc test_startup_configuration()
+    const configuration = startup_default_configuration()
+
+    startup_assert("Default configuration valid", startup_configuration_valid(configuration))
+    startup_assert("Default tab width", configuration.tab_width == 4)
+    startup_assert("Default font size", configuration.font_size == 14)
+
+proc test_startup_configuration_registry()
+    startup_initialize_configuration(128)
+
+    startup_assert("Configuration count", startup_configuration_count == 128)
+    startup_assert("Configuration lookup", startup_configuration_find(0) == 42)
+    startup_assert("Missing configuration", startup_configuration_find(1000) == -1)
+
+proc test_startup_commands()
+    startup_initialize_commands(128)
+
+    startup_assert("Command count", startup_command_count == 128)
+    startup_assert("First command", startup_find_command(0) == 1)
+    startup_assert("Last command", startup_find_command(127) == 255)
+    startup_assert("Missing command", startup_find_command(128) == -1)
+
+proc test_startup_shortcuts()
+    startup_initialize_commands(128)
+    startup_initialize_keymap(64)
+
+    startup_assert("Shortcut count", startup_shortcut_count == 64)
+    startup_assert("Shortcut lookup", startup_find_shortcut(32) == 0)
+    startup_assert("Missing shortcut", startup_find_shortcut(1000) == -1)
+
+proc test_startup_theme()
+    startup_initialize_theme()
+
+    startup_assert("Theme background", startup_theme_color(0) == 4280163870)
+    startup_assert("Theme foreground", startup_theme_color(1) == 4292927712)
+    startup_assert("Invalid theme index", startup_theme_color(256) == 0)
+
+proc test_startup_workspace()
+    startup_initialize_filesystem(1024)
+
+    startup_assert("Workspace count", startup_workspace_count == 1024)
+    startup_assert("Workspace root", startup_workspace_parents[0] == -1)
+    startup_assert("Workspace lookup", startup_workspace_find(512) == 512)
+    startup_assert("Missing workspace entry", startup_workspace_find(1024) == -1)
+    startup_assert("Workspace root depth", startup_workspace_depth(0) == 0)
+    startup_assert("Workspace child depth", startup_workspace_depth(1) == 1)
+
+proc test_startup_documents()
+    startup_initialize_documents(32)
+
+    startup_assert("Document count", startup_document_count == 32)
+    startup_assert("Default active document", startup_active_document == 0)
+
+    startup_assert("Activate document", startup_document_activate(10))
+    startup_assert("Active document changed", startup_active_document == 10)
+
+    startup_assert("Invalid document rejected", not startup_document_activate(32))
+
+    const document = startup_document_get(10)
+
+    startup_assert("Document information", document.identifier == 10)
+    startup_assert("Document active state", document.active)
+
+proc test_startup_syntax()
+    startup_initialize_syntax()
+
+    startup_assert("Uppercase syntax class", startup_syntax_class(65) == 1)
+    startup_assert("Lowercase syntax class", startup_syntax_class(97) == 1)
+    startup_assert("Numeric syntax class", startup_syntax_class(48) == 2)
+    startup_assert("Whitespace syntax class", startup_syntax_class(32) == 3)
+    startup_assert("Newline syntax class", startup_syntax_class(10) == 4)
+
+proc test_startup_symbols()
+    startup_initialize_symbols(1024)
+
+    startup_assert("Symbol count", startup_symbol_count == 1024)
+    startup_assert("Symbol lookup", startup_find_symbol(10) == 320)
+    startup_assert("Missing symbol", startup_find_symbol(1024) == -1)
+
+proc test_startup_extensions()
+    startup_initialize_extensions(32)
+
+    startup_assert("Extension count", startup_extension_count == 32)
+    startup_assert("Extension enabled", startup_extension_enabled(10))
+
+    startup_extension_disable(10)
+
+    startup_assert("Extension disabled", not startup_extension_enabled(10))
+    startup_assert("Invalid extension", not startup_extension_enabled(32))
+
+proc test_startup_fonts()
+    startup_initialize_fonts(256)
+
+    startup_assert("Glyph count", startup_font_count == 256)
+    startup_assert("Glyph width", startup_font_width(0) == 6)
+    startup_assert("Invalid glyph", startup_font_width(256) == 0)
+
+proc test_startup_layout()
+    const layout = startup_create_layout(1280, 800)
+
+    startup_assert("Layout valid", startup_layout_valid(layout))
+    startup_assert("Layout width", layout.width == 1280)
+    startup_assert("Layout height", layout.height == 800)
+    startup_assert("Sidebar width", layout.sidebar_width == 240)
+    startup_assert("Editor width", layout.editor_width == 1040)
+
+proc test_startup_session()
+    startup_initialize_documents(16)
+
+    startup_restore_session()
+
+    startup_assert("Session restored", startup_session_restored)
+    startup_assert("Session active document", startup_active_document == 15)
+    startup_assert("Session cursor restored", startup_document_cursors[0] == 64)
+
+proc test_startup_render()
+    startup_initialize_theme()
+    startup_initialize_render()
+
+    startup_assert("First frame ready", startup_first_frame_ready)
+    startup_assert("Sidebar rendered", startup_render_buffer[0] == startup_theme_colors[2])
+    startup_assert("Editor background rendered", startup_render_buffer[100] == startup_theme_colors[0])
+
+proc test_startup_samples()
+    startup_reset_samples()
+
+    startup_add_sample(100)
+    startup_add_sample(200)
+    startup_add_sample(300)
+    startup_add_sample(400)
+    startup_add_sample(500)
+
+    startup_assert("Sample count", startup_sample_count == 5)
+    startup_assert("Sample minimum", startup_samples_minimum() == 100)
+    startup_assert("Sample maximum", startup_samples_maximum() == 500)
+    startup_assert("Sample total", startup_samples_total() == 1500)
+    startup_assert("Sample average", startup_samples_average() == 300)
+    startup_assert("Sample median", startup_samples_median() == 300)
+    startup_assert("Negative sample rejected", not startup_add_sample(-1))
+
+proc test_startup_even_median()
+    startup_reset_samples()
+
+    startup_add_sample(400)
+    startup_add_sample(100)
+    startup_add_sample(300)
+    startup_add_sample(200)
+
+    startup_assert("Even sample median", startup_samples_median() == 250)
+
+proc test_startup_percentiles()
+    startup_reset_samples()
+
+    mut index: i32 = 1
+
+    while index <= 100
+        startup_add_sample(index)
+
+        index += 1
+
+    startup_assert("P50", startup_samples_percentile(50) == 50)
+    startup_assert("P90", startup_samples_percentile(90) == 90)
+    startup_assert("P95", startup_samples_percentile(95) == 95)
+    startup_assert("P99", startup_samples_percentile(99) == 99)
+    startup_assert("P100", startup_samples_percentile(100) == 100)
+
+proc test_startup_variance()
+    startup_reset_samples()
+
+    startup_add_sample(10)
+    startup_add_sample(20)
+    startup_add_sample(30)
+
+    const variance = startup_samples_variance()
+
+    startup_assert("Variance lower bound", variance > 66.0)
+    startup_assert("Variance upper bound", variance < 67.0)
+
+    const deviation = startup_samples_standard_deviation()
+
+    startup_assert("Deviation lower bound", deviation > 8.0)
+    startup_assert("Deviation upper bound", deviation < 9.0)
+
+proc test_startup_empty_statistics()
+    startup_reset_samples()
+
+    startup_assert("Empty average", startup_samples_average() == 0)
+    startup_assert("Empty median", startup_samples_median() == 0)
+    startup_assert("Empty percentile", startup_samples_percentile(99) == 0)
+    startup_assert("Empty variance", startup_samples_variance() == 0.0)
+
+proc test_startup_complete_minimal()
+    const result = startup_run(startup_profile_minimal())
+
+    startup_assert("Minimal startup successful", result.status == STARTUP_OK)
+    startup_assert("Minimal startup ready", startup_state == STARTUP_STATE_READY)
+    startup_assert("Minimal phase count", result.completed_phases == STARTUP_PHASE_COUNT)
+    startup_assert("Minimal documents", result.initialized_documents == 0)
+    startup_assert("Minimal extensions", result.initialized_extensions == 0)
+
+proc test_startup_complete_standard()
+    const result = startup_run(startup_profile_standard())
+
+    startup_assert("Standard startup successful", result.status == STARTUP_OK)
+    startup_assert("Standard document count", result.initialized_documents == 4)
+    startup_assert("Standard command count", result.initialized_commands == 256)
+    startup_assert("Standard symbol count", result.initialized_symbols == 2048)
+    startup_assert("Standard extension count", result.initialized_extensions == 8)
+    startup_assert("Standard session restored", startup_session_restored)
+
+proc test_startup_reset()
+    startup_run(startup_profile_standard())
+
+    startup_reset_runtime()
+
+    startup_assert("Reset startup state", startup_state == STARTUP_STATE_IDLE)
+    startup_assert("Reset document count", startup_document_count == 0)
+    startup_assert("Reset command count", startup_command_count == 0)
+    startup_assert("Reset frame state", not startup_first_frame_ready)
+    startup_assert("Reset session state", not startup_session_restored)
+
+proc test_startup_disabled_features()
+    mut profile = startup_profile_standard()
+
+    profile.initialize_symbols = false
+    profile.initialize_extensions = false
+    profile.restore_session = false
+
+    const result = startup_run(profile)
+
+    startup_assert("Disabled features startup", result.status == STARTUP_OK)
+    startup_assert("Symbols disabled", result.initialized_symbols == 0)
+    startup_assert("Extensions disabled", result.initialized_extensions == 0)
+    startup_assert("Session disabled", not startup_session_restored)
+
+proc test_startup_deterministic_checksum()
+    const profile = startup_profile_standard()
+
+    const first = startup_run(profile)
+    const second = startup_run(profile)
+
+    startup_assert("First startup valid", first.status == STARTUP_OK)
+    startup_assert("Second startup valid", second.status == STARTUP_OK)
+    startup_assert("Deterministic startup checksum", first.checksum == second.checksum)
+
+proc test_startup_performance_class()
+    startup_assert("Excellent classification", startup_performance_class(10000000) == "EXCELLENT")
+    startup_assert("Fast classification", startup_performance_class(200000000) == "FAST")
+    startup_assert("Acceptable classification", startup_performance_class(400000000) == "ACCEPTABLE")
+    startup_assert("Slow classification", startup_performance_class(800000000) == "SLOW")
+    startup_assert("Very slow classification", startup_performance_class(2000000000) == "VERY SLOW")
+
+// ============================================================
+// Validation suite
+// ============================================================
+
+proc run_startup_tests()
+    println("========================================")
+    println("SHOEBILL STARTUP VALIDATION")
+    println("========================================")
+
+    test_startup_clock()
+    test_startup_profiles()
+    test_startup_invalid_profile()
+    test_startup_configuration()
+    test_startup_configuration_registry()
+    test_startup_commands()
+    test_startup_shortcuts()
+    test_startup_theme()
+    test_startup_workspace()
+    test_startup_documents()
+    test_startup_syntax()
+    test_startup_symbols()
+    test_startup_extensions()
+    test_startup_fonts()
+    test_startup_layout()
+    test_startup_session()
+    test_startup_render()
+    test_startup_samples()
+    test_startup_even_median()
+    test_startup_percentiles()
+    test_startup_variance()
+    test_startup_empty_statistics()
+    test_startup_complete_minimal()
+    test_startup_complete_standard()
+    test_startup_reset()
+    test_startup_disabled_features()
+    test_startup_deterministic_checksum()
+    test_startup_performance_class()
+
+    println("----------------------------------------")
+
+    print("Tests passed: ")
+    println(startup_tests_passed)
+
+    print("Tests failed: ")
+    println(startup_tests_failed)
+
+// ============================================================
+// Complete benchmark suite
+// ============================================================
+
+proc run_startup_benchmarks()
+    println("========================================")
+    println("COMPLETE STARTUP BENCHMARKS")
+    println("========================================")
+
+    bench_startup_minimal()
+    bench_startup_standard()
+    bench_startup_developer()
+    bench_startup_large()
+    bench_startup_stress()
+
+    bench_startup_all_phases()
+
+    bench_startup_without_extensions()
+    bench_startup_without_symbols()
+    bench_startup_without_session()
+    bench_startup_without_optional_features()
+
+    bench_startup_workspace_scaling()
+    bench_startup_document_scaling()
+    bench_startup_symbol_scaling()
+    bench_startup_extension_scaling()
+
+    bench_startup_command_lookup()
+    bench_startup_symbol_lookup()
+    bench_startup_configuration_lookup()
+
+// ============================================================
+// Entry point
+// ============================================================
+
+proc main()
+    println("========================================")
+    println("SHOEBILL IDE")
+    println("STARTUP PERFORMANCE BENCHMARK")
+    println("========================================")
+
+    print("Version: ")
+    println(STARTUP_VERSION)
+
+    print("Initialization phases: ")
+    println(STARTUP_PHASE_COUNT)
+
+    print("Default iterations: ")
+    println(STARTUP_ITERATIONS)
+
+    print("Warmup iterations: ")
+    println(STARTUP_WARMUP_ITERATIONS)
+
+    print("Maximum workspace entries: ")
+    println(STARTUP_WORKSPACE_CAPACITY)
+
+    print("Maximum documents: ")
+    println(STARTUP_DOCUMENT_CAPACITY)
+
+    print("Maximum symbols: ")
+    println(STARTUP_SYMBOL_CAPACITY)
+
+    print("Maximum extensions: ")
+    println(STARTUP_EXTENSION_CAPACITY)
+
+    if not startup_clock_valid()
+        println("ERROR: monotonic clock unavailable")
+
+        return
+
+    const overhead = startup_measure_clock_overhead()
+
+    startup_report_duration("Clock measurement overhead", overhead)
+
+    run_startup_tests()
+
+    if startup_tests_failed > 0
+        println("Startup validation failed.")
+        println("Benchmarks cancelled.")
+
+        return
+
+    const start = shoebill_monotonic_ns()
+
+    run_startup_benchmarks()
+
+    const elapsed = startup_elapsed(start, shoebill_monotonic_ns())
+
+    println("========================================")
+    println("FINAL STARTUP BENCHMARK REPORT")
+    println("========================================")
+
+    print("Tests passed: ")
+    println(startup_tests_passed)
+
+    print("Tests failed: ")
+    println(startup_tests_failed)
+
+    print("Benchmarks executed: ")
+    println(startup_benchmarks_executed)
+
+    print("Invalid measurements: ")
+    println(startup_invalid_measurements)
+
+    startup_report_duration("Total benchmark duration", elapsed)
+
+    print("Total checksum: ")
+    println(startup_total_checksum)
+
+    println("Startup benchmark suite completed.")

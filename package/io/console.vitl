@@ -3,14 +3,1236 @@
 #import <io/terminal>
 #import <io/standard>
 
-proc io_console_is_interactive() -> Bool
-    return io_terminal_is_tty(IO_STDIN) and io_terminal_is_tty(IO_STDOUT)
+extern proc vitte_console_read_line() -> String
+extern proc vitte_console_read_byte() -> i32
+extern proc vitte_console_read_key() -> i32
+extern proc vitte_console_key_available() -> Bool
+extern proc vitte_console_flush()
+extern proc vitte_console_flush_error()
+extern proc vitte_console_error(text: String)
+extern proc vitte_console_width() -> i32
+extern proc vitte_console_height() -> i32
+extern proc vitte_console_is_terminal() -> Bool
+extern proc vitte_console_is_error_terminal() -> Bool
+extern proc vitte_console_set_raw_mode(enabled: Bool) -> Bool
+extern proc vitte_console_set_echo(enabled: Bool) -> Bool
+extern proc vitte_console_set_blocking(enabled: Bool) -> Bool
 
-proc io_console_read_line(destination: u8[], count: *u64) -> i32
-    return io_stdin_read_line(destination, count)
+const IO_CONSOLE_EOF: i32 = -1
+const IO_CONSOLE_KEY_TAB: i32 = 9
+const IO_CONSOLE_KEY_NEWLINE: i32 = 10
+const IO_CONSOLE_KEY_ENTER: i32 = 13
+const IO_CONSOLE_KEY_ESCAPE: i32 = 27
+const IO_CONSOLE_KEY_SPACE: i32 = 32
+const IO_CONSOLE_KEY_BACKSPACE: i32 = 127
 
-proc io_console_write(value: String) -> i64
-    return io_print(value)
+const IO_CONSOLE_BLACK: i32 = 0
+const IO_CONSOLE_RED: i32 = 1
+const IO_CONSOLE_GREEN: i32 = 2
+const IO_CONSOLE_YELLOW: i32 = 3
+const IO_CONSOLE_BLUE: i32 = 4
+const IO_CONSOLE_MAGENTA: i32 = 5
+const IO_CONSOLE_CYAN: i32 = 6
+const IO_CONSOLE_WHITE: i32 = 7
 
-proc io_console_error(value: String) -> i64
-    return io_eprint(value)
+const IO_CONSOLE_BRIGHT_BLACK: i32 = 8
+const IO_CONSOLE_BRIGHT_RED: i32 = 9
+const IO_CONSOLE_BRIGHT_GREEN: i32 = 10
+const IO_CONSOLE_BRIGHT_YELLOW: i32 = 11
+const IO_CONSOLE_BRIGHT_BLUE: i32 = 12
+const IO_CONSOLE_BRIGHT_MAGENTA: i32 = 13
+const IO_CONSOLE_BRIGHT_CYAN: i32 = 14
+const IO_CONSOLE_BRIGHT_WHITE: i32 = 15
+
+struct ConsoleSize
+    width: i32
+    height: i32
+
+struct ConsolePosition
+    row: i32
+    column: i32
+
+struct ConsoleColor
+    red: i32
+    green: i32
+    blue: i32
+
+struct ConsoleStyle
+    foreground: i32
+    background: i32
+    bold: Bool
+    italic: Bool
+    underline: Bool
+    reverse: Bool
+    blink: Bool
+    strikethrough: Bool
+
+proc io_console_print(text: String)
+    print(text)
+
+proc io_console_println(text: String)
+    println(text)
+
+proc io_console_newline()
+    println("")
+
+proc io_console_newlines(count: i32)
+    mut i: i32 = 0
+
+    while i < count
+        println("")
+        i += 1
+
+proc io_console_repeat(text: String, count: i32)
+    mut i: i32 = 0
+
+    while i < count
+        print(text)
+        i += 1
+
+proc io_console_spaces(count: i32)
+    io_console_repeat(" ", count)
+
+proc io_console_tabs(count: i32)
+    io_console_repeat("\t", count)
+
+proc io_console_separator(count: i32)
+    io_console_repeat("-", count)
+    println("")
+
+proc io_console_double_separator(count: i32)
+    io_console_repeat("=", count)
+    println("")
+
+proc io_console_print_digit(value: i32)
+    if value == 0
+        print("0")
+    elif value == 1
+        print("1")
+    elif value == 2
+        print("2")
+    elif value == 3
+        print("3")
+    elif value == 4
+        print("4")
+    elif value == 5
+        print("5")
+    elif value == 6
+        print("6")
+    elif value == 7
+        print("7")
+    elif value == 8
+        print("8")
+    elif value == 9
+        print("9")
+
+proc io_console_print_i32(value: i32)
+    mut number: i32 = value
+
+    if number < 0
+        print("-")
+    else
+        number = -number
+
+    mut divisor: i32 = 1
+
+    while number / divisor <= -10
+        divisor *= 10
+
+    while divisor > 0
+        const digit = -((number / divisor) % 10)
+        io_console_print_digit(digit)
+        divisor /= 10
+
+proc io_console_println_i32(value: i32)
+    io_console_print_i32(value)
+    println("")
+
+proc io_console_print_i64_digit(value: i64)
+    if value == 0
+        print("0")
+    elif value == 1
+        print("1")
+    elif value == 2
+        print("2")
+    elif value == 3
+        print("3")
+    elif value == 4
+        print("4")
+    elif value == 5
+        print("5")
+    elif value == 6
+        print("6")
+    elif value == 7
+        print("7")
+    elif value == 8
+        print("8")
+    elif value == 9
+        print("9")
+
+proc io_console_print_i64(value: i64)
+    mut number: i64 = value
+
+    if number < 0
+        print("-")
+    else
+        number = -number
+
+    mut divisor: i64 = 1
+
+    while number / divisor <= -10
+        divisor *= 10
+
+    while divisor > 0
+        const digit = -((number / divisor) % 10)
+        io_console_print_i64_digit(digit)
+        divisor /= 10
+
+proc io_console_println_i64(value: i64)
+    io_console_print_i64(value)
+    println("")
+
+proc io_console_print_u64_digit(value: u64)
+    if value == 0
+        print("0")
+    elif value == 1
+        print("1")
+    elif value == 2
+        print("2")
+    elif value == 3
+        print("3")
+    elif value == 4
+        print("4")
+    elif value == 5
+        print("5")
+    elif value == 6
+        print("6")
+    elif value == 7
+        print("7")
+    elif value == 8
+        print("8")
+    elif value == 9
+        print("9")
+
+proc io_console_print_u64(value: u64)
+    mut divisor: u64 = 1
+
+    while value / divisor >= 10
+        divisor *= 10
+
+    while divisor > 0
+        io_console_print_u64_digit((value / divisor) % 10)
+        divisor /= 10
+
+proc io_console_println_u64(value: u64)
+    io_console_print_u64(value)
+    println("")
+
+proc io_console_print_bool(value: Bool)
+    if value
+        print("true")
+    else
+        print("false")
+
+proc io_console_println_bool(value: Bool)
+    io_console_print_bool(value)
+    println("")
+
+proc io_console_print_hex_digit(value: i32)
+    if value >= 0 and value <= 9
+        io_console_print_digit(value)
+    elif value == 10
+        print("A")
+    elif value == 11
+        print("B")
+    elif value == 12
+        print("C")
+    elif value == 13
+        print("D")
+    elif value == 14
+        print("E")
+    elif value == 15
+        print("F")
+
+proc io_console_print_hex(value: i32)
+    if value < 0
+        return
+
+    mut divisor: i32 = 1
+
+    while value / divisor >= 16
+        divisor *= 16
+
+    while divisor > 0
+        io_console_print_hex_digit((value / divisor) % 16)
+        divisor /= 16
+
+proc io_console_print_hex_prefixed(value: i32)
+    if value >= 0
+        print("0x")
+        io_console_print_hex(value)
+
+proc io_console_print_binary(value: i32)
+    if value < 0
+        return
+
+    mut divisor: i32 = 1
+
+    while value / divisor >= 2
+        divisor *= 2
+
+    while divisor > 0
+        io_console_print_digit((value / divisor) % 2)
+        divisor /= 2
+
+proc io_console_print_binary_prefixed(value: i32)
+    if value >= 0
+        print("0b")
+        io_console_print_binary(value)
+
+proc io_console_print_octal(value: i32)
+    if value < 0
+        return
+
+    mut divisor: i32 = 1
+
+    while value / divisor >= 8
+        divisor *= 8
+
+    while divisor > 0
+        io_console_print_digit((value / divisor) % 8)
+        divisor /= 8
+
+proc io_console_print_octal_prefixed(value: i32)
+    if value >= 0
+        print("0o")
+        io_console_print_octal(value)
+
+proc io_console_read_line() -> String
+    return vitte_console_read_line()
+
+proc io_console_read_byte() -> i32
+    return vitte_console_read_byte()
+
+proc io_console_read_key() -> i32
+    return vitte_console_read_key()
+
+proc io_console_key_available() -> Bool
+    return vitte_console_key_available()
+
+proc io_console_try_read_key() -> i32
+    if not vitte_console_key_available()
+        return IO_CONSOLE_EOF
+
+    return vitte_console_read_key()
+
+proc io_console_prompt(message: String) -> String
+    print(message)
+    vitte_console_flush()
+
+    return vitte_console_read_line()
+
+proc io_console_confirm(message: String) -> Bool
+    print(message)
+    print(" [y/N]: ")
+    vitte_console_flush()
+
+    const answer = vitte_console_read_line()
+
+    return answer == "y" or answer == "Y" or answer == "yes" or answer == "YES"
+
+proc io_console_confirm_fr(message: String) -> Bool
+    print(message)
+    print(" [o/N]: ")
+    vitte_console_flush()
+
+    const answer = vitte_console_read_line()
+
+    return answer == "o" or answer == "O" or answer == "oui" or answer == "OUI"
+
+proc io_console_wait_key() -> i32
+    vitte_console_flush()
+    return vitte_console_read_key()
+
+proc io_console_wait_enter()
+    vitte_console_flush()
+    const ignored = vitte_console_read_line()
+
+proc io_console_pause()
+    println("Press Enter to continue...")
+    io_console_wait_enter()
+
+proc io_console_error(text: String)
+    vitte_console_error(text)
+
+proc io_console_errorln(text: String)
+    vitte_console_error(text)
+    vitte_console_error("\n")
+
+proc io_console_flush()
+    vitte_console_flush()
+
+proc io_console_flush_error()
+    vitte_console_flush_error()
+
+proc io_console_flush_all()
+    vitte_console_flush()
+    vitte_console_flush_error()
+
+proc io_console_width() -> i32
+    return vitte_console_width()
+
+proc io_console_height() -> i32
+    return vitte_console_height()
+
+proc io_console_is_terminal() -> Bool
+    return vitte_console_is_terminal()
+
+proc io_console_is_error_terminal() -> Bool
+    return vitte_console_is_error_terminal()
+
+proc io_console_has_dimensions() -> Bool
+    return vitte_console_width() > 0 and vitte_console_height() > 0
+
+proc io_console_width_or(fallback: i32) -> i32
+    const width = vitte_console_width()
+
+    if width > 0
+        return width
+
+    return fallback
+
+proc io_console_height_or(fallback: i32) -> i32
+    const height = vitte_console_height()
+
+    if height > 0
+        return height
+
+    return fallback
+
+proc io_console_valid_position(row: i32, column: i32) -> Bool
+    if row <= 0 or column <= 0
+        return false
+
+    const width = vitte_console_width()
+    const height = vitte_console_height()
+
+    if width <= 0 or height <= 0
+        return false
+
+    return row <= height and column <= width
+
+proc io_console_set_raw_mode(enabled: Bool) -> Bool
+    return vitte_console_set_raw_mode(enabled)
+
+proc io_console_enable_raw_mode() -> Bool
+    return vitte_console_set_raw_mode(true)
+
+proc io_console_disable_raw_mode() -> Bool
+    return vitte_console_set_raw_mode(false)
+
+proc io_console_set_echo(enabled: Bool) -> Bool
+    return vitte_console_set_echo(enabled)
+
+proc io_console_enable_echo() -> Bool
+    return vitte_console_set_echo(true)
+
+proc io_console_disable_echo() -> Bool
+    return vitte_console_set_echo(false)
+
+proc io_console_set_blocking(enabled: Bool) -> Bool
+    return vitte_console_set_blocking(enabled)
+
+proc io_console_enable_blocking() -> Bool
+    return vitte_console_set_blocking(true)
+
+proc io_console_disable_blocking() -> Bool
+    return vitte_console_set_blocking(false)
+
+proc io_console_clear()
+    print("\x1b[2J\x1b[H")
+
+proc io_console_clear_screen()
+    print("\x1b[2J")
+
+proc io_console_clear_scrollback()
+    print("\x1b[3J")
+
+proc io_console_clear_all()
+    io_console_clear_scrollback()
+    io_console_clear()
+
+proc io_console_clear_to_end()
+    print("\x1b[0J")
+
+proc io_console_clear_to_start()
+    print("\x1b[1J")
+
+proc io_console_clear_line()
+    print("\x1b[2K")
+
+proc io_console_clear_line_right()
+    print("\x1b[0K")
+
+proc io_console_clear_line_left()
+    print("\x1b[1K")
+
+proc io_console_cursor_home()
+    print("\x1b[H")
+
+proc io_console_cursor_up()
+    print("\x1b[A")
+
+proc io_console_cursor_down()
+    print("\x1b[B")
+
+proc io_console_cursor_right()
+    print("\x1b[C")
+
+proc io_console_cursor_left()
+    print("\x1b[D")
+
+proc io_console_cursor_up_by(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("A")
+
+proc io_console_cursor_down_by(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("B")
+
+proc io_console_cursor_right_by(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("C")
+
+proc io_console_cursor_left_by(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("D")
+
+proc io_console_cursor_move(row: i32, column: i32)
+    if row > 0 and column > 0
+        print("\x1b[")
+        io_console_print_i32(row)
+        print(";")
+        io_console_print_i32(column)
+        print("H")
+
+proc io_console_cursor_move_checked(row: i32, column: i32) -> Bool
+    if not io_console_valid_position(row, column)
+        return false
+
+    io_console_cursor_move(row, column)
+
+    return true
+
+proc io_console_cursor_column(column: i32)
+    if column > 0
+        print("\x1b[")
+        io_console_print_i32(column)
+        print("G")
+
+proc io_console_cursor_row(row: i32)
+    if row > 0
+        print("\x1b[")
+        io_console_print_i32(row)
+        print("d")
+
+proc io_console_cursor_next_line()
+    print("\x1b[E")
+
+proc io_console_cursor_previous_line()
+    print("\x1b[F")
+
+proc io_console_cursor_hide()
+    print("\x1b[?25l")
+
+proc io_console_cursor_show()
+    print("\x1b[?25h")
+
+proc io_console_cursor_save()
+    print("\x1b[s")
+
+proc io_console_cursor_restore()
+    print("\x1b[u")
+
+proc io_console_cursor_blinking_block()
+    print("\x1b[1 q")
+
+proc io_console_cursor_steady_block()
+    print("\x1b[2 q")
+
+proc io_console_cursor_blinking_underline()
+    print("\x1b[3 q")
+
+proc io_console_cursor_steady_underline()
+    print("\x1b[4 q")
+
+proc io_console_cursor_blinking_bar()
+    print("\x1b[5 q")
+
+proc io_console_cursor_steady_bar()
+    print("\x1b[6 q")
+
+proc io_console_cursor_default()
+    print("\x1b[0 q")
+
+proc io_console_scroll_up(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("S")
+
+proc io_console_scroll_down(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("T")
+
+proc io_console_insert_lines(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("L")
+
+proc io_console_delete_lines(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("M")
+
+proc io_console_insert_characters(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("@")
+
+proc io_console_delete_characters(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("P")
+
+proc io_console_erase_characters(count: i32)
+    if count > 0
+        print("\x1b[")
+        io_console_print_i32(count)
+        print("X")
+
+proc io_console_reset_style()
+    print("\x1b[0m")
+
+proc io_console_bold()
+    print("\x1b[1m")
+
+proc io_console_dim()
+    print("\x1b[2m")
+
+proc io_console_italic()
+    print("\x1b[3m")
+
+proc io_console_underline()
+    print("\x1b[4m")
+
+proc io_console_blink()
+    print("\x1b[5m")
+
+proc io_console_rapid_blink()
+    print("\x1b[6m")
+
+proc io_console_reverse()
+    print("\x1b[7m")
+
+proc io_console_hidden()
+    print("\x1b[8m")
+
+proc io_console_strikethrough()
+    print("\x1b[9m")
+
+proc io_console_double_underline()
+    print("\x1b[21m")
+
+proc io_console_normal_intensity()
+    print("\x1b[22m")
+
+proc io_console_disable_italic()
+    print("\x1b[23m")
+
+proc io_console_disable_underline()
+    print("\x1b[24m")
+
+proc io_console_disable_blink()
+    print("\x1b[25m")
+
+proc io_console_disable_reverse()
+    print("\x1b[27m")
+
+proc io_console_disable_hidden()
+    print("\x1b[28m")
+
+proc io_console_disable_strikethrough()
+    print("\x1b[29m")
+
+proc io_console_overline()
+    print("\x1b[53m")
+
+proc io_console_disable_overline()
+    print("\x1b[55m")
+
+proc io_console_valid_color(color: i32) -> Bool
+    return color >= 0 and color <= 255
+
+proc io_console_clamp_color(value: i32) -> i32
+    if value < 0
+        return 0
+
+    if value > 255
+        return 255
+
+    return value
+
+proc io_console_foreground(color: i32)
+    if color >= 0 and color < 8
+        print("\x1b[")
+        io_console_print_i32(30 + color)
+        print("m")
+    elif color >= 8 and color < 16
+        print("\x1b[")
+        io_console_print_i32(90 + color - 8)
+        print("m")
+
+proc io_console_background(color: i32)
+    if color >= 0 and color < 8
+        print("\x1b[")
+        io_console_print_i32(40 + color)
+        print("m")
+    elif color >= 8 and color < 16
+        print("\x1b[")
+        io_console_print_i32(100 + color - 8)
+        print("m")
+
+proc io_console_foreground_256(color: i32)
+    if io_console_valid_color(color)
+        print("\x1b[38;5;")
+        io_console_print_i32(color)
+        print("m")
+
+proc io_console_background_256(color: i32)
+    if io_console_valid_color(color)
+        print("\x1b[48;5;")
+        io_console_print_i32(color)
+        print("m")
+
+proc io_console_foreground_rgb(red: i32, green: i32, blue: i32)
+    print("\x1b[38;2;")
+    io_console_print_i32(io_console_clamp_color(red))
+    print(";")
+    io_console_print_i32(io_console_clamp_color(green))
+    print(";")
+    io_console_print_i32(io_console_clamp_color(blue))
+    print("m")
+
+proc io_console_background_rgb(red: i32, green: i32, blue: i32)
+    print("\x1b[48;2;")
+    io_console_print_i32(io_console_clamp_color(red))
+    print(";")
+    io_console_print_i32(io_console_clamp_color(green))
+    print(";")
+    io_console_print_i32(io_console_clamp_color(blue))
+    print("m")
+
+proc io_console_reset_foreground()
+    print("\x1b[39m")
+
+proc io_console_reset_background()
+    print("\x1b[49m")
+
+proc io_console_black()
+    io_console_foreground(IO_CONSOLE_BLACK)
+
+proc io_console_red()
+    io_console_foreground(IO_CONSOLE_RED)
+
+proc io_console_green()
+    io_console_foreground(IO_CONSOLE_GREEN)
+
+proc io_console_yellow()
+    io_console_foreground(IO_CONSOLE_YELLOW)
+
+proc io_console_blue()
+    io_console_foreground(IO_CONSOLE_BLUE)
+
+proc io_console_magenta()
+    io_console_foreground(IO_CONSOLE_MAGENTA)
+
+proc io_console_cyan()
+    io_console_foreground(IO_CONSOLE_CYAN)
+
+proc io_console_white()
+    io_console_foreground(IO_CONSOLE_WHITE)
+
+proc io_console_bright_black()
+    io_console_foreground(IO_CONSOLE_BRIGHT_BLACK)
+
+proc io_console_bright_red()
+    io_console_foreground(IO_CONSOLE_BRIGHT_RED)
+
+proc io_console_bright_green()
+    io_console_foreground(IO_CONSOLE_BRIGHT_GREEN)
+
+proc io_console_bright_yellow()
+    io_console_foreground(IO_CONSOLE_BRIGHT_YELLOW)
+
+proc io_console_bright_blue()
+    io_console_foreground(IO_CONSOLE_BRIGHT_BLUE)
+
+proc io_console_bright_magenta()
+    io_console_foreground(IO_CONSOLE_BRIGHT_MAGENTA)
+
+proc io_console_bright_cyan()
+    io_console_foreground(IO_CONSOLE_BRIGHT_CYAN)
+
+proc io_console_bright_white()
+    io_console_foreground(IO_CONSOLE_BRIGHT_WHITE)
+
+proc io_console_background_black()
+    io_console_background(IO_CONSOLE_BLACK)
+
+proc io_console_background_red()
+    io_console_background(IO_CONSOLE_RED)
+
+proc io_console_background_green()
+    io_console_background(IO_CONSOLE_GREEN)
+
+proc io_console_background_yellow()
+    io_console_background(IO_CONSOLE_YELLOW)
+
+proc io_console_background_blue()
+    io_console_background(IO_CONSOLE_BLUE)
+
+proc io_console_background_magenta()
+    io_console_background(IO_CONSOLE_MAGENTA)
+
+proc io_console_background_cyan()
+    io_console_background(IO_CONSOLE_CYAN)
+
+proc io_console_background_white()
+    io_console_background(IO_CONSOLE_WHITE)
+
+proc io_console_apply_style(style: ConsoleStyle)
+    io_console_reset_style()
+    io_console_foreground(style.foreground)
+    io_console_background(style.background)
+
+    if style.bold
+        io_console_bold()
+
+    if style.italic
+        io_console_italic()
+
+    if style.underline
+        io_console_underline()
+
+    if style.reverse
+        io_console_reverse()
+
+    if style.blink
+        io_console_blink()
+
+    if style.strikethrough
+        io_console_strikethrough()
+
+proc io_console_print_styled(text: String, style: ConsoleStyle)
+    if io_console_is_terminal()
+        io_console_apply_style(style)
+        print(text)
+        io_console_reset_style()
+    else
+        print(text)
+
+proc io_console_print_colored(text: String, color: i32)
+    if io_console_is_terminal()
+        io_console_foreground(color)
+        print(text)
+        io_console_reset_foreground()
+    else
+        print(text)
+
+proc io_console_println_colored(text: String, color: i32)
+    io_console_print_colored(text, color)
+    println("")
+
+proc io_console_print_rgb(text: String, red: i32, green: i32, blue: i32)
+    if io_console_is_terminal()
+        io_console_foreground_rgb(red, green, blue)
+        print(text)
+        io_console_reset_foreground()
+    else
+        print(text)
+
+proc io_console_success(text: String)
+    io_console_print_colored("[OK] ", IO_CONSOLE_GREEN)
+    println(text)
+
+proc io_console_warning(text: String)
+    if io_console_is_error_terminal()
+        vitte_console_error("\x1b[33m[WARNING]\x1b[0m ")
+    else
+        vitte_console_error("[WARNING] ")
+
+    io_console_errorln(text)
+
+proc io_console_failure(text: String)
+    if io_console_is_error_terminal()
+        vitte_console_error("\x1b[31m[ERROR]\x1b[0m ")
+    else
+        vitte_console_error("[ERROR] ")
+
+    io_console_errorln(text)
+
+proc io_console_info(text: String)
+    io_console_print_colored("[INFO] ", IO_CONSOLE_CYAN)
+    println(text)
+
+proc io_console_debug(text: String)
+    io_console_print_colored("[DEBUG] ", IO_CONSOLE_MAGENTA)
+    println(text)
+
+proc io_console_trace(text: String)
+    io_console_print_colored("[TRACE] ", IO_CONSOLE_BRIGHT_BLACK)
+    println(text)
+
+proc io_console_fatal(text: String)
+    if io_console_is_error_terminal()
+        vitte_console_error("\x1b[1;31m[FATAL]\x1b[0m ")
+    else
+        vitte_console_error("[FATAL] ")
+
+    io_console_errorln(text)
+    io_console_flush_error()
+
+proc io_console_bell()
+    print("\x07")
+
+proc io_console_carriage_return()
+    print("\r")
+
+proc io_console_backspace()
+    print("\x08")
+
+proc io_console_enter_alternate_screen()
+    print("\x1b[?1049h")
+
+proc io_console_leave_alternate_screen()
+    print("\x1b[?1049l")
+
+proc io_console_enable_line_wrap()
+    print("\x1b[?7h")
+
+proc io_console_disable_line_wrap()
+    print("\x1b[?7l")
+
+proc io_console_enable_bracketed_paste()
+    print("\x1b[?2004h")
+
+proc io_console_disable_bracketed_paste()
+    print("\x1b[?2004l")
+
+proc io_console_enable_mouse()
+    print("\x1b[?1000h")
+    print("\x1b[?1006h")
+
+proc io_console_enable_mouse_drag()
+    print("\x1b[?1002h")
+    print("\x1b[?1006h")
+
+proc io_console_enable_mouse_motion()
+    print("\x1b[?1003h")
+    print("\x1b[?1006h")
+
+proc io_console_disable_mouse()
+    print("\x1b[?1003l")
+    print("\x1b[?1002l")
+    print("\x1b[?1000l")
+    print("\x1b[?1006l")
+
+proc io_console_enable_focus_events()
+    print("\x1b[?1004h")
+
+proc io_console_disable_focus_events()
+    print("\x1b[?1004l")
+
+proc io_console_enable_application_cursor()
+    print("\x1b[?1h")
+
+proc io_console_disable_application_cursor()
+    print("\x1b[?1l")
+
+proc io_console_set_scroll_region(top: i32, bottom: i32)
+    if top > 0 and bottom > top
+        print("\x1b[")
+        io_console_print_i32(top)
+        print(";")
+        io_console_print_i32(bottom)
+        print("r")
+
+proc io_console_reset_scroll_region()
+    print("\x1b[r")
+
+proc io_console_horizontal_line(width: i32)
+    io_console_repeat("-", width)
+
+proc io_console_vertical_line(row: i32, column: i32, height: i32)
+    if row <= 0 or column <= 0 or height <= 0
+        return
+
+    const terminal_height = io_console_height()
+    const terminal_width = io_console_width()
+
+    if terminal_height <= 0 or terminal_width <= 0
+        return
+
+    if row > terminal_height or column > terminal_width
+        return
+
+    if height > terminal_height - row + 1
+        return
+
+    mut i: i32 = 0
+
+    while i < height
+        io_console_cursor_move(row + i, column)
+        print("|")
+        i += 1
+
+proc io_console_box(row: i32, column: i32, width: i32, height: i32)
+    if row <= 0 or column <= 0
+        return
+
+    if width < 2 or height < 2
+        return
+
+    const terminal_width = io_console_width()
+    const terminal_height = io_console_height()
+
+    if terminal_width <= 0 or terminal_height <= 0
+        return
+
+    if row > terminal_height or column > terminal_width
+        return
+
+    if width > terminal_width - column + 1
+        return
+
+    if height > terminal_height - row + 1
+        return
+
+    io_console_cursor_save()
+
+    io_console_cursor_move(row, column)
+    print("+")
+    io_console_repeat("-", width - 2)
+    print("+")
+
+    mut i: i32 = 1
+
+    while i < height - 1
+        io_console_cursor_move(row + i, column)
+        print("|")
+
+        io_console_cursor_move(row + i, column + width - 1)
+        print("|")
+
+        i += 1
+
+    io_console_cursor_move(row + height - 1, column)
+    print("+")
+    io_console_repeat("-", width - 2)
+    print("+")
+
+    io_console_cursor_restore()
+
+proc io_console_fill_rectangle(row: i32, column: i32, width: i32, height: i32)
+    if row <= 0 or column <= 0
+        return
+
+    if width <= 0 or height <= 0
+        return
+
+    const terminal_width = io_console_width()
+    const terminal_height = io_console_height()
+
+    if terminal_width <= 0 or terminal_height <= 0
+        return
+
+    if row > terminal_height or column > terminal_width
+        return
+
+    if width > terminal_width - column + 1
+        return
+
+    if height > terminal_height - row + 1
+        return
+
+    io_console_cursor_save()
+
+    mut y: i32 = 0
+
+    while y < height
+        io_console_cursor_move(row + y, column)
+        io_console_spaces(width)
+        y += 1
+
+    io_console_cursor_restore()
+
+proc io_console_print_at(row: i32, column: i32, text: String)
+    if not io_console_valid_position(row, column)
+        return
+
+    io_console_cursor_save()
+    io_console_cursor_move(row, column)
+    print(text)
+    io_console_cursor_restore()
+
+proc io_console_print_colored_at(row: i32, column: i32, text: String, color: i32)
+    if not io_console_valid_position(row, column)
+        return
+
+    io_console_cursor_save()
+    io_console_cursor_move(row, column)
+    io_console_print_colored(text, color)
+    io_console_cursor_restore()
+
+proc io_console_percentage(value: i32, maximum: i32) -> i32
+    if maximum <= 0 or value <= 0
+        return 0
+
+    if value >= maximum
+        return 100
+
+    mut remainder: i32 = 0
+    mut result: i32 = 0
+    mut i: i32 = 0
+
+    while i < 100
+        if remainder >= maximum - value
+            remainder -= maximum - value
+            result += 1
+        else
+            remainder += value
+
+        i += 1
+
+    return result
+
+proc io_console_progress(value: i32, maximum: i32, width: i32)
+    if maximum <= 0 or width <= 0
+        return
+
+    mut current: i32 = value
+
+    if current < 0
+        current = 0
+
+    if current > maximum
+        current = maximum
+
+    mut remainder: i32 = 0
+    mut filled: i32 = 0
+    mut i: i32 = 0
+
+    while i < width
+        if remainder >= maximum - current
+            remainder -= maximum - current
+            filled += 1
+        else
+            remainder += current
+
+        i += 1
+
+    print("[")
+    io_console_repeat("#", filled)
+    io_console_repeat("-", width - filled)
+    print("]")
+
+    io_console_flush()
+
+proc io_console_progress_percent(value: i32, maximum: i32, width: i32)
+    if maximum <= 0 or width <= 0
+        return
+
+    io_console_progress(value, maximum, width)
+
+    print(" ")
+    io_console_print_i32(io_console_percentage(value, maximum))
+    print("%")
+
+    io_console_flush()
+
+proc io_console_progress_update(value: i32, maximum: i32, width: i32)
+    if io_console_is_terminal()
+        io_console_carriage_return()
+        io_console_clear_line()
+        io_console_progress_percent(value, maximum, width)
+    else
+        io_console_progress_percent(value, maximum, width)
+        println("")
+
+proc io_console_spinner(frame: i32)
+    mut index: i32 = frame % 4
+
+    if index < 0
+        index += 4
+
+    if index == 0
+        print("|")
+    elif index == 1
+        print("/")
+    elif index == 2
+        print("-")
+    else
+        print("\\")
+
+proc io_console_spinner_update(frame: i32)
+    if io_console_is_terminal()
+        io_console_carriage_return()
+        io_console_spinner(frame)
+        io_console_flush()
+
+proc io_console_reset()
+    io_console_reset_style()
+    io_console_cursor_show()
+    io_console_cursor_default()
+    io_console_enable_line_wrap()
+    io_console_reset_scroll_region()
+    io_console_flush()
+
+proc io_console_begin_fullscreen() -> Bool
+    if not io_console_is_terminal()
+        return false
+
+    if not io_console_enable_raw_mode()
+        return false
+
+    io_console_enter_alternate_screen()
+    io_console_cursor_hide()
+    io_console_clear()
+    io_console_flush()
+
+    return true
+
+proc io_console_end_fullscreen() -> Bool
+    io_console_disable_mouse()
+    io_console_disable_focus_events()
+    io_console_disable_bracketed_paste()
+    io_console_disable_application_cursor()
+    io_console_leave_alternate_screen()
+    io_console_reset()
+
+    return io_console_disable_raw_mode()

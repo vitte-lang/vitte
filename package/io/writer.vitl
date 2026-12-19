@@ -1,4 +1,111 @@
+#import <core>
 #import <io/descriptor>
+#import <io/error>
+
+
+# ============================================================
+# Writer constants
+# ============================================================
+
+const IO_WRITER_OK: i32 = 0
+const IO_WRITER_ERROR: i32 = -1
+const IO_WRITER_INVALID: i32 = -2
+const IO_WRITER_PARTIAL: i32 = 2
+
+const IO_WRITER_INVALID_DESCRIPTOR: i32 = -1
+
+const IO_WRITER_DEFAULT_CAPACITY: u64 = 4096
+const IO_WRITER_SMALL_CAPACITY: u64 = 1024
+const IO_WRITER_LARGE_CAPACITY: u64 = 65536
+
+const IO_WRITER_NULL: u8 = 0
+const IO_WRITER_TAB: u8 = 9
+const IO_WRITER_LF: u8 = 10
+const IO_WRITER_CR: u8 = 13
+const IO_WRITER_SPACE: u8 = 32
+const IO_WRITER_ESCAPE: u8 = 27
+
+const IO_WRITER_ALIGN_LEFT: i32 = 0
+const IO_WRITER_ALIGN_RIGHT: i32 = 1
+const IO_WRITER_ALIGN_CENTER: i32 = 2
+
+const IO_WRITER_ENDIAN_LITTLE: i32 = 0
+const IO_WRITER_ENDIAN_BIG: i32 = 1
+
+const IO_WRITER_BASE_BINARY: u32 = 2
+const IO_WRITER_BASE_OCTAL: u32 = 8
+const IO_WRITER_BASE_DECIMAL: u32 = 10
+const IO_WRITER_BASE_HEXADECIMAL: u32 = 16
+
+const IO_WRITER_I64_MAX: i64 = 9223372036854775807
+const IO_WRITER_U64_MAX: u64 = 18446744073709551615
+
+const IO_WRITER_UNICODE_MAX: u32 = 1114111
+const IO_WRITER_UNICODE_REPLACEMENT: u32 = 65533
+
+const IO_WRITER_STATE_CLOSED: i32 = 0
+const IO_WRITER_STATE_OPEN: i32 = 1
+const IO_WRITER_STATE_FAILED: i32 = 2
+
+
+# ============================================================
+# Writer structures
+# ============================================================
+
+struct IoWriter
+    descriptor: i32
+    auto_flush: Bool
+
+struct IoWriterResult
+    status: i32
+    written: i64
+    system_error: i32
+
+struct IoWriterTransfer
+    requested: u64
+    written: u64
+    status: i32
+
+struct IoWriterOptions
+    auto_flush: Bool
+    append_newline: Bool
+    use_crlf: Bool
+
+struct IoWriterStatistics
+    bytes_written: u64
+    operations: u64
+    successful_operations: u64
+    failed_operations: u64
+    partial_operations: u64
+    flush_operations: u64
+    flush_failures: u64
+
+struct IoWriterFormat
+    width: u64
+    alignment: i32
+    padding: u8
+    uppercase: Bool
+    prefix: Bool
+
+struct IoWriterBufferState
+    descriptor: i32
+    length: u64
+    capacity: u64
+
+struct IoWriterPosition
+    descriptor: i32
+    offset: i64
+
+struct IoWriterSession
+    descriptor: i32
+    state: i32
+    auto_flush: Bool
+    statistics: IoWriterStatistics
+
+
+# ============================================================
+# Original public API
+# ============================================================
 
 proc io_writer_write_bytes(descriptor: i32, source: u8[]) -> i64
     return io_write_bytes(descriptor, source)
@@ -17,3 +124,3555 @@ proc io_writer_write_char(descriptor: i32, value: u32) -> i64
 
 proc io_writer_flush(descriptor: i32) -> Bool
     return vitte_io_flush(descriptor)
+
+
+# ============================================================
+# Descriptor validation
+# ============================================================
+
+proc io_writer_descriptor_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_writer_descriptor_invalid(descriptor: i32) -> Bool
+    return descriptor < 0
+
+proc io_writer_descriptor_is_standard(descriptor: i32) -> Bool
+    return descriptor >= 0 and descriptor <= 2
+
+proc io_writer_descriptor_is_stdout(descriptor: i32) -> Bool
+    return descriptor == 1
+
+proc io_writer_descriptor_is_stderr(descriptor: i32) -> Bool
+    return descriptor == 2
+
+proc io_writer_descriptor_is_terminal(descriptor: i32) -> Bool
+    if not io_writer_descriptor_valid(descriptor)
+        return false
+
+    return vitte_io_is_terminal(descriptor)
+
+proc io_writer_descriptor_supports_ansi(descriptor: i32) -> Bool
+    if not io_writer_descriptor_valid(descriptor)
+        return false
+
+    return vitte_io_ansi_supported(descriptor)
+
+proc io_writer_descriptor_duplicate(descriptor: i32) -> i32
+    if not io_writer_descriptor_valid(descriptor)
+        return IO_WRITER_INVALID_DESCRIPTOR
+
+    return vitte_io_duplicate(descriptor)
+
+
+# ============================================================
+# Writer status
+# ============================================================
+
+proc io_writer_status_is_ok(status: i32) -> Bool
+    return status == IO_WRITER_OK
+
+proc io_writer_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc io_writer_status_is_partial(status: i32) -> Bool
+    return status == IO_WRITER_PARTIAL
+
+proc io_writer_status_is_invalid(status: i32) -> Bool
+    return status == IO_WRITER_INVALID
+
+proc io_writer_status_is_known(status: i32) -> Bool
+    return status == IO_WRITER_OK or status == IO_WRITER_ERROR or status == IO_WRITER_INVALID or status == IO_WRITER_PARTIAL
+
+proc io_writer_status_name(status: i32) -> String
+    if status == IO_WRITER_OK
+        return "OK"
+
+    if status == IO_WRITER_ERROR
+        return "ERROR"
+
+    if status == IO_WRITER_INVALID
+        return "INVALID"
+
+    if status == IO_WRITER_PARTIAL
+        return "PARTIAL"
+
+    return "UNKNOWN"
+
+proc io_writer_status_message(status: i32) -> String
+    if status == IO_WRITER_OK
+        return "Write completed successfully"
+
+    if status == IO_WRITER_ERROR
+        return "Write operation failed"
+
+    if status == IO_WRITER_INVALID
+        return "Invalid writer argument"
+
+    if status == IO_WRITER_PARTIAL
+        return "Incomplete write operation"
+
+    return "Unknown writer status"
+
+proc io_writer_last_error() -> i32
+    return io_last_error()
+
+
+# ============================================================
+# Transfer count utilities
+# ============================================================
+
+proc io_writer_count_valid(count: i64) -> Bool
+    return count >= 0
+
+proc io_writer_count_failed(count: i64) -> Bool
+    return count < 0
+
+proc io_writer_count_empty(count: i64) -> Bool
+    return count == 0
+
+proc io_writer_count_has_data(count: i64) -> Bool
+    return count > 0
+
+proc io_writer_count_or_zero(count: i64) -> i64
+    if count < 0
+        return 0
+
+    return count
+
+proc io_writer_count_add(left: i64, right: i64) -> i64
+    if left < 0
+        return left
+
+    if right < 0
+        return right
+
+    if right > IO_WRITER_I64_MAX - left
+        return IO_WRITER_ERROR
+
+    return left + right
+
+proc io_writer_count_complete(written: i64, requested: u64) -> Bool
+    if written < 0
+        return false
+
+    const count: u64 = written
+
+    return count == requested
+
+proc io_writer_count_partial(written: i64, requested: u64) -> Bool
+    if written < 0
+        return false
+
+    const count: u64 = written
+
+    return count < requested
+
+proc io_writer_count_status(written: i64, requested: u64) -> i32
+    if written < 0
+        return IO_WRITER_ERROR
+
+    const count: u64 = written
+
+    if count > requested
+        return IO_WRITER_ERROR
+
+    if count < requested
+        return IO_WRITER_PARTIAL
+
+    return IO_WRITER_OK
+
+proc io_writer_count_remaining(written: i64, requested: u64) -> u64
+    if written < 0
+        return requested
+
+    const count: u64 = written
+
+    if count >= requested
+        return 0
+
+    return requested - count
+
+
+# ============================================================
+# Raw pointer writes
+# ============================================================
+
+proc io_writer_write_pointer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if length == 0
+        return 0
+
+    if source == null
+        return IO_WRITER_INVALID
+
+    return vitte_io_write(descriptor, source, length)
+
+proc io_writer_write_all_pointer(descriptor: i32, source: *const u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if length == 0
+        return 0
+
+    if source == null
+        return IO_WRITER_INVALID
+
+    return vitte_io_write_all(descriptor, source, length)
+
+proc io_writer_write_exact_pointer(descriptor: i32, source: *const u8, length: u64) -> i32
+    const written = io_writer_write_all_pointer(descriptor, source, length)
+
+    if written == IO_WRITER_INVALID
+        return IO_WRITER_INVALID
+
+    return io_writer_count_status(written, length)
+
+
+# ============================================================
+# Checked slice writes
+# ============================================================
+
+proc io_writer_write_checked(descriptor: i32, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if core_slice_length(source) == 0
+        return 0
+
+    return io_writer_write_bytes(descriptor, source)
+
+proc io_writer_write_all_checked(descriptor: i32, source: u8[]) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if core_slice_length(source) == 0
+        return 0
+
+    return io_writer_write_all_bytes(descriptor, source)
+
+proc io_writer_write_exact(descriptor: i32, source: u8[]) -> i32
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    const requested: u64 = core_slice_length(source)
+    const written = io_writer_write_all_checked(descriptor, source)
+
+    return io_writer_count_status(written, requested)
+
+proc io_writer_write_slice_result(descriptor: i32, source: u8[], output: *IoWriterTransfer) -> i32
+    if output == null
+        return IO_WRITER_INVALID
+
+    (*output).requested = core_slice_length(source)
+    (*output).written = 0
+    (*output).status = IO_WRITER_INVALID
+
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_all_checked(descriptor, source)
+
+    if written >= 0
+        (*output).written = written
+
+    (*output).status = io_writer_count_status(written, (*output).requested)
+
+    return (*output).status
+
+
+# ============================================================
+# Byte operations
+# ============================================================
+
+proc io_writer_write_checked_byte(descriptor: i32, value: i32) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if value < 0 or value > 255
+        return IO_WRITER_INVALID
+
+    const byte: u8 = value
+
+    return io_writer_write_byte(descriptor, byte)
+
+proc io_writer_write_two_bytes(descriptor: i32, first: u8, second: u8) -> i64
+    mut bytes: u8[2] = [first, second]
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_three_bytes(descriptor: i32, first: u8, second: u8, third: u8) -> i64
+    mut bytes: u8[3] = [first, second, third]
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_four_bytes(descriptor: i32, first: u8, second: u8, third: u8, fourth: u8) -> i64
+    mut bytes: u8[4] = [first, second, third, fourth]
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_null(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, IO_WRITER_NULL)
+
+proc io_writer_write_space(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, IO_WRITER_SPACE)
+
+proc io_writer_write_tab(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, IO_WRITER_TAB)
+
+proc io_writer_write_newline(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, IO_WRITER_LF)
+
+proc io_writer_write_carriage_return(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, IO_WRITER_CR)
+
+proc io_writer_write_crlf(descriptor: i32) -> i64
+    return io_writer_write_two_bytes(descriptor, 13, 10)
+
+proc io_writer_write_bell(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 7)
+
+proc io_writer_write_backspace(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 8)
+
+proc io_writer_write_form_feed(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 12)
+
+proc io_writer_write_vertical_tab(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 11)
+
+proc io_writer_write_escape(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 27)
+
+proc io_writer_write_delete(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 127)
+
+
+# ============================================================
+# Repeated writes
+# ============================================================
+
+proc io_writer_write_repeated_byte(descriptor: i32, value: u8, count: u64) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if count > 9223372036854775807
+        return IO_WRITER_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_writer_write_byte(descriptor, value)
+
+        if written != 1
+            if written < 0
+                return written
+
+            return IO_WRITER_ERROR
+
+        total += 1
+        index += 1
+
+    return total
+
+proc io_writer_write_repeated_string(descriptor: i32, value: String, count: u64) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_writer_write_string(descriptor, value)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_writer_write_repeated_slice(descriptor: i32, source: u8[], count: u64) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    const length: u64 = core_slice_length(source)
+
+    if length == 0
+        return 0
+
+    if count > 9223372036854775807 / length
+        return IO_WRITER_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_writer_write_all_bytes(descriptor, source)
+
+        if not io_writer_count_complete(written, length)
+            return IO_WRITER_ERROR
+
+        total += written
+        index += 1
+
+    return total
+
+proc io_writer_write_spaces(descriptor: i32, count: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, 32, count)
+
+proc io_writer_write_tabs(descriptor: i32, count: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, 9, count)
+
+proc io_writer_write_newlines(descriptor: i32, count: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, 10, count)
+
+proc io_writer_write_zeros(descriptor: i32, count: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, 0, count)
+
+proc io_writer_write_zero_digits(descriptor: i32, count: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, 48, count)
+
+proc io_writer_write_separator(descriptor: i32, value: u8, width: u64) -> i64
+    return io_writer_write_repeated_byte(descriptor, value, width)
+
+proc io_writer_write_separator_line(descriptor: i32, value: u8, width: u64) -> i64
+    const written = io_writer_write_separator(descriptor, value, width)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_newline(descriptor))
+
+
+# ============================================================
+# String composition
+# ============================================================
+
+proc io_writer_write_line(descriptor: i32, source: String) -> i64
+    const written = io_writer_write_string(descriptor, source)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_newline(descriptor))
+
+proc io_writer_write_line_crlf(descriptor: i32, source: String) -> i64
+    const written = io_writer_write_string(descriptor, source)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_crlf(descriptor))
+
+proc io_writer_write_empty_line(descriptor: i32) -> i64
+    return io_writer_write_newline(descriptor)
+
+proc io_writer_write_terminated_string(descriptor: i32, source: String, terminator: u8) -> i64
+    const written = io_writer_write_string(descriptor, source)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_byte(descriptor, terminator))
+
+proc io_writer_write_cstring(descriptor: i32, source: String) -> i64
+    return io_writer_write_terminated_string(descriptor, source, 0)
+
+proc io_writer_write_terminated_bytes(descriptor: i32, source: u8[], terminator: u8) -> i64
+    const written = io_writer_write_all_bytes(descriptor, source)
+    const requested: u64 = core_slice_length(source)
+
+    if not io_writer_count_complete(written, requested)
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(written, io_writer_write_byte(descriptor, terminator))
+
+proc io_writer_write_bytes_line(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_terminated_bytes(descriptor, source, 10)
+
+proc io_writer_write_pair(descriptor: i32, first: String, second: String) -> i64
+    const left = io_writer_write_string(descriptor, first)
+
+    if left < 0
+        return left
+
+    const right = io_writer_write_string(descriptor, second)
+
+    return io_writer_count_add(left, right)
+
+proc io_writer_write_triple(descriptor: i32, first: String, second: String, third: String) -> i64
+    const written = io_writer_write_pair(descriptor, first, second)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_string(descriptor, third))
+
+proc io_writer_write_joined(descriptor: i32, first: String, separator: String, second: String) -> i64
+    return io_writer_write_triple(descriptor, first, separator, second)
+
+proc io_writer_write_wrapped(descriptor: i32, prefix: String, value: String, suffix: String) -> i64
+    return io_writer_write_triple(descriptor, prefix, value, suffix)
+
+proc io_writer_write_quoted(descriptor: i32, value: String) -> i64
+    return io_writer_write_wrapped(descriptor, "\"", value, "\"")
+
+proc io_writer_write_parenthesized(descriptor: i32, value: String) -> i64
+    return io_writer_write_wrapped(descriptor, "(", value, ")")
+
+proc io_writer_write_bracketed(descriptor: i32, value: String) -> i64
+    return io_writer_write_wrapped(descriptor, "[", value, "]")
+
+proc io_writer_write_braced(descriptor: i32, value: String) -> i64
+    return io_writer_write_wrapped(descriptor, "{", value, "}")
+
+proc io_writer_write_key_value(descriptor: i32, key: String, value: String) -> i64
+    return io_writer_write_joined(descriptor, key, ": ", value)
+
+proc io_writer_write_assignment(descriptor: i32, key: String, value: String) -> i64
+    return io_writer_write_joined(descriptor, key, " = ", value)
+
+proc io_writer_write_key_value_line(descriptor: i32, key: String, value: String) -> i64
+    const written = io_writer_write_key_value(descriptor, key, value)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_newline(descriptor))
+
+
+# ============================================================
+# Conditional writes
+# ============================================================
+
+proc io_writer_write_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_writer_write_string(descriptor, value)
+
+proc io_writer_write_unless(descriptor: i32, condition: Bool, value: String) -> i64
+    return io_writer_write_if(descriptor, not condition, value)
+
+proc io_writer_write_choice(descriptor: i32, condition: Bool, true_value: String, false_value: String) -> i64
+    if condition
+        return io_writer_write_string(descriptor, true_value)
+
+    return io_writer_write_string(descriptor, false_value)
+
+proc io_writer_write_line_if(descriptor: i32, condition: Bool, value: String) -> i64
+    if not condition
+        return 0
+
+    return io_writer_write_line(descriptor, value)
+
+proc io_writer_write_byte_if(descriptor: i32, condition: Bool, value: u8) -> i64
+    if not condition
+        return 0
+
+    return io_writer_write_byte(descriptor, value)
+
+
+# ============================================================
+# Boolean output
+# ============================================================
+
+proc io_writer_write_bool(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_choice(descriptor, value, "true", "false")
+
+proc io_writer_write_bool_uppercase(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_choice(descriptor, value, "TRUE", "FALSE")
+
+proc io_writer_write_bool_yes_no(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_choice(descriptor, value, "yes", "no")
+
+proc io_writer_write_bool_on_off(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_choice(descriptor, value, "on", "off")
+
+proc io_writer_write_bool_enabled_disabled(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_choice(descriptor, value, "enabled", "disabled")
+
+proc io_writer_write_bool_custom(descriptor: i32, value: Bool, true_text: String, false_text: String) -> i64
+    return io_writer_write_choice(descriptor, value, true_text, false_text)
+
+proc io_writer_write_bool_digit(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_writer_write_byte(descriptor, 49)
+
+    return io_writer_write_byte(descriptor, 48)
+
+proc io_writer_write_bool_binary(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_writer_write_byte(descriptor, 1)
+
+    return io_writer_write_byte(descriptor, 0)
+
+proc io_writer_write_bool_line(descriptor: i32, value: Bool) -> i64
+    if value
+        return io_writer_write_line(descriptor, "true")
+
+    return io_writer_write_line(descriptor, "false")
+
+
+# ============================================================
+# Unicode scalar operations
+# ============================================================
+
+proc io_writer_unicode_valid(codepoint: u32) -> Bool
+    if codepoint > IO_WRITER_UNICODE_MAX
+        return false
+
+    return codepoint < 55296 or codepoint > 57343
+
+proc io_writer_unicode_is_ascii(codepoint: u32) -> Bool
+    return codepoint <= 127
+
+proc io_writer_unicode_length(codepoint: u32) -> u32
+    if not io_writer_unicode_valid(codepoint)
+        return 0
+
+    if codepoint <= 127
+        return 1
+
+    if codepoint <= 2047
+        return 2
+
+    if codepoint <= 65535
+        return 3
+
+    return 4
+
+proc io_writer_write_checked_char(descriptor: i32, codepoint: u32) -> i64
+    if not io_writer_unicode_valid(codepoint)
+        return IO_WRITER_INVALID
+
+    return io_writer_write_char(descriptor, codepoint)
+
+proc io_writer_write_replacement_char(descriptor: i32) -> i64
+    return io_writer_write_char(descriptor, IO_WRITER_UNICODE_REPLACEMENT)
+
+proc io_writer_write_char_or_replacement(descriptor: i32, codepoint: u32) -> i64
+    if not io_writer_unicode_valid(codepoint)
+        return io_writer_write_replacement_char(descriptor)
+
+    return io_writer_write_char(descriptor, codepoint)
+
+proc io_writer_write_repeated_char(descriptor: i32, codepoint: u32, count: u64) -> i64
+    if not io_writer_unicode_valid(codepoint)
+        return IO_WRITER_INVALID
+
+    mut index: u64 = 0
+    mut total: i64 = 0
+
+    while index < count
+        const written = io_writer_write_char(descriptor, codepoint)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+
+# ============================================================
+# Native UTF-8 output
+# ============================================================
+
+proc io_writer_write_utf8(descriptor: i32, codepoint: u32) -> i64
+    const length = io_writer_unicode_length(codepoint)
+
+    if length == 0
+        return IO_WRITER_INVALID
+
+    if length == 1
+        const first: u8 = codepoint
+
+        return io_writer_write_byte(descriptor, first)
+
+    if length == 2
+        const first: u8 = 192 + codepoint / 64
+        const second: u8 = 128 + codepoint % 64
+
+        return io_writer_write_two_bytes(descriptor, first, second)
+
+    if length == 3
+        const first: u8 = 224 + codepoint / 4096
+        const second: u8 = 128 + codepoint / 64 % 64
+        const third: u8 = 128 + codepoint % 64
+
+        return io_writer_write_three_bytes(descriptor, first, second, third)
+
+    const first: u8 = 240 + codepoint / 262144
+    const second: u8 = 128 + codepoint / 4096 % 64
+    const third: u8 = 128 + codepoint / 64 % 64
+    const fourth: u8 = 128 + codepoint % 64
+
+    return io_writer_write_four_bytes(descriptor, first, second, third, fourth)
+
+proc io_writer_write_utf8_bom(descriptor: i32) -> i64
+    return io_writer_write_three_bytes(descriptor, 239, 187, 191)
+
+proc io_writer_write_utf16_le_bom(descriptor: i32) -> i64
+    return io_writer_write_two_bytes(descriptor, 255, 254)
+
+proc io_writer_write_utf16_be_bom(descriptor: i32) -> i64
+    return io_writer_write_two_bytes(descriptor, 254, 255)
+
+proc io_writer_write_utf32_le_bom(descriptor: i32) -> i64
+    return io_writer_write_four_bytes(descriptor, 255, 254, 0, 0)
+
+proc io_writer_write_utf32_be_bom(descriptor: i32) -> i64
+    return io_writer_write_four_bytes(descriptor, 0, 0, 254, 255)
+
+
+# ============================================================
+# Binary unsigned integers
+# ============================================================
+
+proc io_writer_write_u8_binary(descriptor: i32, value: u8) -> i64
+    return io_writer_write_byte(descriptor, value)
+
+proc io_writer_write_u16_le(descriptor: i32, value: u16) -> i64
+    const first: u8 = value % 256
+    const second: u8 = value / 256
+
+    return io_writer_write_two_bytes(descriptor, first, second)
+
+proc io_writer_write_u16_be(descriptor: i32, value: u16) -> i64
+    const first: u8 = value / 256
+    const second: u8 = value % 256
+
+    return io_writer_write_two_bytes(descriptor, first, second)
+
+proc io_writer_write_u24_le(descriptor: i32, value: u32) -> i64
+    if value > 16777215
+        return IO_WRITER_INVALID
+
+    const first: u8 = value % 256
+    const second: u8 = value / 256 % 256
+    const third: u8 = value / 65536
+
+    return io_writer_write_three_bytes(descriptor, first, second, third)
+
+proc io_writer_write_u24_be(descriptor: i32, value: u32) -> i64
+    if value > 16777215
+        return IO_WRITER_INVALID
+
+    const first: u8 = value / 65536
+    const second: u8 = value / 256 % 256
+    const third: u8 = value % 256
+
+    return io_writer_write_three_bytes(descriptor, first, second, third)
+
+proc io_writer_write_u32_le(descriptor: i32, value: u32) -> i64
+    mut bytes: u8[4] = [0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 4
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+        index += 1
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_u32_be(descriptor: i32, value: u32) -> i64
+    mut bytes: u8[4] = [0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 4
+
+    while index > 0
+        index -= 1
+
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_u48_le(descriptor: i32, value: u64) -> i64
+    if value > 281474976710655
+        return IO_WRITER_INVALID
+
+    mut bytes: u8[6] = [0, 0, 0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 6
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+        index += 1
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_u48_be(descriptor: i32, value: u64) -> i64
+    if value > 281474976710655
+        return IO_WRITER_INVALID
+
+    mut bytes: u8[6] = [0, 0, 0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 6
+
+    while index > 0
+        index -= 1
+
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_u64_le(descriptor: i32, value: u64) -> i64
+    mut bytes: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 0
+
+    while index < 8
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+        index += 1
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+proc io_writer_write_u64_be(descriptor: i32, value: u64) -> i64
+    mut bytes: u8[8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    mut remaining = value
+    mut index: i32 = 8
+
+    while index > 0
+        index -= 1
+
+        bytes[index] = remaining % 256
+
+        remaining /= 256
+
+    return io_writer_write_all_bytes(descriptor, bytes)
+
+
+# ============================================================
+# Signed integer bit representations
+# ============================================================
+
+proc io_writer_i8_bits(value: i8) -> u8
+    if value >= 0
+        const result: u8 = value
+
+        return result
+
+    const magnitude: u8 = -(value + 1)
+
+    return 255 - magnitude
+
+proc io_writer_i16_bits(value: i16) -> u16
+    if value >= 0
+        const result: u16 = value
+
+        return result
+
+    const magnitude: u16 = -(value + 1)
+
+    return 65535 - magnitude
+
+proc io_writer_i32_bits(value: i32) -> u32
+    if value >= 0
+        const result: u32 = value
+
+        return result
+
+    const magnitude: u32 = -(value + 1)
+
+    return 4294967295 - magnitude
+
+proc io_writer_i64_bits(value: i64) -> u64
+    if value >= 0
+        const result: u64 = value
+
+        return result
+
+    const magnitude: u64 = -(value + 1)
+
+    return IO_WRITER_U64_MAX - magnitude
+
+
+# ============================================================
+# Binary signed integers
+# ============================================================
+
+proc io_writer_write_i8_binary(descriptor: i32, value: i8) -> i64
+    return io_writer_write_byte(descriptor, io_writer_i8_bits(value))
+
+proc io_writer_write_i16_le(descriptor: i32, value: i16) -> i64
+    return io_writer_write_u16_le(descriptor, io_writer_i16_bits(value))
+
+proc io_writer_write_i16_be(descriptor: i32, value: i16) -> i64
+    return io_writer_write_u16_be(descriptor, io_writer_i16_bits(value))
+
+proc io_writer_write_i32_le(descriptor: i32, value: i32) -> i64
+    return io_writer_write_u32_le(descriptor, io_writer_i32_bits(value))
+
+proc io_writer_write_i32_be(descriptor: i32, value: i32) -> i64
+    return io_writer_write_u32_be(descriptor, io_writer_i32_bits(value))
+
+proc io_writer_write_i64_le(descriptor: i32, value: i64) -> i64
+    return io_writer_write_u64_le(descriptor, io_writer_i64_bits(value))
+
+proc io_writer_write_i64_be(descriptor: i32, value: i64) -> i64
+    return io_writer_write_u64_be(descriptor, io_writer_i64_bits(value))
+
+
+# ============================================================
+# Configurable byte order
+# ============================================================
+
+proc io_writer_endian_valid(order: i32) -> Bool
+    return order == IO_WRITER_ENDIAN_LITTLE or order == IO_WRITER_ENDIAN_BIG
+
+proc io_writer_write_u16_endian(descriptor: i32, value: u16, order: i32) -> i64
+    if order == IO_WRITER_ENDIAN_LITTLE
+        return io_writer_write_u16_le(descriptor, value)
+
+    if order == IO_WRITER_ENDIAN_BIG
+        return io_writer_write_u16_be(descriptor, value)
+
+    return IO_WRITER_INVALID
+
+proc io_writer_write_u32_endian(descriptor: i32, value: u32, order: i32) -> i64
+    if order == IO_WRITER_ENDIAN_LITTLE
+        return io_writer_write_u32_le(descriptor, value)
+
+    if order == IO_WRITER_ENDIAN_BIG
+        return io_writer_write_u32_be(descriptor, value)
+
+    return IO_WRITER_INVALID
+
+proc io_writer_write_u64_endian(descriptor: i32, value: u64, order: i32) -> i64
+    if order == IO_WRITER_ENDIAN_LITTLE
+        return io_writer_write_u64_le(descriptor, value)
+
+    if order == IO_WRITER_ENDIAN_BIG
+        return io_writer_write_u64_be(descriptor, value)
+
+    return IO_WRITER_INVALID
+
+proc io_writer_write_i16_endian(descriptor: i32, value: i16, order: i32) -> i64
+    return io_writer_write_u16_endian(descriptor, io_writer_i16_bits(value), order)
+
+proc io_writer_write_i32_endian(descriptor: i32, value: i32, order: i32) -> i64
+    return io_writer_write_u32_endian(descriptor, io_writer_i32_bits(value), order)
+
+proc io_writer_write_i64_endian(descriptor: i32, value: i64, order: i32) -> i64
+    return io_writer_write_u64_endian(descriptor, io_writer_i64_bits(value), order)
+
+proc io_writer_write_network_u16(descriptor: i32, value: u16) -> i64
+    return io_writer_write_u16_be(descriptor, value)
+
+proc io_writer_write_network_u32(descriptor: i32, value: u32) -> i64
+    return io_writer_write_u32_be(descriptor, value)
+
+proc io_writer_write_network_u64(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_be(descriptor, value)
+
+
+# ============================================================
+# UTF-16 output
+# ============================================================
+
+proc io_writer_write_utf16(descriptor: i32, codepoint: u32, order: i32) -> i64
+    if not io_writer_unicode_valid(codepoint)
+        return IO_WRITER_INVALID
+
+    if not io_writer_endian_valid(order)
+        return IO_WRITER_INVALID
+
+    if codepoint <= 65535
+        const value: u16 = codepoint
+
+        return io_writer_write_u16_endian(descriptor, value, order)
+
+    const adjusted = codepoint - 65536
+
+    const high: u16 = 55296 + adjusted / 1024
+    const low: u16 = 56320 + adjusted % 1024
+
+    const first = io_writer_write_u16_endian(descriptor, high, order)
+
+    if first != 2
+        return IO_WRITER_ERROR
+
+    const second = io_writer_write_u16_endian(descriptor, low, order)
+
+    if second != 2
+        return IO_WRITER_ERROR
+
+    return 4
+
+proc io_writer_write_utf16_le(descriptor: i32, codepoint: u32) -> i64
+    return io_writer_write_utf16(descriptor, codepoint, IO_WRITER_ENDIAN_LITTLE)
+
+proc io_writer_write_utf16_be(descriptor: i32, codepoint: u32) -> i64
+    return io_writer_write_utf16(descriptor, codepoint, IO_WRITER_ENDIAN_BIG)
+
+
+# ============================================================
+# UTF-32 output
+# ============================================================
+
+proc io_writer_write_utf32(descriptor: i32, codepoint: u32, order: i32) -> i64
+    if not io_writer_unicode_valid(codepoint)
+        return IO_WRITER_INVALID
+
+    return io_writer_write_u32_endian(descriptor, codepoint, order)
+
+proc io_writer_write_utf32_le(descriptor: i32, codepoint: u32) -> i64
+    return io_writer_write_utf32(descriptor, codepoint, IO_WRITER_ENDIAN_LITTLE)
+
+proc io_writer_write_utf32_be(descriptor: i32, codepoint: u32) -> i64
+    return io_writer_write_utf32(descriptor, codepoint, IO_WRITER_ENDIAN_BIG)
+
+
+# ============================================================
+# Variable-length unsigned integers
+#
+# Unsigned LEB128 representation.
+# ============================================================
+
+proc io_writer_uleb128_length(value: u64) -> u32
+    mut remaining = value
+    mut length: u32 = 1
+
+    while remaining >= 128
+        remaining /= 128
+
+        length += 1
+
+    return length
+
+proc io_writer_write_uleb128(descriptor: i32, value: u64) -> i64
+    mut remaining = value
+    mut total: i64 = 0
+
+    while remaining >= 128
+        const byte: u8 = remaining % 128 + 128
+
+        if io_writer_write_byte(descriptor, byte) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+        remaining /= 128
+
+    const last: u8 = remaining
+
+    if io_writer_write_byte(descriptor, last) != 1
+        return IO_WRITER_ERROR
+
+    return total + 1
+
+
+# ============================================================
+# ZigZag encoding
+# ============================================================
+
+proc io_writer_zigzag_i32(value: i32) -> u32
+    if value >= 0
+        const positive: u32 = value
+
+        return positive * 2
+
+    const magnitude: u32 = -(value + 1)
+
+    return magnitude * 2 + 1
+
+proc io_writer_zigzag_i64(value: i64) -> u64
+    if value >= 0
+        const positive: u64 = value
+
+        return positive * 2
+
+    const magnitude: u64 = -(value + 1)
+
+    return magnitude * 2 + 1
+
+proc io_writer_write_var_u32(descriptor: i32, value: u32) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_uleb128(descriptor, wide)
+
+proc io_writer_write_var_u64(descriptor: i32, value: u64) -> i64
+    return io_writer_write_uleb128(descriptor, value)
+
+proc io_writer_write_var_i32(descriptor: i32, value: i32) -> i64
+    const encoded: u64 = io_writer_zigzag_i32(value)
+
+    return io_writer_write_uleb128(descriptor, encoded)
+
+proc io_writer_write_var_i64(descriptor: i32, value: i64) -> i64
+    return io_writer_write_uleb128(descriptor, io_writer_zigzag_i64(value))
+
+
+# ============================================================
+# Length-prefixed binary data
+# ============================================================
+
+proc io_writer_write_length_prefixed_u16(descriptor: i32, source: u8[], order: i32) -> i64
+    const length = core_slice_length(source)
+
+    if length > 65535
+        return IO_WRITER_INVALID
+
+    const encoded: u16 = length
+    const header = io_writer_write_u16_endian(descriptor, encoded, order)
+
+    if header != 2
+        return IO_WRITER_ERROR
+
+    const written = io_writer_write_all_bytes(descriptor, source)
+    const requested: u64 = length
+
+    if not io_writer_count_complete(written, requested)
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(header, written)
+
+proc io_writer_write_length_prefixed_u32(descriptor: i32, source: u8[], order: i32) -> i64
+    const length: u64 = core_slice_length(source)
+
+    if length > 4294967295
+        return IO_WRITER_INVALID
+
+    const encoded: u32 = length
+    const header = io_writer_write_u32_endian(descriptor, encoded, order)
+
+    if header != 4
+        return IO_WRITER_ERROR
+
+    const written = io_writer_write_all_bytes(descriptor, source)
+
+    if not io_writer_count_complete(written, length)
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(header, written)
+
+proc io_writer_write_length_prefixed_u64(descriptor: i32, source: u8[], order: i32) -> i64
+    const length: u64 = core_slice_length(source)
+
+    if length > 9223372036854775799
+        return IO_WRITER_INVALID
+
+    const header = io_writer_write_u64_endian(descriptor, length, order)
+
+    if header != 8
+        return IO_WRITER_ERROR
+
+    const written = io_writer_write_all_bytes(descriptor, source)
+
+    if not io_writer_count_complete(written, length)
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(header, written)
+
+proc io_writer_write_length_prefixed_var(descriptor: i32, source: u8[]) -> i64
+    const length: u64 = core_slice_length(source)
+    const header_length: u64 = io_writer_uleb128_length(length)
+
+    if length > 9223372036854775807 - header_length
+        return IO_WRITER_INVALID
+
+    const header = io_writer_write_uleb128(descriptor, length)
+
+    if header < 0
+        return header
+
+    const written = io_writer_write_all_bytes(descriptor, source)
+
+    if not io_writer_count_complete(written, length)
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(header, written)
+
+
+# ============================================================
+# Numeric text conversion
+# ============================================================
+
+proc io_writer_base_valid(base: u32) -> Bool
+    return base >= 2 and base <= 36
+
+proc io_writer_digit_byte(digit: u32, uppercase: Bool) -> i32
+    if digit > 35
+        return -1
+
+    if digit < 10
+        const result: i32 = digit + 48
+
+        return result
+
+    if uppercase
+        const result: i32 = digit - 10 + 65
+
+        return result
+
+    const result: i32 = digit - 10 + 97
+
+    return result
+
+proc io_writer_write_digit(descriptor: i32, digit: u32, uppercase: Bool) -> i64
+    const value = io_writer_digit_byte(digit, uppercase)
+
+    if value < 0
+        return IO_WRITER_INVALID
+
+    const byte: u8 = value
+
+    return io_writer_write_byte(descriptor, byte)
+
+proc io_writer_u64_digits(value: u64, base: u32) -> u32
+    if not io_writer_base_valid(base)
+        return 0
+
+    const wide_base: u64 = base
+
+    mut remaining = value
+    mut count: u32 = 1
+
+    while remaining >= wide_base
+        remaining /= wide_base
+
+        count += 1
+
+    return count
+
+proc io_writer_i64_magnitude(value: i64) -> u64
+    if value >= 0
+        const magnitude: u64 = value
+
+        return magnitude
+
+    const magnitude: u64 = -(value + 1)
+
+    return magnitude + 1
+
+proc io_writer_i64_digits(value: i64) -> u32
+    const magnitude = io_writer_i64_magnitude(value)
+
+    mut digits = io_writer_u64_digits(magnitude, 10)
+
+    if value < 0
+        digits += 1
+
+    return digits
+
+proc io_writer_write_u64_base(descriptor: i32, value: u64, base: u32, uppercase: Bool) -> i64
+    if not io_writer_base_valid(base)
+        return IO_WRITER_INVALID
+
+    const wide_base: u64 = base
+
+    mut remaining = value
+    mut divisor: u64 = 1
+    mut total: i64 = 0
+
+    while remaining / divisor >= wide_base
+        divisor *= wide_base
+
+    while divisor > 0
+        const digit: u32 = remaining / divisor
+
+        if io_writer_write_digit(descriptor, digit, uppercase) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+        remaining %= divisor
+        divisor /= wide_base
+
+    return total
+
+proc io_writer_write_u64_decimal(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 10, false)
+
+proc io_writer_write_u64_binary_text(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 2, false)
+
+proc io_writer_write_u64_octal(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 8, false)
+
+proc io_writer_write_u64_hex(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 16, false)
+
+proc io_writer_write_u64_hex_uppercase(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 16, true)
+
+proc io_writer_write_u64_base36(descriptor: i32, value: u64) -> i64
+    return io_writer_write_u64_base(descriptor, value, 36, false)
+
+proc io_writer_write_i64_decimal(descriptor: i32, value: i64) -> i64
+    const magnitude = io_writer_i64_magnitude(value)
+
+    if value < 0
+        if io_writer_write_byte(descriptor, 45) != 1
+            return IO_WRITER_ERROR
+
+        const written = io_writer_write_u64_decimal(descriptor, magnitude)
+
+        return io_writer_count_add(1, written)
+
+    return io_writer_write_u64_decimal(descriptor, magnitude)
+
+proc io_writer_write_i32_decimal(descriptor: i32, value: i32) -> i64
+    const wide: i64 = value
+
+    return io_writer_write_i64_decimal(descriptor, wide)
+
+proc io_writer_write_i16_decimal(descriptor: i32, value: i16) -> i64
+    const wide: i64 = value
+
+    return io_writer_write_i64_decimal(descriptor, wide)
+
+proc io_writer_write_i8_decimal(descriptor: i32, value: i8) -> i64
+    const wide: i64 = value
+
+    return io_writer_write_i64_decimal(descriptor, wide)
+
+proc io_writer_write_u32_decimal(descriptor: i32, value: u32) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_u64_decimal(descriptor, wide)
+
+proc io_writer_write_u16_decimal(descriptor: i32, value: u16) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_u64_decimal(descriptor, wide)
+
+proc io_writer_write_u8_decimal(descriptor: i32, value: u8) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_u64_decimal(descriptor, wide)
+
+
+# ============================================================
+# Numeric prefixes
+# ============================================================
+
+proc io_writer_write_base_prefix(descriptor: i32, base: u32, uppercase: Bool) -> i64
+    if base == 2
+        return io_writer_write_choice(descriptor, uppercase, "0B", "0b")
+
+    if base == 8
+        return io_writer_write_choice(descriptor, uppercase, "0O", "0o")
+
+    if base == 16
+        return io_writer_write_choice(descriptor, uppercase, "0X", "0x")
+
+    if base == 10
+        return 0
+
+    return IO_WRITER_INVALID
+
+proc io_writer_write_prefixed_u64(descriptor: i32, value: u64, base: u32, uppercase: Bool) -> i64
+    const prefix = io_writer_write_base_prefix(descriptor, base, uppercase)
+
+    if prefix < 0
+        return prefix
+
+    const written = io_writer_write_u64_base(descriptor, value, base, uppercase)
+
+    return io_writer_count_add(prefix, written)
+
+proc io_writer_write_prefixed_hex(descriptor: i32, value: u64) -> i64
+    return io_writer_write_prefixed_u64(descriptor, value, 16, false)
+
+proc io_writer_write_prefixed_binary(descriptor: i32, value: u64) -> i64
+    return io_writer_write_prefixed_u64(descriptor, value, 2, false)
+
+proc io_writer_write_prefixed_octal(descriptor: i32, value: u64) -> i64
+    return io_writer_write_prefixed_u64(descriptor, value, 8, false)
+
+
+# ============================================================
+# Zero-padded numeric output
+# ============================================================
+
+proc io_writer_write_padded_u64(descriptor: i32, value: u64, base: u32, width: u32, uppercase: Bool) -> i64
+    if not io_writer_base_valid(base)
+        return IO_WRITER_INVALID
+
+    const digits = io_writer_u64_digits(value, base)
+
+    mut total: i64 = 0
+
+    if width > digits
+        const padding: u64 = width - digits
+
+        total = io_writer_write_zero_digits(descriptor, padding)
+
+        if total < 0
+            return total
+
+    const written = io_writer_write_u64_base(descriptor, value, base, uppercase)
+
+    return io_writer_count_add(total, written)
+
+proc io_writer_write_padded_decimal(descriptor: i32, value: u64, width: u32) -> i64
+    return io_writer_write_padded_u64(descriptor, value, 10, width, false)
+
+proc io_writer_write_padded_hex(descriptor: i32, value: u64, width: u32, uppercase: Bool) -> i64
+    return io_writer_write_padded_u64(descriptor, value, 16, width, uppercase)
+
+proc io_writer_write_padded_binary(descriptor: i32, value: u64, width: u32) -> i64
+    return io_writer_write_padded_u64(descriptor, value, 2, width, false)
+
+proc io_writer_write_hex_u8(descriptor: i32, value: u8, uppercase: Bool) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_hex(descriptor, wide, 2, uppercase)
+
+proc io_writer_write_hex_u16(descriptor: i32, value: u16, uppercase: Bool) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_hex(descriptor, wide, 4, uppercase)
+
+proc io_writer_write_hex_u32(descriptor: i32, value: u32, uppercase: Bool) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_hex(descriptor, wide, 8, uppercase)
+
+proc io_writer_write_hex_u64(descriptor: i32, value: u64, uppercase: Bool) -> i64
+    return io_writer_write_padded_hex(descriptor, value, 16, uppercase)
+
+proc io_writer_write_binary_u8(descriptor: i32, value: u8) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_binary(descriptor, wide, 8)
+
+proc io_writer_write_binary_u16(descriptor: i32, value: u16) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_binary(descriptor, wide, 16)
+
+proc io_writer_write_binary_u32(descriptor: i32, value: u32) -> i64
+    const wide: u64 = value
+
+    return io_writer_write_padded_binary(descriptor, wide, 32)
+
+proc io_writer_write_binary_u64(descriptor: i32, value: u64) -> i64
+    return io_writer_write_padded_binary(descriptor, value, 64)
+
+
+# ============================================================
+# Hexadecimal slice output
+# ============================================================
+
+proc io_writer_write_hex_bytes(descriptor: i32, source: u8[], uppercase: Bool) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        const written = io_writer_write_hex_u8(descriptor, source[index], uppercase)
+
+        if written != 2
+            return IO_WRITER_ERROR
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_writer_write_hex_bytes_separated(descriptor: i32, source: u8[], separator: u8, uppercase: Bool) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        if index > 0
+            if io_writer_write_byte(descriptor, separator) != 1
+                return IO_WRITER_ERROR
+
+            total = io_writer_count_add(total, 1)
+
+        const written = io_writer_write_hex_u8(descriptor, source[index], uppercase)
+
+        if written != 2
+            return IO_WRITER_ERROR
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_writer_write_hex_bytes_spaced(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_hex_bytes_separated(descriptor, source, 32, true)
+
+proc io_writer_write_hex_bytes_colon(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_hex_bytes_separated(descriptor, source, 58, false)
+
+proc io_writer_write_hex_bytes_hyphen(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_hex_bytes_separated(descriptor, source, 45, true)
+
+
+# ============================================================
+# Binary and decimal slice output
+# ============================================================
+
+proc io_writer_write_binary_bytes(descriptor: i32, source: u8[], separated: Bool) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        if separated and index > 0
+            if io_writer_write_space(descriptor) != 1
+                return IO_WRITER_ERROR
+
+            total = io_writer_count_add(total, 1)
+
+        const written = io_writer_write_binary_u8(descriptor, source[index])
+
+        if written != 8
+            return IO_WRITER_ERROR
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_writer_write_decimal_bytes(descriptor: i32, source: u8[], separator: u8) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        if index > 0
+            if io_writer_write_byte(descriptor, separator) != 1
+                return IO_WRITER_ERROR
+
+            total = io_writer_count_add(total, 1)
+
+        const written = io_writer_write_u8_decimal(descriptor, source[index])
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+
+# ============================================================
+# Printable ASCII output
+# ============================================================
+
+proc io_writer_ascii_printable(value: u8) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_writer_write_printable_byte(descriptor: i32, value: u8, replacement: u8) -> i64
+    if io_writer_ascii_printable(value)
+        return io_writer_write_byte(descriptor, value)
+
+    return io_writer_write_byte(descriptor, replacement)
+
+proc io_writer_write_printable_bytes(descriptor: i32, source: u8[], replacement: u8) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        const written = io_writer_write_printable_byte(descriptor, source[index], replacement)
+
+        if written != 1
+            return IO_WRITER_ERROR
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+
+# ============================================================
+# Escaped byte output
+# ============================================================
+
+proc io_writer_escape_code(value: u8) -> i32
+    if value == 0
+        return 48
+
+    if value == 7
+        return 97
+
+    if value == 8
+        return 98
+
+    if value == 9
+        return 116
+
+    if value == 10
+        return 110
+
+    if value == 11
+        return 118
+
+    if value == 12
+        return 102
+
+    if value == 13
+        return 114
+
+    if value == 34
+        return 34
+
+    if value == 39
+        return 39
+
+    if value == 92
+        return 92
+
+    return -1
+
+proc io_writer_write_escaped_byte(descriptor: i32, value: u8) -> i64
+    const escaped = io_writer_escape_code(value)
+
+    if escaped >= 0
+        const byte: u8 = escaped
+
+        return io_writer_write_two_bytes(descriptor, 92, byte)
+
+    if not io_writer_ascii_printable(value)
+        const prefix = io_writer_write_two_bytes(descriptor, 92, 120)
+
+        if prefix != 2
+            return IO_WRITER_ERROR
+
+        const written = io_writer_write_hex_u8(descriptor, value, true)
+
+        if written != 2
+            return IO_WRITER_ERROR
+
+        return 4
+
+    return io_writer_write_byte(descriptor, value)
+
+proc io_writer_write_escaped_bytes(descriptor: i32, source: u8[]) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        const written = io_writer_write_escaped_byte(descriptor, source[index])
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+proc io_writer_write_quoted_bytes(descriptor: i32, source: u8[]) -> i64
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    const written = io_writer_write_escaped_bytes(descriptor, source)
+
+    if written < 0
+        return written
+
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(written, 2)
+
+
+# ============================================================
+# JSON string output
+#
+# Input must contain valid UTF-8.
+# ============================================================
+
+proc io_writer_write_json_byte(descriptor: i32, value: u8) -> i64
+    if value == 34 or value == 92
+        return io_writer_write_two_bytes(descriptor, 92, value)
+
+    if value == 8
+        return io_writer_write_two_bytes(descriptor, 92, 98)
+
+    if value == 9
+        return io_writer_write_two_bytes(descriptor, 92, 116)
+
+    if value == 10
+        return io_writer_write_two_bytes(descriptor, 92, 110)
+
+    if value == 12
+        return io_writer_write_two_bytes(descriptor, 92, 102)
+
+    if value == 13
+        return io_writer_write_two_bytes(descriptor, 92, 114)
+
+    if value < 32
+        const prefix = io_writer_write_string(descriptor, "\\u00")
+
+        if prefix != 4
+            return IO_WRITER_ERROR
+
+        const written = io_writer_write_hex_u8(descriptor, value, true)
+
+        if written != 2
+            return IO_WRITER_ERROR
+
+        return 6
+
+    return io_writer_write_byte(descriptor, value)
+
+proc io_writer_write_json_string(descriptor: i32, source: u8[]) -> i64
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 1
+
+    while index < length
+        const written = io_writer_write_json_byte(descriptor, source[index])
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(total, 1)
+
+proc io_writer_write_json_null(descriptor: i32) -> i64
+    return io_writer_write_string(descriptor, "null")
+
+proc io_writer_write_json_bool(descriptor: i32, value: Bool) -> i64
+    return io_writer_write_bool(descriptor, value)
+
+proc io_writer_write_json_object_start(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 123)
+
+proc io_writer_write_json_object_end(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 125)
+
+proc io_writer_write_json_array_start(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 91)
+
+proc io_writer_write_json_array_end(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 93)
+
+proc io_writer_write_json_separator(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 44)
+
+proc io_writer_write_json_key_separator(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 58)
+
+
+# ============================================================
+# CSV field output
+# ============================================================
+
+proc io_writer_csv_requires_quotes(source: u8[], delimiter: u8) -> Bool
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+
+    while index < length
+        const value = source[index]
+
+        if value == delimiter or value == 34 or value == 10 or value == 13
+            return true
+
+        index += 1
+
+    return false
+
+proc io_writer_write_csv_quoted_field(descriptor: i32, source: u8[]) -> i64
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 1
+
+    while index < length
+        const value = source[index]
+
+        if value == 34
+            if io_writer_write_two_bytes(descriptor, 34, 34) != 2
+                return IO_WRITER_ERROR
+
+            total = io_writer_count_add(total, 2)
+
+        else
+            if io_writer_write_byte(descriptor, value) != 1
+                return IO_WRITER_ERROR
+
+            total = io_writer_count_add(total, 1)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    if io_writer_write_byte(descriptor, 34) != 1
+        return IO_WRITER_ERROR
+
+    return io_writer_count_add(total, 1)
+
+proc io_writer_write_csv_field(descriptor: i32, source: u8[], delimiter: u8) -> i64
+    if delimiter == 34 or delimiter == 10 or delimiter == 13 or delimiter == 0
+        return IO_WRITER_INVALID
+
+    if io_writer_csv_requires_quotes(source, delimiter)
+        return io_writer_write_csv_quoted_field(descriptor, source)
+
+    return io_writer_write_all_bytes(descriptor, source)
+
+proc io_writer_write_csv_separator(descriptor: i32) -> i64
+    return io_writer_write_byte(descriptor, 44)
+
+proc io_writer_write_csv_record_end(descriptor: i32) -> i64
+    return io_writer_write_crlf(descriptor)
+
+
+# ============================================================
+# Base64 output
+# ============================================================
+
+proc io_writer_base64_byte(value: u32, url_safe: Bool) -> i32
+    if value < 26
+        const result: i32 = value + 65
+
+        return result
+
+    if value < 52
+        const result: i32 = value - 26 + 97
+
+        return result
+
+    if value < 62
+        const result: i32 = value - 52 + 48
+
+        return result
+
+    if value == 62
+        if url_safe
+            return 45
+
+        return 43
+
+    if value == 63
+        if url_safe
+            return 95
+
+        return 47
+
+    return -1
+
+proc io_writer_write_base64_digit(descriptor: i32, value: u32, url_safe: Bool) -> i64
+    const encoded = io_writer_base64_byte(value, url_safe)
+
+    if encoded < 0
+        return IO_WRITER_INVALID
+
+    const byte: u8 = encoded
+
+    return io_writer_write_byte(descriptor, byte)
+
+proc io_writer_write_base64_block(descriptor: i32, first: u8, second: u8, third: u8, count: u32, url_safe: Bool, padding: Bool) -> i64
+    if count == 0 or count > 3
+        return IO_WRITER_INVALID
+
+    const a: u32 = first
+
+    mut b: u32 = 0
+    mut c: u32 = 0
+
+    if count >= 2
+        b = second
+
+    if count == 3
+        c = third
+
+    const first_digit = a / 4
+    const second_digit = a % 4 * 16 + b / 16
+    const third_digit = b % 16 * 4 + c / 64
+    const fourth_digit = c % 64
+
+    if io_writer_write_base64_digit(descriptor, first_digit, url_safe) != 1
+        return IO_WRITER_ERROR
+
+    if io_writer_write_base64_digit(descriptor, second_digit, url_safe) != 1
+        return IO_WRITER_ERROR
+
+    mut total: i64 = 2
+
+    if count >= 2
+        if io_writer_write_base64_digit(descriptor, third_digit, url_safe) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+
+    elif padding
+        if io_writer_write_byte(descriptor, 61) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+
+    if count == 3
+        if io_writer_write_base64_digit(descriptor, fourth_digit, url_safe) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+
+    elif padding
+        if io_writer_write_byte(descriptor, 61) != 1
+            return IO_WRITER_ERROR
+
+        total += 1
+
+    return total
+
+proc io_writer_write_base64(descriptor: i32, source: u8[], url_safe: Bool, padding: Bool) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while length - index >= 3
+        const written = io_writer_write_base64_block(descriptor, source[index], source[index + 1], source[index + 2], 3, url_safe, padding)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 3
+
+    if length - index == 2
+        const written = io_writer_write_base64_block(descriptor, source[index], source[index + 1], 0, 2, url_safe, padding)
+
+        return io_writer_count_add(total, written)
+
+    if length - index == 1
+        const written = io_writer_write_base64_block(descriptor, source[index], 0, 0, 1, url_safe, padding)
+
+        return io_writer_count_add(total, written)
+
+    return total
+
+proc io_writer_write_base64_standard(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_base64(descriptor, source, false, true)
+
+proc io_writer_write_base64_url(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_base64(descriptor, source, true, false)
+
+
+# ============================================================
+# URL percent encoding
+# ============================================================
+
+proc io_writer_url_unreserved(value: u8) -> Bool
+    if value >= 65 and value <= 90
+        return true
+
+    if value >= 97 and value <= 122
+        return true
+
+    if value >= 48 and value <= 57
+        return true
+
+    return value == 45 or value == 46 or value == 95 or value == 126
+
+proc io_writer_write_percent_byte(descriptor: i32, value: u8) -> i64
+    if io_writer_write_byte(descriptor, 37) != 1
+        return IO_WRITER_ERROR
+
+    const written = io_writer_write_hex_u8(descriptor, value, true)
+
+    if written != 2
+        return IO_WRITER_ERROR
+
+    return 3
+
+proc io_writer_write_url_encoded(descriptor: i32, source: u8[]) -> i64
+    const length = core_slice_length(source)
+
+    mut index: size = 0
+    mut total: i64 = 0
+
+    while index < length
+        const value = source[index]
+
+        mut written: i64 = 0
+
+        if io_writer_url_unreserved(value)
+            written = io_writer_write_byte(descriptor, value)
+
+        else
+            written = io_writer_write_percent_byte(descriptor, value)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    return total
+
+
+# ============================================================
+# Alignment and padding
+# ============================================================
+
+proc io_writer_alignment_valid(alignment: i32) -> Bool
+    return alignment == IO_WRITER_ALIGN_LEFT or alignment == IO_WRITER_ALIGN_RIGHT or alignment == IO_WRITER_ALIGN_CENTER
+
+proc io_writer_padding_length(length: u64, width: u64) -> u64
+    if length >= width
+        return 0
+
+    return width - length
+
+proc io_writer_left_padding(length: u64, width: u64, alignment: i32) -> u64
+    const padding = io_writer_padding_length(length, width)
+
+    if alignment == IO_WRITER_ALIGN_RIGHT
+        return padding
+
+    if alignment == IO_WRITER_ALIGN_CENTER
+        return padding / 2
+
+    return 0
+
+proc io_writer_right_padding(length: u64, width: u64, alignment: i32) -> u64
+    const padding = io_writer_padding_length(length, width)
+
+    if alignment == IO_WRITER_ALIGN_LEFT
+        return padding
+
+    if alignment == IO_WRITER_ALIGN_CENTER
+        return padding - padding / 2
+
+    return 0
+
+proc io_writer_write_aligned_bytes(descriptor: i32, source: u8[], width: u64, alignment: i32, padding: u8) -> i64
+    if not io_writer_alignment_valid(alignment)
+        return IO_WRITER_INVALID
+
+    const length: u64 = core_slice_length(source)
+
+    if width > 9223372036854775807 or length > 9223372036854775807
+        return IO_WRITER_INVALID
+
+    const left = io_writer_left_padding(length, width, alignment)
+    const right = io_writer_right_padding(length, width, alignment)
+
+    mut total = io_writer_write_repeated_byte(descriptor, padding, left)
+
+    if total < 0
+        return total
+
+    const written = io_writer_write_all_bytes(descriptor, source)
+
+    if not io_writer_count_complete(written, length)
+        return IO_WRITER_ERROR
+
+    total = io_writer_count_add(total, written)
+
+    if total < 0
+        return total
+
+    const trailing = io_writer_write_repeated_byte(descriptor, padding, right)
+
+    return io_writer_count_add(total, trailing)
+
+proc io_writer_write_left_aligned(descriptor: i32, source: u8[], width: u64) -> i64
+    return io_writer_write_aligned_bytes(descriptor, source, width, IO_WRITER_ALIGN_LEFT, 32)
+
+proc io_writer_write_right_aligned(descriptor: i32, source: u8[], width: u64) -> i64
+    return io_writer_write_aligned_bytes(descriptor, source, width, IO_WRITER_ALIGN_RIGHT, 32)
+
+proc io_writer_write_centered(descriptor: i32, source: u8[], width: u64) -> i64
+    return io_writer_write_aligned_bytes(descriptor, source, width, IO_WRITER_ALIGN_CENTER, 32)
+
+proc io_writer_write_indented(descriptor: i32, source: String, indentation: u64) -> i64
+    const padding = io_writer_write_spaces(descriptor, indentation)
+
+    if padding < 0
+        return padding
+
+    return io_writer_count_add(padding, io_writer_write_string(descriptor, source))
+
+proc io_writer_write_indented_line(descriptor: i32, source: String, indentation: u64) -> i64
+    const written = io_writer_write_indented(descriptor, source, indentation)
+
+    if written < 0
+        return written
+
+    return io_writer_count_add(written, io_writer_write_newline(descriptor))
+
+
+# ============================================================
+# Hexadecimal dump
+# ============================================================
+
+proc io_writer_write_hex_dump_line(descriptor: i32, source: u8[], offset: size, columns: size) -> i64
+    const length = core_slice_length(source)
+
+    if offset >= length or columns == 0 or columns > 256
+        return IO_WRITER_INVALID
+
+    mut count = length - offset
+
+    if count > columns
+        count = columns
+
+    const address: u64 = offset
+
+    mut total = io_writer_write_padded_hex(descriptor, address, 8, true)
+
+    if total < 0
+        return total
+
+    total = io_writer_count_add(total, io_writer_write_string(descriptor, "  "))
+
+    if total < 0
+        return total
+
+    mut index: size = 0
+
+    while index < columns
+        mut written: i64 = 0
+
+        if index < count
+            written = io_writer_write_hex_u8(descriptor, source[offset + index], true)
+
+        else
+            written = io_writer_write_spaces(descriptor, 2)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        total = io_writer_count_add(total, io_writer_write_space(descriptor))
+
+        if total < 0
+            return total
+
+        index += 1
+
+    total = io_writer_count_add(total, io_writer_write_string(descriptor, " |"))
+
+    if total < 0
+        return total
+
+    index = 0
+
+    while index < count
+        const written = io_writer_write_printable_byte(descriptor, source[offset + index], 46)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        index += 1
+
+    total = io_writer_count_add(total, io_writer_write_byte(descriptor, 124))
+
+    if total < 0
+        return total
+
+    return io_writer_count_add(total, io_writer_write_newline(descriptor))
+
+proc io_writer_write_hex_dump(descriptor: i32, source: u8[], columns: size) -> i64
+    if columns == 0 or columns > 256
+        return IO_WRITER_INVALID
+
+    const length = core_slice_length(source)
+
+    mut offset: size = 0
+    mut total: i64 = 0
+
+    while offset < length
+        const written = io_writer_write_hex_dump_line(descriptor, source, offset, columns)
+
+        total = io_writer_count_add(total, written)
+
+        if total < 0
+            return total
+
+        if columns >= length - offset
+            return total
+
+        offset += columns
+
+    return total
+
+proc io_writer_write_hex_dump_default(descriptor: i32, source: u8[]) -> i64
+    return io_writer_write_hex_dump(descriptor, source, 16)
+
+
+# ============================================================
+# Buffered writer operations
+# ============================================================
+
+proc io_writer_buffer_valid(buffer: u8[], length: u64) -> Bool
+    const capacity: u64 = core_slice_length(buffer)
+
+    return capacity > 0 and length <= capacity
+
+proc io_writer_buffer_capacity(buffer: u8[]) -> u64
+    const capacity: u64 = core_slice_length(buffer)
+
+    return capacity
+
+proc io_writer_buffer_remaining(buffer: u8[], length: u64) -> u64
+    const capacity = io_writer_buffer_capacity(buffer)
+
+    if length >= capacity
+        return 0
+
+    return capacity - length
+
+proc io_writer_buffer_is_empty(length: u64) -> Bool
+    return length == 0
+
+proc io_writer_buffer_is_full(buffer: u8[], length: u64) -> Bool
+    return length == io_writer_buffer_capacity(buffer)
+
+proc io_writer_buffer_initialize(length: *u64) -> Bool
+    if length == null
+        return false
+
+    *length = 0
+
+    return true
+
+proc io_writer_buffer_write(descriptor: i32, buffer: u8[], length: *u64, source: u8[]) -> i64
+    if descriptor < 0 or length == null
+        return IO_WRITER_INVALID
+
+    if not io_writer_buffer_valid(buffer, *length)
+        return IO_WRITER_INVALID
+
+    return vitte_io_buffered_write_slice(descriptor, buffer, length, source)
+
+proc io_writer_buffer_write_byte(descriptor: i32, buffer: u8[], length: *u64, value: u8) -> i64
+    mut source: u8[1] = [value]
+
+    return io_writer_buffer_write(descriptor, buffer, length, source)
+
+proc io_writer_buffer_write_newline(descriptor: i32, buffer: u8[], length: *u64) -> i64
+    return io_writer_buffer_write_byte(descriptor, buffer, length, 10)
+
+proc io_writer_buffer_write_crlf(descriptor: i32, buffer: u8[], length: *u64) -> i64
+    mut source: u8[2] = [13, 10]
+
+    return io_writer_buffer_write(descriptor, buffer, length, source)
+
+proc io_writer_buffer_flush(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    if descriptor < 0 or length == null
+        return IO_WRITER_INVALID
+
+    if not io_writer_buffer_valid(buffer, *length)
+        return IO_WRITER_INVALID
+
+    if *length == 0
+        return IO_WRITER_OK
+
+    return vitte_io_buffered_flush_slice(descriptor, buffer, length)
+
+proc io_writer_buffer_flush_if_full(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    if length == null
+        return IO_WRITER_INVALID
+
+    if not io_writer_buffer_valid(buffer, *length)
+        return IO_WRITER_INVALID
+
+    if not io_writer_buffer_is_full(buffer, *length)
+        return IO_WRITER_OK
+
+    return io_writer_buffer_flush(descriptor, buffer, length)
+
+proc io_writer_buffer_discard(length: *u64) -> Bool
+    if length == null
+        return false
+
+    *length = 0
+
+    return true
+
+proc io_writer_buffer_finish(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    const status = io_writer_buffer_flush(descriptor, buffer, length)
+
+    if status != IO_WRITER_OK
+        return status
+
+    if not io_writer_flush(descriptor)
+        return IO_WRITER_ERROR
+
+    return IO_WRITER_OK
+
+proc io_writer_buffer_close(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    const status = io_writer_buffer_finish(descriptor, buffer, length)
+
+    if status != IO_WRITER_OK
+        return status
+
+    if not vitte_io_close(descriptor)
+        return IO_WRITER_ERROR
+
+    return IO_WRITER_OK
+
+
+# ============================================================
+# Flush operations
+# ============================================================
+
+proc io_writer_flush_checked(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return io_writer_flush(descriptor)
+
+proc io_writer_flush_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if not io_writer_flush(descriptor)
+        return IO_WRITER_ERROR
+
+    return IO_WRITER_OK
+
+proc io_writer_flush_if(descriptor: i32, condition: Bool) -> Bool
+    if not condition
+        return true
+
+    return io_writer_flush_checked(descriptor)
+
+proc io_writer_flush_pair(first: i32, second: i32) -> Bool
+    const first_result = io_writer_flush_checked(first)
+
+    if first == second
+        return first_result
+
+    const second_result = io_writer_flush_checked(second)
+
+    return first_result and second_result
+
+proc io_writer_write_and_flush(descriptor: i32, source: u8[]) -> i64
+    const written = io_writer_write_all_bytes(descriptor, source)
+    const requested: u64 = core_slice_length(source)
+
+    if not io_writer_count_complete(written, requested)
+        return IO_WRITER_ERROR
+
+    if not io_writer_flush(descriptor)
+        return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_write_string_and_flush(descriptor: i32, source: String) -> i64
+    const written = io_writer_write_string(descriptor, source)
+
+    if written < 0
+        return written
+
+    if not io_writer_flush(descriptor)
+        return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_write_line_and_flush(descriptor: i32, source: String) -> i64
+    const written = io_writer_write_line(descriptor, source)
+
+    if written < 0
+        return written
+
+    if not io_writer_flush(descriptor)
+        return IO_WRITER_ERROR
+
+    return written
+
+
+# ============================================================
+# Writer lifecycle
+# ============================================================
+
+proc io_writer_initialize(descriptor: i32, auto_flush: Bool, output: *IoWriter) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).auto_flush = auto_flush
+
+    return true
+
+proc io_writer_is_open(writer: IoWriter) -> Bool
+    return writer.descriptor >= 0
+
+proc io_writer_is_closed(writer: IoWriter) -> Bool
+    return writer.descriptor < 0
+
+proc io_writer_get_descriptor(writer: IoWriter) -> i32
+    return writer.descriptor
+
+proc io_writer_get_auto_flush(writer: IoWriter) -> Bool
+    return writer.auto_flush
+
+proc io_writer_set_auto_flush(writer: *IoWriter, enabled: Bool) -> Bool
+    if writer == null
+        return false
+
+    (*writer).auto_flush = enabled
+
+    return true
+
+proc io_writer_close(writer: *IoWriter) -> Bool
+    if writer == null
+        return false
+
+    const descriptor = (*writer).descriptor
+
+    if descriptor < 0
+        return false
+
+    (*writer).descriptor = IO_WRITER_INVALID_DESCRIPTOR
+
+    return vitte_io_close(descriptor)
+
+proc io_writer_finish(writer: *IoWriter) -> Bool
+    if writer == null
+        return false
+
+    if (*writer).descriptor < 0
+        return false
+
+    if not io_writer_flush((*writer).descriptor)
+        return false
+
+    return io_writer_close(writer)
+
+proc io_writer_detach(writer: *IoWriter) -> i32
+    if writer == null
+        return IO_WRITER_INVALID_DESCRIPTOR
+
+    const descriptor = (*writer).descriptor
+
+    (*writer).descriptor = IO_WRITER_INVALID_DESCRIPTOR
+
+    return descriptor
+
+proc io_writer_open_file(path: String, auto_flush: Bool, output: *IoWriter) -> Bool
+    if output == null
+        return false
+
+    const descriptor = vitte_io_open_write(path)
+
+    if descriptor < 0
+        return false
+
+    return io_writer_initialize(descriptor, auto_flush, output)
+
+proc io_writer_open_append(path: String, auto_flush: Bool, output: *IoWriter) -> Bool
+    if output == null
+        return false
+
+    const descriptor = vitte_io_open_append(path)
+
+    if descriptor < 0
+        return false
+
+    return io_writer_initialize(descriptor, auto_flush, output)
+
+
+# ============================================================
+# Writer instance operations
+# ============================================================
+
+proc io_writer_instance_write(writer: IoWriter, source: u8[]) -> i64
+    if not io_writer_is_open(writer)
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_all_bytes(writer.descriptor, source)
+    const requested: u64 = core_slice_length(source)
+
+    if not io_writer_count_complete(written, requested)
+        return IO_WRITER_ERROR
+
+    if writer.auto_flush
+        if not io_writer_flush(writer.descriptor)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_instance_write_string(writer: IoWriter, source: String) -> i64
+    if not io_writer_is_open(writer)
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_string(writer.descriptor, source)
+
+    if written < 0
+        return written
+
+    if writer.auto_flush
+        if not io_writer_flush(writer.descriptor)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_instance_write_line(writer: IoWriter, source: String) -> i64
+    if not io_writer_is_open(writer)
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_line(writer.descriptor, source)
+
+    if written < 0
+        return written
+
+    if writer.auto_flush
+        if not io_writer_flush(writer.descriptor)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_instance_write_byte(writer: IoWriter, value: u8) -> i64
+    if not io_writer_is_open(writer)
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_byte(writer.descriptor, value)
+
+    if written != 1
+        return IO_WRITER_ERROR
+
+    if writer.auto_flush
+        if not io_writer_flush(writer.descriptor)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_instance_write_char(writer: IoWriter, value: u32) -> i64
+    if not io_writer_is_open(writer)
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_checked_char(writer.descriptor, value)
+
+    if written < 0
+        return written
+
+    if writer.auto_flush
+        if not io_writer_flush(writer.descriptor)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_instance_flush(writer: IoWriter) -> Bool
+    if not io_writer_is_open(writer)
+        return false
+
+    return io_writer_flush(writer.descriptor)
+
+
+# ============================================================
+# Configurable write options
+# ============================================================
+
+proc io_writer_options_default(output: *IoWriterOptions) -> Bool
+    if output == null
+        return false
+
+    (*output).auto_flush = false
+    (*output).append_newline = false
+    (*output).use_crlf = false
+
+    return true
+
+proc io_writer_options_line(output: *IoWriterOptions) -> Bool
+    if not io_writer_options_default(output)
+        return false
+
+    (*output).append_newline = true
+
+    return true
+
+proc io_writer_options_interactive(output: *IoWriterOptions) -> Bool
+    if not io_writer_options_default(output)
+        return false
+
+    (*output).auto_flush = true
+    (*output).append_newline = true
+
+    return true
+
+proc io_writer_write_with_options(descriptor: i32, source: String, options: IoWriterOptions) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    mut total = io_writer_write_string(descriptor, source)
+
+    if total < 0
+        return total
+
+    if options.append_newline
+        if options.use_crlf
+            total = io_writer_count_add(total, io_writer_write_crlf(descriptor))
+
+        else
+            total = io_writer_count_add(total, io_writer_write_newline(descriptor))
+
+        if total < 0
+            return total
+
+    if options.auto_flush
+        if not io_writer_flush(descriptor)
+            return IO_WRITER_ERROR
+
+    return total
+
+
+# ============================================================
+# Writer format configuration
+# ============================================================
+
+proc io_writer_format_default(output: *IoWriterFormat) -> Bool
+    if output == null
+        return false
+
+    (*output).width = 0
+    (*output).alignment = IO_WRITER_ALIGN_LEFT
+    (*output).padding = 32
+    (*output).uppercase = false
+    (*output).prefix = false
+
+    return true
+
+proc io_writer_format_valid(format: IoWriterFormat) -> Bool
+    return io_writer_alignment_valid(format.alignment)
+
+proc io_writer_format_write_bytes(descriptor: i32, source: u8[], format: IoWriterFormat) -> i64
+    if not io_writer_format_valid(format)
+        return IO_WRITER_INVALID
+
+    return io_writer_write_aligned_bytes(descriptor, source, format.width, format.alignment, format.padding)
+
+proc io_writer_format_write_u64(descriptor: i32, value: u64, base: u32, format: IoWriterFormat) -> i64
+    if not io_writer_format_valid(format)
+        return IO_WRITER_INVALID
+
+    if not io_writer_base_valid(base)
+        return IO_WRITER_INVALID
+
+    const digits: u64 = io_writer_u64_digits(value, base)
+
+    mut length = digits
+
+    if format.prefix
+        if base == 2 or base == 8 or base == 16
+            length += 2
+
+        elif base != 10
+            return IO_WRITER_INVALID
+
+    const left = io_writer_left_padding(length, format.width, format.alignment)
+    const right = io_writer_right_padding(length, format.width, format.alignment)
+
+    mut total: i64 = 0
+
+    if format.padding == 48 and format.alignment == IO_WRITER_ALIGN_RIGHT
+        if format.prefix
+            total = io_writer_write_base_prefix(descriptor, base, format.uppercase)
+
+            if total < 0
+                return total
+
+        total = io_writer_count_add(total, io_writer_write_zero_digits(descriptor, left))
+
+        if total < 0
+            return total
+
+        return io_writer_count_add(total, io_writer_write_u64_base(descriptor, value, base, format.uppercase))
+
+    total = io_writer_write_repeated_byte(descriptor, format.padding, left)
+
+    if total < 0
+        return total
+
+    if format.prefix
+        total = io_writer_count_add(total, io_writer_write_base_prefix(descriptor, base, format.uppercase))
+
+        if total < 0
+            return total
+
+    total = io_writer_count_add(total, io_writer_write_u64_base(descriptor, value, base, format.uppercase))
+
+    if total < 0
+        return total
+
+    return io_writer_count_add(total, io_writer_write_repeated_byte(descriptor, format.padding, right))
+
+
+# ============================================================
+# Writer result operations
+# ============================================================
+
+proc io_writer_result_initialize(written: i64, status: i32, system_error: i32, output: *IoWriterResult) -> Bool
+    if output == null
+        return false
+
+    (*output).written = written
+    (*output).status = status
+    (*output).system_error = system_error
+
+    return true
+
+proc io_writer_result_is_ok(result: IoWriterResult) -> Bool
+    return result.status == IO_WRITER_OK
+
+proc io_writer_result_is_error(result: IoWriterResult) -> Bool
+    return result.status < 0
+
+proc io_writer_result_is_partial(result: IoWriterResult) -> Bool
+    return result.status == IO_WRITER_PARTIAL
+
+proc io_writer_result_has_data(result: IoWriterResult) -> Bool
+    return result.written > 0
+
+proc io_writer_result_written(result: IoWriterResult) -> i64
+    return result.written
+
+proc io_writer_result_status(result: IoWriterResult) -> i32
+    return result.status
+
+proc io_writer_result_system_error(result: IoWriterResult) -> i32
+    return result.system_error
+
+proc io_writer_write_result(descriptor: i32, source: u8[], output: *IoWriterResult) -> i32
+    if output == null
+        return IO_WRITER_INVALID
+
+    if descriptor < 0
+        io_writer_result_initialize(0, IO_WRITER_INVALID, 0, output)
+
+        return IO_WRITER_INVALID
+
+    const requested: u64 = core_slice_length(source)
+    const written = io_writer_write_all_bytes(descriptor, source)
+
+    const status = io_writer_count_status(written, requested)
+
+    mut system_error: i32 = 0
+
+    if written < 0
+        system_error = io_writer_last_error()
+
+    io_writer_result_initialize(written, status, system_error, output)
+
+    return status
+
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc io_writer_saturating_add(left: u64, right: u64) -> u64
+    if right > IO_WRITER_U64_MAX - left
+        return IO_WRITER_U64_MAX
+
+    return left + right
+
+proc io_writer_statistics_reset(output: *IoWriterStatistics) -> Bool
+    if output == null
+        return false
+
+    (*output).bytes_written = 0
+    (*output).operations = 0
+    (*output).successful_operations = 0
+    (*output).failed_operations = 0
+    (*output).partial_operations = 0
+    (*output).flush_operations = 0
+    (*output).flush_failures = 0
+
+    return true
+
+proc io_writer_statistics_record(output: *IoWriterStatistics, written: i64, status: i32) -> Bool
+    if output == null
+        return false
+
+    (*output).operations = io_writer_saturating_add((*output).operations, 1)
+
+    if written > 0
+        const count: u64 = written
+
+        (*output).bytes_written = io_writer_saturating_add((*output).bytes_written, count)
+
+    if status == IO_WRITER_OK
+        (*output).successful_operations = io_writer_saturating_add((*output).successful_operations, 1)
+
+    elif status == IO_WRITER_PARTIAL
+        (*output).partial_operations = io_writer_saturating_add((*output).partial_operations, 1)
+
+    else
+        (*output).failed_operations = io_writer_saturating_add((*output).failed_operations, 1)
+
+    return true
+
+proc io_writer_statistics_record_flush(output: *IoWriterStatistics, success: Bool) -> Bool
+    if output == null
+        return false
+
+    (*output).flush_operations = io_writer_saturating_add((*output).flush_operations, 1)
+
+    if not success
+        (*output).flush_failures = io_writer_saturating_add((*output).flush_failures, 1)
+
+    return true
+
+proc io_writer_statistics_average_bytes(statistics: IoWriterStatistics) -> u64
+    if statistics.operations == 0
+        return 0
+
+    return statistics.bytes_written / statistics.operations
+
+proc io_writer_statistics_has_errors(statistics: IoWriterStatistics) -> Bool
+    return statistics.failed_operations > 0 or statistics.flush_failures > 0
+
+proc io_writer_statistics_has_partial(statistics: IoWriterStatistics) -> Bool
+    return statistics.partial_operations > 0
+
+proc io_writer_statistics_merge(destination: *IoWriterStatistics, source: IoWriterStatistics) -> Bool
+    if destination == null
+        return false
+
+    (*destination).bytes_written = io_writer_saturating_add((*destination).bytes_written, source.bytes_written)
+    (*destination).operations = io_writer_saturating_add((*destination).operations, source.operations)
+    (*destination).successful_operations = io_writer_saturating_add((*destination).successful_operations, source.successful_operations)
+    (*destination).failed_operations = io_writer_saturating_add((*destination).failed_operations, source.failed_operations)
+    (*destination).partial_operations = io_writer_saturating_add((*destination).partial_operations, source.partial_operations)
+    (*destination).flush_operations = io_writer_saturating_add((*destination).flush_operations, source.flush_operations)
+    (*destination).flush_failures = io_writer_saturating_add((*destination).flush_failures, source.flush_failures)
+
+    return true
+
+
+# ============================================================
+# Stateful writer sessions
+# ============================================================
+
+proc io_writer_session_initialize(descriptor: i32, auto_flush: Bool, output: *IoWriterSession) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).state = IO_WRITER_STATE_OPEN
+    (*output).auto_flush = auto_flush
+
+    io_writer_statistics_reset(&mut (*output).statistics)
+
+    return true
+
+proc io_writer_session_is_open(session: IoWriterSession) -> Bool
+    return session.state == IO_WRITER_STATE_OPEN and session.descriptor >= 0
+
+proc io_writer_session_is_closed(session: IoWriterSession) -> Bool
+    return session.state == IO_WRITER_STATE_CLOSED
+
+proc io_writer_session_has_failed(session: IoWriterSession) -> Bool
+    return session.state == IO_WRITER_STATE_FAILED
+
+proc io_writer_session_flush(session: *IoWriterSession) -> Bool
+    if session == null
+        return false
+
+    if (*session).state != IO_WRITER_STATE_OPEN
+        return false
+
+    const success = io_writer_flush((*session).descriptor)
+
+    io_writer_statistics_record_flush(&mut (*session).statistics, success)
+
+    if not success
+        (*session).state = IO_WRITER_STATE_FAILED
+
+    return success
+
+proc io_writer_session_write(session: *IoWriterSession, source: u8[]) -> i64
+    if session == null
+        return IO_WRITER_INVALID
+
+    if (*session).state != IO_WRITER_STATE_OPEN
+        return IO_WRITER_INVALID
+
+    const requested: u64 = core_slice_length(source)
+    const written = io_writer_write_all_bytes((*session).descriptor, source)
+
+    const status = io_writer_count_status(written, requested)
+
+    io_writer_statistics_record(&mut (*session).statistics, written, status)
+
+    if status != IO_WRITER_OK
+        (*session).state = IO_WRITER_STATE_FAILED
+
+        return written
+
+    if (*session).auto_flush
+        if not io_writer_session_flush(session)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_session_write_string(session: *IoWriterSession, source: String) -> i64
+    if session == null
+        return IO_WRITER_INVALID
+
+    if (*session).state != IO_WRITER_STATE_OPEN
+        return IO_WRITER_INVALID
+
+    const written = io_writer_write_string((*session).descriptor, source)
+
+    mut status = IO_WRITER_OK
+
+    if written < 0
+        status = IO_WRITER_ERROR
+
+    io_writer_statistics_record(&mut (*session).statistics, written, status)
+
+    if written < 0
+        (*session).state = IO_WRITER_STATE_FAILED
+
+        return written
+
+    if (*session).auto_flush
+        if not io_writer_session_flush(session)
+            return IO_WRITER_ERROR
+
+    return written
+
+proc io_writer_session_write_byte(session: *IoWriterSession, value: u8) -> i64
+    mut source: u8[1] = [value]
+
+    return io_writer_session_write(session, source)
+
+proc io_writer_session_write_newline(session: *IoWriterSession) -> i64
+    return io_writer_session_write_byte(session, 10)
+
+proc io_writer_session_close(session: *IoWriterSession) -> Bool
+    if session == null
+        return false
+
+    const descriptor = (*session).descriptor
+
+    if descriptor < 0
+        return false
+
+    (*session).descriptor = IO_WRITER_INVALID_DESCRIPTOR
+    (*session).state = IO_WRITER_STATE_CLOSED
+
+    return vitte_io_close(descriptor)
+
+proc io_writer_session_finish(session: *IoWriterSession) -> Bool
+    if session == null
+        return false
+
+    if not io_writer_session_flush(session)
+        return false
+
+    return io_writer_session_close(session)
+
+
+# ============================================================
+# Writer positions
+# ============================================================
+
+proc io_writer_tell(descriptor: i32) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    return vitte_io_tell(descriptor)
+
+proc io_writer_seek(descriptor: i32, offset: i64, origin: i32) -> i64
+    if descriptor < 0
+        return IO_WRITER_INVALID
+
+    if origin < 0 or origin > 2
+        return IO_WRITER_INVALID
+
+    if origin == 0 and offset < 0
+        return IO_WRITER_INVALID
+
+    return vitte_io_seek(descriptor, offset, origin)
+
+proc io_writer_seek_start(descriptor: i32, offset: i64) -> i64
+    return io_writer_seek(descriptor, offset, 0)
+
+proc io_writer_seek_current(descriptor: i32, offset: i64) -> i64
+    return io_writer_seek(descriptor, offset, 1)
+
+proc io_writer_seek_end(descriptor: i32, offset: i64) -> i64
+    return io_writer_seek(descriptor, offset, 2)
+
+proc io_writer_rewind(descriptor: i32) -> i64
+    return io_writer_seek_start(descriptor, 0)
+
+proc io_writer_save_position(descriptor: i32, output: *IoWriterPosition) -> Bool
+    if output == null
+        return false
+
+    const offset = io_writer_tell(descriptor)
+
+    if offset < 0
+        return false
+
+    (*output).descriptor = descriptor
+    (*output).offset = offset
+
+    return true
+
+proc io_writer_restore_position(position: IoWriterPosition) -> Bool
+    if position.descriptor < 0 or position.offset < 0
+        return false
+
+    return io_writer_seek_start(position.descriptor, position.offset) == position.offset
+
+proc io_writer_is_seekable(descriptor: i32) -> Bool
+    return io_writer_tell(descriptor) >= 0
+
+
+# ============================================================
+# Self-tests: status and counts
+# ============================================================
+
+proc io_writer_test_status() -> Bool
+    if not io_writer_status_is_ok(IO_WRITER_OK)
+        return false
+
+    if not io_writer_status_is_error(IO_WRITER_ERROR)
+        return false
+
+    return io_writer_status_is_partial(IO_WRITER_PARTIAL)
+
+proc io_writer_test_count_add() -> Bool
+    if io_writer_count_add(10, 20) != 30
+        return false
+
+    if io_writer_count_add(-1, 10) != -1
+        return false
+
+    return io_writer_count_add(9223372036854775807, 1) == IO_WRITER_ERROR
+
+proc io_writer_test_count_status() -> Bool
+    if io_writer_count_status(10, 10) != IO_WRITER_OK
+        return false
+
+    if io_writer_count_status(5, 10) != IO_WRITER_PARTIAL
+        return false
+
+    return io_writer_count_status(-1, 10) == IO_WRITER_ERROR
+
+proc io_writer_test_count_remaining() -> Bool
+    if io_writer_count_remaining(5, 10) != 5
+        return false
+
+    if io_writer_count_remaining(-1, 10) != 10
+        return false
+
+    return io_writer_count_remaining(10, 10) == 0
+
+
+# ============================================================
+# Self-tests: numeric operations
+# ============================================================
+
+proc io_writer_test_base() -> Bool
+    if not io_writer_base_valid(2)
+        return false
+
+    if not io_writer_base_valid(36)
+        return false
+
+    if io_writer_base_valid(1)
+        return false
+
+    return not io_writer_base_valid(37)
+
+proc io_writer_test_digits() -> Bool
+    if io_writer_digit_byte(0, false) != 48
+        return false
+
+    if io_writer_digit_byte(15, true) != 70
+        return false
+
+    if io_writer_digit_byte(15, false) != 102
+        return false
+
+    return io_writer_digit_byte(36, false) == -1
+
+proc io_writer_test_decimal_length() -> Bool
+    if io_writer_u64_digits(0, 10) != 1
+        return false
+
+    if io_writer_u64_digits(999, 10) != 3
+        return false
+
+    return io_writer_u64_digits(IO_WRITER_U64_MAX, 10) == 20
+
+proc io_writer_test_binary_length() -> Bool
+    if io_writer_u64_digits(255, 2) != 8
+        return false
+
+    return io_writer_u64_digits(IO_WRITER_U64_MAX, 2) == 64
+
+proc io_writer_test_signed_length() -> Bool
+    if io_writer_i64_digits(0) != 1
+        return false
+
+    if io_writer_i64_digits(-100) != 4
+        return false
+
+    return io_writer_i64_digits(-9223372036854775807 - 1) == 20
+
+proc io_writer_test_magnitude() -> Bool
+    if io_writer_i64_magnitude(-10) != 10
+        return false
+
+    return io_writer_i64_magnitude(-9223372036854775807 - 1) == 9223372036854775808
+
+
+# ============================================================
+# Self-tests: binary operations
+# ============================================================
+
+proc io_writer_test_i8_bits() -> Bool
+    if io_writer_i8_bits(-1) != 255
+        return false
+
+    return io_writer_i8_bits(-128) == 128
+
+proc io_writer_test_i16_bits() -> Bool
+    if io_writer_i16_bits(-1) != 65535
+        return false
+
+    return io_writer_i16_bits(-32768) == 32768
+
+proc io_writer_test_i32_bits() -> Bool
+    if io_writer_i32_bits(-1) != 4294967295
+        return false
+
+    return io_writer_i32_bits(-2147483647 - 1) == 2147483648
+
+proc io_writer_test_i64_bits() -> Bool
+    if io_writer_i64_bits(-1) != IO_WRITER_U64_MAX
+        return false
+
+    return io_writer_i64_bits(-9223372036854775807 - 1) == 9223372036854775808
+
+proc io_writer_test_uleb128_length() -> Bool
+    if io_writer_uleb128_length(0) != 1
+        return false
+
+    if io_writer_uleb128_length(127) != 1
+        return false
+
+    if io_writer_uleb128_length(128) != 2
+        return false
+
+    return io_writer_uleb128_length(IO_WRITER_U64_MAX) == 10
+
+proc io_writer_test_zigzag_i32() -> Bool
+    if io_writer_zigzag_i32(0) != 0
+        return false
+
+    if io_writer_zigzag_i32(-1) != 1
+        return false
+
+    if io_writer_zigzag_i32(1) != 2
+        return false
+
+    return io_writer_zigzag_i32(-2147483647 - 1) == 4294967295
+
+proc io_writer_test_zigzag_i64() -> Bool
+    if io_writer_zigzag_i64(-2) != 3
+        return false
+
+    if io_writer_zigzag_i64(2) != 4
+        return false
+
+    return io_writer_zigzag_i64(-9223372036854775807 - 1) == IO_WRITER_U64_MAX
+
+
+# ============================================================
+# Self-tests: Unicode
+# ============================================================
+
+proc io_writer_test_unicode_valid() -> Bool
+    if not io_writer_unicode_valid(65)
+        return false
+
+    if io_writer_unicode_valid(55296)
+        return false
+
+    return not io_writer_unicode_valid(1114112)
+
+proc io_writer_test_unicode_length() -> Bool
+    if io_writer_unicode_length(127) != 1
+        return false
+
+    if io_writer_unicode_length(128) != 2
+        return false
+
+    if io_writer_unicode_length(8364) != 3
+        return false
+
+    return io_writer_unicode_length(128512) == 4
+
+
+# ============================================================
+# Self-tests: formatting
+# ============================================================
+
+proc io_writer_test_alignment() -> Bool
+    if not io_writer_alignment_valid(IO_WRITER_ALIGN_LEFT)
+        return false
+
+    if not io_writer_alignment_valid(IO_WRITER_ALIGN_CENTER)
+        return false
+
+    return not io_writer_alignment_valid(3)
+
+proc io_writer_test_padding() -> Bool
+    if io_writer_padding_length(5, 10) != 5
+        return false
+
+    return io_writer_padding_length(10, 5) == 0
+
+proc io_writer_test_center_padding() -> Bool
+    if io_writer_left_padding(3, 10, IO_WRITER_ALIGN_CENTER) != 3
+        return false
+
+    return io_writer_right_padding(3, 10, IO_WRITER_ALIGN_CENTER) == 4
+
+proc io_writer_test_ascii_printable() -> Bool
+    if not io_writer_ascii_printable(32)
+        return false
+
+    if not io_writer_ascii_printable(126)
+        return false
+
+    return not io_writer_ascii_printable(127)
+
+proc io_writer_test_escape_code() -> Bool
+    if io_writer_escape_code(10) != 110
+        return false
+
+    if io_writer_escape_code(13) != 114
+        return false
+
+    return io_writer_escape_code(65) == -1
+
+
+# ============================================================
+# Self-tests: encoding
+# ============================================================
+
+proc io_writer_test_base64_alphabet() -> Bool
+    if io_writer_base64_byte(0, false) != 65
+        return false
+
+    if io_writer_base64_byte(25, false) != 90
+        return false
+
+    if io_writer_base64_byte(26, false) != 97
+        return false
+
+    if io_writer_base64_byte(62, false) != 43
+        return false
+
+    return io_writer_base64_byte(63, false) == 47
+
+proc io_writer_test_base64_url() -> Bool
+    if io_writer_base64_byte(62, true) != 45
+        return false
+
+    return io_writer_base64_byte(63, true) == 95
+
+proc io_writer_test_url_encoding() -> Bool
+    if not io_writer_url_unreserved(65)
+        return false
+
+    if not io_writer_url_unreserved(126)
+        return false
+
+    if io_writer_url_unreserved(32)
+        return false
+
+    return not io_writer_url_unreserved(37)
+
+proc io_writer_test_csv_quotes() -> Bool
+    mut plain: u8[3] = [65, 66, 67]
+    mut quoted: u8[3] = [65, 44, 66]
+
+    if io_writer_csv_requires_quotes(plain, 44)
+        return false
+
+    return io_writer_csv_requires_quotes(quoted, 44)
+
+
+# ============================================================
+# Self-tests: buffer operations
+# ============================================================
+
+proc io_writer_test_buffer_capacity() -> Bool
+    mut buffer: u8[4] = [0, 0, 0, 0]
+
+    return io_writer_buffer_capacity(buffer) == 4
+
+proc io_writer_test_buffer_remaining() -> Bool
+    mut buffer: u8[4] = [0, 0, 0, 0]
+
+    if io_writer_buffer_remaining(buffer, 2) != 2
+        return false
+
+    return io_writer_buffer_remaining(buffer, 4) == 0
+
+proc io_writer_test_buffer_validation() -> Bool
+    mut buffer: u8[4] = [0, 0, 0, 0]
+
+    if not io_writer_buffer_valid(buffer, 4)
+        return false
+
+    return not io_writer_buffer_valid(buffer, 5)
+
+proc io_writer_test_buffer_initialize() -> Bool
+    mut length: u64 = 10
+
+    if not io_writer_buffer_initialize(&mut length)
+        return false
+
+    return length == 0
+
+
+# ============================================================
+# Self-tests: statistics
+# ============================================================
+
+proc io_writer_test_saturating_add() -> Bool
+    if io_writer_saturating_add(10, 20) != 30
+        return false
+
+    return io_writer_saturating_add(IO_WRITER_U64_MAX, 1) == IO_WRITER_U64_MAX
+
+proc io_writer_test_statistics_reset() -> Bool
+    mut statistics: IoWriterStatistics
+
+    if not io_writer_statistics_reset(&mut statistics)
+        return false
+
+    return statistics.bytes_written == 0 and statistics.operations == 0
+
+proc io_writer_test_statistics_record() -> Bool
+    mut statistics: IoWriterStatistics
+
+    io_writer_statistics_reset(&mut statistics)
+    io_writer_statistics_record(&mut statistics, 10, IO_WRITER_OK)
+    io_writer_statistics_record(&mut statistics, 5, IO_WRITER_PARTIAL)
+    io_writer_statistics_record(&mut statistics, -1, IO_WRITER_ERROR)
+
+    if statistics.bytes_written != 15
+        return false
+
+    if statistics.operations != 3
+        return false
+
+    if statistics.successful_operations != 1
+        return false
+
+    if statistics.partial_operations != 1
+        return false
+
+    return statistics.failed_operations == 1
+
+proc io_writer_test_statistics_average() -> Bool
+    mut statistics: IoWriterStatistics
+
+    io_writer_statistics_reset(&mut statistics)
+    io_writer_statistics_record(&mut statistics, 10, IO_WRITER_OK)
+    io_writer_statistics_record(&mut statistics, 20, IO_WRITER_OK)
+
+    return io_writer_statistics_average_bytes(statistics) == 15
+
+proc io_writer_test_statistics_flush() -> Bool
+    mut statistics: IoWriterStatistics
+
+    io_writer_statistics_reset(&mut statistics)
+    io_writer_statistics_record_flush(&mut statistics, true)
+    io_writer_statistics_record_flush(&mut statistics, false)
+
+    return statistics.flush_operations == 2 and statistics.flush_failures == 1
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc io_writer_self_test() -> Bool
+    if not io_writer_test_status()
+        return false
+
+    if not io_writer_test_count_add()
+        return false
+
+    if not io_writer_test_count_status()
+        return false
+
+    if not io_writer_test_count_remaining()
+        return false
+
+    if not io_writer_test_base()
+        return false
+
+    if not io_writer_test_digits()
+        return false
+
+    if not io_writer_test_decimal_length()
+        return false
+
+    if not io_writer_test_binary_length()
+        return false
+
+    if not io_writer_test_signed_length()
+        return false
+
+    if not io_writer_test_magnitude()
+        return false
+
+    if not io_writer_test_i8_bits()
+        return false
+
+    if not io_writer_test_i16_bits()
+        return false
+
+    if not io_writer_test_i32_bits()
+        return false
+
+    if not io_writer_test_i64_bits()
+        return false
+
+    if not io_writer_test_uleb128_length()
+        return false
+
+    if not io_writer_test_zigzag_i32()
+        return false
+
+    if not io_writer_test_zigzag_i64()
+        return false
+
+    if not io_writer_test_unicode_valid()
+        return false
+
+    if not io_writer_test_unicode_length()
+        return false
+
+    if not io_writer_test_alignment()
+        return false
+
+    if not io_writer_test_padding()
+        return false
+
+    if not io_writer_test_center_padding()
+        return false
+
+    if not io_writer_test_ascii_printable()
+        return false
+
+    if not io_writer_test_escape_code()
+        return false
+
+    if not io_writer_test_base64_alphabet()
+        return false
+
+    if not io_writer_test_base64_url()
+        return false
+
+    if not io_writer_test_url_encoding()
+        return false
+
+    if not io_writer_test_csv_quotes()
+        return false
+
+    if not io_writer_test_buffer_capacity()
+        return false
+
+    if not io_writer_test_buffer_remaining()
+        return false
+
+    if not io_writer_test_buffer_validation()
+        return false
+
+    if not io_writer_test_buffer_initialize()
+        return false
+
+    if not io_writer_test_saturating_add()
+        return false
+
+    if not io_writer_test_statistics_reset()
+        return false
+
+    if not io_writer_test_statistics_record()
+        return false
+
+    if not io_writer_test_statistics_average()
+        return false
+
+    if not io_writer_test_statistics_flush()
+        return false
+
+    return true

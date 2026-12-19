@@ -1,5 +1,176 @@
 #import <io/descriptor>
 
+
+# ============================================================
+# Terminal constants
+# ============================================================
+
+const IO_TERMINAL_STDIN: i32 = 0
+const IO_TERMINAL_STDOUT: i32 = 1
+const IO_TERMINAL_STDERR: i32 = 2
+
+const IO_TERMINAL_INVALID: i32 = -1
+
+const IO_TERMINAL_DEFAULT_WIDTH: u64 = 80
+const IO_TERMINAL_DEFAULT_HEIGHT: u64 = 24
+
+const IO_TERMINAL_MAX_COORDINATE: u64 = 4294967295
+
+const IO_TERMINAL_ESCAPE: u8 = 27
+const IO_TERMINAL_BELL: u8 = 7
+const IO_TERMINAL_BACKSPACE: u8 = 8
+const IO_TERMINAL_TAB: u8 = 9
+const IO_TERMINAL_NEWLINE: u8 = 10
+const IO_TERMINAL_CARRIAGE_RETURN: u8 = 13
+const IO_TERMINAL_DELETE: u8 = 127
+
+const IO_TERMINAL_KEY_EOF: i32 = -1
+const IO_TERMINAL_KEY_ERROR: i32 = -2
+const IO_TERMINAL_KEY_NONE: i32 = -3
+
+const IO_TERMINAL_KEY_BACKSPACE: i32 = 8
+const IO_TERMINAL_KEY_TAB: i32 = 9
+const IO_TERMINAL_KEY_ENTER: i32 = 13
+const IO_TERMINAL_KEY_ESCAPE: i32 = 27
+const IO_TERMINAL_KEY_SPACE: i32 = 32
+const IO_TERMINAL_KEY_DELETE: i32 = 127
+
+
+# ============================================================
+# Terminal colors
+# ============================================================
+
+const IO_TERMINAL_COLOR_DEFAULT: i32 = -1
+
+const IO_TERMINAL_COLOR_BLACK: i32 = 0
+const IO_TERMINAL_COLOR_RED: i32 = 1
+const IO_TERMINAL_COLOR_GREEN: i32 = 2
+const IO_TERMINAL_COLOR_YELLOW: i32 = 3
+const IO_TERMINAL_COLOR_BLUE: i32 = 4
+const IO_TERMINAL_COLOR_MAGENTA: i32 = 5
+const IO_TERMINAL_COLOR_CYAN: i32 = 6
+const IO_TERMINAL_COLOR_WHITE: i32 = 7
+
+const IO_TERMINAL_COLOR_BRIGHT_BLACK: i32 = 8
+const IO_TERMINAL_COLOR_BRIGHT_RED: i32 = 9
+const IO_TERMINAL_COLOR_BRIGHT_GREEN: i32 = 10
+const IO_TERMINAL_COLOR_BRIGHT_YELLOW: i32 = 11
+const IO_TERMINAL_COLOR_BRIGHT_BLUE: i32 = 12
+const IO_TERMINAL_COLOR_BRIGHT_MAGENTA: i32 = 13
+const IO_TERMINAL_COLOR_BRIGHT_CYAN: i32 = 14
+const IO_TERMINAL_COLOR_BRIGHT_WHITE: i32 = 15
+
+
+# ============================================================
+# Terminal styles
+# ============================================================
+
+const IO_TERMINAL_STYLE_RESET: i32 = 0
+const IO_TERMINAL_STYLE_BOLD: i32 = 1
+const IO_TERMINAL_STYLE_DIM: i32 = 2
+const IO_TERMINAL_STYLE_ITALIC: i32 = 3
+const IO_TERMINAL_STYLE_UNDERLINE: i32 = 4
+const IO_TERMINAL_STYLE_BLINK: i32 = 5
+const IO_TERMINAL_STYLE_REVERSE: i32 = 7
+const IO_TERMINAL_STYLE_HIDDEN: i32 = 8
+const IO_TERMINAL_STYLE_STRIKETHROUGH: i32 = 9
+const IO_TERMINAL_STYLE_DOUBLE_UNDERLINE: i32 = 21
+const IO_TERMINAL_STYLE_NORMAL_INTENSITY: i32 = 22
+const IO_TERMINAL_STYLE_NO_ITALIC: i32 = 23
+const IO_TERMINAL_STYLE_NO_UNDERLINE: i32 = 24
+const IO_TERMINAL_STYLE_NO_BLINK: i32 = 25
+const IO_TERMINAL_STYLE_NO_REVERSE: i32 = 27
+const IO_TERMINAL_STYLE_NO_HIDDEN: i32 = 28
+const IO_TERMINAL_STYLE_NO_STRIKETHROUGH: i32 = 29
+const IO_TERMINAL_STYLE_OVERLINE: i32 = 53
+const IO_TERMINAL_STYLE_NO_OVERLINE: i32 = 55
+
+
+# ============================================================
+# Cursor constants
+# ============================================================
+
+const IO_TERMINAL_CURSOR_DEFAULT: u32 = 0
+const IO_TERMINAL_CURSOR_BLINKING_BLOCK: u32 = 1
+const IO_TERMINAL_CURSOR_STEADY_BLOCK: u32 = 2
+const IO_TERMINAL_CURSOR_BLINKING_UNDERLINE: u32 = 3
+const IO_TERMINAL_CURSOR_STEADY_UNDERLINE: u32 = 4
+const IO_TERMINAL_CURSOR_BLINKING_BAR: u32 = 5
+const IO_TERMINAL_CURSOR_STEADY_BAR: u32 = 6
+
+
+# ============================================================
+# Terminal structures
+# ============================================================
+
+struct IoTerminalSize
+    rows: u64
+    columns: u64
+
+struct IoTerminalPosition
+    row: u32
+    column: u32
+
+struct IoTerminalRgb
+    red: u8
+    green: u8
+    blue: u8
+
+struct IoTerminalRectangle
+    row: u32
+    column: u32
+    width: u32
+    height: u32
+
+struct IoTerminalStyle
+    foreground: i32
+    background: i32
+    bold: Bool
+    dim: Bool
+    italic: Bool
+    underline: Bool
+    blink: Bool
+    reverse: Bool
+    hidden: Bool
+    strikethrough: Bool
+
+struct IoTerminalCapabilities
+    tty: Bool
+    ansi: Bool
+    color: Bool
+    dimensions: Bool
+
+struct IoTerminalSession
+    descriptor: i32
+    active: Bool
+    alternate_screen: Bool
+    cursor_hidden: Bool
+
+struct IoTerminalProgress
+    current: u64
+    total: u64
+    width: u32
+
+struct IoTerminalTheme
+    foreground: i32
+    background: i32
+    success: i32
+    warning: i32
+    error: i32
+    information: i32
+    accent: i32
+
+struct IoTerminalOptions
+    alternate_screen: Bool
+    hide_cursor: Bool
+    clear_screen: Bool
+    reset_style: Bool
+
+
+# ============================================================
+# Original terminal API
+# ============================================================
+
 proc io_terminal_is_tty(descriptor: i32) -> Bool
     return vitte_io_is_terminal(descriptor)
 
@@ -9,18 +180,23 @@ proc io_terminal_key_available(descriptor: i32) -> Bool
 proc io_terminal_size(descriptor: i32, rows: *u64, columns: *u64) -> Bool
     if rows == null or columns == null
         return false
+
     return vitte_io_terminal_size(descriptor, rows, columns)
 
 proc io_terminal_height(descriptor: i32, rows: *u64) -> Bool
     if rows == null
         return false
+
     mut columns: u64 = 0
+
     return vitte_io_terminal_size(descriptor, rows, &mut columns)
 
 proc io_terminal_width(descriptor: i32, columns: *u64) -> Bool
     if columns == null
         return false
+
     mut rows: u64 = 0
+
     return vitte_io_terminal_size(descriptor, &mut rows, columns)
 
 proc io_terminal_supports_ansi(descriptor: i32) -> Bool
@@ -97,3 +273,3580 @@ proc io_terminal_reset(descriptor: i32) -> Bool
 
 proc io_terminal_reset_style(descriptor: i32) -> Bool
     return vitte_io_terminal_reset(descriptor)
+
+
+# ============================================================
+# Descriptor validation
+# ============================================================
+
+proc io_terminal_descriptor_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_terminal_descriptor_standard(descriptor: i32) -> Bool
+    return descriptor >= 0 and descriptor <= 2
+
+proc io_terminal_descriptor_input(descriptor: i32) -> Bool
+    return descriptor == IO_TERMINAL_STDIN
+
+proc io_terminal_descriptor_output(descriptor: i32) -> Bool
+    return descriptor == IO_TERMINAL_STDOUT
+
+proc io_terminal_descriptor_error(descriptor: i32) -> Bool
+    return descriptor == IO_TERMINAL_STDERR
+
+proc io_terminal_descriptor_interactive(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return io_terminal_is_tty(descriptor)
+
+proc io_terminal_descriptor_redirected(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return not io_terminal_is_tty(descriptor)
+
+proc io_terminal_descriptor_ansi_ready(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return io_terminal_is_tty(descriptor) and io_terminal_supports_ansi(descriptor)
+
+
+# ============================================================
+# Standard terminals
+# ============================================================
+
+proc io_terminal_stdin_is_tty() -> Bool
+    return io_terminal_is_tty(IO_TERMINAL_STDIN)
+
+proc io_terminal_stdout_is_tty() -> Bool
+    return io_terminal_is_tty(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stderr_is_tty() -> Bool
+    return io_terminal_is_tty(IO_TERMINAL_STDERR)
+
+proc io_terminal_standard_interactive() -> Bool
+    return io_terminal_stdin_is_tty() and io_terminal_stdout_is_tty()
+
+proc io_terminal_stdout_supports_ansi() -> Bool
+    return io_terminal_supports_ansi(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stderr_supports_ansi() -> Bool
+    return io_terminal_supports_ansi(IO_TERMINAL_STDERR)
+
+proc io_terminal_stdout_supports_color() -> Bool
+    return io_terminal_supports_color(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stderr_supports_color() -> Bool
+    return io_terminal_supports_color(IO_TERMINAL_STDERR)
+
+
+# ============================================================
+# Terminal dimensions
+# ============================================================
+
+proc io_terminal_dimensions_valid(rows: u64, columns: u64) -> Bool
+    return rows > 0 and columns > 0
+
+proc io_terminal_dimensions_capture(descriptor: i32, output: *IoTerminalSize) -> Bool
+    if output == null
+        return false
+
+    (*output).rows = 0
+    (*output).columns = 0
+
+    if descriptor < 0
+        return false
+
+    mut rows: u64 = 0
+    mut columns: u64 = 0
+
+    if not io_terminal_size(descriptor, &mut rows, &mut columns)
+        return false
+
+    if not io_terminal_dimensions_valid(rows, columns)
+        return false
+
+    (*output).rows = rows
+    (*output).columns = columns
+
+    return true
+
+proc io_terminal_dimensions_default(output: *IoTerminalSize) -> Bool
+    if output == null
+        return false
+
+    (*output).rows = IO_TERMINAL_DEFAULT_HEIGHT
+    (*output).columns = IO_TERMINAL_DEFAULT_WIDTH
+
+    return true
+
+proc io_terminal_dimensions_or_default(descriptor: i32, output: *IoTerminalSize) -> Bool
+    if output == null
+        return false
+
+    if io_terminal_dimensions_capture(descriptor, output)
+        return true
+
+    return io_terminal_dimensions_default(output)
+
+proc io_terminal_width_or(descriptor: i32, fallback: u64) -> u64
+    mut columns: u64 = 0
+
+    if not io_terminal_width(descriptor, &mut columns)
+        return fallback
+
+    if columns == 0
+        return fallback
+
+    return columns
+
+proc io_terminal_height_or(descriptor: i32, fallback: u64) -> u64
+    mut rows: u64 = 0
+
+    if not io_terminal_height(descriptor, &mut rows)
+        return fallback
+
+    if rows == 0
+        return fallback
+
+    return rows
+
+proc io_terminal_width_default(descriptor: i32) -> u64
+    return io_terminal_width_or(descriptor, IO_TERMINAL_DEFAULT_WIDTH)
+
+proc io_terminal_height_default(descriptor: i32) -> u64
+    return io_terminal_height_or(descriptor, IO_TERMINAL_DEFAULT_HEIGHT)
+
+proc io_terminal_dimensions_equal(left: IoTerminalSize, right: IoTerminalSize) -> Bool
+    return left.rows == right.rows and left.columns == right.columns
+
+proc io_terminal_dimensions_changed(descriptor: i32, previous: IoTerminalSize) -> Bool
+    mut current: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut current)
+        return false
+
+    return not io_terminal_dimensions_equal(previous, current)
+
+proc io_terminal_dimensions_at_least(descriptor: i32, rows: u64, columns: u64) -> Bool
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut dimensions)
+        return false
+
+    return dimensions.rows >= rows and dimensions.columns >= columns
+
+proc io_terminal_dimensions_area(dimensions: IoTerminalSize) -> u64
+    if dimensions.rows == 0 or dimensions.columns == 0
+        return 0
+
+    const maximum: u64 = 18446744073709551615
+
+    if dimensions.rows > maximum / dimensions.columns
+        return 0
+
+    return dimensions.rows * dimensions.columns
+
+proc io_terminal_dimensions_landscape(dimensions: IoTerminalSize) -> Bool
+    return dimensions.columns > dimensions.rows
+
+proc io_terminal_dimensions_portrait(dimensions: IoTerminalSize) -> Bool
+    return dimensions.rows > dimensions.columns
+
+proc io_terminal_dimensions_square(dimensions: IoTerminalSize) -> Bool
+    return dimensions.rows > 0 and dimensions.rows == dimensions.columns
+
+
+# ============================================================
+# Terminal capabilities
+# ============================================================
+
+proc io_terminal_capabilities_capture(descriptor: i32, output: *IoTerminalCapabilities) -> Bool
+    if output == null
+        return false
+
+    if descriptor < 0
+        return false
+
+    (*output).tty = io_terminal_is_tty(descriptor)
+    (*output).ansi = io_terminal_supports_ansi(descriptor)
+    (*output).color = io_terminal_supports_color(descriptor)
+
+    mut rows: u64 = 0
+    mut columns: u64 = 0
+
+    (*output).dimensions = io_terminal_size(descriptor, &mut rows, &mut columns)
+
+    return true
+
+proc io_terminal_capabilities_interactive(capabilities: IoTerminalCapabilities) -> Bool
+    return capabilities.tty
+
+proc io_terminal_capabilities_tui(capabilities: IoTerminalCapabilities) -> Bool
+    return capabilities.tty and capabilities.ansi and capabilities.dimensions
+
+proc io_terminal_capabilities_plain(capabilities: IoTerminalCapabilities) -> Bool
+    return not capabilities.ansi
+
+proc io_terminal_capabilities_equal(left: IoTerminalCapabilities, right: IoTerminalCapabilities) -> Bool
+    return left.tty == right.tty and left.ansi == right.ansi and left.color == right.color and left.dimensions == right.dimensions
+
+
+# ============================================================
+# Low-level terminal output
+# ============================================================
+
+proc io_terminal_write(descriptor: i32, value: String) -> i64
+    if descriptor < 0
+        return -1
+
+    return vitte_io_write_string(descriptor, value)
+
+proc io_terminal_write_byte(descriptor: i32, value: u8) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_write_byte(descriptor, value) == 1
+
+proc io_terminal_write_character(descriptor: i32, value: u32) -> Bool
+    if descriptor < 0
+        return false
+
+    if value > 1114111
+        return false
+
+    if value >= 55296 and value <= 57343
+        return false
+
+    return vitte_io_write_char(descriptor, value) > 0
+
+proc io_terminal_flush(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_flush(descriptor)
+
+proc io_terminal_write_line(descriptor: i32, value: String) -> i64
+    const written = io_terminal_write(descriptor, value)
+
+    if written < 0
+        return written
+
+    if written == 9223372036854775807
+        return -1
+
+    if not io_terminal_write_byte(descriptor, 10)
+        return -1
+
+    return written + 1
+
+proc io_terminal_write_repeat(descriptor: i32, value: u8, count: u64) -> Bool
+    if descriptor < 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not io_terminal_write_byte(descriptor, value)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_terminal_write_spaces(descriptor: i32, count: u64) -> Bool
+    return io_terminal_write_repeat(descriptor, 32, count)
+
+proc io_terminal_write_tabs(descriptor: i32, count: u64) -> Bool
+    return io_terminal_write_repeat(descriptor, 9, count)
+
+proc io_terminal_write_newlines(descriptor: i32, count: u64) -> Bool
+    return io_terminal_write_repeat(descriptor, 10, count)
+
+
+# ============================================================
+# Unsigned decimal output
+#
+# Used to construct ANSI control sequences without depending
+# on the formatting module.
+# ============================================================
+
+proc io_terminal_write_digit(descriptor: i32, digit: u32) -> Bool
+    if digit > 9
+        return false
+
+    const value: u8 = digit + 48
+
+    return io_terminal_write_byte(descriptor, value)
+
+proc io_terminal_write_u32(descriptor: i32, value: u32) -> Bool
+    mut divisor: u32 = 1
+
+    while value / divisor >= 10
+        divisor *= 10
+
+    while divisor > 0
+        const digit = value / divisor % 10
+
+        if not io_terminal_write_digit(descriptor, digit)
+            return false
+
+        divisor /= 10
+
+    return true
+
+proc io_terminal_write_u64(descriptor: i32, value: u64) -> Bool
+    mut divisor: u64 = 1
+
+    while value / divisor >= 10
+        divisor *= 10
+
+    while divisor > 0
+        const digit: u32 = value / divisor % 10
+
+        if not io_terminal_write_digit(descriptor, digit)
+            return false
+
+        divisor /= 10
+
+    return true
+
+
+# ============================================================
+# ANSI control sequence primitives
+# ============================================================
+
+proc io_terminal_ansi_begin(descriptor: i32) -> Bool
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 27)
+        return false
+
+    return io_terminal_write_byte(descriptor, 91)
+
+proc io_terminal_ansi_sequence(descriptor: i32, sequence: String) -> Bool
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    return io_terminal_write(descriptor, sequence) > 0
+
+proc io_terminal_ansi_parameter(descriptor: i32, parameter: u32, command: u8) -> Bool
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    if not io_terminal_write_u32(descriptor, parameter)
+        return false
+
+    return io_terminal_write_byte(descriptor, command)
+
+proc io_terminal_ansi_parameters(descriptor: i32, first: u32, second: u32, command: u8) -> Bool
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    if not io_terminal_write_u32(descriptor, first)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 59)
+        return false
+
+    if not io_terminal_write_u32(descriptor, second)
+        return false
+
+    return io_terminal_write_byte(descriptor, command)
+
+proc io_terminal_ansi_private_mode(descriptor: i32, mode: u32, enabled: Bool) -> Bool
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 63)
+        return false
+
+    if not io_terminal_write_u32(descriptor, mode)
+        return false
+
+    if enabled
+        return io_terminal_write_byte(descriptor, 104)
+
+    return io_terminal_write_byte(descriptor, 108)
+
+proc io_terminal_ansi_sgr(descriptor: i32, style: u32) -> Bool
+    return io_terminal_ansi_parameter(descriptor, style, 109)
+
+
+# ============================================================
+# Screen clearing
+# ============================================================
+
+proc io_terminal_clear_screen(descriptor: i32) -> Bool
+    return io_terminal_clear(descriptor)
+
+proc io_terminal_clear_screen_only(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "2J")
+
+proc io_terminal_clear_screen_after_cursor(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "0J")
+
+proc io_terminal_clear_screen_before_cursor(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "1J")
+
+proc io_terminal_clear_scrollback(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "3J")
+
+proc io_terminal_clear_all(descriptor: i32) -> Bool
+    const screen = io_terminal_clear(descriptor)
+    const scrollback = io_terminal_clear_scrollback(descriptor)
+
+    return screen and scrollback
+
+proc io_terminal_clear_line_after_cursor(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "0K")
+
+proc io_terminal_clear_line_before_cursor(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "1K")
+
+proc io_terminal_clear_entire_line(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "2K")
+
+proc io_terminal_clear_current_row(descriptor: i32) -> Bool
+    if not io_terminal_clear_entire_line(descriptor)
+        return false
+
+    return io_terminal_write_byte(descriptor, 13)
+
+proc io_terminal_clear_and_home(descriptor: i32) -> Bool
+    if not io_terminal_clear(descriptor)
+        return false
+
+    return io_terminal_cursor(descriptor, 1, 1)
+
+
+# ============================================================
+# Cursor position validation
+# ============================================================
+
+proc io_terminal_position_valid(row: u32, column: u32) -> Bool
+    return row > 0 and column > 0
+
+proc io_terminal_position_initialize(row: u32, column: u32, output: *IoTerminalPosition) -> Bool
+    if output == null
+        return false
+
+    if not io_terminal_position_valid(row, column)
+        return false
+
+    (*output).row = row
+    (*output).column = column
+
+    return true
+
+proc io_terminal_position_equal(left: IoTerminalPosition, right: IoTerminalPosition) -> Bool
+    return left.row == right.row and left.column == right.column
+
+proc io_terminal_position_inside(position: IoTerminalPosition, dimensions: IoTerminalSize) -> Bool
+    if not io_terminal_position_valid(position.row, position.column)
+        return false
+
+    const row: u64 = position.row
+    const column: u64 = position.column
+
+    return row <= dimensions.rows and column <= dimensions.columns
+
+proc io_terminal_position_inside_screen(descriptor: i32, row: u32, column: u32) -> Bool
+    if not io_terminal_position_valid(row, column)
+        return false
+
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut dimensions)
+        return false
+
+    const wide_row: u64 = row
+    const wide_column: u64 = column
+
+    return wide_row <= dimensions.rows and wide_column <= dimensions.columns
+
+
+# ============================================================
+# Advanced cursor movement
+# ============================================================
+
+proc io_terminal_move_home(descriptor: i32) -> Bool
+    return io_terminal_cursor(descriptor, 1, 1)
+
+proc io_terminal_move_to(descriptor: i32, position: IoTerminalPosition) -> Bool
+    if not io_terminal_position_valid(position.row, position.column)
+        return false
+
+    return io_terminal_cursor(descriptor, position.row, position.column)
+
+proc io_terminal_move_checked(descriptor: i32, row: u32, column: u32) -> Bool
+    if not io_terminal_position_inside_screen(descriptor, row, column)
+        return false
+
+    return io_terminal_cursor(descriptor, row, column)
+
+proc io_terminal_move_column(descriptor: i32, column: u32) -> Bool
+    if column == 0
+        return false
+
+    return io_terminal_ansi_parameter(descriptor, column, 71)
+
+proc io_terminal_move_row(descriptor: i32, row: u32) -> Bool
+    if row == 0
+        return false
+
+    return io_terminal_ansi_parameter(descriptor, row, 100)
+
+proc io_terminal_move_line_start(descriptor: i32) -> Bool
+    return io_terminal_move_column(descriptor, 1)
+
+proc io_terminal_move_line_end(descriptor: i32) -> Bool
+    mut columns: u64 = 0
+
+    if not io_terminal_width(descriptor, &mut columns)
+        return false
+
+    if columns == 0 or columns > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    const column: u32 = columns
+
+    return io_terminal_move_column(descriptor, column)
+
+proc io_terminal_move_next_line(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 69)
+
+proc io_terminal_move_previous_line(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 70)
+
+proc io_terminal_move_top_left(descriptor: i32) -> Bool
+    return io_terminal_cursor(descriptor, 1, 1)
+
+proc io_terminal_move_top_right(descriptor: i32) -> Bool
+    const columns = io_terminal_width_or(descriptor, 0)
+
+    if columns == 0 or columns > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    const column: u32 = columns
+
+    return io_terminal_cursor(descriptor, 1, column)
+
+proc io_terminal_move_bottom_left(descriptor: i32) -> Bool
+    const rows = io_terminal_height_or(descriptor, 0)
+
+    if rows == 0 or rows > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    const row: u32 = rows
+
+    return io_terminal_cursor(descriptor, row, 1)
+
+proc io_terminal_move_bottom_right(descriptor: i32) -> Bool
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut dimensions)
+        return false
+
+    if dimensions.rows > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    if dimensions.columns > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    const row: u32 = dimensions.rows
+    const column: u32 = dimensions.columns
+
+    return io_terminal_cursor(descriptor, row, column)
+
+proc io_terminal_move_center(descriptor: i32) -> Bool
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut dimensions)
+        return false
+
+    if dimensions.rows > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    if dimensions.columns > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    const row: u32 = (dimensions.rows - 1) / 2 + 1
+    const column: u32 = (dimensions.columns - 1) / 2 + 1
+
+    return io_terminal_cursor(descriptor, row, column)
+
+proc io_terminal_move_relative(descriptor: i32, vertical: i32, horizontal: i32) -> Bool
+    mut row_distance: i64 = vertical
+    mut column_distance: i64 = horizontal
+
+    if row_distance < 0
+        row_distance = 0 - row_distance
+
+        const count: u32 = row_distance
+
+        if not io_terminal_cursor_up(descriptor, count)
+            return false
+
+    elif row_distance > 0
+        const count: u32 = row_distance
+
+        if not io_terminal_cursor_down(descriptor, count)
+            return false
+
+    if column_distance < 0
+        column_distance = 0 - column_distance
+
+        const count: u32 = column_distance
+
+        if not io_terminal_cursor_left(descriptor, count)
+            return false
+
+    elif column_distance > 0
+        const count: u32 = column_distance
+
+        if not io_terminal_cursor_right(descriptor, count)
+            return false
+
+    return true
+
+
+# ============================================================
+# Cursor visibility and appearance
+# ============================================================
+
+proc io_terminal_cursor_visibility(descriptor: i32, visible: Bool) -> Bool
+    if visible
+        return io_terminal_cursor_show(descriptor)
+
+    return io_terminal_cursor_hide(descriptor)
+
+proc io_terminal_cursor_shape_valid(shape: u32) -> Bool
+    return shape <= 6
+
+proc io_terminal_cursor_shape(descriptor: i32, shape: u32) -> Bool
+    if not io_terminal_cursor_shape_valid(shape)
+        return false
+
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    if not io_terminal_write_u32(descriptor, shape)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    return io_terminal_write_byte(descriptor, 113)
+
+proc io_terminal_cursor_block(descriptor: i32, blinking: Bool) -> Bool
+    if blinking
+        return io_terminal_cursor_shape(descriptor, 1)
+
+    return io_terminal_cursor_shape(descriptor, 2)
+
+proc io_terminal_cursor_underline(descriptor: i32, blinking: Bool) -> Bool
+    if blinking
+        return io_terminal_cursor_shape(descriptor, 3)
+
+    return io_terminal_cursor_shape(descriptor, 4)
+
+proc io_terminal_cursor_bar(descriptor: i32, blinking: Bool) -> Bool
+    if blinking
+        return io_terminal_cursor_shape(descriptor, 5)
+
+    return io_terminal_cursor_shape(descriptor, 6)
+
+proc io_terminal_cursor_reset_shape(descriptor: i32) -> Bool
+    return io_terminal_cursor_shape(descriptor, 0)
+
+proc io_terminal_cursor_blinking(descriptor: i32, enabled: Bool) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 12, enabled)
+
+
+# ============================================================
+# Scrolling
+# ============================================================
+
+proc io_terminal_scroll_up(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 83)
+
+proc io_terminal_scroll_down(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 84)
+
+proc io_terminal_scroll_region(descriptor: i32, top: u32, bottom: u32) -> Bool
+    if top == 0 or bottom <= top
+        return false
+
+    const height = io_terminal_height_or(descriptor, 0)
+    const wide_bottom: u64 = bottom
+
+    if height == 0 or wide_bottom > height
+        return false
+
+    return io_terminal_ansi_parameters(descriptor, top, bottom, 114)
+
+proc io_terminal_scroll_region_reset(descriptor: i32) -> Bool
+    return io_terminal_ansi_sequence(descriptor, "r")
+
+proc io_terminal_scroll_one_up(descriptor: i32) -> Bool
+    return io_terminal_scroll_up(descriptor, 1)
+
+proc io_terminal_scroll_one_down(descriptor: i32) -> Bool
+    return io_terminal_scroll_down(descriptor, 1)
+
+
+# ============================================================
+# Line and character editing
+# ============================================================
+
+proc io_terminal_insert_lines(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 76)
+
+proc io_terminal_delete_lines(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 77)
+
+proc io_terminal_insert_characters(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 64)
+
+proc io_terminal_delete_characters(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 80)
+
+proc io_terminal_erase_characters(descriptor: i32, count: u32) -> Bool
+    if count == 0
+        return true
+
+    return io_terminal_ansi_parameter(descriptor, count, 88)
+
+proc io_terminal_insert_line(descriptor: i32) -> Bool
+    return io_terminal_insert_lines(descriptor, 1)
+
+proc io_terminal_delete_line(descriptor: i32) -> Bool
+    return io_terminal_delete_lines(descriptor, 1)
+
+proc io_terminal_insert_character(descriptor: i32) -> Bool
+    return io_terminal_insert_characters(descriptor, 1)
+
+proc io_terminal_delete_character(descriptor: i32) -> Bool
+    return io_terminal_delete_characters(descriptor, 1)
+
+proc io_terminal_erase_character(descriptor: i32) -> Bool
+    return io_terminal_erase_characters(descriptor, 1)
+
+
+# ============================================================
+# Color validation
+# ============================================================
+
+proc io_terminal_color_valid(color: i32) -> Bool
+    return color >= -1 and color <= 15
+
+proc io_terminal_color_standard(color: i32) -> Bool
+    return color >= 0 and color <= 7
+
+proc io_terminal_color_bright(color: i32) -> Bool
+    return color >= 8 and color <= 15
+
+proc io_terminal_color_default(color: i32) -> Bool
+    return color == IO_TERMINAL_COLOR_DEFAULT
+
+proc io_terminal_color_index_valid(color: i32) -> Bool
+    return color >= 0 and color <= 255
+
+proc io_terminal_color_component_valid(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc io_terminal_color_component_clamp(value: i32) -> u8
+    if value < 0
+        return 0
+
+    if value > 255
+        return 255
+
+    const component: u8 = value
+
+    return component
+
+proc io_terminal_color_clamp(color: i32) -> i32
+    if color < -1
+        return -1
+
+    if color > 15
+        return 15
+
+    return color
+
+proc io_terminal_color_to_bright(color: i32) -> i32
+    if io_terminal_color_standard(color)
+        return color + 8
+
+    if io_terminal_color_bright(color)
+        return color
+
+    return IO_TERMINAL_COLOR_DEFAULT
+
+proc io_terminal_color_to_normal(color: i32) -> i32
+    if io_terminal_color_bright(color)
+        return color - 8
+
+    if io_terminal_color_standard(color)
+        return color
+
+    return IO_TERMINAL_COLOR_DEFAULT
+
+
+# ============================================================
+# Color names
+# ============================================================
+
+proc io_terminal_color_name(color: i32) -> String
+    if color == -1
+        return "default"
+
+    if color == 0
+        return "black"
+
+    if color == 1
+        return "red"
+
+    if color == 2
+        return "green"
+
+    if color == 3
+        return "yellow"
+
+    if color == 4
+        return "blue"
+
+    if color == 5
+        return "magenta"
+
+    if color == 6
+        return "cyan"
+
+    if color == 7
+        return "white"
+
+    if color == 8
+        return "bright-black"
+
+    if color == 9
+        return "bright-red"
+
+    if color == 10
+        return "bright-green"
+
+    if color == 11
+        return "bright-yellow"
+
+    if color == 12
+        return "bright-blue"
+
+    if color == 13
+        return "bright-magenta"
+
+    if color == 14
+        return "bright-cyan"
+
+    if color == 15
+        return "bright-white"
+
+    return "unknown"
+
+proc io_terminal_color_parse(value: String) -> i32
+    if value == "default"
+        return -1
+
+    if value == "black"
+        return 0
+
+    if value == "red"
+        return 1
+
+    if value == "green"
+        return 2
+
+    if value == "yellow"
+        return 3
+
+    if value == "blue"
+        return 4
+
+    if value == "magenta"
+        return 5
+
+    if value == "cyan"
+        return 6
+
+    if value == "white"
+        return 7
+
+    if value == "bright-black" or value == "gray"
+        return 8
+
+    if value == "bright-red"
+        return 9
+
+    if value == "bright-green"
+        return 10
+
+    if value == "bright-yellow"
+        return 11
+
+    if value == "bright-blue"
+        return 12
+
+    if value == "bright-magenta"
+        return 13
+
+    if value == "bright-cyan"
+        return 14
+
+    if value == "bright-white"
+        return 15
+
+    return -2
+
+
+# ============================================================
+# Standard foreground colors
+# ============================================================
+
+proc io_terminal_foreground_black(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 0)
+
+proc io_terminal_foreground_red(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 1)
+
+proc io_terminal_foreground_green(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 2)
+
+proc io_terminal_foreground_yellow(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 3)
+
+proc io_terminal_foreground_blue(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 4)
+
+proc io_terminal_foreground_magenta(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 5)
+
+proc io_terminal_foreground_cyan(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 6)
+
+proc io_terminal_foreground_white(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 7)
+
+proc io_terminal_foreground_gray(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 8)
+
+proc io_terminal_foreground_bright_red(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 9)
+
+proc io_terminal_foreground_bright_green(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 10)
+
+proc io_terminal_foreground_bright_yellow(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 11)
+
+proc io_terminal_foreground_bright_blue(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 12)
+
+proc io_terminal_foreground_bright_magenta(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 13)
+
+proc io_terminal_foreground_bright_cyan(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 14)
+
+proc io_terminal_foreground_bright_white(descriptor: i32) -> Bool
+    return io_terminal_set_foreground(descriptor, 15)
+
+proc io_terminal_foreground_default(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 39)
+
+
+# ============================================================
+# Standard background colors
+# ============================================================
+
+proc io_terminal_background_black(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 0)
+
+proc io_terminal_background_red(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 1)
+
+proc io_terminal_background_green(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 2)
+
+proc io_terminal_background_yellow(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 3)
+
+proc io_terminal_background_blue(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 4)
+
+proc io_terminal_background_magenta(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 5)
+
+proc io_terminal_background_cyan(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 6)
+
+proc io_terminal_background_white(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 7)
+
+proc io_terminal_background_gray(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 8)
+
+proc io_terminal_background_bright_red(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 9)
+
+proc io_terminal_background_bright_green(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 10)
+
+proc io_terminal_background_bright_yellow(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 11)
+
+proc io_terminal_background_bright_blue(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 12)
+
+proc io_terminal_background_bright_magenta(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 13)
+
+proc io_terminal_background_bright_cyan(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 14)
+
+proc io_terminal_background_bright_white(descriptor: i32) -> Bool
+    return io_terminal_set_background(descriptor, 15)
+
+proc io_terminal_background_default(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 49)
+
+
+# ============================================================
+# Checked color operations
+# ============================================================
+
+proc io_terminal_foreground_checked(descriptor: i32, color: i32) -> Bool
+    if not io_terminal_color_valid(color)
+        return false
+
+    if color == -1
+        return io_terminal_foreground_default(descriptor)
+
+    return io_terminal_set_foreground(descriptor, color)
+
+proc io_terminal_background_checked(descriptor: i32, color: i32) -> Bool
+    if not io_terminal_color_valid(color)
+        return false
+
+    if color == -1
+        return io_terminal_background_default(descriptor)
+
+    return io_terminal_set_background(descriptor, color)
+
+proc io_terminal_color_checked(descriptor: i32, foreground: i32, background: i32, bold: Bool) -> Bool
+    if not io_terminal_color_valid(foreground)
+        return false
+
+    if not io_terminal_color_valid(background)
+        return false
+
+    if not io_terminal_foreground_checked(descriptor, foreground)
+        return false
+
+    if not io_terminal_background_checked(descriptor, background)
+        return false
+
+    if bold
+        return io_terminal_bold(descriptor)
+
+    return io_terminal_ansi_sgr(descriptor, 22)
+
+proc io_terminal_foreground_named(descriptor: i32, name: String) -> Bool
+    return io_terminal_foreground_checked(descriptor, io_terminal_color_parse(name))
+
+proc io_terminal_background_named(descriptor: i32, name: String) -> Bool
+    return io_terminal_background_checked(descriptor, io_terminal_color_parse(name))
+
+
+# ============================================================
+# Indexed 256-color palette
+# ============================================================
+
+proc io_terminal_set_indexed_color(descriptor: i32, color: u32, background: Bool) -> Bool
+    if color > 255
+        return false
+
+    if not io_terminal_ansi_begin(descriptor)
+        return false
+
+    if background
+        if io_terminal_write(descriptor, "48;5;") != 5
+            return false
+    else
+        if io_terminal_write(descriptor, "38;5;") != 5
+            return false
+
+    if not io_terminal_write_u32(descriptor, color)
+        return false
+
+    return io_terminal_write_byte(descriptor, 109)
+
+proc io_terminal_foreground_indexed(descriptor: i32, color: u32) -> Bool
+    return io_terminal_set_indexed_color(descriptor, color, false)
+
+proc io_terminal_background_indexed(descriptor: i32, color: u32) -> Bool
+    return io_terminal_set_indexed_color(descriptor, color, true)
+
+proc io_terminal_palette_cube(red: u32, green: u32, blue: u32) -> i32
+    if red > 5 or green > 5 or blue > 5
+        return -1
+
+    const color: i32 = 16 + red * 36 + green * 6 + blue
+
+    return color
+
+proc io_terminal_palette_grayscale(level: u32) -> i32
+    if level > 23
+        return -1
+
+    const color: i32 = 232 + level
+
+    return color
+
+proc io_terminal_foreground_grayscale(descriptor: i32, level: u32) -> Bool
+    const color = io_terminal_palette_grayscale(level)
+
+    if color < 0
+        return false
+
+    const index: u32 = color
+
+    return io_terminal_foreground_indexed(descriptor, index)
+
+proc io_terminal_background_grayscale(descriptor: i32, level: u32) -> Bool
+    const color = io_terminal_palette_grayscale(level)
+
+    if color < 0
+        return false
+
+    const index: u32 = color
+
+    return io_terminal_background_indexed(descriptor, index)
+
+
+# ============================================================
+# RGB colors
+# ============================================================
+
+proc io_terminal_rgb_initialize(red: u8, green: u8, blue: u8, output: *IoTerminalRgb) -> Bool
+    if output == null
+        return false
+
+    (*output).red = red
+    (*output).green = green
+    (*output).blue = blue
+
+    return true
+
+proc io_terminal_rgb_equal(left: IoTerminalRgb, right: IoTerminalRgb) -> Bool
+    return left.red == right.red and left.green == right.green and left.blue == right.blue
+
+proc io_terminal_rgb_foreground(descriptor: i32, color: IoTerminalRgb) -> Bool
+    return io_terminal_set_rgb(descriptor, color.red, color.green, color.blue, false)
+
+proc io_terminal_rgb_background(descriptor: i32, color: IoTerminalRgb) -> Bool
+    return io_terminal_set_rgb(descriptor, color.red, color.green, color.blue, true)
+
+proc io_terminal_rgb_checked(descriptor: i32, red: i32, green: i32, blue: i32, background: Bool) -> Bool
+    if not io_terminal_color_component_valid(red)
+        return false
+
+    if not io_terminal_color_component_valid(green)
+        return false
+
+    if not io_terminal_color_component_valid(blue)
+        return false
+
+    const r: u8 = red
+    const g: u8 = green
+    const b: u8 = blue
+
+    return io_terminal_set_rgb(descriptor, r, g, b, background)
+
+proc io_terminal_rgb_clamped(descriptor: i32, red: i32, green: i32, blue: i32, background: Bool) -> Bool
+    const r = io_terminal_color_component_clamp(red)
+    const g = io_terminal_color_component_clamp(green)
+    const b = io_terminal_color_component_clamp(blue)
+
+    return io_terminal_set_rgb(descriptor, r, g, b, background)
+
+proc io_terminal_rgb_pack(color: IoTerminalRgb) -> u32
+    const red: u32 = color.red
+    const green: u32 = color.green
+    const blue: u32 = color.blue
+
+    return red * 65536 + green * 256 + blue
+
+proc io_terminal_rgb_unpack(value: u32, output: *IoTerminalRgb) -> Bool
+    if output == null
+        return false
+
+    if value > 16777215
+        return false
+
+    const red: u8 = value / 65536
+    const green: u8 = value / 256 % 256
+    const blue: u8 = value % 256
+
+    return io_terminal_rgb_initialize(red, green, blue, output)
+
+proc io_terminal_rgb_hex(descriptor: i32, value: u32, background: Bool) -> Bool
+    mut color: IoTerminalRgb
+
+    if not io_terminal_rgb_unpack(value, &mut color)
+        return false
+
+    return io_terminal_set_rgb(descriptor, color.red, color.green, color.blue, background)
+
+proc io_terminal_rgb_invert(color: IoTerminalRgb, output: *IoTerminalRgb) -> Bool
+    if output == null
+        return false
+
+    (*output).red = 255 - color.red
+    (*output).green = 255 - color.green
+    (*output).blue = 255 - color.blue
+
+    return true
+
+proc io_terminal_rgb_grayscale(color: IoTerminalRgb) -> u8
+    const red: u32 = color.red
+    const green: u32 = color.green
+    const blue: u32 = color.blue
+
+    const gray: u8 = (red * 299 + green * 587 + blue * 114) / 1000
+
+    return gray
+
+proc io_terminal_rgb_is_dark(color: IoTerminalRgb) -> Bool
+    return io_terminal_rgb_grayscale(color) < 128
+
+proc io_terminal_rgb_is_light(color: IoTerminalRgb) -> Bool
+    return io_terminal_rgb_grayscale(color) >= 128
+
+proc io_terminal_rgb_contrast_color(color: IoTerminalRgb) -> i32
+    if io_terminal_rgb_is_dark(color)
+        return IO_TERMINAL_COLOR_BRIGHT_WHITE
+
+    return IO_TERMINAL_COLOR_BLACK
+
+proc io_terminal_rgb_mix(left: IoTerminalRgb, right: IoTerminalRgb, percentage: u32, output: *IoTerminalRgb) -> Bool
+    if output == null
+        return false
+
+    if percentage > 100
+        return false
+
+    const inverse = 100 - percentage
+
+    const lr: u32 = left.red
+    const lg: u32 = left.green
+    const lb: u32 = left.blue
+
+    const rr: u32 = right.red
+    const rg: u32 = right.green
+    const rb: u32 = right.blue
+
+    (*output).red = (lr * inverse + rr * percentage) / 100
+    (*output).green = (lg * inverse + rg * percentage) / 100
+    (*output).blue = (lb * inverse + rb * percentage) / 100
+
+    return true
+
+
+# ============================================================
+# Advanced text styles
+# ============================================================
+
+proc io_terminal_style_valid(style: i32) -> Bool
+    if style >= 0 and style <= 5
+        return true
+
+    if style >= 7 and style <= 9
+        return true
+
+    if style >= 21 and style <= 25
+        return true
+
+    if style >= 27 and style <= 29
+        return true
+
+    return style == 53 or style == 55
+
+proc io_terminal_style_apply(descriptor: i32, style: i32) -> Bool
+    if not io_terminal_style_valid(style)
+        return false
+
+    const value: u32 = style
+
+    return io_terminal_ansi_sgr(descriptor, value)
+
+proc io_terminal_blink(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 5)
+
+proc io_terminal_hidden(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 8)
+
+proc io_terminal_strikethrough(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 9)
+
+proc io_terminal_double_underline(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 21)
+
+proc io_terminal_normal_intensity(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 22)
+
+proc io_terminal_disable_bold(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 22)
+
+proc io_terminal_disable_dim(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 22)
+
+proc io_terminal_disable_italic(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 23)
+
+proc io_terminal_disable_underline(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 24)
+
+proc io_terminal_disable_blink(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 25)
+
+proc io_terminal_disable_reverse(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 27)
+
+proc io_terminal_disable_hidden(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 28)
+
+proc io_terminal_disable_strikethrough(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 29)
+
+proc io_terminal_overline(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 53)
+
+proc io_terminal_disable_overline(descriptor: i32) -> Bool
+    return io_terminal_ansi_sgr(descriptor, 55)
+
+
+# ============================================================
+# Style toggles
+# ============================================================
+
+proc io_terminal_toggle_bold(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_bold(descriptor)
+
+    return io_terminal_disable_bold(descriptor)
+
+proc io_terminal_toggle_dim(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_dim(descriptor)
+
+    return io_terminal_disable_dim(descriptor)
+
+proc io_terminal_toggle_italic(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_italic(descriptor)
+
+    return io_terminal_disable_italic(descriptor)
+
+proc io_terminal_toggle_underline(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_underline(descriptor)
+
+    return io_terminal_disable_underline(descriptor)
+
+proc io_terminal_toggle_blink(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_blink(descriptor)
+
+    return io_terminal_disable_blink(descriptor)
+
+proc io_terminal_toggle_reverse(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_reverse(descriptor)
+
+    return io_terminal_disable_reverse(descriptor)
+
+proc io_terminal_toggle_hidden(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_hidden(descriptor)
+
+    return io_terminal_disable_hidden(descriptor)
+
+proc io_terminal_toggle_strikethrough(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_strikethrough(descriptor)
+
+    return io_terminal_disable_strikethrough(descriptor)
+
+
+# ============================================================
+# Style objects
+# ============================================================
+
+proc io_terminal_style_initialize(output: *IoTerminalStyle) -> Bool
+    if output == null
+        return false
+
+    (*output).foreground = -1
+    (*output).background = -1
+    (*output).bold = false
+    (*output).dim = false
+    (*output).italic = false
+    (*output).underline = false
+    (*output).blink = false
+    (*output).reverse = false
+    (*output).hidden = false
+    (*output).strikethrough = false
+
+    return true
+
+proc io_terminal_style_object_valid(style: IoTerminalStyle) -> Bool
+    return io_terminal_color_valid(style.foreground) and io_terminal_color_valid(style.background)
+
+proc io_terminal_style_object_apply(descriptor: i32, style: IoTerminalStyle) -> Bool
+    if not io_terminal_style_object_valid(style)
+        return false
+
+    if not io_terminal_reset(descriptor)
+        return false
+
+    if not io_terminal_foreground_checked(descriptor, style.foreground)
+        return false
+
+    if not io_terminal_background_checked(descriptor, style.background)
+        return false
+
+    if style.bold
+        if not io_terminal_bold(descriptor)
+            return false
+
+    if style.dim
+        if not io_terminal_dim(descriptor)
+            return false
+
+    if style.italic
+        if not io_terminal_italic(descriptor)
+            return false
+
+    if style.underline
+        if not io_terminal_underline(descriptor)
+            return false
+
+    if style.blink
+        if not io_terminal_blink(descriptor)
+            return false
+
+    if style.reverse
+        if not io_terminal_reverse(descriptor)
+            return false
+
+    if style.hidden
+        if not io_terminal_hidden(descriptor)
+            return false
+
+    if style.strikethrough
+        if not io_terminal_strikethrough(descriptor)
+            return false
+
+    return true
+
+proc io_terminal_style_object_equal(left: IoTerminalStyle, right: IoTerminalStyle) -> Bool
+    return left.foreground == right.foreground and left.background == right.background and left.bold == right.bold and left.dim == right.dim and left.italic == right.italic and left.underline == right.underline and left.blink == right.blink and left.reverse == right.reverse and left.hidden == right.hidden and left.strikethrough == right.strikethrough
+
+proc io_terminal_style_set_foreground(style: *IoTerminalStyle, color: i32) -> Bool
+    if style == null
+        return false
+
+    if not io_terminal_color_valid(color)
+        return false
+
+    (*style).foreground = color
+
+    return true
+
+proc io_terminal_style_set_background(style: *IoTerminalStyle, color: i32) -> Bool
+    if style == null
+        return false
+
+    if not io_terminal_color_valid(color)
+        return false
+
+    (*style).background = color
+
+    return true
+
+
+# ============================================================
+# Styled output
+# ============================================================
+
+proc io_terminal_write_colored(descriptor: i32, value: String, foreground: i32) -> i64
+    if not io_terminal_color_valid(foreground)
+        return -1
+
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return io_terminal_write(descriptor, value)
+
+    if not io_terminal_foreground_checked(descriptor, foreground)
+        return -1
+
+    const written = io_terminal_write(descriptor, value)
+    const restored = io_terminal_foreground_default(descriptor)
+
+    if not restored
+        return -1
+
+    return written
+
+proc io_terminal_write_colored_line(descriptor: i32, value: String, foreground: i32) -> i64
+    const written = io_terminal_write_colored(descriptor, value, foreground)
+
+    if written < 0 or written == 9223372036854775807
+        return -1
+
+    if not io_terminal_write_byte(descriptor, 10)
+        return -1
+
+    return written + 1
+
+proc io_terminal_write_styled(descriptor: i32, value: String, style: IoTerminalStyle) -> i64
+    if not io_terminal_style_object_valid(style)
+        return -1
+
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return io_terminal_write(descriptor, value)
+
+    if not io_terminal_style_object_apply(descriptor, style)
+        io_terminal_reset(descriptor)
+        return -1
+
+    const written = io_terminal_write(descriptor, value)
+    const restored = io_terminal_reset(descriptor)
+
+    if not restored
+        return -1
+
+    return written
+
+proc io_terminal_write_styled_line(descriptor: i32, value: String, style: IoTerminalStyle) -> i64
+    const written = io_terminal_write_styled(descriptor, value, style)
+
+    if written < 0 or written == 9223372036854775807
+        return -1
+
+    if not io_terminal_write_byte(descriptor, 10)
+        return -1
+
+    return written + 1
+
+proc io_terminal_write_rgb(descriptor: i32, value: String, color: IoTerminalRgb) -> i64
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return io_terminal_write(descriptor, value)
+
+    if not io_terminal_rgb_foreground(descriptor, color)
+        return -1
+
+    const written = io_terminal_write(descriptor, value)
+    const restored = io_terminal_foreground_default(descriptor)
+
+    if not restored
+        return -1
+
+    return written
+
+proc io_terminal_write_bold(descriptor: i32, value: String) -> i64
+    mut style: IoTerminalStyle
+
+    io_terminal_style_initialize(&mut style)
+
+    style.bold = true
+
+    return io_terminal_write_styled(descriptor, value, style)
+
+proc io_terminal_write_italic(descriptor: i32, value: String) -> i64
+    mut style: IoTerminalStyle
+
+    io_terminal_style_initialize(&mut style)
+
+    style.italic = true
+
+    return io_terminal_write_styled(descriptor, value, style)
+
+proc io_terminal_write_underlined(descriptor: i32, value: String) -> i64
+    mut style: IoTerminalStyle
+
+    io_terminal_style_initialize(&mut style)
+
+    style.underline = true
+
+    return io_terminal_write_styled(descriptor, value, style)
+
+
+# ============================================================
+# Terminal control characters
+# ============================================================
+
+proc io_terminal_bell(descriptor: i32) -> Bool
+    return io_terminal_write_byte(descriptor, 7)
+
+proc io_terminal_backspace(descriptor: i32) -> Bool
+    return io_terminal_write_byte(descriptor, 8)
+
+proc io_terminal_tab(descriptor: i32) -> Bool
+    return io_terminal_write_byte(descriptor, 9)
+
+proc io_terminal_newline(descriptor: i32) -> Bool
+    return io_terminal_write_byte(descriptor, 10)
+
+proc io_terminal_carriage_return(descriptor: i32) -> Bool
+    return io_terminal_write_byte(descriptor, 13)
+
+proc io_terminal_crlf(descriptor: i32) -> Bool
+    if not io_terminal_carriage_return(descriptor)
+        return false
+
+    return io_terminal_newline(descriptor)
+
+proc io_terminal_delete_previous_character(descriptor: i32) -> Bool
+    if not io_terminal_backspace(descriptor)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    return io_terminal_backspace(descriptor)
+
+
+# ============================================================
+# Terminal display modes
+# ============================================================
+
+proc io_terminal_alternate_screen_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1049, true)
+
+proc io_terminal_alternate_screen_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1049, false)
+
+proc io_terminal_alternate_screen(descriptor: i32, enabled: Bool) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1049, enabled)
+
+proc io_terminal_line_wrap_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 7, true)
+
+proc io_terminal_line_wrap_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 7, false)
+
+proc io_terminal_line_wrap(descriptor: i32, enabled: Bool) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 7, enabled)
+
+proc io_terminal_application_cursor_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1, true)
+
+proc io_terminal_application_cursor_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1, false)
+
+proc io_terminal_origin_mode(descriptor: i32, enabled: Bool) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 6, enabled)
+
+proc io_terminal_reverse_video(descriptor: i32, enabled: Bool) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 5, enabled)
+
+proc io_terminal_insert_mode(descriptor: i32, enabled: Bool) -> Bool
+    if enabled
+        return io_terminal_ansi_sequence(descriptor, "4h")
+
+    return io_terminal_ansi_sequence(descriptor, "4l")
+
+proc io_terminal_bracketed_paste_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 2004, true)
+
+proc io_terminal_bracketed_paste_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 2004, false)
+
+proc io_terminal_focus_events_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1004, true)
+
+proc io_terminal_focus_events_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1004, false)
+
+proc io_terminal_synchronized_output_begin(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 2026, true)
+
+proc io_terminal_synchronized_output_end(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 2026, false)
+
+
+# ============================================================
+# Mouse reporting
+# ============================================================
+
+proc io_terminal_mouse_click_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1000, true)
+
+proc io_terminal_mouse_click_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1000, false)
+
+proc io_terminal_mouse_drag_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1002, true)
+
+proc io_terminal_mouse_drag_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1002, false)
+
+proc io_terminal_mouse_motion_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1003, true)
+
+proc io_terminal_mouse_motion_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1003, false)
+
+proc io_terminal_mouse_sgr_enable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1006, true)
+
+proc io_terminal_mouse_sgr_disable(descriptor: i32) -> Bool
+    return io_terminal_ansi_private_mode(descriptor, 1006, false)
+
+proc io_terminal_mouse_enable(descriptor: i32) -> Bool
+    if not io_terminal_mouse_click_enable(descriptor)
+        return false
+
+    if not io_terminal_mouse_sgr_enable(descriptor)
+        io_terminal_mouse_click_disable(descriptor)
+        return false
+
+    return true
+
+proc io_terminal_mouse_disable(descriptor: i32) -> Bool
+    const click = io_terminal_mouse_click_disable(descriptor)
+    const drag = io_terminal_mouse_drag_disable(descriptor)
+    const motion = io_terminal_mouse_motion_disable(descriptor)
+    const sgr = io_terminal_mouse_sgr_disable(descriptor)
+
+    return click and drag and motion and sgr
+
+
+# ============================================================
+# Keyboard input
+# ============================================================
+
+proc io_terminal_read_byte(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_TERMINAL_KEY_ERROR
+
+    return vitte_io_read_byte(descriptor)
+
+proc io_terminal_read_key(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_TERMINAL_KEY_ERROR
+
+    return vitte_io_read_char(descriptor)
+
+proc io_terminal_try_read_key(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_TERMINAL_KEY_ERROR
+
+    if not io_terminal_key_available(descriptor)
+        return IO_TERMINAL_KEY_NONE
+
+    return io_terminal_read_key(descriptor)
+
+proc io_terminal_stdin_key_available() -> Bool
+    return io_terminal_key_available(IO_TERMINAL_STDIN)
+
+proc io_terminal_stdin_read_key() -> i32
+    return io_terminal_read_key(IO_TERMINAL_STDIN)
+
+proc io_terminal_stdin_try_read_key() -> i32
+    return io_terminal_try_read_key(IO_TERMINAL_STDIN)
+
+proc io_terminal_key_is_valid(key: i32) -> Bool
+    if key < 0 or key > 1114111
+        return false
+
+    return key < 55296 or key > 57343
+
+proc io_terminal_key_is_eof(key: i32) -> Bool
+    return key == IO_TERMINAL_KEY_EOF
+
+proc io_terminal_key_is_error(key: i32) -> Bool
+    return key == IO_TERMINAL_KEY_ERROR
+
+proc io_terminal_key_is_none(key: i32) -> Bool
+    return key == IO_TERMINAL_KEY_NONE
+
+proc io_terminal_key_is_ascii(key: i32) -> Bool
+    return key >= 0 and key <= 127
+
+proc io_terminal_key_is_printable(key: i32) -> Bool
+    return key >= 32 and key <= 126
+
+proc io_terminal_key_is_control(key: i32) -> Bool
+    return (key >= 0 and key < 32) or key == 127
+
+proc io_terminal_key_is_enter(key: i32) -> Bool
+    return key == 10 or key == 13
+
+proc io_terminal_key_is_escape(key: i32) -> Bool
+    return key == 27
+
+proc io_terminal_key_is_backspace(key: i32) -> Bool
+    return key == 8 or key == 127
+
+proc io_terminal_key_is_tab(key: i32) -> Bool
+    return key == 9
+
+proc io_terminal_key_is_space(key: i32) -> Bool
+    return key == 32
+
+proc io_terminal_key_is_digit(key: i32) -> Bool
+    return key >= 48 and key <= 57
+
+proc io_terminal_key_is_uppercase(key: i32) -> Bool
+    return key >= 65 and key <= 90
+
+proc io_terminal_key_is_lowercase(key: i32) -> Bool
+    return key >= 97 and key <= 122
+
+proc io_terminal_key_is_letter(key: i32) -> Bool
+    return io_terminal_key_is_uppercase(key) or io_terminal_key_is_lowercase(key)
+
+proc io_terminal_key_is_alphanumeric(key: i32) -> Bool
+    return io_terminal_key_is_letter(key) or io_terminal_key_is_digit(key)
+
+proc io_terminal_key_is_whitespace(key: i32) -> Bool
+    return key == 32 or key == 9 or key == 10 or key == 11 or key == 12 or key == 13
+
+proc io_terminal_key_to_uppercase(key: i32) -> i32
+    if io_terminal_key_is_lowercase(key)
+        return key - 32
+
+    return key
+
+proc io_terminal_key_to_lowercase(key: i32) -> i32
+    if io_terminal_key_is_uppercase(key)
+        return key + 32
+
+    return key
+
+proc io_terminal_key_digit_value(key: i32) -> i32
+    if not io_terminal_key_is_digit(key)
+        return -1
+
+    return key - 48
+
+proc io_terminal_key_hex_value(key: i32) -> i32
+    if io_terminal_key_is_digit(key)
+        return key - 48
+
+    if key >= 65 and key <= 70
+        return key - 65 + 10
+
+    if key >= 97 and key <= 102
+        return key - 97 + 10
+
+    return -1
+
+proc io_terminal_key_is_yes(key: i32) -> Bool
+    return key == 121 or key == 89 or key == 111 or key == 79
+
+proc io_terminal_key_is_no(key: i32) -> Bool
+    return key == 110 or key == 78
+
+proc io_terminal_wait_enter(descriptor: i32) -> Bool
+    while true
+        const key = io_terminal_read_key(descriptor)
+
+        if key < 0
+            return false
+
+        if io_terminal_key_is_enter(key)
+            return true
+
+    return false
+
+proc io_terminal_wait_character(descriptor: i32, expected: i32) -> Bool
+    if not io_terminal_key_is_valid(expected)
+        return false
+
+    while true
+        const key = io_terminal_read_key(descriptor)
+
+        if key < 0
+            return false
+
+        if key == expected
+            return true
+
+    return false
+
+proc io_terminal_wait_any_key(descriptor: i32) -> Bool
+    return io_terminal_read_key(descriptor) >= 0
+
+
+# ============================================================
+# Rectangle geometry
+# ============================================================
+
+proc io_terminal_rectangle_initialize(row: u32, column: u32, width: u32, height: u32, output: *IoTerminalRectangle) -> Bool
+    if output == null
+        return false
+
+    if row == 0 or column == 0 or width == 0 or height == 0
+        return false
+
+    const wide_row: u64 = row
+    const wide_column: u64 = column
+    const wide_width: u64 = width
+    const wide_height: u64 = height
+
+    if wide_row + wide_height - 1 > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    if wide_column + wide_width - 1 > IO_TERMINAL_MAX_COORDINATE
+        return false
+
+    (*output).row = row
+    (*output).column = column
+    (*output).width = width
+    (*output).height = height
+
+    return true
+
+proc io_terminal_rectangle_valid(rectangle: IoTerminalRectangle) -> Bool
+    if rectangle.row == 0 or rectangle.column == 0
+        return false
+
+    if rectangle.width == 0 or rectangle.height == 0
+        return false
+
+    const row: u64 = rectangle.row
+    const column: u64 = rectangle.column
+    const width: u64 = rectangle.width
+    const height: u64 = rectangle.height
+
+    return row + height - 1 <= IO_TERMINAL_MAX_COORDINATE and column + width - 1 <= IO_TERMINAL_MAX_COORDINATE
+
+proc io_terminal_rectangle_area(rectangle: IoTerminalRectangle) -> u64
+    if not io_terminal_rectangle_valid(rectangle)
+        return 0
+
+    const width: u64 = rectangle.width
+    const height: u64 = rectangle.height
+
+    return width * height
+
+proc io_terminal_rectangle_contains(rectangle: IoTerminalRectangle, row: u32, column: u32) -> Bool
+    if not io_terminal_rectangle_valid(rectangle)
+        return false
+
+    if row < rectangle.row or column < rectangle.column
+        return false
+
+    return row - rectangle.row < rectangle.height and column - rectangle.column < rectangle.width
+
+proc io_terminal_rectangle_inside_screen(descriptor: i32, rectangle: IoTerminalRectangle) -> Bool
+    if not io_terminal_rectangle_valid(rectangle)
+        return false
+
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_capture(descriptor, &mut dimensions)
+        return false
+
+    const row: u64 = rectangle.row
+    const column: u64 = rectangle.column
+    const width: u64 = rectangle.width
+    const height: u64 = rectangle.height
+
+    return row + height - 1 <= dimensions.rows and column + width - 1 <= dimensions.columns
+
+proc io_terminal_rectangle_equal(left: IoTerminalRectangle, right: IoTerminalRectangle) -> Bool
+    return left.row == right.row and left.column == right.column and left.width == right.width and left.height == right.height
+
+
+# ============================================================
+# Positioned output
+# ============================================================
+
+proc io_terminal_write_at(descriptor: i32, row: u32, column: u32, value: String) -> i64
+    if not io_terminal_move_checked(descriptor, row, column)
+        return -1
+
+    return io_terminal_write(descriptor, value)
+
+proc io_terminal_write_byte_at(descriptor: i32, row: u32, column: u32, value: u8) -> Bool
+    if not io_terminal_move_checked(descriptor, row, column)
+        return false
+
+    return io_terminal_write_byte(descriptor, value)
+
+proc io_terminal_write_character_at(descriptor: i32, row: u32, column: u32, value: u32) -> Bool
+    if not io_terminal_move_checked(descriptor, row, column)
+        return false
+
+    return io_terminal_write_character(descriptor, value)
+
+proc io_terminal_write_colored_at(descriptor: i32, row: u32, column: u32, value: String, color: i32) -> i64
+    if not io_terminal_move_checked(descriptor, row, column)
+        return -1
+
+    return io_terminal_write_colored(descriptor, value, color)
+
+proc io_terminal_write_styled_at(descriptor: i32, row: u32, column: u32, value: String, style: IoTerminalStyle) -> i64
+    if not io_terminal_move_checked(descriptor, row, column)
+        return -1
+
+    return io_terminal_write_styled(descriptor, value, style)
+
+proc io_terminal_write_preserve_cursor(descriptor: i32, row: u32, column: u32, value: String) -> i64
+    if not io_terminal_cursor_save(descriptor)
+        return -1
+
+    const written = io_terminal_write_at(descriptor, row, column, value)
+    const restored = io_terminal_cursor_restore(descriptor)
+
+    if not restored
+        return -1
+
+    return written
+
+
+# ============================================================
+# ASCII drawing primitives
+# ============================================================
+
+proc io_terminal_horizontal_line(descriptor: i32, row: u32, column: u32, width: u32, character: u8) -> Bool
+    if character < 32 or character > 126
+        return false
+
+    mut rectangle: IoTerminalRectangle
+
+    if not io_terminal_rectangle_initialize(row, column, width, 1, &mut rectangle)
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    if not io_terminal_cursor(descriptor, row, column)
+        return false
+
+    const count: u64 = width
+
+    return io_terminal_write_repeat(descriptor, character, count)
+
+proc io_terminal_vertical_line(descriptor: i32, row: u32, column: u32, height: u32, character: u8) -> Bool
+    if character < 32 or character > 126
+        return false
+
+    mut rectangle: IoTerminalRectangle
+
+    if not io_terminal_rectangle_initialize(row, column, 1, height, &mut rectangle)
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    mut index: u32 = 0
+
+    while index < height
+        if not io_terminal_cursor(descriptor, row + index, column)
+            return false
+
+        if not io_terminal_write_byte(descriptor, character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_terminal_fill_rectangle(descriptor: i32, rectangle: IoTerminalRectangle, character: u8) -> Bool
+    if character < 32 or character > 126
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    mut index: u32 = 0
+
+    const width: u64 = rectangle.width
+
+    while index < rectangle.height
+        if not io_terminal_cursor(descriptor, rectangle.row + index, rectangle.column)
+            return false
+
+        if not io_terminal_write_repeat(descriptor, character, width)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_terminal_erase_rectangle(descriptor: i32, rectangle: IoTerminalRectangle) -> Bool
+    return io_terminal_fill_rectangle(descriptor, rectangle, 32)
+
+proc io_terminal_draw_box(descriptor: i32, rectangle: IoTerminalRectangle) -> Bool
+    if rectangle.width < 2 or rectangle.height < 2
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    const bottom = rectangle.row + (rectangle.height - 1)
+    const right = rectangle.column + (rectangle.width - 1)
+
+    if not io_terminal_horizontal_line(descriptor, rectangle.row, rectangle.column, rectangle.width, 45)
+        return false
+
+    if not io_terminal_horizontal_line(descriptor, bottom, rectangle.column, rectangle.width, 45)
+        return false
+
+    if not io_terminal_vertical_line(descriptor, rectangle.row, rectangle.column, rectangle.height, 124)
+        return false
+
+    if not io_terminal_vertical_line(descriptor, rectangle.row, right, rectangle.height, 124)
+        return false
+
+    if not io_terminal_write_byte_at(descriptor, rectangle.row, rectangle.column, 43)
+        return false
+
+    if not io_terminal_write_byte_at(descriptor, rectangle.row, right, 43)
+        return false
+
+    if not io_terminal_write_byte_at(descriptor, bottom, rectangle.column, 43)
+        return false
+
+    return io_terminal_write_byte_at(descriptor, bottom, right, 43)
+
+proc io_terminal_draw_filled_box(descriptor: i32, rectangle: IoTerminalRectangle, character: u8) -> Bool
+    if rectangle.width < 2 or rectangle.height < 2
+        return false
+
+    if not io_terminal_fill_rectangle(descriptor, rectangle, character)
+        return false
+
+    return io_terminal_draw_box(descriptor, rectangle)
+
+
+# ============================================================
+# Unicode box drawing
+#
+# Assumes standard single-cell rendering of box characters.
+# ============================================================
+
+proc io_terminal_unicode_horizontal(descriptor: i32, row: u32, column: u32, width: u32, character: u32) -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    if not io_terminal_rectangle_initialize(row, column, width, 1, &mut rectangle)
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    if not io_terminal_cursor(descriptor, row, column)
+        return false
+
+    mut index: u32 = 0
+
+    while index < width
+        if not io_terminal_write_character(descriptor, character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_terminal_unicode_vertical(descriptor: i32, row: u32, column: u32, height: u32, character: u32) -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    if not io_terminal_rectangle_initialize(row, column, 1, height, &mut rectangle)
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    mut index: u32 = 0
+
+    while index < height
+        if not io_terminal_cursor(descriptor, row + index, column)
+            return false
+
+        if not io_terminal_write_character(descriptor, character)
+            return false
+
+        index += 1
+
+    return true
+
+proc io_terminal_draw_unicode_box(descriptor: i32, rectangle: IoTerminalRectangle) -> Bool
+    if rectangle.width < 2 or rectangle.height < 2
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    const bottom = rectangle.row + (rectangle.height - 1)
+    const right = rectangle.column + (rectangle.width - 1)
+
+    if not io_terminal_unicode_horizontal(descriptor, rectangle.row, rectangle.column, rectangle.width, 9472)
+        return false
+
+    if not io_terminal_unicode_horizontal(descriptor, bottom, rectangle.column, rectangle.width, 9472)
+        return false
+
+    if not io_terminal_unicode_vertical(descriptor, rectangle.row, rectangle.column, rectangle.height, 9474)
+        return false
+
+    if not io_terminal_unicode_vertical(descriptor, rectangle.row, right, rectangle.height, 9474)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, rectangle.row, rectangle.column, 9484)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, rectangle.row, right, 9488)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, bottom, rectangle.column, 9492)
+        return false
+
+    return io_terminal_write_character_at(descriptor, bottom, right, 9496)
+
+proc io_terminal_draw_double_box(descriptor: i32, rectangle: IoTerminalRectangle) -> Bool
+    if rectangle.width < 2 or rectangle.height < 2
+        return false
+
+    if not io_terminal_rectangle_inside_screen(descriptor, rectangle)
+        return false
+
+    const bottom = rectangle.row + (rectangle.height - 1)
+    const right = rectangle.column + (rectangle.width - 1)
+
+    if not io_terminal_unicode_horizontal(descriptor, rectangle.row, rectangle.column, rectangle.width, 9552)
+        return false
+
+    if not io_terminal_unicode_horizontal(descriptor, bottom, rectangle.column, rectangle.width, 9552)
+        return false
+
+    if not io_terminal_unicode_vertical(descriptor, rectangle.row, rectangle.column, rectangle.height, 9553)
+        return false
+
+    if not io_terminal_unicode_vertical(descriptor, rectangle.row, right, rectangle.height, 9553)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, rectangle.row, rectangle.column, 9556)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, rectangle.row, right, 9559)
+        return false
+
+    if not io_terminal_write_character_at(descriptor, bottom, rectangle.column, 9562)
+        return false
+
+    return io_terminal_write_character_at(descriptor, bottom, right, 9565)
+
+
+# ============================================================
+# Progress calculations
+# ============================================================
+
+proc io_terminal_progress_initialize(total: u64, width: u32, output: *IoTerminalProgress) -> Bool
+    if output == null
+        return false
+
+    if total == 0 or width == 0
+        return false
+
+    (*output).current = 0
+    (*output).total = total
+    (*output).width = width
+
+    return true
+
+proc io_terminal_progress_valid(progress: IoTerminalProgress) -> Bool
+    return progress.total > 0 and progress.current <= progress.total and progress.width > 0
+
+proc io_terminal_progress_complete(progress: IoTerminalProgress) -> Bool
+    return io_terminal_progress_valid(progress) and progress.current == progress.total
+
+proc io_terminal_progress_remaining(progress: IoTerminalProgress) -> u64
+    if not io_terminal_progress_valid(progress)
+        return 0
+
+    return progress.total - progress.current
+
+proc io_terminal_progress_set(progress: *IoTerminalProgress, current: u64) -> Bool
+    if progress == null
+        return false
+
+    if not io_terminal_progress_valid(*progress)
+        return false
+
+    if current > (*progress).total
+        return false
+
+    (*progress).current = current
+
+    return true
+
+proc io_terminal_progress_advance(progress: *IoTerminalProgress, amount: u64) -> Bool
+    if progress == null
+        return false
+
+    if not io_terminal_progress_valid(*progress)
+        return false
+
+    if amount > (*progress).total - (*progress).current
+        return false
+
+    (*progress).current += amount
+
+    return true
+
+proc io_terminal_progress_reset(progress: *IoTerminalProgress) -> Bool
+    if progress == null
+        return false
+
+    (*progress).current = 0
+
+    return true
+
+proc io_terminal_progress_scaled(current: u64, total: u64, scale: u32) -> u32
+    if total == 0 or current > total
+        return 0
+
+    if current == total
+        return scale
+
+    mut result: u32 = 0
+    mut remainder: u64 = 0
+    mut index: u32 = 0
+
+    const threshold = total - current
+
+    while index < scale
+        if remainder >= threshold
+            remainder -= threshold
+            result += 1
+        else
+            remainder += current
+
+        index += 1
+
+    return result
+
+proc io_terminal_progress_percentage(progress: IoTerminalProgress) -> u32
+    if not io_terminal_progress_valid(progress)
+        return 0
+
+    return io_terminal_progress_scaled(progress.current, progress.total, 100)
+
+proc io_terminal_progress_filled(progress: IoTerminalProgress) -> u32
+    if not io_terminal_progress_valid(progress)
+        return 0
+
+    return io_terminal_progress_scaled(progress.current, progress.total, progress.width)
+
+proc io_terminal_progress_empty(progress: IoTerminalProgress) -> u32
+    if not io_terminal_progress_valid(progress)
+        return 0
+
+    return progress.width - io_terminal_progress_filled(progress)
+
+
+# ============================================================
+# Progress rendering
+# ============================================================
+
+proc io_terminal_progress_draw(descriptor: i32, progress: IoTerminalProgress) -> Bool
+    if not io_terminal_progress_valid(progress)
+        return false
+
+    const filled: u64 = io_terminal_progress_filled(progress)
+    const empty: u64 = io_terminal_progress_empty(progress)
+
+    if not io_terminal_write_byte(descriptor, 91)
+        return false
+
+    if not io_terminal_write_repeat(descriptor, 35, filled)
+        return false
+
+    if not io_terminal_write_repeat(descriptor, 45, empty)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 93)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    if not io_terminal_write_u32(descriptor, io_terminal_progress_percentage(progress))
+        return false
+
+    return io_terminal_write_byte(descriptor, 37)
+
+proc io_terminal_progress_draw_unicode(descriptor: i32, progress: IoTerminalProgress) -> Bool
+    if not io_terminal_progress_valid(progress)
+        return false
+
+    const filled = io_terminal_progress_filled(progress)
+    const empty = io_terminal_progress_empty(progress)
+
+    mut index: u32 = 0
+
+    while index < filled
+        if not io_terminal_write_character(descriptor, 9608)
+            return false
+
+        index += 1
+
+    index = 0
+
+    while index < empty
+        if not io_terminal_write_character(descriptor, 9617)
+            return false
+
+        index += 1
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    if not io_terminal_write_u32(descriptor, io_terminal_progress_percentage(progress))
+        return false
+
+    return io_terminal_write_byte(descriptor, 37)
+
+proc io_terminal_progress_update(descriptor: i32, progress: IoTerminalProgress) -> Bool
+    if not io_terminal_progress_valid(progress)
+        return false
+
+    const columns = io_terminal_width_or(descriptor, 0)
+    const width: u64 = progress.width
+
+    if columns == 0 or width + 7 > columns
+        return false
+
+    if not io_terminal_clear_current_row(descriptor)
+        return false
+
+    if not io_terminal_progress_draw(descriptor, progress)
+        return false
+
+    return io_terminal_flush(descriptor)
+
+proc io_terminal_progress_finish(descriptor: i32, progress: *IoTerminalProgress) -> Bool
+    if progress == null
+        return false
+
+    if not io_terminal_progress_valid(*progress)
+        return false
+
+    (*progress).current = (*progress).total
+
+    if not io_terminal_progress_update(descriptor, *progress)
+        return false
+
+    if not io_terminal_newline(descriptor)
+        return false
+
+    return io_terminal_flush(descriptor)
+
+
+# ============================================================
+# Spinner rendering
+# ============================================================
+
+proc io_terminal_spinner_character(frame: u32) -> u8
+    const index = frame % 4
+
+    if index == 0
+        return 124
+
+    if index == 1
+        return 47
+
+    if index == 2
+        return 45
+
+    return 92
+
+proc io_terminal_spinner_unicode_character(frame: u32) -> u32
+    const index = frame % 10
+
+    if index == 0
+        return 10251
+
+    if index == 1
+        return 10265
+
+    if index == 2
+        return 10297
+
+    if index == 3
+        return 10296
+
+    if index == 4
+        return 10300
+
+    if index == 5
+        return 10292
+
+    if index == 6
+        return 10278
+
+    if index == 7
+        return 10279
+
+    if index == 8
+        return 10247
+
+    return 10255
+
+proc io_terminal_spinner_draw(descriptor: i32, frame: u32) -> Bool
+    return io_terminal_write_byte(descriptor, io_terminal_spinner_character(frame))
+
+proc io_terminal_spinner_draw_unicode(descriptor: i32, frame: u32) -> Bool
+    return io_terminal_write_character(descriptor, io_terminal_spinner_unicode_character(frame))
+
+proc io_terminal_spinner_update(descriptor: i32, frame: u32, message: String) -> Bool
+    if not io_terminal_clear_current_row(descriptor)
+        return false
+
+    if not io_terminal_spinner_draw(descriptor, frame)
+        return false
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    if io_terminal_write(descriptor, message) < 0
+        return false
+
+    return io_terminal_flush(descriptor)
+
+proc io_terminal_spinner_finish(descriptor: i32, message: String) -> Bool
+    if not io_terminal_clear_current_row(descriptor)
+        return false
+
+    if io_terminal_write_line(descriptor, message) < 0
+        return false
+
+    return io_terminal_flush(descriptor)
+
+
+# ============================================================
+# Terminal themes
+# ============================================================
+
+proc io_terminal_theme_default(output: *IoTerminalTheme) -> Bool
+    if output == null
+        return false
+
+    (*output).foreground = -1
+    (*output).background = -1
+    (*output).success = 2
+    (*output).warning = 3
+    (*output).error = 1
+    (*output).information = 6
+    (*output).accent = 4
+
+    return true
+
+proc io_terminal_theme_dark(output: *IoTerminalTheme) -> Bool
+    if output == null
+        return false
+
+    (*output).foreground = 15
+    (*output).background = 0
+    (*output).success = 10
+    (*output).warning = 11
+    (*output).error = 9
+    (*output).information = 14
+    (*output).accent = 12
+
+    return true
+
+proc io_terminal_theme_light(output: *IoTerminalTheme) -> Bool
+    if output == null
+        return false
+
+    (*output).foreground = 0
+    (*output).background = 15
+    (*output).success = 2
+    (*output).warning = 3
+    (*output).error = 1
+    (*output).information = 4
+    (*output).accent = 5
+
+    return true
+
+proc io_terminal_theme_monochrome(output: *IoTerminalTheme) -> Bool
+    if output == null
+        return false
+
+    (*output).foreground = -1
+    (*output).background = -1
+    (*output).success = -1
+    (*output).warning = -1
+    (*output).error = -1
+    (*output).information = -1
+    (*output).accent = -1
+
+    return true
+
+proc io_terminal_theme_valid(theme: IoTerminalTheme) -> Bool
+    return io_terminal_color_valid(theme.foreground) and io_terminal_color_valid(theme.background) and io_terminal_color_valid(theme.success) and io_terminal_color_valid(theme.warning) and io_terminal_color_valid(theme.error) and io_terminal_color_valid(theme.information) and io_terminal_color_valid(theme.accent)
+
+proc io_terminal_theme_apply(descriptor: i32, theme: IoTerminalTheme) -> Bool
+    if not io_terminal_theme_valid(theme)
+        return false
+
+    return io_terminal_color_checked(descriptor, theme.foreground, theme.background, false)
+
+
+# ============================================================
+# Diagnostic output
+# ============================================================
+
+proc io_terminal_log(descriptor: i32, prefix: String, message: String, color: i32) -> Bool
+    if io_terminal_write_colored(descriptor, prefix, color) < 0
+        return false
+
+    if not io_terminal_write_byte(descriptor, 32)
+        return false
+
+    return io_terminal_write_line(descriptor, message) >= 0
+
+proc io_terminal_log_success(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[OK]", message, 2)
+
+proc io_terminal_log_warning(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[WARNING]", message, 3)
+
+proc io_terminal_log_error(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[ERROR]", message, 1)
+
+proc io_terminal_log_information(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[INFO]", message, 6)
+
+proc io_terminal_log_debug(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[DEBUG]", message, 8)
+
+proc io_terminal_log_trace(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[TRACE]", message, 8)
+
+proc io_terminal_log_fatal(descriptor: i32, message: String) -> Bool
+    return io_terminal_log(descriptor, "[FATAL]", message, 9)
+
+proc io_terminal_log_themed_success(descriptor: i32, message: String, theme: IoTerminalTheme) -> Bool
+    return io_terminal_log(descriptor, "[OK]", message, theme.success)
+
+proc io_terminal_log_themed_warning(descriptor: i32, message: String, theme: IoTerminalTheme) -> Bool
+    return io_terminal_log(descriptor, "[WARNING]", message, theme.warning)
+
+proc io_terminal_log_themed_error(descriptor: i32, message: String, theme: IoTerminalTheme) -> Bool
+    return io_terminal_log(descriptor, "[ERROR]", message, theme.error)
+
+proc io_terminal_log_themed_information(descriptor: i32, message: String, theme: IoTerminalTheme) -> Bool
+    return io_terminal_log(descriptor, "[INFO]", message, theme.information)
+
+
+# ============================================================
+# Terminal session options
+# ============================================================
+
+proc io_terminal_options_default(output: *IoTerminalOptions) -> Bool
+    if output == null
+        return false
+
+    (*output).alternate_screen = true
+    (*output).hide_cursor = true
+    (*output).clear_screen = true
+    (*output).reset_style = true
+
+    return true
+
+proc io_terminal_options_inline(output: *IoTerminalOptions) -> Bool
+    if output == null
+        return false
+
+    (*output).alternate_screen = false
+    (*output).hide_cursor = false
+    (*output).clear_screen = false
+    (*output).reset_style = true
+
+    return true
+
+
+# ============================================================
+# Terminal sessions
+# ============================================================
+
+proc io_terminal_session_initialize(output: *IoTerminalSession) -> Bool
+    if output == null
+        return false
+
+    (*output).descriptor = -1
+    (*output).active = false
+    (*output).alternate_screen = false
+    (*output).cursor_hidden = false
+
+    return true
+
+proc io_terminal_session_valid(session: IoTerminalSession) -> Bool
+    return session.active and session.descriptor >= 0
+
+proc io_terminal_session_end(session: *IoTerminalSession) -> Bool
+    if session == null
+        return false
+
+    if not (*session).active
+        return true
+
+    const descriptor = (*session).descriptor
+
+    mut success: Bool = true
+
+    if not io_terminal_reset(descriptor)
+        success = false
+
+    if (*session).alternate_screen
+        if io_terminal_alternate_screen_disable(descriptor)
+            (*session).alternate_screen = false
+        else
+            success = false
+
+    if (*session).cursor_hidden
+        if io_terminal_cursor_show(descriptor)
+            (*session).cursor_hidden = false
+        else
+            success = false
+
+    if not io_terminal_flush(descriptor)
+        success = false
+
+    if success
+        io_terminal_session_initialize(session)
+
+    return success
+
+proc io_terminal_session_begin(descriptor: i32, options: IoTerminalOptions, output: *IoTerminalSession) -> Bool
+    if output == null
+        return false
+
+    if (*output).active
+        return false
+
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return false
+
+    io_terminal_session_initialize(output)
+
+    (*output).descriptor = descriptor
+    (*output).active = true
+
+    if options.alternate_screen
+        (*output).alternate_screen = true
+
+        if not io_terminal_alternate_screen_enable(descriptor)
+            io_terminal_session_end(output)
+            return false
+
+    if options.hide_cursor
+        (*output).cursor_hidden = true
+
+        if not io_terminal_cursor_hide(descriptor)
+            io_terminal_session_end(output)
+            return false
+
+    if options.reset_style
+        if not io_terminal_reset(descriptor)
+            io_terminal_session_end(output)
+            return false
+
+    if options.clear_screen
+        if not io_terminal_clear_and_home(descriptor)
+            io_terminal_session_end(output)
+            return false
+
+    if not io_terminal_flush(descriptor)
+        io_terminal_session_end(output)
+        return false
+
+    return true
+
+proc io_terminal_session_begin_fullscreen(descriptor: i32, output: *IoTerminalSession) -> Bool
+    mut options: IoTerminalOptions
+
+    io_terminal_options_default(&mut options)
+
+    return io_terminal_session_begin(descriptor, options, output)
+
+proc io_terminal_session_begin_inline(descriptor: i32, output: *IoTerminalSession) -> Bool
+    mut options: IoTerminalOptions
+
+    io_terminal_options_inline(&mut options)
+
+    return io_terminal_session_begin(descriptor, options, output)
+
+proc io_terminal_session_flush(session: IoTerminalSession) -> Bool
+    if not io_terminal_session_valid(session)
+        return false
+
+    return io_terminal_flush(session.descriptor)
+
+proc io_terminal_session_clear(session: IoTerminalSession) -> Bool
+    if not io_terminal_session_valid(session)
+        return false
+
+    return io_terminal_clear_and_home(session.descriptor)
+
+
+# ============================================================
+# Terminal restoration
+# ============================================================
+
+proc io_terminal_restore_display(descriptor: i32) -> Bool
+    if not io_terminal_descriptor_ansi_ready(descriptor)
+        return false
+
+    mut success: Bool = true
+
+    if not io_terminal_synchronized_output_end(descriptor)
+        success = false
+
+    if not io_terminal_mouse_disable(descriptor)
+        success = false
+
+    if not io_terminal_focus_events_disable(descriptor)
+        success = false
+
+    if not io_terminal_bracketed_paste_disable(descriptor)
+        success = false
+
+    if not io_terminal_application_cursor_disable(descriptor)
+        success = false
+
+    if not io_terminal_origin_mode(descriptor, false)
+        success = false
+
+    if not io_terminal_insert_mode(descriptor, false)
+        success = false
+
+    if not io_terminal_reverse_video(descriptor, false)
+        success = false
+
+    if not io_terminal_line_wrap_enable(descriptor)
+        success = false
+
+    if not io_terminal_scroll_region_reset(descriptor)
+        success = false
+
+    if not io_terminal_reset(descriptor)
+        success = false
+
+    if not io_terminal_cursor_reset_shape(descriptor)
+        success = false
+
+    if not io_terminal_alternate_screen_disable(descriptor)
+        success = false
+
+    if not io_terminal_cursor_show(descriptor)
+        success = false
+
+    if not io_terminal_flush(descriptor)
+        success = false
+
+    return success
+
+
+# ============================================================
+# Standard output convenience API
+# ============================================================
+
+proc io_terminal_stdout_clear() -> Bool
+    return io_terminal_clear(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_reset() -> Bool
+    return io_terminal_reset(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_home() -> Bool
+    return io_terminal_move_home(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_hide_cursor() -> Bool
+    return io_terminal_cursor_hide(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_show_cursor() -> Bool
+    return io_terminal_cursor_show(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_width() -> u64
+    return io_terminal_width_default(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_height() -> u64
+    return io_terminal_height_default(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_bell() -> Bool
+    return io_terminal_bell(IO_TERMINAL_STDOUT)
+
+proc io_terminal_stdout_foreground(color: i32) -> Bool
+    return io_terminal_foreground_checked(IO_TERMINAL_STDOUT, color)
+
+proc io_terminal_stdout_background(color: i32) -> Bool
+    return io_terminal_background_checked(IO_TERMINAL_STDOUT, color)
+
+proc io_terminal_stdout_write(value: String) -> i64
+    return io_terminal_write(IO_TERMINAL_STDOUT, value)
+
+proc io_terminal_stdout_write_line(value: String) -> i64
+    return io_terminal_write_line(IO_TERMINAL_STDOUT, value)
+
+proc io_terminal_stdout_write_colored(value: String, color: i32) -> i64
+    return io_terminal_write_colored(IO_TERMINAL_STDOUT, value, color)
+
+proc io_terminal_stderr_write(value: String) -> i64
+    return io_terminal_write(IO_TERMINAL_STDERR, value)
+
+proc io_terminal_stderr_write_line(value: String) -> i64
+    return io_terminal_write_line(IO_TERMINAL_STDERR, value)
+
+proc io_terminal_stderr_write_colored(value: String, color: i32) -> i64
+    return io_terminal_write_colored(IO_TERMINAL_STDERR, value, color)
+
+proc io_terminal_stdout_success(message: String) -> Bool
+    return io_terminal_log_success(IO_TERMINAL_STDOUT, message)
+
+proc io_terminal_stdout_information(message: String) -> Bool
+    return io_terminal_log_information(IO_TERMINAL_STDOUT, message)
+
+proc io_terminal_stderr_warning(message: String) -> Bool
+    return io_terminal_log_warning(IO_TERMINAL_STDERR, message)
+
+proc io_terminal_stderr_error(message: String) -> Bool
+    return io_terminal_log_error(IO_TERMINAL_STDERR, message)
+
+proc io_terminal_stderr_debug(message: String) -> Bool
+    return io_terminal_log_debug(IO_TERMINAL_STDERR, message)
+
+proc io_terminal_stderr_fatal(message: String) -> Bool
+    return io_terminal_log_fatal(IO_TERMINAL_STDERR, message)
+
+
+# ============================================================
+# Self-tests: descriptor validation
+# ============================================================
+
+proc io_terminal_test_descriptors() -> Bool
+    if io_terminal_descriptor_valid(-1)
+        return false
+
+    if not io_terminal_descriptor_valid(0)
+        return false
+
+    if not io_terminal_descriptor_standard(2)
+        return false
+
+    return not io_terminal_descriptor_standard(3)
+
+
+# ============================================================
+# Self-tests: dimensions
+# ============================================================
+
+proc io_terminal_test_dimensions() -> Bool
+    mut dimensions: IoTerminalSize
+
+    if not io_terminal_dimensions_default(&mut dimensions)
+        return false
+
+    return dimensions.rows == 24 and dimensions.columns == 80
+
+proc io_terminal_test_dimensions_validation() -> Bool
+    if io_terminal_dimensions_valid(0, 80)
+        return false
+
+    if io_terminal_dimensions_valid(24, 0)
+        return false
+
+    return io_terminal_dimensions_valid(24, 80)
+
+proc io_terminal_test_dimensions_area() -> Bool
+    mut dimensions: IoTerminalSize
+
+    io_terminal_dimensions_default(&mut dimensions)
+
+    return io_terminal_dimensions_area(dimensions) == 1920
+
+proc io_terminal_test_dimensions_orientation() -> Bool
+    mut dimensions: IoTerminalSize
+
+    dimensions.rows = 24
+    dimensions.columns = 80
+
+    if not io_terminal_dimensions_landscape(dimensions)
+        return false
+
+    return not io_terminal_dimensions_portrait(dimensions)
+
+
+# ============================================================
+# Self-tests: positions
+# ============================================================
+
+proc io_terminal_test_position() -> Bool
+    mut position: IoTerminalPosition
+
+    if not io_terminal_position_initialize(10, 20, &mut position)
+        return false
+
+    return position.row == 10 and position.column == 20
+
+proc io_terminal_test_position_invalid() -> Bool
+    if io_terminal_position_valid(0, 1)
+        return false
+
+    if io_terminal_position_valid(1, 0)
+        return false
+
+    return io_terminal_position_valid(1, 1)
+
+proc io_terminal_test_position_inside() -> Bool
+    mut dimensions: IoTerminalSize
+    mut position: IoTerminalPosition
+
+    io_terminal_dimensions_default(&mut dimensions)
+    io_terminal_position_initialize(24, 80, &mut position)
+
+    if not io_terminal_position_inside(position, dimensions)
+        return false
+
+    position.column = 81
+
+    return not io_terminal_position_inside(position, dimensions)
+
+
+# ============================================================
+# Self-tests: colors
+# ============================================================
+
+proc io_terminal_test_colors() -> Bool
+    if not io_terminal_color_valid(-1)
+        return false
+
+    if not io_terminal_color_valid(15)
+        return false
+
+    if io_terminal_color_valid(16)
+        return false
+
+    return not io_terminal_color_valid(-2)
+
+proc io_terminal_test_color_brightness() -> Bool
+    if io_terminal_color_to_bright(1) != 9
+        return false
+
+    if io_terminal_color_to_normal(9) != 1
+        return false
+
+    return io_terminal_color_to_bright(15) == 15
+
+proc io_terminal_test_color_parse() -> Bool
+    if io_terminal_color_parse("red") != 1
+        return false
+
+    if io_terminal_color_parse("bright-blue") != 12
+        return false
+
+    if io_terminal_color_parse("default") != -1
+        return false
+
+    return io_terminal_color_parse("invalid") == -2
+
+proc io_terminal_test_color_names() -> Bool
+    if io_terminal_color_name(0) != "black"
+        return false
+
+    if io_terminal_color_name(15) != "bright-white"
+        return false
+
+    return io_terminal_color_name(-1) == "default"
+
+proc io_terminal_test_color_clamp() -> Bool
+    if io_terminal_color_component_clamp(-10) != 0
+        return false
+
+    if io_terminal_color_component_clamp(300) != 255
+        return false
+
+    return io_terminal_color_component_clamp(128) == 128
+
+proc io_terminal_test_palette_cube() -> Bool
+    if io_terminal_palette_cube(0, 0, 0) != 16
+        return false
+
+    if io_terminal_palette_cube(5, 5, 5) != 231
+        return false
+
+    return io_terminal_palette_cube(6, 0, 0) == -1
+
+proc io_terminal_test_palette_grayscale() -> Bool
+    if io_terminal_palette_grayscale(0) != 232
+        return false
+
+    if io_terminal_palette_grayscale(23) != 255
+        return false
+
+    return io_terminal_palette_grayscale(24) == -1
+
+
+# ============================================================
+# Self-tests: RGB
+# ============================================================
+
+proc io_terminal_test_rgb() -> Bool
+    mut color: IoTerminalRgb
+
+    io_terminal_rgb_initialize(255, 128, 0, &mut color)
+
+    return color.red == 255 and color.green == 128 and color.blue == 0
+
+proc io_terminal_test_rgb_pack() -> Bool
+    mut color: IoTerminalRgb
+
+    io_terminal_rgb_initialize(255, 255, 255, &mut color)
+
+    return io_terminal_rgb_pack(color) == 16777215
+
+proc io_terminal_test_rgb_unpack() -> Bool
+    mut color: IoTerminalRgb
+
+    if not io_terminal_rgb_unpack(16711680, &mut color)
+        return false
+
+    return color.red == 255 and color.green == 0 and color.blue == 0
+
+proc io_terminal_test_rgb_invert() -> Bool
+    mut color: IoTerminalRgb
+    mut result: IoTerminalRgb
+
+    io_terminal_rgb_initialize(255, 0, 128, &mut color)
+    io_terminal_rgb_invert(color, &mut result)
+
+    return result.red == 0 and result.green == 255 and result.blue == 127
+
+proc io_terminal_test_rgb_grayscale() -> Bool
+    mut color: IoTerminalRgb
+
+    io_terminal_rgb_initialize(255, 255, 255, &mut color)
+
+    if io_terminal_rgb_grayscale(color) != 255
+        return false
+
+    io_terminal_rgb_initialize(0, 0, 0, &mut color)
+
+    return io_terminal_rgb_grayscale(color) == 0
+
+proc io_terminal_test_rgb_mix() -> Bool
+    mut left: IoTerminalRgb
+    mut right: IoTerminalRgb
+    mut result: IoTerminalRgb
+
+    io_terminal_rgb_initialize(0, 0, 0, &mut left)
+    io_terminal_rgb_initialize(200, 100, 50, &mut right)
+
+    if not io_terminal_rgb_mix(left, right, 50, &mut result)
+        return false
+
+    return result.red == 100 and result.green == 50 and result.blue == 25
+
+
+# ============================================================
+# Self-tests: keyboard
+# ============================================================
+
+proc io_terminal_test_key_validation() -> Bool
+    if io_terminal_key_is_valid(-1)
+        return false
+
+    if not io_terminal_key_is_valid(65)
+        return false
+
+    if io_terminal_key_is_valid(55296)
+        return false
+
+    return not io_terminal_key_is_valid(1114112)
+
+proc io_terminal_test_key_digits() -> Bool
+    if io_terminal_key_digit_value(48) != 0
+        return false
+
+    if io_terminal_key_digit_value(57) != 9
+        return false
+
+    return io_terminal_key_digit_value(65) == -1
+
+proc io_terminal_test_key_hex() -> Bool
+    if io_terminal_key_hex_value(65) != 10
+        return false
+
+    if io_terminal_key_hex_value(102) != 15
+        return false
+
+    return io_terminal_key_hex_value(71) == -1
+
+proc io_terminal_test_key_case() -> Bool
+    if io_terminal_key_to_uppercase(97) != 65
+        return false
+
+    if io_terminal_key_to_lowercase(65) != 97
+        return false
+
+    return io_terminal_key_to_lowercase(48) == 48
+
+proc io_terminal_test_key_enter() -> Bool
+    if not io_terminal_key_is_enter(10)
+        return false
+
+    if not io_terminal_key_is_enter(13)
+        return false
+
+    return not io_terminal_key_is_enter(32)
+
+
+# ============================================================
+# Self-tests: rectangles
+# ============================================================
+
+proc io_terminal_test_rectangle() -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    if not io_terminal_rectangle_initialize(1, 1, 20, 10, &mut rectangle)
+        return false
+
+    return io_terminal_rectangle_valid(rectangle)
+
+proc io_terminal_test_rectangle_area() -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    io_terminal_rectangle_initialize(1, 1, 20, 10, &mut rectangle)
+
+    return io_terminal_rectangle_area(rectangle) == 200
+
+proc io_terminal_test_rectangle_contains() -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    io_terminal_rectangle_initialize(5, 5, 10, 10, &mut rectangle)
+
+    if not io_terminal_rectangle_contains(rectangle, 5, 5)
+        return false
+
+    if not io_terminal_rectangle_contains(rectangle, 14, 14)
+        return false
+
+    return not io_terminal_rectangle_contains(rectangle, 15, 15)
+
+proc io_terminal_test_rectangle_invalid() -> Bool
+    mut rectangle: IoTerminalRectangle
+
+    if io_terminal_rectangle_initialize(0, 1, 10, 10, &mut rectangle)
+        return false
+
+    return not io_terminal_rectangle_initialize(1, 1, 0, 10, &mut rectangle)
+
+
+# ============================================================
+# Self-tests: progress
+# ============================================================
+
+proc io_terminal_test_progress() -> Bool
+    mut progress: IoTerminalProgress
+
+    if not io_terminal_progress_initialize(100, 20, &mut progress)
+        return false
+
+    if not io_terminal_progress_set(&mut progress, 50)
+        return false
+
+    return io_terminal_progress_percentage(progress) == 50
+
+proc io_terminal_test_progress_advance() -> Bool
+    mut progress: IoTerminalProgress
+
+    io_terminal_progress_initialize(100, 20, &mut progress)
+
+    if not io_terminal_progress_advance(&mut progress, 30)
+        return false
+
+    if not io_terminal_progress_advance(&mut progress, 20)
+        return false
+
+    return progress.current == 50
+
+proc io_terminal_test_progress_complete() -> Bool
+    mut progress: IoTerminalProgress
+
+    io_terminal_progress_initialize(100, 20, &mut progress)
+    io_terminal_progress_set(&mut progress, 100)
+
+    return io_terminal_progress_complete(progress)
+
+proc io_terminal_test_progress_bounds() -> Bool
+    mut progress: IoTerminalProgress
+
+    io_terminal_progress_initialize(100, 20, &mut progress)
+
+    return not io_terminal_progress_set(&mut progress, 101)
+
+proc io_terminal_test_progress_scaling() -> Bool
+    if io_terminal_progress_scaled(2, 3, 100) != 66
+        return false
+
+    if io_terminal_progress_scaled(50, 100, 20) != 10
+        return false
+
+    return io_terminal_progress_scaled(100, 100, 20) == 20
+
+proc io_terminal_test_progress_filled() -> Bool
+    mut progress: IoTerminalProgress
+
+    io_terminal_progress_initialize(100, 20, &mut progress)
+    io_terminal_progress_set(&mut progress, 25)
+
+    return io_terminal_progress_filled(progress) == 5 and io_terminal_progress_empty(progress) == 15
+
+
+# ============================================================
+# Self-tests: styles and themes
+# ============================================================
+
+proc io_terminal_test_style() -> Bool
+    mut style: IoTerminalStyle
+
+    io_terminal_style_initialize(&mut style)
+
+    return style.foreground == -1 and style.background == -1 and not style.bold
+
+proc io_terminal_test_style_validation() -> Bool
+    if not io_terminal_style_valid(1)
+        return false
+
+    if not io_terminal_style_valid(53)
+        return false
+
+    return not io_terminal_style_valid(100)
+
+proc io_terminal_test_theme() -> Bool
+    mut theme: IoTerminalTheme
+
+    io_terminal_theme_default(&mut theme)
+
+    return io_terminal_theme_valid(theme)
+
+proc io_terminal_test_theme_dark() -> Bool
+    mut theme: IoTerminalTheme
+
+    io_terminal_theme_dark(&mut theme)
+
+    return theme.foreground == 15 and theme.background == 0
+
+proc io_terminal_test_theme_light() -> Bool
+    mut theme: IoTerminalTheme
+
+    io_terminal_theme_light(&mut theme)
+
+    return theme.foreground == 0 and theme.background == 15
+
+proc io_terminal_test_spinner() -> Bool
+    if io_terminal_spinner_character(0) != 124
+        return false
+
+    if io_terminal_spinner_character(1) != 47
+        return false
+
+    return io_terminal_spinner_character(4) == 124
+
+proc io_terminal_test_cursor_shapes() -> Bool
+    if not io_terminal_cursor_shape_valid(0)
+        return false
+
+    if not io_terminal_cursor_shape_valid(6)
+        return false
+
+    return not io_terminal_cursor_shape_valid(7)
+
+proc io_terminal_test_session() -> Bool
+    mut session: IoTerminalSession
+
+    io_terminal_session_initialize(&mut session)
+
+    return not session.active and session.descriptor == -1
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc io_terminal_self_test() -> Bool
+    if not io_terminal_test_descriptors()
+        return false
+
+    if not io_terminal_test_dimensions()
+        return false
+
+    if not io_terminal_test_dimensions_validation()
+        return false
+
+    if not io_terminal_test_dimensions_area()
+        return false
+
+    if not io_terminal_test_dimensions_orientation()
+        return false
+
+    if not io_terminal_test_position()
+        return false
+
+    if not io_terminal_test_position_invalid()
+        return false
+
+    if not io_terminal_test_position_inside()
+        return false
+
+    if not io_terminal_test_colors()
+        return false
+
+    if not io_terminal_test_color_brightness()
+        return false
+
+    if not io_terminal_test_color_parse()
+        return false
+
+    if not io_terminal_test_color_names()
+        return false
+
+    if not io_terminal_test_color_clamp()
+        return false
+
+    if not io_terminal_test_palette_cube()
+        return false
+
+    if not io_terminal_test_palette_grayscale()
+        return false
+
+    if not io_terminal_test_rgb()
+        return false
+
+    if not io_terminal_test_rgb_pack()
+        return false
+
+    if not io_terminal_test_rgb_unpack()
+        return false
+
+    if not io_terminal_test_rgb_invert()
+        return false
+
+    if not io_terminal_test_rgb_grayscale()
+        return false
+
+    if not io_terminal_test_rgb_mix()
+        return false
+
+    if not io_terminal_test_key_validation()
+        return false
+
+    if not io_terminal_test_key_digits()
+        return false
+
+    if not io_terminal_test_key_hex()
+        return false
+
+    if not io_terminal_test_key_case()
+        return false
+
+    if not io_terminal_test_key_enter()
+        return false
+
+    if not io_terminal_test_rectangle()
+        return false
+
+    if not io_terminal_test_rectangle_area()
+        return false
+
+    if not io_terminal_test_rectangle_contains()
+        return false
+
+    if not io_terminal_test_rectangle_invalid()
+        return false
+
+    if not io_terminal_test_progress()
+        return false
+
+    if not io_terminal_test_progress_advance()
+        return false
+
+    if not io_terminal_test_progress_complete()
+        return false
+
+    if not io_terminal_test_progress_bounds()
+        return false
+
+    if not io_terminal_test_progress_scaling()
+        return false
+
+    if not io_terminal_test_progress_filled()
+        return false
+
+    if not io_terminal_test_style()
+        return false
+
+    if not io_terminal_test_style_validation()
+        return false
+
+    if not io_terminal_test_theme()
+        return false
+
+    if not io_terminal_test_theme_dark()
+        return false
+
+    if not io_terminal_test_theme_light()
+        return false
+
+    if not io_terminal_test_spinner()
+        return false
+
+    if not io_terminal_test_cursor_shapes()
+        return false
+
+    if not io_terminal_test_session()
+        return false
+
+    return true

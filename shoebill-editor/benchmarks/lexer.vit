@@ -1,0 +1,1885 @@
+const LEXER_CAPACITY: i32 = 4194304
+const LEXER_ITERATIONS: i32 = 100000
+
+const TOKEN_EOF: i32 = 0
+const TOKEN_IDENTIFIER: i32 = 1
+const TOKEN_KEYWORD: i32 = 2
+const TOKEN_TYPE: i32 = 3
+const TOKEN_INTEGER: i32 = 4
+const TOKEN_FLOAT: i32 = 5
+const TOKEN_STRING: i32 = 6
+const TOKEN_CHARACTER: i32 = 7
+const TOKEN_OPERATOR: i32 = 8
+const TOKEN_PUNCTUATION: i32 = 9
+const TOKEN_COMMENT: i32 = 10
+const TOKEN_PREPROCESSOR: i32 = 11
+const TOKEN_NEWLINE: i32 = 12
+const TOKEN_INDENT: i32 = 13
+const TOKEN_DEDENT: i32 = 14
+const TOKEN_BOOLEAN: i32 = 15
+const TOKEN_ERROR: i32 = 16
+
+const ASCII_TAB: u8 = 9
+const ASCII_LF: u8 = 10
+const ASCII_CR: u8 = 13
+const ASCII_SPACE: u8 = 32
+const ASCII_QUOTE: u8 = 34
+const ASCII_HASH: u8 = 35
+const ASCII_APOSTROPHE: u8 = 39
+const ASCII_BACKSLASH: u8 = 92
+const ASCII_UNDERSCORE: u8 = 95
+
+extern proc shoebill_monotonic_ns() -> i64
+
+struct LexerToken
+    kind: i32
+    start: i32
+    length: i32
+    line: i32
+    column: i32
+
+struct LexerStatistics
+    tokens: i64
+    identifiers: i64
+    keywords: i64
+    types: i64
+    integers: i64
+    floats: i64
+    strings: i64
+    characters: i64
+    operators: i64
+    punctuation: i64
+    comments: i64
+    preprocessors: i64
+    newlines: i64
+    indents: i64
+    dedents: i64
+    booleans: i64
+    errors: i64
+
+mut lexer_source: u8[4194304]
+mut lexer_length: i32 = 0
+mut lexer_position: i32 = 0
+
+mut lexer_line: i32 = 1
+mut lexer_column: i32 = 1
+
+mut lexer_line_start: Bool = true
+mut lexer_indent_level: i32 = 0
+mut lexer_pending_indents: i32 = 0
+mut lexer_pending_dedents: i32 = 0
+
+mut lexer_token_start: i32 = 0
+mut lexer_token_line: i32 = 1
+mut lexer_token_column: i32 = 1
+
+mut lexer_counts: i64[17]
+
+mut lexer_total_tokens: i64 = 0
+mut lexer_checksum: i64 = 0
+
+mut lexer_tests_passed: i32 = 0
+mut lexer_tests_failed: i32 = 0
+mut lexer_benchmarks: i32 = 0
+
+proc lexer_is_digit(value: u8) -> Bool
+    return value >= 48 and value <= 57
+
+proc lexer_is_lowercase(value: u8) -> Bool
+    return value >= 97 and value <= 122
+
+proc lexer_is_uppercase(value: u8) -> Bool
+    return value >= 65 and value <= 90
+
+proc lexer_is_alpha(value: u8) -> Bool
+    return lexer_is_lowercase(value) or lexer_is_uppercase(value)
+
+proc lexer_is_alphanumeric(value: u8) -> Bool
+    return lexer_is_alpha(value) or lexer_is_digit(value)
+
+proc lexer_is_identifier_start(value: u8) -> Bool
+    return lexer_is_alpha(value) or value == ASCII_UNDERSCORE
+
+proc lexer_is_identifier_continue(value: u8) -> Bool
+    return lexer_is_alphanumeric(value) or value == ASCII_UNDERSCORE
+
+proc lexer_is_hexadecimal(value: u8) -> Bool
+    if lexer_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc lexer_is_binary(value: u8) -> Bool
+    return value == 48 or value == 49
+
+proc lexer_is_octal(value: u8) -> Bool
+    return value >= 48 and value <= 55
+
+proc lexer_is_whitespace(value: u8) -> Bool
+    return value == ASCII_SPACE or value == ASCII_TAB
+
+proc lexer_is_newline(value: u8) -> Bool
+    return value == ASCII_LF or value == ASCII_CR
+
+proc lexer_is_operator(value: u8) -> Bool
+    if value == 43 or value == 45
+        return true
+
+    if value == 42 or value == 47 or value == 37
+        return true
+
+    if value == 61 or value == 33
+        return true
+
+    if value == 60 or value == 62
+        return true
+
+    if value == 38 or value == 124 or value == 94
+        return true
+
+    return value == 126
+
+proc lexer_is_punctuation(value: u8) -> Bool
+    if value == 40 or value == 41
+        return true
+
+    if value == 91 or value == 93
+        return true
+
+    if value == 123 or value == 125
+        return true
+
+    if value == 44 or value == 58
+        return true
+
+    return value == 46 or value == 59
+
+proc lexer_clear_statistics()
+    mut index: i32 = 0
+
+    while index < 17
+        lexer_counts[index] = 0
+        index += 1
+
+    lexer_total_tokens = 0
+
+proc lexer_reset()
+    lexer_position = 0
+    lexer_line = 1
+    lexer_column = 1
+    lexer_line_start = true
+
+    lexer_indent_level = 0
+    lexer_pending_indents = 0
+    lexer_pending_dedents = 0
+
+    lexer_token_start = 0
+    lexer_token_line = 1
+    lexer_token_column = 1
+
+    lexer_clear_statistics()
+
+proc lexer_clear_source()
+    lexer_length = 0
+    lexer_reset()
+
+proc lexer_at_end() -> Bool
+    return lexer_position >= lexer_length
+
+proc lexer_remaining() -> i32
+    return lexer_length - lexer_position
+
+proc lexer_peek() -> u8
+    if lexer_at_end()
+        return 0
+
+    return lexer_source[lexer_position]
+
+proc lexer_peek_next() -> u8
+    if lexer_position + 1 >= lexer_length
+        return 0
+
+    return lexer_source[lexer_position + 1]
+
+proc lexer_peek_offset(offset: i32) -> u8
+    const position = lexer_position + offset
+
+    if position < 0 or position >= lexer_length
+        return 0
+
+    return lexer_source[position]
+
+proc lexer_advance() -> u8
+    if lexer_at_end()
+        return 0
+
+    const value = lexer_source[lexer_position]
+
+    lexer_position += 1
+
+    if value == ASCII_LF
+        lexer_line += 1
+        lexer_column = 1
+        lexer_line_start = true
+    else
+        lexer_column += 1
+
+    return value
+
+proc lexer_match(expected: u8) -> Bool
+    if lexer_at_end()
+        return false
+
+    if lexer_peek() != expected
+        return false
+
+    lexer_advance()
+
+    return true
+
+proc lexer_append(value: u8) -> Bool
+    if lexer_length >= LEXER_CAPACITY
+        return false
+
+    lexer_source[lexer_length] = value
+    lexer_length += 1
+
+    return true
+
+proc lexer_begin_token()
+    lexer_token_start = lexer_position
+    lexer_token_line = lexer_line
+    lexer_token_column = lexer_column
+
+proc lexer_make_token(kind: i32) -> LexerToken
+    mut token: LexerToken
+
+    token.kind = kind
+    token.start = lexer_token_start
+    token.length = lexer_position - lexer_token_start
+    token.line = lexer_token_line
+    token.column = lexer_token_column
+
+    return token
+
+proc lexer_record_token(token: LexerToken)
+    if token.kind >= 0 and token.kind < 17
+        lexer_counts[token.kind] += 1
+
+    if token.kind != TOKEN_EOF
+        lexer_total_tokens += 1
+
+proc lexer_token_byte(token: LexerToken, offset: i32) -> u8
+    if offset < 0 or offset >= token.length
+        return 0
+
+    return lexer_source[token.start + offset]
+
+proc lexer_token_equal_2(token: LexerToken, a: u8, b: u8) -> Bool
+    if token.length != 2
+        return false
+
+    return lexer_token_byte(token, 0) == a and lexer_token_byte(token, 1) == b
+
+proc lexer_token_equal_3(token: LexerToken, a: u8, b: u8, c: u8) -> Bool
+    if token.length != 3
+        return false
+
+    if lexer_token_byte(token, 0) != a
+        return false
+
+    if lexer_token_byte(token, 1) != b
+        return false
+
+    return lexer_token_byte(token, 2) == c
+
+proc lexer_token_equal_4(token: LexerToken, a: u8, b: u8, c: u8, d: u8) -> Bool
+    if token.length != 4
+        return false
+
+    if lexer_token_byte(token, 0) != a
+        return false
+
+    if lexer_token_byte(token, 1) != b
+        return false
+
+    if lexer_token_byte(token, 2) != c
+        return false
+
+    return lexer_token_byte(token, 3) == d
+
+proc lexer_token_equal_5(token: LexerToken, a: u8, b: u8, c: u8, d: u8, e: u8) -> Bool
+    if token.length != 5
+        return false
+
+    if lexer_token_byte(token, 0) != a
+        return false
+
+    if lexer_token_byte(token, 1) != b
+        return false
+
+    if lexer_token_byte(token, 2) != c
+        return false
+
+    if lexer_token_byte(token, 3) != d
+        return false
+
+    return lexer_token_byte(token, 4) == e
+
+proc lexer_token_equal_6(token: LexerToken, a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> Bool
+    if token.length != 6
+        return false
+
+    if lexer_token_byte(token, 0) != a
+        return false
+
+    if lexer_token_byte(token, 1) != b
+        return false
+
+    if lexer_token_byte(token, 2) != c
+        return false
+
+    if lexer_token_byte(token, 3) != d
+        return false
+
+    if lexer_token_byte(token, 4) != e
+        return false
+
+    return lexer_token_byte(token, 5) == f
+
+proc lexer_token_is_boolean(token: LexerToken) -> Bool
+    if lexer_token_equal_4(token, 116, 114, 117, 101)
+        return true
+
+    return lexer_token_equal_5(token, 102, 97, 108, 115, 101)
+
+proc lexer_token_is_keyword(token: LexerToken) -> Bool
+    if lexer_token_equal_2(token, 105, 102)
+        return true
+
+    if lexer_token_equal_2(token, 105, 110)
+        return true
+
+    if lexer_token_equal_2(token, 111, 114)
+        return true
+
+    if lexer_token_equal_3(token, 109, 117, 116)
+        return true
+
+    if lexer_token_equal_3(token, 102, 111, 114)
+        return true
+
+    if lexer_token_equal_3(token, 97, 110, 100)
+        return true
+
+    if lexer_token_equal_3(token, 110, 111, 116)
+        return true
+
+    if lexer_token_equal_4(token, 112, 114, 111, 99)
+        return true
+
+    if lexer_token_equal_4(token, 101, 108, 105, 102)
+        return true
+
+    if lexer_token_equal_4(token, 101, 108, 115, 101)
+        return true
+
+    if lexer_token_equal_5(token, 99, 111, 110, 115, 116)
+        return true
+
+    if lexer_token_equal_5(token, 119, 104, 105, 108, 101)
+        return true
+
+    if lexer_token_equal_6(token, 114, 101, 116, 117, 114, 110)
+        return true
+
+    if lexer_token_equal_6(token, 115, 116, 114, 117, 99, 116)
+        return true
+
+    return lexer_token_equal_6(token, 101, 120, 116, 101, 114, 110)
+
+proc lexer_token_is_type(token: LexerToken) -> Bool
+    if lexer_token_equal_2(token, 105, 56)
+        return true
+
+    if lexer_token_equal_2(token, 117, 56)
+        return true
+
+    if lexer_token_equal_3(token, 105, 49, 54)
+        return true
+
+    if lexer_token_equal_3(token, 105, 51, 50)
+        return true
+
+    if lexer_token_equal_3(token, 105, 54, 52)
+        return true
+
+    if lexer_token_equal_3(token, 117, 49, 54)
+        return true
+
+    if lexer_token_equal_3(token, 117, 51, 50)
+        return true
+
+    if lexer_token_equal_3(token, 117, 54, 52)
+        return true
+
+    if lexer_token_equal_3(token, 102, 51, 50)
+        return true
+
+    if lexer_token_equal_3(token, 102, 54, 52)
+        return true
+
+    if lexer_token_equal_4(token, 66, 111, 111, 108)
+        return true
+
+    if lexer_token_equal_4(token, 85, 110, 105, 116)
+        return true
+
+    if lexer_token_equal_4(token, 115, 105, 122, 101)
+        return true
+
+    return lexer_token_equal_6(token, 83, 116, 114, 105, 110, 103)
+
+proc lexer_skip_whitespace()
+    while not lexer_at_end()
+        if not lexer_is_whitespace(lexer_peek())
+            return
+
+        lexer_advance()
+
+proc lexer_scan_identifier() -> LexerToken
+    while not lexer_at_end()
+        if not lexer_is_identifier_continue(lexer_peek())
+            mut token = lexer_make_token(TOKEN_IDENTIFIER)
+
+            if lexer_token_is_boolean(token)
+                token.kind = TOKEN_BOOLEAN
+            elif lexer_token_is_keyword(token)
+                token.kind = TOKEN_KEYWORD
+            elif lexer_token_is_type(token)
+                token.kind = TOKEN_TYPE
+
+            return token
+
+        lexer_advance()
+
+    mut token = lexer_make_token(TOKEN_IDENTIFIER)
+
+    if lexer_token_is_boolean(token)
+        token.kind = TOKEN_BOOLEAN
+    elif lexer_token_is_keyword(token)
+        token.kind = TOKEN_KEYWORD
+    elif lexer_token_is_type(token)
+        token.kind = TOKEN_TYPE
+
+    return token
+
+proc lexer_scan_decimal_digits()
+    while not lexer_at_end()
+        if not lexer_is_digit(lexer_peek())
+            return
+
+        lexer_advance()
+
+proc lexer_scan_hexadecimal() -> LexerToken
+    mut digits: i32 = 0
+
+    while not lexer_at_end()
+        if not lexer_is_hexadecimal(lexer_peek())
+            if digits == 0
+                return lexer_make_token(TOKEN_ERROR)
+
+            return lexer_make_token(TOKEN_INTEGER)
+
+        lexer_advance()
+        digits += 1
+
+    if digits == 0
+        return lexer_make_token(TOKEN_ERROR)
+
+    return lexer_make_token(TOKEN_INTEGER)
+
+proc lexer_scan_binary() -> LexerToken
+    mut digits: i32 = 0
+
+    while not lexer_at_end()
+        if not lexer_is_binary(lexer_peek())
+            if digits == 0
+                return lexer_make_token(TOKEN_ERROR)
+
+            return lexer_make_token(TOKEN_INTEGER)
+
+        lexer_advance()
+        digits += 1
+
+    if digits == 0
+        return lexer_make_token(TOKEN_ERROR)
+
+    return lexer_make_token(TOKEN_INTEGER)
+
+proc lexer_scan_octal() -> LexerToken
+    mut digits: i32 = 0
+
+    while not lexer_at_end()
+        if not lexer_is_octal(lexer_peek())
+            if digits == 0
+                return lexer_make_token(TOKEN_ERROR)
+
+            return lexer_make_token(TOKEN_INTEGER)
+
+        lexer_advance()
+        digits += 1
+
+    if digits == 0
+        return lexer_make_token(TOKEN_ERROR)
+
+    return lexer_make_token(TOKEN_INTEGER)
+
+proc lexer_scan_number() -> LexerToken
+    mut floating: Bool = false
+
+    if lexer_peek() == 48
+        const next = lexer_peek_next()
+
+        if next == 120 or next == 88
+            lexer_advance()
+            lexer_advance()
+
+            return lexer_scan_hexadecimal()
+
+        if next == 98 or next == 66
+            lexer_advance()
+            lexer_advance()
+
+            return lexer_scan_binary()
+
+        if next == 111 or next == 79
+            lexer_advance()
+            lexer_advance()
+
+            return lexer_scan_octal()
+
+    lexer_scan_decimal_digits()
+
+    if lexer_peek() == 46 and lexer_is_digit(lexer_peek_next())
+        floating = true
+
+        lexer_advance()
+        lexer_scan_decimal_digits()
+
+    if lexer_peek() == 101 or lexer_peek() == 69
+        floating = true
+
+        lexer_advance()
+
+        if lexer_peek() == 43 or lexer_peek() == 45
+            lexer_advance()
+
+        if not lexer_is_digit(lexer_peek())
+            return lexer_make_token(TOKEN_ERROR)
+
+        lexer_scan_decimal_digits()
+
+    if floating
+        return lexer_make_token(TOKEN_FLOAT)
+
+    return lexer_make_token(TOKEN_INTEGER)
+
+proc lexer_scan_escape() -> Bool
+    if lexer_at_end()
+        return false
+
+    const value = lexer_advance()
+
+    if value == 110 or value == 114 or value == 116
+        return true
+
+    if value == 48 or value == 92
+        return true
+
+    if value == 34 or value == 39
+        return true
+
+    if value == 120
+        if not lexer_is_hexadecimal(lexer_peek())
+            return false
+
+        lexer_advance()
+
+        if not lexer_is_hexadecimal(lexer_peek())
+            return false
+
+        lexer_advance()
+
+        return true
+
+    return false
+
+proc lexer_scan_string() -> LexerToken
+    lexer_advance()
+
+    mut valid: Bool = true
+
+    while not lexer_at_end()
+        const value = lexer_peek()
+
+        if value == ASCII_QUOTE
+            lexer_advance()
+
+            if valid
+                return lexer_make_token(TOKEN_STRING)
+
+            return lexer_make_token(TOKEN_ERROR)
+
+        if lexer_is_newline(value)
+            return lexer_make_token(TOKEN_ERROR)
+
+        if value == ASCII_BACKSLASH
+            lexer_advance()
+
+            if not lexer_scan_escape()
+                valid = false
+        else
+            lexer_advance()
+
+    return lexer_make_token(TOKEN_ERROR)
+
+proc lexer_scan_character() -> LexerToken
+    lexer_advance()
+
+    if lexer_at_end()
+        return lexer_make_token(TOKEN_ERROR)
+
+    if lexer_is_newline(lexer_peek())
+        return lexer_make_token(TOKEN_ERROR)
+
+    if lexer_peek() == ASCII_APOSTROPHE
+        lexer_advance()
+
+        return lexer_make_token(TOKEN_ERROR)
+
+    if lexer_peek() == ASCII_BACKSLASH
+        lexer_advance()
+
+        if not lexer_scan_escape()
+            return lexer_make_token(TOKEN_ERROR)
+    else
+        lexer_advance()
+
+    if not lexer_match(ASCII_APOSTROPHE)
+        return lexer_make_token(TOKEN_ERROR)
+
+    return lexer_make_token(TOKEN_CHARACTER)
+
+proc lexer_scan_comment() -> LexerToken
+    while not lexer_at_end()
+        if lexer_is_newline(lexer_peek())
+            return lexer_make_token(TOKEN_COMMENT)
+
+        lexer_advance()
+
+    return lexer_make_token(TOKEN_COMMENT)
+
+proc lexer_scan_preprocessor() -> LexerToken
+    while not lexer_at_end()
+        if lexer_is_newline(lexer_peek())
+            return lexer_make_token(TOKEN_PREPROCESSOR)
+
+        lexer_advance()
+
+    return lexer_make_token(TOKEN_PREPROCESSOR)
+
+proc lexer_scan_operator() -> LexerToken
+    const first = lexer_advance()
+    const second = lexer_peek()
+
+    if second == 61
+        if first == 43 or first == 45 or first == 42
+            lexer_advance()
+        elif first == 47 or first == 37
+            lexer_advance()
+        elif first == 61 or first == 33
+            lexer_advance()
+        elif first == 60 or first == 62
+            lexer_advance()
+
+    elif first == 45 and second == 62
+        lexer_advance()
+
+    return lexer_make_token(TOKEN_OPERATOR)
+
+proc lexer_scan_punctuation() -> LexerToken
+    const first = lexer_advance()
+
+    if first == 46 and lexer_peek() == 46
+        lexer_advance()
+
+    return lexer_make_token(TOKEN_PUNCTUATION)
+
+proc lexer_scan_newline() -> LexerToken
+    const first = lexer_advance()
+
+    if first == ASCII_CR
+        if lexer_peek() == ASCII_LF
+            lexer_advance()
+        else
+            lexer_line += 1
+            lexer_column = 1
+            lexer_line_start = true
+
+    return lexer_make_token(TOKEN_NEWLINE)
+
+proc lexer_measure_indentation() -> i32
+    mut spaces: i32 = 0
+
+    while not lexer_at_end()
+        const value = lexer_peek()
+
+        if value == ASCII_SPACE
+            lexer_advance()
+            spaces += 1
+        elif value == ASCII_TAB
+            lexer_advance()
+
+            return -1
+        else
+            return spaces
+
+    return spaces
+
+proc lexer_prepare_indentation() -> Bool
+    if not lexer_line_start
+        return true
+
+    const spaces = lexer_measure_indentation()
+
+    lexer_line_start = false
+
+    if spaces < 0
+        return false
+
+    if lexer_at_end()
+        return true
+
+    if lexer_is_newline(lexer_peek())
+        return true
+
+    if spaces % 4 != 0
+        return false
+
+    const level = spaces / 4
+
+    if level > lexer_indent_level
+        lexer_pending_indents = level - lexer_indent_level
+
+    elif level < lexer_indent_level
+        lexer_pending_dedents = lexer_indent_level - level
+
+    lexer_indent_level = level
+
+    return true
+
+proc lexer_next_token() -> LexerToken
+    lexer_begin_token()
+
+    if lexer_pending_indents > 0
+        lexer_pending_indents -= 1
+
+        return lexer_make_token(TOKEN_INDENT)
+
+    if lexer_pending_dedents > 0
+        lexer_pending_dedents -= 1
+
+        return lexer_make_token(TOKEN_DEDENT)
+
+    if lexer_at_end()
+        if lexer_indent_level > 0
+            lexer_indent_level -= 1
+
+            return lexer_make_token(TOKEN_DEDENT)
+
+        return lexer_make_token(TOKEN_EOF)
+
+    if lexer_line_start
+        if not lexer_prepare_indentation()
+            return lexer_make_token(TOKEN_ERROR)
+
+        lexer_begin_token()
+
+        if lexer_pending_indents > 0
+            lexer_pending_indents -= 1
+
+            return lexer_make_token(TOKEN_INDENT)
+
+        if lexer_pending_dedents > 0
+            lexer_pending_dedents -= 1
+
+            return lexer_make_token(TOKEN_DEDENT)
+
+    lexer_skip_whitespace()
+    lexer_begin_token()
+
+    if lexer_at_end()
+        if lexer_indent_level > 0
+            lexer_indent_level -= 1
+
+            return lexer_make_token(TOKEN_DEDENT)
+
+        return lexer_make_token(TOKEN_EOF)
+
+    const value = lexer_peek()
+
+    if lexer_is_newline(value)
+        return lexer_scan_newline()
+
+    if lexer_is_identifier_start(value)
+        return lexer_scan_identifier()
+
+    if lexer_is_digit(value)
+        return lexer_scan_number()
+
+    if value == ASCII_QUOTE
+        return lexer_scan_string()
+
+    if value == ASCII_APOSTROPHE
+        return lexer_scan_character()
+
+    if value == ASCII_HASH
+        return lexer_scan_preprocessor()
+
+    if value == 47 and lexer_peek_next() == 47
+        return lexer_scan_comment()
+
+    if lexer_is_operator(value)
+        return lexer_scan_operator()
+
+    if lexer_is_punctuation(value)
+        return lexer_scan_punctuation()
+
+    lexer_advance()
+
+    return lexer_make_token(TOKEN_ERROR)
+
+proc lexer_scan_all() -> i64
+    lexer_reset()
+
+    mut finished: Bool = false
+
+    while not finished
+        const token = lexer_next_token()
+
+        lexer_record_token(token)
+
+        if token.kind == TOKEN_EOF
+            finished = true
+
+    return lexer_total_tokens
+
+proc lexer_statistics() -> LexerStatistics
+    mut result: LexerStatistics
+
+    result.tokens = lexer_total_tokens
+    result.identifiers = lexer_counts[TOKEN_IDENTIFIER]
+    result.keywords = lexer_counts[TOKEN_KEYWORD]
+    result.types = lexer_counts[TOKEN_TYPE]
+    result.integers = lexer_counts[TOKEN_INTEGER]
+    result.floats = lexer_counts[TOKEN_FLOAT]
+    result.strings = lexer_counts[TOKEN_STRING]
+    result.characters = lexer_counts[TOKEN_CHARACTER]
+    result.operators = lexer_counts[TOKEN_OPERATOR]
+    result.punctuation = lexer_counts[TOKEN_PUNCTUATION]
+    result.comments = lexer_counts[TOKEN_COMMENT]
+    result.preprocessors = lexer_counts[TOKEN_PREPROCESSOR]
+    result.newlines = lexer_counts[TOKEN_NEWLINE]
+    result.indents = lexer_counts[TOKEN_INDENT]
+    result.dedents = lexer_counts[TOKEN_DEDENT]
+    result.booleans = lexer_counts[TOKEN_BOOLEAN]
+    result.errors = lexer_counts[TOKEN_ERROR]
+
+    return result
+
+proc lexer_print_statistics()
+    const result = lexer_statistics()
+
+    println("----------------------------------------")
+    println("TOKEN STATISTICS")
+
+    print("Total tokens: ")
+    println(result.tokens)
+
+    print("Identifiers: ")
+    println(result.identifiers)
+
+    print("Keywords: ")
+    println(result.keywords)
+
+    print("Types: ")
+    println(result.types)
+
+    print("Integers: ")
+    println(result.integers)
+
+    print("Floats: ")
+    println(result.floats)
+
+    print("Strings: ")
+    println(result.strings)
+
+    print("Characters: ")
+    println(result.characters)
+
+    print("Operators: ")
+    println(result.operators)
+
+    print("Punctuation: ")
+    println(result.punctuation)
+
+    print("Comments: ")
+    println(result.comments)
+
+    print("Preprocessors: ")
+    println(result.preprocessors)
+
+    print("Newlines: ")
+    println(result.newlines)
+
+    print("Indents: ")
+    println(result.indents)
+
+    print("Dedents: ")
+    println(result.dedents)
+
+    print("Booleans: ")
+    println(result.booleans)
+
+    print("Errors: ")
+    println(result.errors)
+
+proc lexer_append_indent()
+    lexer_append(32)
+    lexer_append(32)
+    lexer_append(32)
+    lexer_append(32)
+
+proc lexer_append_proc()
+    lexer_append(112)
+    lexer_append(114)
+    lexer_append(111)
+    lexer_append(99)
+    lexer_append(32)
+
+proc lexer_append_const()
+    lexer_append(99)
+    lexer_append(111)
+    lexer_append(110)
+    lexer_append(115)
+    lexer_append(116)
+    lexer_append(32)
+
+proc lexer_append_mut()
+    lexer_append(109)
+    lexer_append(117)
+    lexer_append(116)
+    lexer_append(32)
+
+proc lexer_append_return()
+    lexer_append(114)
+    lexer_append(101)
+    lexer_append(116)
+    lexer_append(117)
+    lexer_append(114)
+    lexer_append(110)
+    lexer_append(32)
+
+proc lexer_append_integer()
+    lexer_append(49)
+    lexer_append(50)
+    lexer_append(51)
+    lexer_append(52)
+    lexer_append(53)
+
+proc lexer_append_float()
+    lexer_append(51)
+    lexer_append(46)
+    lexer_append(49)
+    lexer_append(52)
+    lexer_append(49)
+    lexer_append(53)
+    lexer_append(57)
+
+proc lexer_append_string()
+    lexer_append(34)
+    lexer_append(72)
+    lexer_append(101)
+    lexer_append(108)
+    lexer_append(108)
+    lexer_append(111)
+    lexer_append(44)
+    lexer_append(32)
+    lexer_append(86)
+    lexer_append(105)
+    lexer_append(116)
+    lexer_append(116)
+    lexer_append(101)
+    lexer_append(34)
+
+proc lexer_append_comment()
+    lexer_append(47)
+    lexer_append(47)
+    lexer_append(32)
+    lexer_append(84)
+    lexer_append(101)
+    lexer_append(115)
+    lexer_append(116)
+    lexer_append(10)
+
+proc lexer_append_import()
+    lexer_append(35)
+    lexer_append(105)
+    lexer_append(109)
+    lexer_append(112)
+    lexer_append(111)
+    lexer_append(114)
+    lexer_append(116)
+    lexer_append(32)
+    lexer_append(60)
+    lexer_append(99)
+    lexer_append(111)
+    lexer_append(114)
+    lexer_append(101)
+    lexer_append(62)
+    lexer_append(10)
+
+proc lexer_append_boolean()
+    lexer_append(116)
+    lexer_append(114)
+    lexer_append(117)
+    lexer_append(101)
+
+proc lexer_append_type()
+    lexer_append(105)
+    lexer_append(51)
+    lexer_append(50)
+
+proc lexer_append_identifier()
+    lexer_append(118)
+    lexer_append(97)
+    lexer_append(108)
+    lexer_append(117)
+    lexer_append(101)
+
+proc lexer_append_assignment()
+    lexer_append(32)
+    lexer_append(61)
+    lexer_append(32)
+
+proc lexer_append_procedure(index: i32)
+    lexer_append_proc()
+
+    lexer_append(102)
+    lexer_append(117)
+    lexer_append(110)
+    lexer_append(99)
+    lexer_append(95)
+
+    lexer_append(48 + index % 10)
+    lexer_append(48 + index / 10 % 10)
+    lexer_append(48 + index / 100 % 10)
+    lexer_append(48 + index / 1000 % 10)
+    lexer_append(48 + index / 10000 % 10)
+    lexer_append(48 + index / 100000 % 10)
+
+    lexer_append(40)
+    lexer_append(41)
+    lexer_append(32)
+    lexer_append(45)
+    lexer_append(62)
+    lexer_append(32)
+
+    lexer_append_type()
+    lexer_append(10)
+
+    lexer_append_indent()
+    lexer_append_const()
+    lexer_append_identifier()
+    lexer_append_assignment()
+    lexer_append_integer()
+    lexer_append(10)
+
+    lexer_append_indent()
+    lexer_append_mut()
+    lexer_append(120)
+    lexer_append_assignment()
+    lexer_append_float()
+    lexer_append(10)
+
+    lexer_append_indent()
+    lexer_append_const()
+    lexer_append(110)
+    lexer_append(97)
+    lexer_append(109)
+    lexer_append(101)
+    lexer_append_assignment()
+    lexer_append_string()
+    lexer_append(10)
+
+    lexer_append_indent()
+    lexer_append_return()
+    lexer_append_identifier()
+    lexer_append(10)
+    lexer_append(10)
+
+proc lexer_generate_procedures(count: i32)
+    lexer_clear_source()
+
+    lexer_append_import()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 256
+        lexer_append_procedure(index)
+
+        index += 1
+
+proc lexer_generate_identifiers(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 16
+        lexer_append_identifier()
+        lexer_append(48 + index % 10)
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_generate_keywords(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 32
+        lexer_append_proc()
+        lexer_append_const()
+        lexer_append_mut()
+        lexer_append_return()
+
+        index += 1
+
+proc lexer_generate_numbers(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 32
+        lexer_append_integer()
+        lexer_append(32)
+
+        lexer_append_float()
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_generate_strings(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 32
+        lexer_append_string()
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_generate_comments(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 32
+        lexer_append_comment()
+
+        index += 1
+
+proc lexer_generate_operators(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 32
+        lexer_append(43)
+        lexer_append(61)
+        lexer_append(32)
+
+        lexer_append(45)
+        lexer_append(61)
+        lexer_append(32)
+
+        lexer_append(61)
+        lexer_append(61)
+        lexer_append(32)
+
+        lexer_append(33)
+        lexer_append(61)
+        lexer_append(32)
+
+        lexer_append(45)
+        lexer_append(62)
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_generate_whitespace(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_generate_invalid(count: i32)
+    lexer_clear_source()
+
+    mut index: i32 = 0
+
+    while index < count and lexer_length < LEXER_CAPACITY - 2
+        lexer_append(64)
+        lexer_append(32)
+
+        index += 1
+
+proc lexer_assert(name: String, condition: Bool)
+    if condition
+        lexer_tests_passed += 1
+        print("[PASS] ")
+    else
+        lexer_tests_failed += 1
+        print("[FAIL] ")
+
+    println(name)
+
+proc test_lexer_ascii()
+    lexer_assert("Digit", lexer_is_digit(48))
+    lexer_assert("Uppercase", lexer_is_uppercase(65))
+    lexer_assert("Lowercase", lexer_is_lowercase(97))
+    lexer_assert("Identifier underscore", lexer_is_identifier_start(95))
+    lexer_assert("Invalid identifier start", not lexer_is_identifier_start(48))
+    lexer_assert("Hexadecimal", lexer_is_hexadecimal(70))
+    lexer_assert("Binary", lexer_is_binary(49))
+    lexer_assert("Invalid binary", not lexer_is_binary(50))
+    lexer_assert("Octal", lexer_is_octal(55))
+
+proc test_lexer_empty()
+    lexer_clear_source()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Empty source EOF", token.kind == TOKEN_EOF)
+    lexer_assert("Empty source length", token.length == 0)
+
+proc test_lexer_identifier()
+    lexer_clear_source()
+    lexer_append_identifier()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Identifier token", token.kind == TOKEN_IDENTIFIER)
+    lexer_assert("Identifier length", token.length == 5)
+    lexer_assert("Identifier line", token.line == 1)
+    lexer_assert("Identifier column", token.column == 1)
+
+proc test_lexer_keyword()
+    lexer_clear_source()
+    lexer_append_proc()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Proc keyword", token.kind == TOKEN_KEYWORD)
+    lexer_assert("Proc length", token.length == 4)
+
+proc test_lexer_type()
+    lexer_clear_source()
+    lexer_append_type()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Type token", token.kind == TOKEN_TYPE)
+    lexer_assert("Type length", token.length == 3)
+
+proc test_lexer_integer()
+    lexer_clear_source()
+    lexer_append_integer()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Integer token", token.kind == TOKEN_INTEGER)
+    lexer_assert("Integer length", token.length == 5)
+
+proc test_lexer_float()
+    lexer_clear_source()
+    lexer_append_float()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Float token", token.kind == TOKEN_FLOAT)
+    lexer_assert("Float length", token.length == 7)
+
+proc test_lexer_exponent()
+    lexer_clear_source()
+
+    lexer_append(49)
+    lexer_append(101)
+    lexer_append(45)
+    lexer_append(51)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Exponent token", token.kind == TOKEN_FLOAT)
+    lexer_assert("Exponent length", token.length == 4)
+
+proc test_lexer_invalid_exponent()
+    lexer_clear_source()
+
+    lexer_append(49)
+    lexer_append(101)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Invalid exponent", token.kind == TOKEN_ERROR)
+
+proc test_lexer_hexadecimal()
+    lexer_clear_source()
+
+    lexer_append(48)
+    lexer_append(120)
+    lexer_append(70)
+    lexer_append(70)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Hexadecimal integer", token.kind == TOKEN_INTEGER)
+    lexer_assert("Hexadecimal length", token.length == 4)
+
+proc test_lexer_binary()
+    lexer_clear_source()
+
+    lexer_append(48)
+    lexer_append(98)
+    lexer_append(49)
+    lexer_append(48)
+    lexer_append(49)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Binary integer", token.kind == TOKEN_INTEGER)
+    lexer_assert("Binary length", token.length == 5)
+
+proc test_lexer_string()
+    lexer_clear_source()
+    lexer_append_string()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("String token", token.kind == TOKEN_STRING)
+    lexer_assert("String length", token.length == 14)
+
+proc test_lexer_string_escape()
+    lexer_clear_source()
+
+    lexer_append(34)
+    lexer_append(92)
+    lexer_append(110)
+    lexer_append(34)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("String escape", token.kind == TOKEN_STRING)
+    lexer_assert("String escape length", token.length == 4)
+
+proc test_lexer_unterminated_string()
+    lexer_clear_source()
+
+    lexer_append(34)
+    lexer_append(65)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Unterminated string", token.kind == TOKEN_ERROR)
+
+proc test_lexer_character()
+    lexer_clear_source()
+
+    lexer_append(39)
+    lexer_append(65)
+    lexer_append(39)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Character token", token.kind == TOKEN_CHARACTER)
+    lexer_assert("Character length", token.length == 3)
+
+proc test_lexer_boolean()
+    lexer_clear_source()
+    lexer_append_boolean()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Boolean token", token.kind == TOKEN_BOOLEAN)
+
+proc test_lexer_comment()
+    lexer_clear_source()
+    lexer_append_comment()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Comment token", token.kind == TOKEN_COMMENT)
+
+proc test_lexer_preprocessor()
+    lexer_clear_source()
+    lexer_append_import()
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Import directive", token.kind == TOKEN_PREPROCESSOR)
+    lexer_assert("Import length", token.length == 14)
+
+proc test_lexer_operator()
+    lexer_clear_source()
+
+    lexer_append(43)
+    lexer_append(61)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Compound assignment", token.kind == TOKEN_OPERATOR)
+    lexer_assert("Compound assignment length", token.length == 2)
+
+proc test_lexer_arrow()
+    lexer_clear_source()
+
+    lexer_append(45)
+    lexer_append(62)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Return arrow", token.kind == TOKEN_OPERATOR)
+    lexer_assert("Return arrow length", token.length == 2)
+
+proc test_lexer_range()
+    lexer_clear_source()
+
+    lexer_append(49)
+    lexer_append(46)
+    lexer_append(46)
+    lexer_append(57)
+
+    lexer_reset()
+
+    const first = lexer_next_token()
+    const second = lexer_next_token()
+    const third = lexer_next_token()
+
+    lexer_assert("Range start", first.kind == TOKEN_INTEGER)
+    lexer_assert("Range punctuation", second.kind == TOKEN_PUNCTUATION)
+    lexer_assert("Range punctuation length", second.length == 2)
+    lexer_assert("Range end", third.kind == TOKEN_INTEGER)
+
+proc test_lexer_newline()
+    lexer_clear_source()
+
+    lexer_append(10)
+    lexer_append_identifier()
+
+    lexer_reset()
+
+    const first = lexer_next_token()
+    const second = lexer_next_token()
+
+    lexer_assert("Newline token", first.kind == TOKEN_NEWLINE)
+    lexer_assert("Next line number", second.line == 2)
+    lexer_assert("Next line column", second.column == 1)
+
+proc test_lexer_crlf()
+    lexer_clear_source()
+
+    lexer_append(13)
+    lexer_append(10)
+    lexer_append_identifier()
+
+    lexer_reset()
+
+    const first = lexer_next_token()
+    const second = lexer_next_token()
+
+    lexer_assert("CRLF token", first.kind == TOKEN_NEWLINE)
+    lexer_assert("CRLF length", first.length == 2)
+    lexer_assert("CRLF line number", second.line == 2)
+
+proc test_lexer_indentation()
+    lexer_clear_source()
+
+    lexer_append_indent()
+    lexer_append_identifier()
+    lexer_append(10)
+    lexer_append_identifier()
+
+    lexer_scan_all()
+
+    lexer_assert("Indent token count", lexer_counts[TOKEN_INDENT] == 1)
+    lexer_assert("Dedent token count", lexer_counts[TOKEN_DEDENT] == 1)
+    lexer_assert("Indentation errors", lexer_counts[TOKEN_ERROR] == 0)
+
+proc test_lexer_invalid_indentation()
+    lexer_clear_source()
+
+    lexer_append(32)
+    lexer_append(32)
+    lexer_append_identifier()
+
+    lexer_scan_all()
+
+    lexer_assert("Invalid indentation detected", lexer_counts[TOKEN_ERROR] == 1)
+
+proc test_lexer_invalid_character()
+    lexer_clear_source()
+
+    lexer_append(64)
+
+    lexer_reset()
+
+    const token = lexer_next_token()
+
+    lexer_assert("Invalid character", token.kind == TOKEN_ERROR)
+    lexer_assert("Invalid character consumed", token.length == 1)
+
+proc test_lexer_generated_source()
+    lexer_generate_procedures(100)
+
+    const count = lexer_scan_all()
+
+    lexer_assert("Generated source not empty", lexer_length > 0)
+    lexer_assert("Generated tokens", count > 0)
+    lexer_assert("Generated source errors", lexer_counts[TOKEN_ERROR] == 0)
+    lexer_assert("Balanced indentation", lexer_counts[TOKEN_INDENT] == lexer_counts[TOKEN_DEDENT])
+
+proc lexer_report(name: String, bytes: i64, tokens: i64, elapsed: i64)
+    lexer_benchmarks += 1
+
+    println("----------------------------------------")
+
+    print("Benchmark: ")
+    println(name)
+
+    print("Source bytes: ")
+    println(bytes)
+
+    print("Tokens: ")
+    println(tokens)
+
+    print("Elapsed ns: ")
+    println(elapsed)
+
+    print("Elapsed us: ")
+    println(elapsed / 1000)
+
+    print("Elapsed ms: ")
+    println(elapsed / 1000000)
+
+    if elapsed > 0
+        if tokens > 0
+            print("ns/token: ")
+            println(elapsed / tokens)
+
+            print("Tokens/sec: ")
+            println(tokens * 1000000000 / elapsed)
+
+        if bytes > 0
+            const throughput = bytes * 1000000000 / elapsed
+
+            print("Bytes/sec: ")
+            println(throughput)
+
+            print("MiB/sec: ")
+            println(throughput / 1048576)
+    else
+        println("Invalid timing measurement")
+
+proc lexer_benchmark_source(name: String)
+    const start = shoebill_monotonic_ns()
+
+    const tokens = lexer_scan_all()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    lexer_checksum += tokens
+    lexer_checksum += lexer_counts[TOKEN_ERROR]
+
+    lexer_report(name, lexer_length, tokens, elapsed)
+
+proc bench_lexer_identifiers()
+    lexer_generate_identifiers(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Identifier recognition")
+
+proc bench_lexer_keywords()
+    lexer_generate_keywords(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Keyword recognition")
+
+proc bench_lexer_numbers()
+    lexer_generate_numbers(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Numeric literal recognition")
+
+proc bench_lexer_strings()
+    lexer_generate_strings(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("String literal recognition")
+
+proc bench_lexer_comments()
+    lexer_generate_comments(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Comment recognition")
+
+proc bench_lexer_operators()
+    lexer_generate_operators(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Operator recognition")
+
+proc bench_lexer_whitespace()
+    lexer_generate_whitespace(LEXER_CAPACITY)
+
+    lexer_benchmark_source("Whitespace scanning")
+
+proc bench_lexer_invalid()
+    lexer_generate_invalid(LEXER_ITERATIONS)
+
+    lexer_benchmark_source("Invalid token recovery")
+
+proc bench_lexer_small_source()
+    lexer_generate_procedures(10)
+
+    lexer_benchmark_source("Small source file")
+
+proc bench_lexer_medium_source()
+    lexer_generate_procedures(1000)
+
+    lexer_benchmark_source("Medium source file")
+
+proc bench_lexer_large_source()
+    lexer_generate_procedures(10000)
+
+    lexer_benchmark_source("Large source file")
+
+proc bench_lexer_maximum_source()
+    lexer_generate_procedures(100000)
+
+    lexer_benchmark_source("Maximum synthetic source")
+
+    lexer_print_statistics()
+
+proc bench_lexer_repeated_scan()
+    lexer_generate_procedures(100)
+
+    mut iteration: i32 = 0
+    mut tokens: i64 = 0
+    mut bytes: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        tokens += lexer_scan_all()
+        bytes += lexer_length
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    lexer_checksum += tokens
+
+    lexer_report("Repeated full tokenization", bytes, tokens, elapsed)
+
+proc bench_lexer_classification()
+    mut iteration: i32 = 0
+    mut checksum: i64 = 0
+    mut value: u8 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000000
+        if lexer_is_identifier_start(value)
+            checksum += 1
+
+        if lexer_is_digit(value)
+            checksum += 1
+
+        if lexer_is_operator(value)
+            checksum += 1
+
+        if lexer_is_punctuation(value)
+            checksum += 1
+
+        if value == 127
+            value = 0
+        else
+            value += 1
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    lexer_checksum += checksum
+
+    lexer_report("ASCII classification", 0, 0, elapsed)
+
+    print("Classification iterations: ")
+    println(iteration)
+
+proc run_lexer_tests()
+    println("========================================")
+    println("SHOEBILL LEXER VALIDATION")
+    println("========================================")
+
+    test_lexer_ascii()
+    test_lexer_empty()
+    test_lexer_identifier()
+    test_lexer_keyword()
+    test_lexer_type()
+    test_lexer_integer()
+    test_lexer_float()
+    test_lexer_exponent()
+    test_lexer_invalid_exponent()
+    test_lexer_hexadecimal()
+    test_lexer_binary()
+    test_lexer_string()
+    test_lexer_string_escape()
+    test_lexer_unterminated_string()
+    test_lexer_character()
+    test_lexer_boolean()
+    test_lexer_comment()
+    test_lexer_preprocessor()
+    test_lexer_operator()
+    test_lexer_arrow()
+    test_lexer_range()
+    test_lexer_newline()
+    test_lexer_crlf()
+    test_lexer_indentation()
+    test_lexer_invalid_indentation()
+    test_lexer_invalid_character()
+    test_lexer_generated_source()
+
+    println("----------------------------------------")
+
+    print("Tests passed: ")
+    println(lexer_tests_passed)
+
+    print("Tests failed: ")
+    println(lexer_tests_failed)
+
+proc run_lexer_benchmarks()
+    println("========================================")
+    println("SHOEBILL LEXER BENCHMARKS")
+    println("========================================")
+
+    bench_lexer_identifiers()
+    bench_lexer_keywords()
+    bench_lexer_numbers()
+    bench_lexer_strings()
+    bench_lexer_comments()
+    bench_lexer_operators()
+    bench_lexer_whitespace()
+    bench_lexer_invalid()
+    bench_lexer_small_source()
+    bench_lexer_medium_source()
+    bench_lexer_large_source()
+    bench_lexer_maximum_source()
+    bench_lexer_repeated_scan()
+    bench_lexer_classification()
+
+proc main()
+    println("========================================")
+    println("SHOEBILL IDE")
+    println("LEXER BENCHMARK SUITE")
+    println("Version 1.0_12.2026")
+    println("========================================")
+
+    print("Source capacity: ")
+    println(LEXER_CAPACITY)
+
+    print("Source capacity MiB: ")
+    println(LEXER_CAPACITY / 1048576)
+
+    print("Default iterations: ")
+    println(LEXER_ITERATIONS)
+
+    run_lexer_tests()
+
+    if lexer_tests_failed > 0
+        println("Validation failed. Benchmarks cancelled.")
+
+        return
+
+    const start = shoebill_monotonic_ns()
+
+    run_lexer_benchmarks()
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    println("========================================")
+    println("FINAL BENCHMARK REPORT")
+    println("========================================")
+
+    print("Tests passed: ")
+    println(lexer_tests_passed)
+
+    print("Tests failed: ")
+    println(lexer_tests_failed)
+
+    print("Benchmarks executed: ")
+    println(lexer_benchmarks)
+
+    print("Total elapsed ns: ")
+    println(elapsed)
+
+    print("Total elapsed ms: ")
+    println(elapsed / 1000000)
+
+    print("Total elapsed seconds: ")
+    println(elapsed / 1000000000)
+
+    print("Final checksum: ")
+    println(lexer_checksum)
+
+    println("Lexer benchmark suite completed.")

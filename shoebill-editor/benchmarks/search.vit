@@ -1,0 +1,2083 @@
+const RENDER_MAX_WIDTH: i32 = 3840
+const RENDER_MAX_HEIGHT: i32 = 2160
+const RENDER_MAX_PIXELS: i32 = 8294400
+
+const RENDER_ITERATIONS: i32 = 100000
+const RENDER_FRAME_ITERATIONS: i32 = 120
+const RENDER_RECT_ITERATIONS: i32 = 10000
+
+const RENDER_BLACK: u32 = 4278190080
+const RENDER_WHITE: u32 = 4294967295
+const RENDER_RED: u32 = 4294901760
+const RENDER_GREEN: u32 = 4278255360
+const RENDER_BLUE: u32 = 4278190335
+const RENDER_TRANSPARENT: u32 = 0
+
+const RENDER_BACKGROUND: u32 = 4280163870
+const RENDER_FOREGROUND: u32 = 4292927712
+const RENDER_SIDEBAR: u32 = 4280756007
+const RENDER_STATUSBAR: u32 = 4281545523
+const RENDER_SELECTION: u32 = 4281558681
+const RENDER_CURSOR: u32 = 4294967295
+
+const RENDER_KEYWORD: u32 = 4291066098
+const RENDER_TYPE: u32 = 4283826144
+const RENDER_STRING: u32 = 4284927072
+const RENDER_NUMBER: u32 = 4294942720
+const RENDER_COMMENT: u32 = 4286611584
+
+extern proc shoebill_monotonic_ns() -> i64
+
+struct RenderPoint
+    x: i32
+    y: i32
+
+struct RenderSize
+    width: i32
+    height: i32
+
+struct RenderRect
+    x: i32
+    y: i32
+    width: i32
+    height: i32
+
+struct RenderColor
+    red: u32
+    green: u32
+    blue: u32
+    alpha: u32
+
+struct RenderStatistics
+    pixels: i64
+    rectangles: i64
+    lines: i64
+    frames: i64
+    clipped_pixels: i64
+    blended_pixels: i64
+
+struct RenderResult
+    operations: i64
+    pixels: i64
+    elapsed_ns: i64
+    checksum: i64
+    success: Bool
+
+mut render_framebuffer: u32[8294400]
+mut render_backbuffer: u32[8294400]
+
+mut render_width: i32 = 1280
+mut render_height: i32 = 720
+
+mut render_clip_x: i32 = 0
+mut render_clip_y: i32 = 0
+mut render_clip_width: i32 = 1280
+mut render_clip_height: i32 = 720
+
+mut render_pixels_written: i64 = 0
+mut render_pixels_clipped: i64 = 0
+mut render_pixels_blended: i64 = 0
+mut render_rectangles_drawn: i64 = 0
+mut render_lines_drawn: i64 = 0
+mut render_frames_drawn: i64 = 0
+
+mut render_dirty: Bool = false
+mut render_dirty_left: i32 = 0
+mut render_dirty_top: i32 = 0
+mut render_dirty_right: i32 = 0
+mut render_dirty_bottom: i32 = 0
+
+mut render_checksum: i64 = 0
+mut render_tests_passed: i32 = 0
+mut render_tests_failed: i32 = 0
+mut render_benchmarks: i32 = 0
+
+proc render_min(left: i32, right: i32) -> i32
+    if left < right
+        return left
+
+    return right
+
+proc render_max(left: i32, right: i32) -> i32
+    if left > right
+        return left
+
+    return right
+
+proc render_abs(value: i32) -> i32
+    if value < 0
+        return -value
+
+    return value
+
+proc render_clamp(value: i32, minimum: i32, maximum: i32) -> i32
+    if value < minimum
+        return minimum
+
+    if value > maximum
+        return maximum
+
+    return value
+
+proc render_clamp_channel(value: u32) -> u32
+    if value > 255
+        return 255
+
+    return value
+
+proc render_rgba(red: u32, green: u32, blue: u32, alpha: u32) -> u32
+    const r = render_clamp_channel(red)
+    const g = render_clamp_channel(green)
+    const b = render_clamp_channel(blue)
+    const a = render_clamp_channel(alpha)
+
+    return a * 16777216 + r * 65536 + g * 256 + b
+
+proc render_rgb(red: u32, green: u32, blue: u32) -> u32
+    return render_rgba(red, green, blue, 255)
+
+proc render_color_red(color: u32) -> u32
+    return color / 65536 % 256
+
+proc render_color_green(color: u32) -> u32
+    return color / 256 % 256
+
+proc render_color_blue(color: u32) -> u32
+    return color % 256
+
+proc render_color_alpha(color: u32) -> u32
+    return color / 16777216
+
+proc render_color_unpack(color: u32) -> RenderColor
+    mut result: RenderColor
+
+    result.red = render_color_red(color)
+    result.green = render_color_green(color)
+    result.blue = render_color_blue(color)
+    result.alpha = render_color_alpha(color)
+
+    return result
+
+proc render_color_pack(color: RenderColor) -> u32
+    return render_rgba(color.red, color.green, color.blue, color.alpha)
+
+proc render_color_invert(color: u32) -> u32
+    return render_rgba(255 - render_color_red(color), 255 - render_color_green(color), 255 - render_color_blue(color), render_color_alpha(color))
+
+proc render_color_grayscale(color: u32) -> u32
+    const red = render_color_red(color)
+    const green = render_color_green(color)
+    const blue = render_color_blue(color)
+
+    const gray = (red * 299 + green * 587 + blue * 114) / 1000
+
+    return render_rgba(gray, gray, gray, render_color_alpha(color))
+
+proc render_color_with_alpha(color: u32, alpha: u32) -> u32
+    return render_rgba(render_color_red(color), render_color_green(color), render_color_blue(color), alpha)
+
+proc render_color_interpolate(first: u32, second: u32, amount: u32) -> u32
+    const weight = render_clamp_channel(amount)
+    const inverse = 255 - weight
+
+    const red = (render_color_red(first) * inverse + render_color_red(second) * weight) / 255
+    const green = (render_color_green(first) * inverse + render_color_green(second) * weight) / 255
+    const blue = (render_color_blue(first) * inverse + render_color_blue(second) * weight) / 255
+    const alpha = (render_color_alpha(first) * inverse + render_color_alpha(second) * weight) / 255
+
+    return render_rgba(red, green, blue, alpha)
+
+proc render_color_blend(source: u32, destination: u32) -> u32
+    const source_alpha = render_color_alpha(source)
+
+    if source_alpha == 255
+        return source
+
+    if source_alpha == 0
+        return destination
+
+    const destination_alpha = render_color_alpha(destination)
+    const inverse = 255 - source_alpha
+
+    const alpha_weight = source_alpha * 255 + destination_alpha * inverse
+
+    if alpha_weight == 0
+        return RENDER_TRANSPARENT
+
+    const red = (render_color_red(source) * source_alpha * 255 + render_color_red(destination) * destination_alpha * inverse) / alpha_weight
+    const green = (render_color_green(source) * source_alpha * 255 + render_color_green(destination) * destination_alpha * inverse) / alpha_weight
+    const blue = (render_color_blue(source) * source_alpha * 255 + render_color_blue(destination) * destination_alpha * inverse) / alpha_weight
+
+    return render_rgba(red, green, blue, alpha_weight / 255)
+
+proc render_pixel_count() -> i32
+    return render_width * render_height
+
+proc render_memory_bytes() -> i64
+    const pixels: i64 = render_pixel_count()
+
+    return pixels * 4
+
+proc render_reset_statistics()
+    render_pixels_written = 0
+    render_pixels_clipped = 0
+    render_pixels_blended = 0
+    render_rectangles_drawn = 0
+    render_lines_drawn = 0
+    render_frames_drawn = 0
+
+proc render_reset_dirty()
+    render_dirty = false
+    render_dirty_left = 0
+    render_dirty_top = 0
+    render_dirty_right = 0
+    render_dirty_bottom = 0
+
+proc render_mark_dirty(x: i32, y: i32, width: i32, height: i32)
+    if width <= 0 or height <= 0
+        return
+
+    const left = render_max(x, 0)
+    const top = render_max(y, 0)
+    const right = render_min(x + width, render_width)
+    const bottom = render_min(y + height, render_height)
+
+    if right <= left or bottom <= top
+        return
+
+    if not render_dirty
+        render_dirty_left = left
+        render_dirty_top = top
+        render_dirty_right = right
+        render_dirty_bottom = bottom
+        render_dirty = true
+
+        return
+
+    render_dirty_left = render_min(render_dirty_left, left)
+    render_dirty_top = render_min(render_dirty_top, top)
+    render_dirty_right = render_max(render_dirty_right, right)
+    render_dirty_bottom = render_max(render_dirty_bottom, bottom)
+
+proc render_dirty_area() -> i64
+    if not render_dirty
+        return 0
+
+    const width: i64 = render_dirty_right - render_dirty_left
+    const height: i64 = render_dirty_bottom - render_dirty_top
+
+    return width * height
+
+proc render_reset_clip()
+    render_clip_x = 0
+    render_clip_y = 0
+    render_clip_width = render_width
+    render_clip_height = render_height
+
+proc render_initialize(width: i32, height: i32) -> Bool
+    if width <= 0 or height <= 0
+        return false
+
+    if width > RENDER_MAX_WIDTH or height > RENDER_MAX_HEIGHT
+        return false
+
+    render_width = width
+    render_height = height
+
+    render_reset_clip()
+    render_reset_statistics()
+    render_reset_dirty()
+
+    return true
+
+proc render_set_clip(x: i32, y: i32, width: i32, height: i32) -> Bool
+    if width < 0 or height < 0
+        return false
+
+    const left = render_clamp(x, 0, render_width)
+    const top = render_clamp(y, 0, render_height)
+
+    const right = render_clamp(x + width, 0, render_width)
+    const bottom = render_clamp(y + height, 0, render_height)
+
+    render_clip_x = left
+    render_clip_y = top
+    render_clip_width = render_max(0, right - left)
+    render_clip_height = render_max(0, bottom - top)
+
+    return true
+
+proc render_position_valid(x: i32, y: i32) -> Bool
+    return x >= 0 and y >= 0 and x < render_width and y < render_height
+
+proc render_position_visible(x: i32, y: i32) -> Bool
+    if not render_position_valid(x, y)
+        return false
+
+    if x < render_clip_x or y < render_clip_y
+        return false
+
+    if x >= render_clip_x + render_clip_width
+        return false
+
+    return y < render_clip_y + render_clip_height
+
+proc render_pixel_index(x: i32, y: i32) -> i32
+    return y * render_width + x
+
+proc render_get_pixel(x: i32, y: i32) -> u32
+    if not render_position_valid(x, y)
+        return RENDER_TRANSPARENT
+
+    return render_framebuffer[render_pixel_index(x, y)]
+
+proc render_set_pixel(x: i32, y: i32, color: u32) -> Bool
+    if not render_position_visible(x, y)
+        render_pixels_clipped += 1
+
+        return false
+
+    render_framebuffer[render_pixel_index(x, y)] = color
+
+    render_pixels_written += 1
+
+    render_mark_dirty(x, y, 1, 1)
+
+    return true
+
+proc render_blend_pixel(x: i32, y: i32, color: u32) -> Bool
+    if not render_position_visible(x, y)
+        render_pixels_clipped += 1
+
+        return false
+
+    const index = render_pixel_index(x, y)
+
+    render_framebuffer[index] = render_color_blend(color, render_framebuffer[index])
+
+    render_pixels_written += 1
+    render_pixels_blended += 1
+
+    render_mark_dirty(x, y, 1, 1)
+
+    return true
+
+proc render_clear(color: u32)
+    mut index: i32 = 0
+
+    const count = render_pixel_count()
+
+    while index < count
+        render_framebuffer[index] = color
+        index += 1
+
+    render_pixels_written += count
+
+    render_mark_dirty(0, 0, render_width, render_height)
+
+proc render_fill_rect(x: i32, y: i32, width: i32, height: i32, color: u32)
+    if width <= 0 or height <= 0
+        return
+
+    const left = render_max(x, render_clip_x)
+    const top = render_max(y, render_clip_y)
+
+    const right = render_min(x + width, render_clip_x + render_clip_width)
+    const bottom = render_min(y + height, render_clip_y + render_clip_height)
+
+    if right <= left or bottom <= top
+        return
+
+    mut row = top
+
+    while row < bottom
+        mut index = row * render_width + left
+        const end = row * render_width + right
+
+        while index < end
+            render_framebuffer[index] = color
+            index += 1
+
+        row += 1
+
+    const area: i64 = (right - left) * (bottom - top)
+
+    render_pixels_written += area
+    render_rectangles_drawn += 1
+
+    render_mark_dirty(left, top, right - left, bottom - top)
+
+proc render_blend_rect(x: i32, y: i32, width: i32, height: i32, color: u32)
+    if width <= 0 or height <= 0
+        return
+
+    const left = render_max(x, render_clip_x)
+    const top = render_max(y, render_clip_y)
+
+    const right = render_min(x + width, render_clip_x + render_clip_width)
+    const bottom = render_min(y + height, render_clip_y + render_clip_height)
+
+    if right <= left or bottom <= top
+        return
+
+    mut row = top
+
+    while row < bottom
+        mut index = row * render_width + left
+        const end = row * render_width + right
+
+        while index < end
+            render_framebuffer[index] = render_color_blend(color, render_framebuffer[index])
+            index += 1
+
+        row += 1
+
+    const area: i64 = (right - left) * (bottom - top)
+
+    render_pixels_written += area
+    render_pixels_blended += area
+    render_rectangles_drawn += 1
+
+    render_mark_dirty(left, top, right - left, bottom - top)
+
+proc render_horizontal_line(x: i32, y: i32, length: i32, color: u32)
+    render_fill_rect(x, y, length, 1, color)
+
+    render_lines_drawn += 1
+
+proc render_vertical_line(x: i32, y: i32, length: i32, color: u32)
+    render_fill_rect(x, y, 1, length, color)
+
+    render_lines_drawn += 1
+
+proc render_draw_rect(x: i32, y: i32, width: i32, height: i32, color: u32)
+    if width <= 0 or height <= 0
+        return
+
+    render_horizontal_line(x, y, width, color)
+
+    if height > 1
+        render_horizontal_line(x, y + height - 1, width, color)
+
+    if height > 2
+        render_vertical_line(x, y + 1, height - 2, color)
+
+        if width > 1
+            render_vertical_line(x + width - 1, y + 1, height - 2, color)
+
+proc render_draw_line(x0: i32, y0: i32, x1: i32, y1: i32, color: u32)
+    mut x = x0
+    mut y = y0
+
+    const dx = render_abs(x1 - x0)
+    const dy = -render_abs(y1 - y0)
+
+    mut sx: i32 = -1
+    mut sy: i32 = -1
+
+    if x0 < x1
+        sx = 1
+
+    if y0 < y1
+        sy = 1
+
+    mut error = dx + dy
+    mut finished: Bool = false
+
+    while not finished
+        render_set_pixel(x, y, color)
+
+        if x == x1 and y == y1
+            finished = true
+        else
+            const doubled = error * 2
+
+            if doubled >= dy
+                error += dy
+                x += sx
+
+            if doubled <= dx
+                error += dx
+                y += sy
+
+    render_lines_drawn += 1
+
+proc render_circle_points(cx: i32, cy: i32, x: i32, y: i32, color: u32)
+    render_set_pixel(cx + x, cy + y, color)
+    render_set_pixel(cx - x, cy + y, color)
+    render_set_pixel(cx + x, cy - y, color)
+    render_set_pixel(cx - x, cy - y, color)
+
+    render_set_pixel(cx + y, cy + x, color)
+    render_set_pixel(cx - y, cy + x, color)
+    render_set_pixel(cx + y, cy - x, color)
+    render_set_pixel(cx - y, cy - x, color)
+
+proc render_draw_circle(cx: i32, cy: i32, radius: i32, color: u32)
+    if radius < 0
+        return
+
+    mut x = radius
+    mut y: i32 = 0
+    mut error = 1 - radius
+
+    while x >= y
+        render_circle_points(cx, cy, x, y, color)
+
+        y += 1
+
+        if error < 0
+            error += 2 * y + 1
+        else
+            x -= 1
+            error += 2 * (y - x) + 1
+
+proc render_fill_circle(cx: i32, cy: i32, radius: i32, color: u32)
+    if radius < 0
+        return
+
+    mut x = radius
+    mut y: i32 = 0
+    mut error = 1 - radius
+
+    while x >= y
+        render_horizontal_line(cx - x, cy + y, x * 2 + 1, color)
+        render_horizontal_line(cx - x, cy - y, x * 2 + 1, color)
+
+        render_horizontal_line(cx - y, cy + x, y * 2 + 1, color)
+        render_horizontal_line(cx - y, cy - x, y * 2 + 1, color)
+
+        y += 1
+
+        if error < 0
+            error += 2 * y + 1
+        else
+            x -= 1
+            error += 2 * (y - x) + 1
+
+proc render_horizontal_gradient(x: i32, y: i32, width: i32, height: i32, first: u32, second: u32)
+    if width <= 0 or height <= 0
+        return
+
+    mut column: i32 = 0
+
+    const denominator = render_max(1, width - 1)
+
+    while column < width
+        const amount: u32 = column * 255 / denominator
+        const color = render_color_interpolate(first, second, amount)
+
+        render_vertical_line(x + column, y, height, color)
+
+        column += 1
+
+proc render_vertical_gradient(x: i32, y: i32, width: i32, height: i32, first: u32, second: u32)
+    if width <= 0 or height <= 0
+        return
+
+    mut row: i32 = 0
+
+    const denominator = render_max(1, height - 1)
+
+    while row < height
+        const amount: u32 = row * 255 / denominator
+        const color = render_color_interpolate(first, second, amount)
+
+        render_horizontal_line(x, y + row, width, color)
+
+        row += 1
+
+proc render_checkerboard(tile_size: i32, first: u32, second: u32)
+    if tile_size <= 0
+        return
+
+    mut y: i32 = 0
+
+    while y < render_height
+        mut x: i32 = 0
+
+        while x < render_width
+            mut color = first
+
+            if (x / tile_size + y / tile_size) % 2 != 0
+                color = second
+
+            render_fill_rect(x, y, tile_size, tile_size, color)
+
+            x += tile_size
+
+        y += tile_size
+
+proc render_copy_to_backbuffer()
+    mut index: i32 = 0
+
+    const count = render_pixel_count()
+
+    while index < count
+        render_backbuffer[index] = render_framebuffer[index]
+        index += 1
+
+proc render_restore_backbuffer()
+    mut index: i32 = 0
+
+    const count = render_pixel_count()
+
+    while index < count
+        render_framebuffer[index] = render_backbuffer[index]
+        index += 1
+
+    render_pixels_written += count
+
+    render_mark_dirty(0, 0, render_width, render_height)
+
+proc render_copy_dirty_to_backbuffer() -> i64
+    if not render_dirty
+        return 0
+
+    mut row = render_dirty_top
+    mut copied: i64 = 0
+
+    while row < render_dirty_bottom
+        mut index = row * render_width + render_dirty_left
+
+        const end = row * render_width + render_dirty_right
+
+        while index < end
+            render_backbuffer[index] = render_framebuffer[index]
+
+            copied += 1
+            index += 1
+
+        row += 1
+
+    render_reset_dirty()
+
+    return copied
+
+proc render_scroll_vertical(distance: i32, background: u32)
+    if distance == 0
+        return
+
+    if distance >= render_height or distance <= -render_height
+        render_clear(background)
+
+        return
+
+    if distance > 0
+        mut y: i32 = 0
+
+        while y < render_height - distance
+            mut x: i32 = 0
+
+            while x < render_width
+                const destination = render_pixel_index(x, y)
+                const source = render_pixel_index(x, y + distance)
+
+                render_framebuffer[destination] = render_framebuffer[source]
+
+                x += 1
+
+            y += 1
+
+        while y < render_height
+            mut x: i32 = 0
+
+            while x < render_width
+                render_framebuffer[render_pixel_index(x, y)] = background
+
+                x += 1
+
+            y += 1
+    else
+        const offset = -distance
+
+        mut y = render_height - 1
+
+        while y >= offset
+            mut x: i32 = 0
+
+            while x < render_width
+                const destination = render_pixel_index(x, y)
+                const source = render_pixel_index(x, y - offset)
+
+                render_framebuffer[destination] = render_framebuffer[source]
+
+                x += 1
+
+            y -= 1
+
+        while y >= 0
+            mut x: i32 = 0
+
+            while x < render_width
+                render_framebuffer[render_pixel_index(x, y)] = background
+
+                x += 1
+
+            y -= 1
+
+    render_pixels_written += render_pixel_count()
+
+    render_mark_dirty(0, 0, render_width, render_height)
+
+proc render_scroll_horizontal(distance: i32, background: u32)
+    if distance == 0
+        return
+
+    if distance >= render_width or distance <= -render_width
+        render_clear(background)
+
+        return
+
+    mut y: i32 = 0
+
+    while y < render_height
+        if distance > 0
+            mut x: i32 = 0
+
+            while x < render_width - distance
+                render_framebuffer[render_pixel_index(x, y)] = render_framebuffer[render_pixel_index(x + distance, y)]
+
+                x += 1
+
+            while x < render_width
+                render_framebuffer[render_pixel_index(x, y)] = background
+
+                x += 1
+        else
+            const offset = -distance
+
+            mut x = render_width - 1
+
+            while x >= offset
+                render_framebuffer[render_pixel_index(x, y)] = render_framebuffer[render_pixel_index(x - offset, y)]
+
+                x -= 1
+
+            while x >= 0
+                render_framebuffer[render_pixel_index(x, y)] = background
+
+                x -= 1
+
+        y += 1
+
+    render_pixels_written += render_pixel_count()
+
+    render_mark_dirty(0, 0, render_width, render_height)
+
+proc render_calculate_checksum() -> i64
+    mut index: i32 = 0
+    mut checksum: i64 = 0
+
+    const count = render_pixel_count()
+
+    while index < count
+        const value: i64 = render_framebuffer[index]
+
+        checksum += value
+
+        index += 1
+
+    return checksum
+
+proc render_statistics() -> RenderStatistics
+    mut result: RenderStatistics
+
+    result.pixels = render_pixels_written
+    result.rectangles = render_rectangles_drawn
+    result.lines = render_lines_drawn
+    result.frames = render_frames_drawn
+    result.clipped_pixels = render_pixels_clipped
+    result.blended_pixels = render_pixels_blended
+
+    return result
+
+proc render_draw_glyph_proxy(x: i32, y: i32, code: i32, color: u32)
+    mut row: i32 = 0
+
+    while row < 12
+        mut column: i32 = 0
+
+        while column < 7
+            const pattern = (code + row * 13 + column * 7) % 11
+
+            if pattern < 5
+                render_set_pixel(x + column, y + row, color)
+
+            column += 1
+
+        row += 1
+
+proc render_draw_text_proxy(x: i32, y: i32, characters: i32, color: u32)
+    mut index: i32 = 0
+
+    while index < characters
+        render_draw_glyph_proxy(x + index * 8, y, 65 + index % 26, color)
+
+        index += 1
+
+proc render_draw_editor_line(x: i32, y: i32, line: i32)
+    render_draw_text_proxy(x, y, 4, RENDER_COMMENT)
+
+    const start = x + 48
+
+    render_draw_text_proxy(start, y, 5, RENDER_KEYWORD)
+    render_draw_text_proxy(start + 48, y, 8, RENDER_FOREGROUND)
+    render_draw_text_proxy(start + 120, y, 3, RENDER_TYPE)
+    render_draw_text_proxy(start + 152, y, 1, RENDER_FOREGROUND)
+
+    if line % 3 == 0
+        render_draw_text_proxy(start + 168, y, 12, RENDER_STRING)
+    elif line % 3 == 1
+        render_draw_text_proxy(start + 168, y, 6, RENDER_NUMBER)
+    else
+        render_draw_text_proxy(start + 168, y, 10, RENDER_COMMENT)
+
+proc render_draw_titlebar()
+    render_fill_rect(0, 0, render_width, 32, RENDER_SIDEBAR)
+
+    render_draw_text_proxy(16, 10, 12, RENDER_FOREGROUND)
+
+    render_draw_text_proxy(render_width / 2 - 64, 10, 16, RENDER_FOREGROUND)
+
+proc render_draw_sidebar()
+    render_fill_rect(0, 32, 220, render_height - 56, RENDER_SIDEBAR)
+
+    render_draw_text_proxy(12, 48, 10, RENDER_FOREGROUND)
+
+    mut row: i32 = 0
+
+    while row < 20
+        const y = 80 + row * 22
+
+        render_fill_rect(12, y, 12, 12, RENDER_TYPE)
+        render_draw_text_proxy(34, y, 15, RENDER_FOREGROUND)
+
+        row += 1
+
+proc render_draw_statusbar()
+    const y = render_height - 24
+
+    render_fill_rect(0, y, render_width, 24, RENDER_STATUSBAR)
+
+    render_draw_text_proxy(12, y + 6, 5, RENDER_FOREGROUND)
+    render_draw_text_proxy(120, y + 6, 12, RENDER_FOREGROUND)
+
+    render_draw_text_proxy(render_width - 120, y + 6, 10, RENDER_FOREGROUND)
+
+proc render_draw_tabs()
+    render_fill_rect(220, 32, render_width - 220, 30, RENDER_SIDEBAR)
+
+    render_fill_rect(220, 32, 160, 30, RENDER_BACKGROUND)
+
+    render_draw_text_proxy(236, 42, 12, RENDER_FOREGROUND)
+    render_draw_text_proxy(396, 42, 12, RENDER_COMMENT)
+
+proc render_draw_gutter()
+    render_fill_rect(220, 62, 48, render_height - 86, RENDER_BACKGROUND)
+
+    render_vertical_line(267, 62, render_height - 86, RENDER_SIDEBAR)
+
+proc render_draw_minimap()
+    const x = render_width - 90
+
+    render_fill_rect(x, 62, 90, render_height - 86, RENDER_SIDEBAR)
+
+    mut row: i32 = 0
+
+    while row < 100
+        const width = 15 + row * 17 % 60
+
+        render_fill_rect(x + 5, 68 + row * 3, width, 1, RENDER_COMMENT)
+
+        row += 1
+
+proc render_draw_editor_content(first_line: i32)
+    const available = render_height - 86
+
+    if available <= 0
+        return
+
+    const lines = available / 18
+
+    render_set_clip(220, 62, render_width - 310, available)
+
+    mut row: i32 = 0
+
+    while row < lines
+        const y = 66 + row * 18
+
+        render_draw_editor_line(228, y, first_line + row)
+
+        row += 1
+
+    render_reset_clip()
+
+proc render_draw_selection(line: i32, column: i32, characters: i32)
+    const x = 276 + column * 8
+    const y = 64 + line * 18
+
+    const color = render_color_with_alpha(RENDER_SELECTION, 96)
+
+    render_blend_rect(x, y, characters * 8, 18, color)
+
+proc render_draw_cursor(line: i32, column: i32)
+    const x = 276 + column * 8
+    const y = 64 + line * 18
+
+    render_fill_rect(x, y, 2, 16, RENDER_CURSOR)
+
+proc render_draw_editor_frame(first_line: i32, cursor_line: i32, cursor_column: i32)
+    render_reset_clip()
+
+    render_clear(RENDER_BACKGROUND)
+
+    render_draw_titlebar()
+    render_draw_sidebar()
+    render_draw_tabs()
+    render_draw_gutter()
+    render_draw_editor_content(first_line)
+    render_draw_minimap()
+    render_draw_selection(cursor_line, 2, 10)
+    render_draw_cursor(cursor_line, cursor_column)
+    render_draw_statusbar()
+
+    render_frames_drawn += 1
+
+proc render_draw_terminal_panel()
+    const height = render_height / 3
+    const y = render_height - height - 24
+
+    render_fill_rect(220, y, render_width - 220, height, RENDER_BLACK)
+
+    render_horizontal_line(220, y, render_width - 220, RENDER_COMMENT)
+
+    mut row: i32 = 0
+
+    while row < height / 18 - 1
+        render_draw_text_proxy(236, y + 12 + row * 18, 40, RENDER_GREEN)
+
+        row += 1
+
+proc render_draw_popup()
+    const width: i32 = 320
+    const height: i32 = 180
+
+    const x = (render_width - width) / 2
+    const y = (render_height - height) / 2
+
+    render_blend_rect(0, 0, render_width, render_height, render_rgba(0, 0, 0, 96))
+
+    render_fill_rect(x, y, width, height, RENDER_SIDEBAR)
+    render_draw_rect(x, y, width, height, RENDER_COMMENT)
+
+    render_draw_text_proxy(x + 16, y + 16, 20, RENDER_FOREGROUND)
+
+    mut row: i32 = 0
+
+    while row < 5
+        render_draw_text_proxy(x + 16, y + 48 + row * 18, 25, RENDER_FOREGROUND)
+
+        row += 1
+
+proc render_draw_progress(x: i32, y: i32, width: i32, height: i32, percent: i32)
+    const progress = render_clamp(percent, 0, 100)
+
+    render_fill_rect(x, y, width, height, RENDER_SIDEBAR)
+
+    const filled = width * progress / 100
+
+    render_fill_rect(x, y, filled, height, RENDER_GREEN)
+
+    render_draw_rect(x, y, width, height, RENDER_COMMENT)
+
+proc render_assert(name: String, condition: Bool)
+    if condition
+        render_tests_passed += 1
+
+        print("[PASS] ")
+    else
+        render_tests_failed += 1
+
+        print("[FAIL] ")
+
+    println(name)
+
+proc test_render_initialize()
+    render_assert("Valid resolution", render_initialize(640, 480))
+
+    render_assert("Width", render_width == 640)
+    render_assert("Height", render_height == 480)
+
+    render_assert("Pixel count", render_pixel_count() == 307200)
+
+    render_assert("Reject zero width", not render_initialize(0, 480))
+    render_assert("Reject negative height", not render_initialize(640, -1))
+    render_assert("Reject oversized resolution", not render_initialize(7680, 4320))
+
+proc test_render_color()
+    const color = render_rgba(12, 34, 56, 78)
+
+    render_assert("Red channel", render_color_red(color) == 12)
+    render_assert("Green channel", render_color_green(color) == 34)
+    render_assert("Blue channel", render_color_blue(color) == 56)
+    render_assert("Alpha channel", render_color_alpha(color) == 78)
+
+proc test_render_color_pack()
+    const color = render_rgb(10, 20, 30)
+    const unpacked = render_color_unpack(color)
+
+    render_assert("Color roundtrip", render_color_pack(unpacked) == color)
+
+proc test_render_color_invert()
+    const color = render_color_invert(RENDER_BLACK)
+
+    render_assert("Invert black", color == RENDER_WHITE)
+
+    render_assert("Invert white", render_color_invert(RENDER_WHITE) == RENDER_BLACK)
+
+proc test_render_color_grayscale()
+    const color = render_color_grayscale(RENDER_RED)
+
+    render_assert("Grayscale red", render_color_red(color) == 76)
+    render_assert("Grayscale green", render_color_green(color) == 76)
+    render_assert("Grayscale blue", render_color_blue(color) == 76)
+
+proc test_render_color_blend()
+    const transparent = render_color_blend(RENDER_TRANSPARENT, RENDER_BLUE)
+    const opaque = render_color_blend(RENDER_RED, RENDER_BLUE)
+
+    render_assert("Transparent blend", transparent == RENDER_BLUE)
+    render_assert("Opaque blend", opaque == RENDER_RED)
+
+    const half = render_color_blend(render_rgba(255, 0, 0, 128), RENDER_BLUE)
+
+    render_assert("Alpha blend red", render_color_red(half) == 128)
+    render_assert("Alpha blend blue", render_color_blue(half) == 127)
+    render_assert("Alpha blend opacity", render_color_alpha(half) == 255)
+
+proc test_render_pixel()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_assert("Write pixel", render_set_pixel(10, 10, RENDER_RED))
+    render_assert("Read pixel", render_get_pixel(10, 10) == RENDER_RED)
+
+    render_assert("Reject negative pixel", not render_set_pixel(-1, 0, RENDER_RED))
+    render_assert("Reject oversized pixel", not render_set_pixel(64, 64, RENDER_RED))
+
+proc test_render_clear()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLUE)
+
+    render_assert("Clear first pixel", render_get_pixel(0, 0) == RENDER_BLUE)
+    render_assert("Clear last pixel", render_get_pixel(63, 63) == RENDER_BLUE)
+
+proc test_render_fill_rect()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_fill_rect(10, 10, 20, 20, RENDER_GREEN)
+
+    render_assert("Rectangle interior", render_get_pixel(15, 15) == RENDER_GREEN)
+    render_assert("Rectangle boundary", render_get_pixel(29, 29) == RENDER_GREEN)
+    render_assert("Rectangle exterior", render_get_pixel(30, 30) == RENDER_BLACK)
+
+proc test_render_draw_rect()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_draw_rect(10, 10, 20, 20, RENDER_WHITE)
+
+    render_assert("Rectangle border", render_get_pixel(10, 10) == RENDER_WHITE)
+    render_assert("Rectangle empty interior", render_get_pixel(15, 15) == RENDER_BLACK)
+
+proc test_render_clipping()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_set_clip(10, 10, 20, 20)
+
+    render_fill_rect(0, 0, 64, 64, RENDER_RED)
+
+    render_assert("Clipped interior", render_get_pixel(15, 15) == RENDER_RED)
+    render_assert("Clipped exterior", render_get_pixel(5, 5) == RENDER_BLACK)
+    render_assert("Clipped right edge", render_get_pixel(30, 15) == RENDER_BLACK)
+
+    render_reset_clip()
+
+proc test_render_line()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_draw_line(0, 0, 63, 63, RENDER_WHITE)
+
+    render_assert("Line start", render_get_pixel(0, 0) == RENDER_WHITE)
+    render_assert("Line middle", render_get_pixel(32, 32) == RENDER_WHITE)
+    render_assert("Line end", render_get_pixel(63, 63) == RENDER_WHITE)
+
+proc test_render_circle()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_draw_circle(32, 32, 10, RENDER_WHITE)
+
+    render_assert("Circle right", render_get_pixel(42, 32) == RENDER_WHITE)
+    render_assert("Circle left", render_get_pixel(22, 32) == RENDER_WHITE)
+    render_assert("Circle top", render_get_pixel(32, 22) == RENDER_WHITE)
+    render_assert("Circle bottom", render_get_pixel(32, 42) == RENDER_WHITE)
+
+proc test_render_fill_circle()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_fill_circle(32, 32, 10, RENDER_GREEN)
+
+    render_assert("Filled circle center", render_get_pixel(32, 32) == RENDER_GREEN)
+    render_assert("Filled circle exterior", render_get_pixel(0, 0) == RENDER_BLACK)
+
+proc test_render_gradient()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_horizontal_gradient(0, 0, 64, 64, RENDER_BLACK, RENDER_WHITE)
+
+    render_assert("Gradient start", render_get_pixel(0, 0) == RENDER_BLACK)
+    render_assert("Gradient end", render_get_pixel(63, 0) == RENDER_WHITE)
+
+proc test_render_checkerboard()
+    render_initialize(64, 64)
+
+    render_checkerboard(8, RENDER_BLACK, RENDER_WHITE)
+
+    render_assert("Checkerboard first tile", render_get_pixel(0, 0) == RENDER_BLACK)
+    render_assert("Checkerboard second tile", render_get_pixel(8, 0) == RENDER_WHITE)
+    render_assert("Checkerboard diagonal tile", render_get_pixel(8, 8) == RENDER_BLACK)
+
+proc test_render_backbuffer()
+    render_initialize(64, 64)
+    render_clear(RENDER_RED)
+
+    render_copy_to_backbuffer()
+
+    render_clear(RENDER_BLUE)
+
+    render_restore_backbuffer()
+
+    render_assert("Backbuffer restoration", render_get_pixel(0, 0) == RENDER_RED)
+
+proc test_render_dirty_region()
+    render_initialize(64, 64)
+
+    render_reset_dirty()
+
+    render_fill_rect(10, 10, 10, 10, RENDER_WHITE)
+
+    render_assert("Dirty region active", render_dirty)
+    render_assert("Dirty region area", render_dirty_area() == 100)
+
+    render_fill_rect(20, 20, 10, 10, RENDER_WHITE)
+
+    render_assert("Dirty region union", render_dirty_area() == 400)
+
+proc test_render_dirty_copy()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_copy_to_backbuffer()
+    render_reset_dirty()
+
+    render_fill_rect(10, 10, 8, 8, RENDER_WHITE)
+
+    const copied = render_copy_dirty_to_backbuffer()
+
+    render_assert("Dirty copy pixel count", copied == 64)
+    render_assert("Dirty region reset", not render_dirty)
+    render_assert("Dirty copy content", render_backbuffer[render_pixel_index(10, 10)] == RENDER_WHITE)
+
+proc test_render_vertical_scroll()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_set_pixel(10, 20, RENDER_RED)
+
+    render_scroll_vertical(5, RENDER_BLACK)
+
+    render_assert("Vertical scroll upward", render_get_pixel(10, 15) == RENDER_RED)
+
+    render_scroll_vertical(-5, RENDER_BLACK)
+
+    render_assert("Vertical scroll downward", render_get_pixel(10, 20) == RENDER_RED)
+
+proc test_render_horizontal_scroll()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_set_pixel(20, 10, RENDER_RED)
+
+    render_scroll_horizontal(5, RENDER_BLACK)
+
+    render_assert("Horizontal scroll left", render_get_pixel(15, 10) == RENDER_RED)
+
+    render_scroll_horizontal(-5, RENDER_BLACK)
+
+    render_assert("Horizontal scroll right", render_get_pixel(20, 10) == RENDER_RED)
+
+proc test_render_progress()
+    render_initialize(64, 64)
+    render_clear(RENDER_BLACK)
+
+    render_draw_progress(0, 0, 60, 10, 50)
+
+    render_assert("Progress filled region", render_get_pixel(10, 5) == RENDER_GREEN)
+    render_assert("Progress empty region", render_get_pixel(40, 5) == RENDER_SIDEBAR)
+
+proc test_render_editor_frame()
+    render_initialize(1280, 720)
+
+    render_draw_editor_frame(0, 5, 10)
+
+    render_assert("Editor frame generated", render_frames_drawn == 1)
+    render_assert("Editor pixels written", render_pixels_written > 0)
+    render_assert("Editor dirty region", render_dirty)
+    render_assert("Editor background", render_get_pixel(500, 500) != RENDER_TRANSPARENT)
+
+proc render_report(name: String, operations: i64, pixels: i64, elapsed: i64)
+    render_benchmarks += 1
+
+    println("----------------------------------------")
+
+    print("Benchmark: ")
+    println(name)
+
+    print("Operations: ")
+    println(operations)
+
+    print("Pixels processed: ")
+    println(pixels)
+
+    print("Elapsed ns: ")
+    println(elapsed)
+
+    print("Elapsed us: ")
+    println(elapsed / 1000)
+
+    print("Elapsed ms: ")
+    println(elapsed / 1000000)
+
+    if elapsed > 0
+        if operations > 0
+            print("ns/op: ")
+            println(elapsed / operations)
+
+            print("Operations/sec: ")
+            println(operations * 1000000000 / elapsed)
+
+        if pixels > 0
+            const rate = pixels * 1000000000 / elapsed
+
+            print("Pixels/sec: ")
+            println(rate)
+
+            print("Megapixels/sec: ")
+            println(rate / 1000000)
+    else
+        println("Invalid timing measurement")
+
+proc render_report_frames(frames: i64, elapsed: i64)
+    if frames <= 0 or elapsed <= 0
+        return
+
+    print("Frames: ")
+    println(frames)
+
+    print("Average frame time ns: ")
+    println(elapsed / frames)
+
+    print("Average frame time us: ")
+    println(elapsed / frames / 1000)
+
+    print("Theoretical FPS: ")
+    println(frames * 1000000000 / elapsed)
+
+    if elapsed / frames <= 16666666
+        println("60 FPS frame budget: PASS")
+    else
+        println("60 FPS frame budget: FAIL")
+
+    if elapsed / frames <= 8333333
+        println("120 FPS frame budget: PASS")
+    else
+        println("120 FPS frame budget: FAIL")
+
+proc bench_render_clear()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_clear(RENDER_BACKGROUND)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Framebuffer clear", iteration, render_pixels_written, elapsed)
+
+proc bench_render_random_pixels()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_set_pixel(x, y, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Pseudo-random pixel writes", iteration, render_pixels_written, elapsed)
+
+proc bench_render_random_reads()
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+    mut checksum: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        const color: i64 = render_get_pixel(x, y)
+
+        checksum += color
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += checksum
+
+    render_report("Pseudo-random pixel reads", iteration, iteration, elapsed)
+
+proc bench_render_small_rectangles()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_fill_rect(x, y, 16, 16, RENDER_GREEN)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Small filled rectangles", iteration, render_pixels_written, elapsed)
+
+proc bench_render_large_rectangles()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        render_fill_rect(0, 0, render_width / 2, render_height / 2, RENDER_BLUE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Large filled rectangles", iteration, render_pixels_written, elapsed)
+
+proc bench_render_rectangle_borders()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_draw_rect(x, y, 64, 32, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Rectangle borders", iteration, render_pixels_written, elapsed)
+
+proc bench_render_alpha_pixels()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const color = render_rgba(255, 128, 0, 128)
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_blend_pixel(x, y, color)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Alpha blended pixels", iteration, render_pixels_blended, elapsed)
+
+proc bench_render_alpha_rectangles()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const color = render_rgba(128, 64, 255, 128)
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_blend_rect(x, y, 128, 64, color)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Alpha blended rectangles", iteration, render_pixels_blended, elapsed)
+
+proc bench_render_horizontal_lines()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        const y = iteration % render_height
+
+        render_horizontal_line(0, y, render_width, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Horizontal lines", iteration, render_pixels_written, elapsed)
+
+proc bench_render_vertical_lines()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        const x = iteration % render_width
+
+        render_vertical_line(x, 0, render_height, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Vertical lines", iteration, render_pixels_written, elapsed)
+
+proc bench_render_diagonal_lines()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        const y = iteration % render_height
+
+        render_draw_line(0, y, render_width - 1, render_height - 1 - y, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Bresenham diagonal lines", iteration, render_pixels_written, elapsed)
+
+proc bench_render_circles()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        const radius = 8 + iteration % 128
+
+        render_draw_circle(render_width / 2, render_height / 2, radius, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Circle outlines", iteration, render_pixels_written, elapsed)
+
+proc bench_render_filled_circles()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 1000
+        const radius = 8 + iteration % 64
+
+        render_fill_circle(render_width / 2, render_height / 2, radius, RENDER_GREEN)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Filled circles", iteration, render_pixels_written, elapsed)
+
+proc bench_render_gradients()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 30
+        render_horizontal_gradient(0, 0, render_width, render_height, RENDER_BLACK, RENDER_WHITE)
+
+        render_vertical_gradient(0, 0, render_width, render_height, RENDER_RED, RENDER_BLUE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Full-screen gradients", iteration * 2, render_pixels_written, elapsed)
+
+proc bench_render_checkerboard()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 30
+        render_checkerboard(16, RENDER_BLACK, RENDER_WHITE)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Checkerboard rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_clipping()
+    render_reset_statistics()
+
+    render_set_clip(render_width / 4, render_height / 4, render_width / 2, render_height / 2)
+
+    mut iteration: i32 = 0
+    mut x: i32 = 17
+    mut y: i32 = 31
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        x = (x * 251 + 17) % render_width
+        y = (y * 137 + 31) % render_height
+
+        render_fill_rect(x, y, 128, 64, RENDER_RED)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_reset_clip()
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Clipped rectangle rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_backbuffer_copy()
+    mut iteration: i32 = 0
+    mut pixels: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_copy_to_backbuffer()
+
+        pixels += render_pixel_count()
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    const sample: i64 = render_backbuffer[0]
+
+    render_checksum += sample
+
+    render_report("Full backbuffer copy", iteration, pixels, elapsed)
+
+proc bench_render_backbuffer_restore()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_restore_backbuffer()
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Full backbuffer restoration", iteration, render_pixels_written, elapsed)
+
+proc bench_render_dirty_copy()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+    mut copied: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        render_reset_dirty()
+
+        render_fill_rect(10, 10, 64, 32, RENDER_GREEN)
+
+        copied += render_copy_dirty_to_backbuffer()
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += copied
+
+    render_report("Dirty region updates", iteration, copied, elapsed)
+
+proc bench_render_vertical_scroll()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_scroll_vertical(18, RENDER_BACKGROUND)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Vertical framebuffer scrolling", iteration, render_pixels_written, elapsed)
+
+proc bench_render_horizontal_scroll()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_scroll_horizontal(8, RENDER_BACKGROUND)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Horizontal framebuffer scrolling", iteration, render_pixels_written, elapsed)
+
+proc bench_render_glyphs()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_ITERATIONS
+        const x = iteration * 8 % render_width
+        const y = iteration * 12 % render_height
+
+        render_draw_glyph_proxy(x, y, 32 + iteration % 95, RENDER_FOREGROUND)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Synthetic glyph rasterization", iteration, render_pixels_written, elapsed)
+
+proc bench_render_editor_lines()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        const y = iteration * 18 % render_height
+
+        render_draw_editor_line(20, y, iteration)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Syntax-colored line rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_editor_frames()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_draw_editor_frame(iteration, iteration % 20, iteration % 40)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Complete editor frames", iteration, render_pixels_written, elapsed)
+
+    render_report_frames(iteration, elapsed)
+
+proc bench_render_terminal()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_FRAME_ITERATIONS
+        render_draw_terminal_panel()
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Terminal panel rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_popup()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 30
+        render_draw_popup()
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Modal dialog composition", iteration, render_pixels_written, elapsed)
+
+proc bench_render_cursor()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_ITERATIONS
+        render_draw_cursor(iteration % 20, iteration % 40)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Cursor rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_selection()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        render_draw_selection(iteration % 20, iteration % 40, 12)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Selection rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_progress()
+    render_reset_statistics()
+
+    mut iteration: i32 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < RENDER_RECT_ITERATIONS
+        render_draw_progress(100, 100, 400, 16, iteration % 101)
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += render_calculate_checksum()
+
+    render_report("Progress bar rendering", iteration, render_pixels_written, elapsed)
+
+proc bench_render_checksum()
+    mut iteration: i32 = 0
+    mut checksum: i64 = 0
+    mut pixels: i64 = 0
+
+    const start = shoebill_monotonic_ns()
+
+    while iteration < 30
+        checksum += render_calculate_checksum()
+
+        pixels += render_pixel_count()
+
+        iteration += 1
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    render_checksum += checksum
+
+    render_report("Framebuffer checksum", iteration, pixels, elapsed)
+
+proc run_render_tests()
+    println("========================================")
+    println("SHOEBILL RENDERER VALIDATION")
+    println("========================================")
+
+    test_render_initialize()
+    test_render_color()
+    test_render_color_pack()
+    test_render_color_invert()
+    test_render_color_grayscale()
+    test_render_color_blend()
+    test_render_pixel()
+    test_render_clear()
+    test_render_fill_rect()
+    test_render_draw_rect()
+    test_render_clipping()
+    test_render_line()
+    test_render_circle()
+    test_render_fill_circle()
+    test_render_gradient()
+    test_render_checkerboard()
+    test_render_backbuffer()
+    test_render_dirty_region()
+    test_render_dirty_copy()
+    test_render_vertical_scroll()
+    test_render_horizontal_scroll()
+    test_render_progress()
+    test_render_editor_frame()
+
+    println("----------------------------------------")
+
+    print("Tests passed: ")
+    println(render_tests_passed)
+
+    print("Tests failed: ")
+    println(render_tests_failed)
+
+proc run_render_suite(width: i32, height: i32)
+    if not render_initialize(width, height)
+        println("Invalid benchmark resolution")
+
+        return
+
+    println("========================================")
+    println("RENDERER BENCHMARK SUITE")
+    println("========================================")
+
+    print("Width: ")
+    println(width)
+
+    print("Height: ")
+    println(height)
+
+    print("Pixels: ")
+    println(render_pixel_count())
+
+    print("Framebuffer bytes: ")
+    println(render_memory_bytes())
+
+    print("Framebuffer KiB: ")
+    println(render_memory_bytes() / 1024)
+
+    render_clear(RENDER_BACKGROUND)
+
+    bench_render_clear()
+    bench_render_random_pixels()
+    bench_render_random_reads()
+    bench_render_small_rectangles()
+    bench_render_large_rectangles()
+    bench_render_rectangle_borders()
+    bench_render_alpha_pixels()
+    bench_render_alpha_rectangles()
+    bench_render_horizontal_lines()
+    bench_render_vertical_lines()
+    bench_render_diagonal_lines()
+    bench_render_circles()
+    bench_render_filled_circles()
+    bench_render_gradients()
+    bench_render_checkerboard()
+    bench_render_clipping()
+    bench_render_backbuffer_copy()
+    bench_render_backbuffer_restore()
+    bench_render_dirty_copy()
+    bench_render_vertical_scroll()
+    bench_render_horizontal_scroll()
+    bench_render_glyphs()
+    bench_render_editor_lines()
+    bench_render_editor_frames()
+    bench_render_terminal()
+    bench_render_popup()
+    bench_render_cursor()
+    bench_render_selection()
+    bench_render_progress()
+    bench_render_checksum()
+
+proc main()
+    println("========================================")
+    println("SHOEBILL IDE")
+    println("SOFTWARE RENDERER BENCHMARKS")
+    println("Version 1.0_12.2026")
+    println("========================================")
+
+    print("Maximum width: ")
+    println(RENDER_MAX_WIDTH)
+
+    print("Maximum height: ")
+    println(RENDER_MAX_HEIGHT)
+
+    print("Maximum pixels: ")
+    println(RENDER_MAX_PIXELS)
+
+    const reserved_memory: i64 = RENDER_MAX_PIXELS
+
+    print("Reserved framebuffer memory bytes: ")
+    println(reserved_memory * 8)
+
+    run_render_tests()
+
+    if render_tests_failed > 0
+        println("Renderer validation failed.")
+        println("Benchmarks cancelled.")
+
+        return
+
+    const start = shoebill_monotonic_ns()
+
+    run_render_suite(1280, 720)
+    run_render_suite(1920, 1080)
+    run_render_suite(2560, 1440)
+    run_render_suite(3840, 2160)
+
+    const elapsed = shoebill_monotonic_ns() - start
+
+    println("========================================")
+    println("FINAL RENDERER REPORT")
+    println("========================================")
+
+    print("Tests passed: ")
+    println(render_tests_passed)
+
+    print("Tests failed: ")
+    println(render_tests_failed)
+
+    print("Benchmarks executed: ")
+    println(render_benchmarks)
+
+    print("Total elapsed ns: ")
+    println(elapsed)
+
+    print("Total elapsed ms: ")
+    println(elapsed / 1000000)
+
+    print("Total elapsed seconds: ")
+    println(elapsed / 1000000000)
+
+    print("Final checksum: ")
+    println(render_checksum)
+
+    println("Renderer benchmark suite completed.")

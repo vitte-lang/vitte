@@ -1,6 +1,15 @@
 #import <io/error>
 #import <io/standard>
 
+const IO_STDIN: i32 = 0
+const IO_STDOUT: i32 = 1
+const IO_STDERR: i32 = 2
+const IO_INVALID_DESCRIPTOR: i32 = -1
+
+const IO_SEEK_SET: i32 = 0
+const IO_SEEK_CUR: i32 = 1
+const IO_SEEK_END: i32 = 2
+
 extern proc vitte_io_read(descriptor: i32, buffer: *u8, length: u64) -> i64
 extern proc vitte_io_write(descriptor: i32, buffer: *const u8, length: u64) -> i64
 extern proc vitte_io_write_all(descriptor: i32, buffer: *const u8, length: u64) -> i64
@@ -63,6 +72,81 @@ extern proc vitte_io_buffered_flush_slice(descriptor: i32, buffer: u8[], length:
 extern proc vitte_io_copy_slice(destination: u8[], source: u8[], count: u64, allow_overlap: Bool) -> Bool
 extern proc vitte_io_buffer_append_slice(destination: u8[], current_length: size, source: u8[]) -> i32
 
+
+struct IoDescriptor
+    value: i32
+
+struct IoPipeDescriptors
+    reader: i32
+    writer: i32
+
+struct IoDescriptorPosition
+    descriptor: i32
+    offset: i64
+
+struct IoTerminalDimensions
+    rows: u64
+    columns: u64
+
+struct IoDescriptorTransfer
+    descriptor: i32
+    transferred: i64
+
+
+proc io_stdin() -> i32
+    return IO_STDIN
+
+proc io_stdout() -> i32
+    return IO_STDOUT
+
+proc io_stderr() -> i32
+    return IO_STDERR
+
+proc io_invalid_descriptor() -> i32
+    return IO_INVALID_DESCRIPTOR
+
+proc io_descriptor_is_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_descriptor_is_invalid(descriptor: i32) -> Bool
+    return descriptor < 0
+
+proc io_descriptor_is_stdin(descriptor: i32) -> Bool
+    return descriptor == IO_STDIN
+
+proc io_descriptor_is_stdout(descriptor: i32) -> Bool
+    return descriptor == IO_STDOUT
+
+proc io_descriptor_is_stderr(descriptor: i32) -> Bool
+    return descriptor == IO_STDERR
+
+proc io_descriptor_is_standard(descriptor: i32) -> Bool
+    return descriptor == IO_STDIN or descriptor == IO_STDOUT or descriptor == IO_STDERR
+
+proc io_descriptor_equal(left: i32, right: i32) -> Bool
+    return left == right
+
+proc io_descriptor_not_equal(left: i32, right: i32) -> Bool
+    return left != right
+
+proc io_descriptor_or(descriptor: i32, fallback: i32) -> i32
+    if descriptor >= 0
+        return descriptor
+
+    return fallback
+
+proc io_descriptor_is_usable(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    const duplicate = vitte_io_duplicate(descriptor)
+
+    if duplicate < 0
+        return false
+
+    return vitte_io_close(duplicate)
+
+
 proc io_read(descriptor: i32, buffer: *u8, length: u64) -> i64
     return vitte_io_read(descriptor, buffer, length)
 
@@ -71,6 +155,105 @@ proc io_write(descriptor: i32, buffer: *const u8, length: u64) -> i64
 
 proc io_write_all(descriptor: i32, buffer: *const u8, length: u64) -> i64
     return vitte_io_write_all(descriptor, buffer, length)
+
+proc io_read_exact(descriptor: i32, buffer: *u8, length: u64) -> i32
+    return vitte_io_read_exact(descriptor, buffer, length)
+
+proc io_read_all(descriptor: i32, buffer: *u8, capacity: u64, read_count: *u64) -> i32
+    return vitte_io_read_all(descriptor, buffer, capacity, read_count)
+
+proc io_read_byte(descriptor: i32) -> i32
+    return vitte_io_read_byte(descriptor)
+
+proc io_read_char(descriptor: i32) -> i32
+    return vitte_io_read_char(descriptor)
+
+proc io_write_byte(descriptor: i32, value: u8) -> i64
+    return vitte_io_write_byte(descriptor, value)
+
+proc io_write_char(descriptor: i32, value: u32) -> i64
+    return vitte_io_write_char(descriptor, value)
+
+proc io_write_string(descriptor: i32, value: String) -> i64
+    return vitte_io_write_string(descriptor, value)
+
+proc io_read_line(descriptor: i32, buffer: *u8, capacity: u64, read_count: *u64) -> i32
+    return vitte_io_read_line(descriptor, buffer, capacity, read_count)
+
+proc io_read_until(descriptor: i32, buffer: *u8, capacity: u64, delimiter: u8, read_count: *u64) -> i32
+    return vitte_io_read_until(descriptor, buffer, capacity, delimiter, read_count)
+
+proc io_read_token(descriptor: i32, buffer: *u8, capacity: u64, read_count: *u64) -> i32
+    return vitte_io_read_token(descriptor, buffer, capacity, read_count)
+
+proc io_write_newline(descriptor: i32) -> i64
+    return vitte_io_write_string(descriptor, "\n")
+
+proc io_write_tab(descriptor: i32) -> i64
+    return vitte_io_write_string(descriptor, "\t")
+
+proc io_write_space(descriptor: i32) -> i64
+    return vitte_io_write_string(descriptor, " ")
+
+proc io_write_carriage_return(descriptor: i32) -> i64
+    return vitte_io_write_string(descriptor, "\r")
+
+proc io_write_crlf(descriptor: i32) -> i64
+    return vitte_io_write_string(descriptor, "\r\n")
+
+proc io_write_bool(descriptor: i32, value: Bool) -> i64
+    if value
+        return vitte_io_write_string(descriptor, "true")
+
+    return vitte_io_write_string(descriptor, "false")
+
+proc io_write_line(descriptor: i32, value: String) -> i64
+    const written = vitte_io_write_string(descriptor, value)
+
+    if written < 0
+        return written
+
+    const newline = vitte_io_write_string(descriptor, "\n")
+
+    if newline < 0
+        return newline
+
+    return written + newline
+
+proc io_write_empty_line(descriptor: i32) -> i64
+    return io_write_newline(descriptor)
+
+proc io_write_repeated_byte(descriptor: i32, value: u8, count: u64) -> Bool
+    mut i: u64 = 0
+
+    while i < count
+        if vitte_io_write_byte(descriptor, value) != 1
+            return false
+
+        i += 1
+
+    return true
+
+proc io_write_repeated_string(descriptor: i32, value: String, count: u64) -> Bool
+    mut i: u64 = 0
+
+    while i < count
+        if vitte_io_write_string(descriptor, value) < 0
+            return false
+
+        i += 1
+
+    return true
+
+proc io_write_spaces(descriptor: i32, count: u64) -> Bool
+    return io_write_repeated_string(descriptor, " ", count)
+
+proc io_write_tabs(descriptor: i32, count: u64) -> Bool
+    return io_write_repeated_string(descriptor, "\t", count)
+
+proc io_write_newlines(descriptor: i32, count: u64) -> Bool
+    return io_write_repeated_string(descriptor, "\n", count)
+
 
 proc io_read_bytes(descriptor: i32, buffer: u8[]) -> i64
     return vitte_io_read_slice(descriptor, buffer)
@@ -81,11 +264,42 @@ proc io_write_bytes(descriptor: i32, buffer: u8[]) -> i64
 proc io_write_all_bytes(descriptor: i32, buffer: u8[]) -> i64
     return vitte_io_write_all_slice(descriptor, buffer)
 
+proc io_read_slice(descriptor: i32, buffer: u8[]) -> i64
+    return vitte_io_read_slice(descriptor, buffer)
+
+proc io_write_slice(descriptor: i32, buffer: u8[]) -> i64
+    return vitte_io_write_slice(descriptor, buffer)
+
+proc io_write_all_slice(descriptor: i32, buffer: u8[]) -> i64
+    return vitte_io_write_all_slice(descriptor, buffer)
+
+proc io_read_exact_slice(descriptor: i32, buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_exact_slice(descriptor, buffer, read_count)
+
+proc io_read_line_slice(descriptor: i32, buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_line_slice(descriptor, buffer, read_count)
+
+proc io_read_until_slice(descriptor: i32, buffer: u8[], delimiter: u8, read_count: *u64) -> i32
+    return vitte_io_read_until_slice(descriptor, buffer, delimiter, read_count)
+
+proc io_read_token_slice(descriptor: i32, buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_token_slice(descriptor, buffer, read_count)
+
+proc io_read_all_slice(descriptor: i32, buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_all_slice(descriptor, buffer, read_count)
+
+
+proc io_flush(descriptor: i32) -> Bool
+    return vitte_io_flush(descriptor)
+
 proc io_close(descriptor: i32) -> Bool
     return vitte_io_close(descriptor)
 
 proc io_duplicate(descriptor: i32) -> i32
     return vitte_io_duplicate(descriptor)
+
+proc io_pipe(read_descriptor: *i32, write_descriptor: *i32) -> Bool
+    return vitte_io_pipe(read_descriptor, write_descriptor)
 
 proc io_open_read(path: String) -> i32
     return vitte_io_open_read(path)
@@ -95,3 +309,516 @@ proc io_open_write(path: String) -> i32
 
 proc io_open_append(path: String) -> i32
     return vitte_io_open_append(path)
+
+proc io_close_nonstandard(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    if io_descriptor_is_standard(descriptor)
+        return false
+
+    return vitte_io_close(descriptor)
+
+proc io_flush_and_close(descriptor: i32) -> Bool
+    const flushed = vitte_io_flush(descriptor)
+    const closed = vitte_io_close(descriptor)
+
+    return flushed and closed
+
+proc io_flush_and_close_nonstandard(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    if io_descriptor_is_standard(descriptor)
+        return false
+
+    return io_flush_and_close(descriptor)
+
+proc io_close_pair(first: i32, second: i32) -> Bool
+    if first == second
+        return vitte_io_close(first)
+
+    const first_closed = vitte_io_close(first)
+    const second_closed = vitte_io_close(second)
+
+    return first_closed and second_closed
+
+proc io_duplicate_stdin() -> i32
+    return vitte_io_duplicate(IO_STDIN)
+
+proc io_duplicate_stdout() -> i32
+    return vitte_io_duplicate(IO_STDOUT)
+
+proc io_duplicate_stderr() -> i32
+    return vitte_io_duplicate(IO_STDERR)
+
+proc io_flush_stdout() -> Bool
+    return vitte_io_flush(IO_STDOUT)
+
+proc io_flush_stderr() -> Bool
+    return vitte_io_flush(IO_STDERR)
+
+proc io_flush_standard_outputs() -> Bool
+    const output = vitte_io_flush(IO_STDOUT)
+    const error = vitte_io_flush(IO_STDERR)
+
+    return output and error
+
+
+proc io_seek_origin_valid(origin: i32) -> Bool
+    return origin == IO_SEEK_SET or origin == IO_SEEK_CUR or origin == IO_SEEK_END
+
+proc io_seek(descriptor: i32, distance: i64, origin: i32) -> i64
+    return vitte_io_seek(descriptor, distance, origin)
+
+proc io_tell(descriptor: i32) -> i64
+    return vitte_io_tell(descriptor)
+
+proc io_seek_checked(descriptor: i32, distance: i64, origin: i32) -> i64
+    if descriptor < 0
+        return -1
+
+    if not io_seek_origin_valid(origin)
+        return -1
+
+    if origin == IO_SEEK_SET and distance < 0
+        return -1
+
+    return vitte_io_seek(descriptor, distance, origin)
+
+proc io_seek_start(descriptor: i32) -> i64
+    return vitte_io_seek(descriptor, 0, IO_SEEK_SET)
+
+proc io_seek_end(descriptor: i32) -> i64
+    return vitte_io_seek(descriptor, 0, IO_SEEK_END)
+
+proc io_seek_absolute(descriptor: i32, position: i64) -> i64
+    if position < 0
+        return -1
+
+    return vitte_io_seek(descriptor, position, IO_SEEK_SET)
+
+proc io_seek_relative(descriptor: i32, distance: i64) -> i64
+    return vitte_io_seek(descriptor, distance, IO_SEEK_CUR)
+
+proc io_seek_from_end(descriptor: i32, distance: i64) -> i64
+    return vitte_io_seek(descriptor, distance, IO_SEEK_END)
+
+proc io_rewind(descriptor: i32) -> Bool
+    return vitte_io_seek(descriptor, 0, IO_SEEK_SET) == 0
+
+proc io_skip(descriptor: i32, count: i64) -> i64
+    if count < 0
+        return -1
+
+    return vitte_io_seek(descriptor, count, IO_SEEK_CUR)
+
+proc io_seek_backward(descriptor: i32, count: i64) -> i64
+    if count < 0
+        return -1
+
+    return vitte_io_seek(descriptor, -count, IO_SEEK_CUR)
+
+proc io_is_seekable(descriptor: i32) -> Bool
+    return vitte_io_tell(descriptor) >= 0
+
+proc io_descriptor_at_start(descriptor: i32) -> Bool
+    return vitte_io_tell(descriptor) == 0
+
+proc io_descriptor_size(descriptor: i32) -> i64
+    const position = vitte_io_tell(descriptor)
+
+    if position < 0
+        return -1
+
+    const length = vitte_io_seek(descriptor, 0, IO_SEEK_END)
+    const restored = vitte_io_seek(descriptor, position, IO_SEEK_SET)
+
+    if restored != position
+        return -1
+
+    return length
+
+proc io_descriptor_remaining(descriptor: i32) -> i64
+    const position = vitte_io_tell(descriptor)
+
+    if position < 0
+        return -1
+
+    const length = io_descriptor_size(descriptor)
+
+    if length < 0
+        return -1
+
+    if position >= length
+        return 0
+
+    return length - position
+
+proc io_descriptor_at_end(descriptor: i32) -> Bool
+    return io_descriptor_remaining(descriptor) == 0
+
+
+proc io_is_terminal(descriptor: i32) -> Bool
+    return vitte_io_is_terminal(descriptor)
+
+proc io_key_available(descriptor: i32) -> Bool
+    return vitte_io_key_available(descriptor)
+
+proc io_terminal_size(descriptor: i32, rows: *u64, columns: *u64) -> Bool
+    return vitte_io_terminal_size(descriptor, rows, columns)
+
+proc io_ansi_supported(descriptor: i32) -> Bool
+    return vitte_io_ansi_supported(descriptor)
+
+proc io_terminal_clear(descriptor: i32) -> Bool
+    return vitte_io_terminal_clear(descriptor)
+
+proc io_terminal_cursor(descriptor: i32, row: u32, column: u32) -> Bool
+    return vitte_io_terminal_cursor(descriptor, row, column)
+
+proc io_terminal_clear_line(descriptor: i32) -> Bool
+    return vitte_io_terminal_clear_line(descriptor)
+
+proc io_terminal_cursor_up(descriptor: i32, count: u32) -> Bool
+    return vitte_io_terminal_cursor_up(descriptor, count)
+
+proc io_terminal_cursor_down(descriptor: i32, count: u32) -> Bool
+    return vitte_io_terminal_cursor_down(descriptor, count)
+
+proc io_terminal_cursor_left(descriptor: i32, count: u32) -> Bool
+    return vitte_io_terminal_cursor_left(descriptor, count)
+
+proc io_terminal_cursor_right(descriptor: i32, count: u32) -> Bool
+    return vitte_io_terminal_cursor_right(descriptor, count)
+
+proc io_terminal_cursor_save(descriptor: i32) -> Bool
+    return vitte_io_terminal_cursor_save(descriptor)
+
+proc io_terminal_cursor_restore(descriptor: i32) -> Bool
+    return vitte_io_terminal_cursor_restore(descriptor)
+
+proc io_terminal_cursor_hide(descriptor: i32) -> Bool
+    return vitte_io_terminal_cursor_hide(descriptor)
+
+proc io_terminal_cursor_show(descriptor: i32) -> Bool
+    return vitte_io_terminal_cursor_show(descriptor)
+
+proc io_terminal_color(descriptor: i32, foreground: i32, background: i32, bold: Bool) -> Bool
+    return vitte_io_terminal_color(descriptor, foreground, background, bold)
+
+proc io_terminal_foreground(descriptor: i32, color: i32) -> Bool
+    return vitte_io_terminal_foreground(descriptor, color)
+
+proc io_terminal_background(descriptor: i32, color: i32) -> Bool
+    return vitte_io_terminal_background(descriptor, color)
+
+proc io_terminal_rgb(descriptor: i32, red: u8, green: u8, blue: u8, background: Bool) -> Bool
+    return vitte_io_terminal_rgb(descriptor, red, green, blue, background)
+
+proc io_terminal_style(descriptor: i32, style: i32) -> Bool
+    return vitte_io_terminal_style(descriptor, style)
+
+proc io_terminal_reset_color(descriptor: i32) -> Bool
+    return vitte_io_terminal_reset_color(descriptor)
+
+proc io_terminal_reset(descriptor: i32) -> Bool
+    return vitte_io_terminal_reset(descriptor)
+
+proc io_stdin_is_terminal() -> Bool
+    return vitte_io_is_terminal(IO_STDIN)
+
+proc io_stdout_is_terminal() -> Bool
+    return vitte_io_is_terminal(IO_STDOUT)
+
+proc io_stderr_is_terminal() -> Bool
+    return vitte_io_is_terminal(IO_STDERR)
+
+proc io_stdout_ansi_supported() -> Bool
+    return vitte_io_ansi_supported(IO_STDOUT)
+
+proc io_stderr_ansi_supported() -> Bool
+    return vitte_io_ansi_supported(IO_STDERR)
+
+proc io_terminal_is_interactive(descriptor: i32) -> Bool
+    return vitte_io_is_terminal(descriptor)
+
+proc io_terminal_cursor_home(descriptor: i32) -> Bool
+    return vitte_io_terminal_cursor(descriptor, 1, 1)
+
+proc io_terminal_cursor_move_checked(descriptor: i32, row: u32, column: u32) -> Bool
+    if row == 0 or column == 0
+        return false
+
+    return vitte_io_terminal_cursor(descriptor, row, column)
+
+proc io_terminal_foreground_rgb(descriptor: i32, red: u8, green: u8, blue: u8) -> Bool
+    return vitte_io_terminal_rgb(descriptor, red, green, blue, false)
+
+proc io_terminal_background_rgb(descriptor: i32, red: u8, green: u8, blue: u8) -> Bool
+    return vitte_io_terminal_rgb(descriptor, red, green, blue, true)
+
+proc io_terminal_restore(descriptor: i32) -> Bool
+    const reset = vitte_io_terminal_reset(descriptor)
+    const cursor = vitte_io_terminal_cursor_show(descriptor)
+    const flushed = vitte_io_flush(descriptor)
+
+    return reset and cursor and flushed
+
+
+proc io_descriptor_buffered_read_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    return vitte_io_buffered_read_byte_slice(descriptor, buffer, position, available)
+
+proc io_descriptor_buffered_peek_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    return vitte_io_buffered_peek_byte_slice(descriptor, buffer, position, available)
+
+proc io_descriptor_buffered_read(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[]) -> i64
+    return vitte_io_buffered_read_slice(descriptor, buffer, position, available, destination)
+
+proc io_descriptor_buffered_read_line(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[], read_count: *u64) -> i32
+    return vitte_io_buffered_read_line_slice(descriptor, buffer, position, available, destination, read_count)
+
+proc io_descriptor_buffered_write(descriptor: i32, buffer: u8[], length: *u64, data: u8[]) -> i64
+    return vitte_io_buffered_write_slice(descriptor, buffer, length, data)
+
+proc io_descriptor_buffered_flush(descriptor: i32, buffer: u8[], length: *u64) -> i32
+    return vitte_io_buffered_flush_slice(descriptor, buffer, length)
+
+proc io_descriptor_copy_slice(destination: u8[], source: u8[], count: u64) -> Bool
+    return vitte_io_copy_slice(destination, source, count, false)
+
+proc io_descriptor_move_slice(destination: u8[], source: u8[], count: u64) -> Bool
+    return vitte_io_copy_slice(destination, source, count, true)
+
+proc io_descriptor_append_slice(destination: u8[], current_length: size, source: u8[]) -> i32
+    return vitte_io_buffer_append_slice(destination, current_length, source)
+
+
+proc io_stdin_read_byte() -> i32
+    return vitte_io_read_byte(IO_STDIN)
+
+proc io_stdin_read_char() -> i32
+    return vitte_io_read_char(IO_STDIN)
+
+proc io_stdin_read(buffer: *u8, length: u64) -> i64
+    return vitte_io_read(IO_STDIN, buffer, length)
+
+proc io_stdin_read_slice(buffer: u8[]) -> i64
+    return vitte_io_read_slice(IO_STDIN, buffer)
+
+proc io_stdin_read_line(buffer: *u8, capacity: u64, read_count: *u64) -> i32
+    return vitte_io_read_line(IO_STDIN, buffer, capacity, read_count)
+
+proc io_stdin_read_line_slice(buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_line_slice(IO_STDIN, buffer, read_count)
+
+proc io_stdin_read_token(buffer: *u8, capacity: u64, read_count: *u64) -> i32
+    return vitte_io_read_token(IO_STDIN, buffer, capacity, read_count)
+
+proc io_stdin_read_token_slice(buffer: u8[], read_count: *u64) -> i32
+    return vitte_io_read_token_slice(IO_STDIN, buffer, read_count)
+
+proc io_stdin_key_available() -> Bool
+    return vitte_io_key_available(IO_STDIN)
+
+proc io_stdout_write(buffer: *const u8, length: u64) -> i64
+    return vitte_io_write(IO_STDOUT, buffer, length)
+
+proc io_stdout_write_all(buffer: *const u8, length: u64) -> i64
+    return vitte_io_write_all(IO_STDOUT, buffer, length)
+
+proc io_stdout_write_slice(buffer: u8[]) -> i64
+    return vitte_io_write_slice(IO_STDOUT, buffer)
+
+proc io_stdout_write_all_slice(buffer: u8[]) -> i64
+    return vitte_io_write_all_slice(IO_STDOUT, buffer)
+
+proc io_stdout_write_byte(value: u8) -> i64
+    return vitte_io_write_byte(IO_STDOUT, value)
+
+proc io_stdout_write_char(value: u32) -> i64
+    return vitte_io_write_char(IO_STDOUT, value)
+
+proc io_stdout_write_string(value: String) -> i64
+    return vitte_io_write_string(IO_STDOUT, value)
+
+proc io_stdout_write_line(value: String) -> i64
+    return io_write_line(IO_STDOUT, value)
+
+proc io_stdout_write_bool(value: Bool) -> i64
+    return io_write_bool(IO_STDOUT, value)
+
+proc io_stderr_write(buffer: *const u8, length: u64) -> i64
+    return vitte_io_write(IO_STDERR, buffer, length)
+
+proc io_stderr_write_all(buffer: *const u8, length: u64) -> i64
+    return vitte_io_write_all(IO_STDERR, buffer, length)
+
+proc io_stderr_write_slice(buffer: u8[]) -> i64
+    return vitte_io_write_slice(IO_STDERR, buffer)
+
+proc io_stderr_write_all_slice(buffer: u8[]) -> i64
+    return vitte_io_write_all_slice(IO_STDERR, buffer)
+
+proc io_stderr_write_byte(value: u8) -> i64
+    return vitte_io_write_byte(IO_STDERR, value)
+
+proc io_stderr_write_char(value: u32) -> i64
+    return vitte_io_write_char(IO_STDERR, value)
+
+proc io_stderr_write_string(value: String) -> i64
+    return vitte_io_write_string(IO_STDERR, value)
+
+proc io_stderr_write_line(value: String) -> i64
+    return io_write_line(IO_STDERR, value)
+
+proc io_stderr_write_bool(value: Bool) -> i64
+    return io_write_bool(IO_STDERR, value)
+
+
+proc io_file_write_string(path: String, value: String) -> Bool
+    const descriptor = vitte_io_open_write(path)
+
+    if descriptor < 0
+        return false
+
+    const written = vitte_io_write_string(descriptor, value)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_append_string(path: String, value: String) -> Bool
+    const descriptor = vitte_io_open_append(path)
+
+    if descriptor < 0
+        return false
+
+    const written = vitte_io_write_string(descriptor, value)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_write_line(path: String, value: String) -> Bool
+    const descriptor = vitte_io_open_write(path)
+
+    if descriptor < 0
+        return false
+
+    const written = io_write_line(descriptor, value)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_append_line(path: String, value: String) -> Bool
+    const descriptor = vitte_io_open_append(path)
+
+    if descriptor < 0
+        return false
+
+    const written = io_write_line(descriptor, value)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_write_slice(path: String, buffer: u8[]) -> Bool
+    const descriptor = vitte_io_open_write(path)
+
+    if descriptor < 0
+        return false
+
+    const written = vitte_io_write_all_slice(descriptor, buffer)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_append_slice(path: String, buffer: u8[]) -> Bool
+    const descriptor = vitte_io_open_append(path)
+
+    if descriptor < 0
+        return false
+
+    const written = vitte_io_write_all_slice(descriptor, buffer)
+    const closed = io_flush_and_close(descriptor)
+
+    return written >= 0 and closed
+
+proc io_file_size(path: String) -> i64
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return -1
+
+    const length = io_descriptor_size(descriptor)
+    const closed = vitte_io_close(descriptor)
+
+    if not closed
+        return -1
+
+    return length
+
+proc io_file_is_readable(path: String) -> Bool
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return false
+
+    return vitte_io_close(descriptor)
+
+proc io_file_is_empty(path: String) -> Bool
+    return io_file_size(path) == 0
+
+proc io_file_read_slice(path: String, buffer: u8[]) -> i64
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return -1
+
+    const count = vitte_io_read_slice(descriptor, buffer)
+    const closed = vitte_io_close(descriptor)
+
+    if not closed
+        return -1
+
+    return count
+
+proc io_file_read_buffer(path: String, buffer: *u8, length: u64) -> i64
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return -1
+
+    const count = vitte_io_read(descriptor, buffer, length)
+    const closed = vitte_io_close(descriptor)
+
+    if not closed
+        return -1
+
+    return count
+
+proc io_file_read_first_byte(path: String) -> i32
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return -1
+
+    const value = vitte_io_read_byte(descriptor)
+    const closed = vitte_io_close(descriptor)
+
+    if not closed
+        return -1
+
+    return value
+
+proc io_file_read_first_char(path: String) -> i32
+    const descriptor = vitte_io_open_read(path)
+
+    if descriptor < 0
+        return -1
+
+    const value = vitte_io_read_char(descriptor)
+    const closed = vitte_io_close(descriptor)
+
+    if not closed
+        return -1
+
+    return value

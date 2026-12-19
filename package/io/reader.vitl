@@ -1,78 +1,2108 @@
 #import <io/descriptor>
 #import <io/error>
 
+
+# Native runtime interface
+
 extern proc vitte_io_read_parse_line_i8(descriptor: i32, buffer: u8[], count: *u64, output: *i8) -> i32
 extern proc vitte_io_read_parse_line_i16(descriptor: i32, buffer: u8[], count: *u64, output: *i16) -> i32
 extern proc vitte_io_read_parse_line_i32(descriptor: i32, buffer: u8[], count: *u64, output: *i32) -> i32
 extern proc vitte_io_read_parse_line_i64(descriptor: i32, buffer: u8[], count: *u64, output: *i64) -> i32
+
 extern proc vitte_io_read_parse_line_u8(descriptor: i32, buffer: u8[], count: *u64, output: *u8) -> i32
 extern proc vitte_io_read_parse_line_u16(descriptor: i32, buffer: u8[], count: *u64, output: *u16) -> i32
 extern proc vitte_io_read_parse_line_u32(descriptor: i32, buffer: u8[], count: *u64, output: *u32) -> i32
 extern proc vitte_io_read_parse_line_u64(descriptor: i32, buffer: u8[], count: *u64, output: *u64) -> i32
+
 extern proc vitte_io_read_parse_line_f32(descriptor: i32, buffer: u8[], count: *u64, output: *f32) -> i32
 extern proc vitte_io_read_parse_line_f64(descriptor: i32, buffer: u8[], count: *u64, output: *f64) -> i32
 extern proc vitte_io_read_parse_line_bool(descriptor: i32, buffer: u8[], count: *u64, output: *Bool) -> i32
 
+
+# Reader constants
+
+const IO_READER_INVALID_DESCRIPTOR: i32 = -1
+
+const IO_READER_SMALL_BUFFER_SIZE: u64 = 256
+const IO_READER_DEFAULT_BUFFER_SIZE: u64 = 4096
+const IO_READER_LARGE_BUFFER_SIZE: u64 = 65536
+
+const IO_READER_MAX_I8_LENGTH: u64 = 4
+const IO_READER_MAX_I16_LENGTH: u64 = 6
+const IO_READER_MAX_I32_LENGTH: u64 = 11
+const IO_READER_MAX_I64_LENGTH: u64 = 20
+
+const IO_READER_MAX_U8_LENGTH: u64 = 3
+const IO_READER_MAX_U16_LENGTH: u64 = 5
+const IO_READER_MAX_U32_LENGTH: u64 = 10
+const IO_READER_MAX_U64_LENGTH: u64 = 20
+
+const IO_READER_MAX_BOOL_LENGTH: u64 = 5
+
+const IO_READER_ASCII_NULL: u8 = 0
+const IO_READER_ASCII_TAB: u8 = 9
+const IO_READER_ASCII_LF: u8 = 10
+const IO_READER_ASCII_VT: u8 = 11
+const IO_READER_ASCII_FF: u8 = 12
+const IO_READER_ASCII_CR: u8 = 13
+const IO_READER_ASCII_SPACE: u8 = 32
+const IO_READER_ASCII_COMMA: u8 = 44
+const IO_READER_ASCII_COLON: u8 = 58
+const IO_READER_ASCII_SEMICOLON: u8 = 59
+
+const IO_READER_UNICODE_MAX: i32 = 1114111
+const IO_READER_SURROGATE_START: i32 = 55296
+const IO_READER_SURROGATE_END: i32 = 57343
+
+const IO_READER_I64_MAX: i64 = 9223372036854775807
+
+const IO_READER_SEEK_SET: i32 = 0
+const IO_READER_SEEK_CUR: i32 = 1
+const IO_READER_SEEK_END: i32 = 2
+
+
+# Reader structures
+
+struct IoReader
+    descriptor: i32
+
+struct IoReaderResult
+    status: i32
+    count: u64
+
+struct IoReaderPosition
+    descriptor: i32
+    offset: i64
+
+struct IoReaderStatistics
+    bytes_read: u64
+    lines_read: u64
+    tokens_read: u64
+    operations: u64
+    errors: u64
+
+struct IoReaderBufferState
+    position: u64
+    available: u64
+    capacity: u64
+
+
+# Argument validation
+
+proc io_reader_descriptor_valid(descriptor: i32) -> Bool
+    return descriptor >= 0
+
+proc io_reader_descriptor_invalid(descriptor: i32) -> Bool
+    return descriptor < 0
+
+proc io_reader_arguments_valid(descriptor: i32, count: *u64) -> Bool
+    if descriptor < 0
+        return false
+
+    return count != null
+
+proc io_reader_is_valid(reader: IoReader) -> Bool
+    return io_reader_descriptor_valid(reader.descriptor)
+
+proc io_reader_is_invalid(reader: IoReader) -> Bool
+    return not io_reader_is_valid(reader)
+
+proc io_reader_descriptor(reader: IoReader) -> i32
+    return reader.descriptor
+
+proc io_reader_equal(left: IoReader, right: IoReader) -> Bool
+    return left.descriptor == right.descriptor
+
+proc io_reader_not_equal(left: IoReader, right: IoReader) -> Bool
+    return not io_reader_equal(left, right)
+
+
+# Standard descriptor identification
+
+proc io_reader_is_stdin(descriptor: i32) -> Bool
+    return descriptor == 0
+
+proc io_reader_is_stdout(descriptor: i32) -> Bool
+    return descriptor == 1
+
+proc io_reader_is_stderr(descriptor: i32) -> Bool
+    return descriptor == 2
+
+proc io_reader_is_standard(descriptor: i32) -> Bool
+    return descriptor >= 0 and descriptor <= 2
+
+
+# Basic slice reading
+
 proc io_reader_read(descriptor: i32, destination: u8[]) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
     return io_read_bytes(descriptor, destination)
 
 proc io_reader_read_exact(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
     return vitte_io_read_exact_slice(descriptor, destination, count)
 
 proc io_reader_read_line(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
     return vitte_io_read_line_slice(descriptor, destination, count)
 
 proc io_reader_read_until(descriptor: i32, destination: u8[], delimiter: u8, count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
     return vitte_io_read_until_slice(descriptor, destination, delimiter, count)
 
 proc io_reader_read_token(descriptor: i32, destination: u8[], count: *u64) -> i32
     if count == null
         return IO_ERROR
+
+    if descriptor < 0
+        return IO_INVALID
+
     return vitte_io_read_token_slice(descriptor, destination, count)
 
 proc io_reader_read_all(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
     return vitte_io_read_all_slice(descriptor, destination, count)
 
+
+# Raw pointer reading
+
+proc io_reader_read_pointer(descriptor: i32, destination: *u8, length: u64) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    if length == 0
+        return 0
+
+    if destination == null
+        return IO_INVALID
+
+    return vitte_io_read(descriptor, destination, length)
+
+proc io_reader_read_exact_pointer(descriptor: i32, destination: *u8, length: u64) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    if length == 0
+        return IO_OK
+
+    if destination == null
+        return IO_INVALID
+
+    return vitte_io_read_exact(descriptor, destination, length)
+
+proc io_reader_read_line_pointer(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if destination == null or capacity == 0
+        return IO_INVALID
+
+    return vitte_io_read_line(descriptor, destination, capacity, count)
+
+proc io_reader_read_until_pointer(descriptor: i32, destination: *u8, capacity: u64, delimiter: u8, count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if destination == null or capacity == 0
+        return IO_INVALID
+
+    return vitte_io_read_until(descriptor, destination, capacity, delimiter, count)
+
+proc io_reader_read_token_pointer(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if destination == null or capacity == 0
+        return IO_INVALID
+
+    return vitte_io_read_token(descriptor, destination, capacity, count)
+
+proc io_reader_read_all_pointer(descriptor: i32, destination: *u8, capacity: u64, count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if destination == null or capacity == 0
+        return IO_INVALID
+
+    return vitte_io_read_all(descriptor, destination, capacity, count)
+
+
+# Signed integer reading
+
 proc io_reader_read_i8(descriptor: i32, line_buffer: u8[], count: *u64, output: *i8) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_i8(descriptor, line_buffer, count, output)
 
 proc io_reader_read_i16(descriptor: i32, line_buffer: u8[], count: *u64, output: *i16) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_i16(descriptor, line_buffer, count, output)
 
 proc io_reader_read_i32(descriptor: i32, line_buffer: u8[], count: *u64, output: *i32) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_i32(descriptor, line_buffer, count, output)
 
 proc io_reader_read_i64(descriptor: i32, line_buffer: u8[], count: *u64, output: *i64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_i64(descriptor, line_buffer, count, output)
 
+
+# Unsigned integer reading
+
 proc io_reader_read_u8(descriptor: i32, line_buffer: u8[], count: *u64, output: *u8) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_u8(descriptor, line_buffer, count, output)
 
 proc io_reader_read_u16(descriptor: i32, line_buffer: u8[], count: *u64, output: *u16) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_u16(descriptor, line_buffer, count, output)
 
 proc io_reader_read_u32(descriptor: i32, line_buffer: u8[], count: *u64, output: *u32) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_u32(descriptor, line_buffer, count, output)
 
 proc io_reader_read_u64(descriptor: i32, line_buffer: u8[], count: *u64, output: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_u64(descriptor, line_buffer, count, output)
 
+
+# Floating-point reading
+
 proc io_reader_read_f32(descriptor: i32, line_buffer: u8[], count: *u64, output: *f32) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_f32(descriptor, line_buffer, count, output)
 
 proc io_reader_read_f64(descriptor: i32, line_buffer: u8[], count: *u64, output: *f64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_f64(descriptor, line_buffer, count, output)
 
+
+# Boolean reading
+
 proc io_reader_read_bool(descriptor: i32, line_buffer: u8[], count: *u64, output: *Bool) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if output == null
+        return IO_INVALID
+
     return vitte_io_read_parse_line_bool(descriptor, line_buffer, count, output)
 
+
+# Byte reading
+
 proc io_reader_read_byte(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
     return vitte_io_read_byte(descriptor)
 
+proc io_reader_byte_valid(value: i32) -> Bool
+    return value >= 0 and value <= 255
+
+proc io_reader_byte_is_eof(value: i32) -> Bool
+    return value == IO_BYTE_EOF
+
+proc io_reader_byte_is_error(value: i32) -> Bool
+    return value < IO_BYTE_EOF
+
+proc io_reader_byte_or(value: i32, fallback: i32) -> i32
+    if io_reader_byte_valid(value)
+        return value
+
+    return fallback
+
+proc io_reader_read_byte_or(descriptor: i32, fallback: i32) -> i32
+    return io_reader_byte_or(io_reader_read_byte(descriptor), fallback)
+
+proc io_reader_byte_status(value: i32) -> i32
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if not io_reader_byte_valid(value)
+        return IO_ERROR
+
+    return IO_OK
+
+
+# Unicode reading
+
 proc io_reader_read_char(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
     return vitte_io_read_char(descriptor)
 
-# A key is a decoded Unicode scalar. On canonical terminals this becomes
-# available only after the terminal's line discipline delivers input.
+# A key is a decoded Unicode scalar.
+# Canonical terminals may wait for line submission.
+
 proc io_reader_read_key(descriptor: i32) -> i32
     return io_reader_read_char(descriptor)
+
+proc io_reader_char_valid(value: i32) -> Bool
+    if value < 0 or value > IO_READER_UNICODE_MAX
+        return false
+
+    if value >= IO_READER_SURROGATE_START and value <= IO_READER_SURROGATE_END
+        return false
+
+    return true
+
+proc io_reader_char_is_ascii(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_reader_char_is_unicode(value: i32) -> Bool
+    return io_reader_char_valid(value)
+
+proc io_reader_char_is_non_ascii(value: i32) -> Bool
+    return value > 127 and io_reader_char_valid(value)
+
+proc io_reader_char_is_eof(value: i32) -> Bool
+    return value == IO_BYTE_EOF
+
+proc io_reader_char_is_error(value: i32) -> Bool
+    return value < IO_BYTE_EOF
+
+proc io_reader_char_or(value: i32, fallback: i32) -> i32
+    if io_reader_char_valid(value)
+        return value
+
+    return fallback
+
+proc io_reader_read_char_or(descriptor: i32, fallback: i32) -> i32
+    return io_reader_char_or(io_reader_read_char(descriptor), fallback)
+
+proc io_reader_char_status(value: i32) -> i32
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if not io_reader_char_valid(value)
+        return IO_ERROR
+
+    return IO_OK
+
+
+# UTF-8 scalar width
+
+proc io_reader_utf8_width(value: i32) -> i32
+    if not io_reader_char_valid(value)
+        return IO_INVALID
+
+    if value <= 127
+        return 1
+
+    if value <= 2047
+        return 2
+
+    if value <= 65535
+        return 3
+
+    return 4
+
+proc io_reader_utf8_is_continuation(value: i32) -> Bool
+    return value >= 128 and value <= 191
+
+proc io_reader_utf8_is_leading(value: i32) -> Bool
+    if value >= 0 and value <= 127
+        return true
+
+    return value >= 194 and value <= 244
+
+proc io_reader_utf8_leading_width(value: i32) -> i32
+    if value >= 0 and value <= 127
+        return 1
+
+    if value >= 194 and value <= 223
+        return 2
+
+    if value >= 224 and value <= 239
+        return 3
+
+    if value >= 240 and value <= 244
+        return 4
+
+    return IO_INVALID
+
+
+# ASCII classification
+
+proc io_reader_ascii_is_valid(value: i32) -> Bool
+    return value >= 0 and value <= 127
+
+proc io_reader_ascii_is_control(value: i32) -> Bool
+    return (value >= 0 and value <= 31) or value == 127
+
+proc io_reader_ascii_is_printable(value: i32) -> Bool
+    return value >= 32 and value <= 126
+
+proc io_reader_ascii_is_space(value: i32) -> Bool
+    return value == 32
+
+proc io_reader_ascii_is_tab(value: i32) -> Bool
+    return value == 9
+
+proc io_reader_ascii_is_newline(value: i32) -> Bool
+    return value == 10
+
+proc io_reader_ascii_is_carriage_return(value: i32) -> Bool
+    return value == 13
+
+proc io_reader_ascii_is_line_ending(value: i32) -> Bool
+    return value == 10 or value == 13
+
+proc io_reader_ascii_is_whitespace(value: i32) -> Bool
+    if value == 32
+        return true
+
+    return value >= 9 and value <= 13
+
+proc io_reader_ascii_is_digit(value: i32) -> Bool
+    return value >= 48 and value <= 57
+
+proc io_reader_ascii_is_lowercase(value: i32) -> Bool
+    return value >= 97 and value <= 122
+
+proc io_reader_ascii_is_uppercase(value: i32) -> Bool
+    return value >= 65 and value <= 90
+
+proc io_reader_ascii_is_alpha(value: i32) -> Bool
+    return io_reader_ascii_is_lowercase(value) or io_reader_ascii_is_uppercase(value)
+
+proc io_reader_ascii_is_alphanumeric(value: i32) -> Bool
+    return io_reader_ascii_is_alpha(value) or io_reader_ascii_is_digit(value)
+
+proc io_reader_ascii_is_binary_digit(value: i32) -> Bool
+    return value == 48 or value == 49
+
+proc io_reader_ascii_is_octal_digit(value: i32) -> Bool
+    return value >= 48 and value <= 55
+
+proc io_reader_ascii_is_hex_digit(value: i32) -> Bool
+    if io_reader_ascii_is_digit(value)
+        return true
+
+    if value >= 65 and value <= 70
+        return true
+
+    return value >= 97 and value <= 102
+
+proc io_reader_ascii_is_punctuation(value: i32) -> Bool
+    if value >= 33 and value <= 47
+        return true
+
+    if value >= 58 and value <= 64
+        return true
+
+    if value >= 91 and value <= 96
+        return true
+
+    return value >= 123 and value <= 126
+
+proc io_reader_ascii_is_identifier_start(value: i32) -> Bool
+    return io_reader_ascii_is_alpha(value) or value == 95
+
+proc io_reader_ascii_is_identifier_continue(value: i32) -> Bool
+    return io_reader_ascii_is_alphanumeric(value) or value == 95
+
+proc io_reader_ascii_to_lowercase(value: i32) -> i32
+    if io_reader_ascii_is_uppercase(value)
+        return value + 32
+
+    return value
+
+proc io_reader_ascii_to_uppercase(value: i32) -> i32
+    if io_reader_ascii_is_lowercase(value)
+        return value - 32
+
+    return value
+
+proc io_reader_ascii_digit_value(value: i32) -> i32
+    if not io_reader_ascii_is_digit(value)
+        return IO_INVALID
+
+    return value - 48
+
+proc io_reader_ascii_hex_value(value: i32) -> i32
+    if io_reader_ascii_is_digit(value)
+        return value - 48
+
+    if value >= 65 and value <= 70
+        return value - 55
+
+    if value >= 97 and value <= 102
+        return value - 87
+
+    return IO_INVALID
+
+proc io_reader_ascii_base_value(value: i32) -> i32
+    if io_reader_ascii_is_digit(value)
+        return value - 48
+
+    if io_reader_ascii_is_uppercase(value)
+        return value - 55
+
+    if io_reader_ascii_is_lowercase(value)
+        return value - 87
+
+    return IO_INVALID
+
+proc io_reader_ascii_is_base_digit(value: i32, base: i32) -> Bool
+    if base < 2 or base > 36
+        return false
+
+    const digit = io_reader_ascii_base_value(value)
+
+    return digit >= 0 and digit < base
+
+
+# Specialized ASCII reading
+
+proc io_reader_read_ascii(descriptor: i32) -> i32
+    const value = io_reader_read_byte(descriptor)
+
+    if value < 0
+        return value
+
+    if not io_reader_ascii_is_valid(value)
+        return IO_BYTE_ERROR
+
+    return value
+
+proc io_reader_read_ascii_lowercase(descriptor: i32) -> i32
+    return io_reader_ascii_to_lowercase(io_reader_read_ascii(descriptor))
+
+proc io_reader_read_ascii_uppercase(descriptor: i32) -> i32
+    return io_reader_ascii_to_uppercase(io_reader_read_ascii(descriptor))
+
+proc io_reader_read_digit(descriptor: i32) -> i32
+    const value = io_reader_read_byte(descriptor)
+
+    if value < 0
+        return value
+
+    return io_reader_ascii_digit_value(value)
+
+proc io_reader_read_hex_digit(descriptor: i32) -> i32
+    const value = io_reader_read_byte(descriptor)
+
+    if value < 0
+        return value
+
+    return io_reader_ascii_hex_value(value)
+
+proc io_reader_read_base_digit(descriptor: i32, base: i32) -> i32
+    if base < 2 or base > 36
+        return IO_INVALID
+
+    const value = io_reader_read_byte(descriptor)
+
+    if value < 0
+        return value
+
+    const digit = io_reader_ascii_base_value(value)
+
+    if digit < 0 or digit >= base
+        return IO_INVALID
+
+    return digit
+
+
+# Whitespace handling
+# These operations consume all examined bytes.
+
+proc io_reader_read_non_whitespace(descriptor: i32) -> i32
+    while true
+        const value = io_reader_read_byte(descriptor)
+
+        if value < 0
+            return value
+
+        if not io_reader_ascii_is_whitespace(value)
+            return value
+
+    return IO_BYTE_ERROR
+
+proc io_reader_read_non_space(descriptor: i32) -> i32
+    while true
+        const value = io_reader_read_byte(descriptor)
+
+        if value < 0
+            return value
+
+        if value != 32
+            return value
+
+    return IO_BYTE_ERROR
+
+proc io_reader_read_non_newline(descriptor: i32) -> i32
+    while true
+        const value = io_reader_read_byte(descriptor)
+
+        if value < 0
+            return value
+
+        if not io_reader_ascii_is_line_ending(value)
+            return value
+
+    return IO_BYTE_ERROR
+
+
+# Specialized delimiter reading
+
+proc io_reader_read_until_null(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_NULL, count)
+
+proc io_reader_read_until_tab(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_TAB, count)
+
+proc io_reader_read_until_space(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_SPACE, count)
+
+proc io_reader_read_until_lf(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_LF, count)
+
+proc io_reader_read_until_cr(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_CR, count)
+
+proc io_reader_read_until_comma(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_COMMA, count)
+
+proc io_reader_read_until_colon(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_COLON, count)
+
+proc io_reader_read_until_semicolon(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until(descriptor, destination, IO_READER_ASCII_SEMICOLON, count)
+
+proc io_reader_read_cstring(descriptor: i32, destination: u8[], count: *u64) -> i32
+    return io_reader_read_until_null(descriptor, destination, count)
+
+
+# Byte matching
+# Matching consumes one byte, including on mismatch.
+
+proc io_reader_expect_byte(descriptor: i32, expected: u8) -> i32
+    const value = io_reader_read_byte(descriptor)
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if value < 0
+        return IO_ERROR
+
+    const expected_value: i32 = expected
+
+    if value != expected_value
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_reader_expect_char(descriptor: i32, expected: i32) -> i32
+    if not io_reader_char_valid(expected)
+        return IO_INVALID
+
+    const value = io_reader_read_char(descriptor)
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if value < 0
+        return IO_ERROR
+
+    if value != expected
+        return IO_INVALID
+
+    return IO_OK
+
+proc io_reader_expect_newline(descriptor: i32) -> i32
+    return io_reader_expect_byte(descriptor, 10)
+
+proc io_reader_expect_space(descriptor: i32) -> i32
+    return io_reader_expect_byte(descriptor, 32)
+
+proc io_reader_expect_tab(descriptor: i32) -> i32
+    return io_reader_expect_byte(descriptor, 9)
+
+proc io_reader_expect_null(descriptor: i32) -> i32
+    return io_reader_expect_byte(descriptor, 0)
+
+proc io_reader_expect_crlf(descriptor: i32) -> i32
+    const status = io_reader_expect_byte(descriptor, 13)
+
+    if status != IO_OK
+        return status
+
+    return io_reader_expect_byte(descriptor, 10)
+
+
+# Buffered reader validation
+
+proc io_reader_buffer_state_valid(state: IoReaderBufferState) -> Bool
+    if state.position > state.available
+        return false
+
+    if state.available > state.capacity
+        return false
+
+    return true
+
+proc io_reader_buffer_state_empty(state: IoReaderBufferState) -> Bool
+    if not io_reader_buffer_state_valid(state)
+        return false
+
+    return state.position == state.available
+
+proc io_reader_buffer_state_remaining(state: IoReaderBufferState) -> u64
+    if not io_reader_buffer_state_valid(state)
+        return 0
+
+    return state.available - state.position
+
+proc io_reader_buffer_state_has_data(state: IoReaderBufferState) -> Bool
+    return io_reader_buffer_state_remaining(state) > 0
+
+proc io_reader_buffer_state_capacity(state: IoReaderBufferState) -> u64
+    return state.capacity
+
+proc io_reader_buffer_state_position(state: IoReaderBufferState) -> u64
+    return state.position
+
+proc io_reader_buffer_state_available(state: IoReaderBufferState) -> u64
+    return state.available
+
+
+# Buffered reading
+
+proc io_reader_buffered_read_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
+    if position == null or available == null
+        return IO_BYTE_ERROR
+
+    if position == available
+        return IO_BYTE_ERROR
+
+    return vitte_io_buffered_read_byte_slice(descriptor, buffer, position, available)
+
+proc io_reader_buffered_peek_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
+    if position == null or available == null
+        return IO_BYTE_ERROR
+
+    if position == available
+        return IO_BYTE_ERROR
+
+    return vitte_io_buffered_peek_byte_slice(descriptor, buffer, position, available)
+
+proc io_reader_buffered_read(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[]) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    if position == null or available == null
+        return IO_INVALID
+
+    if position == available
+        return IO_INVALID
+
+    return vitte_io_buffered_read_slice(descriptor, buffer, position, available, destination)
+
+proc io_reader_buffered_read_line(descriptor: i32, buffer: u8[], position: *u64, available: *u64, destination: u8[], count: *u64) -> i32
+    if not io_reader_arguments_valid(descriptor, count)
+        return IO_INVALID
+
+    if position == null or available == null
+        return IO_INVALID
+
+    if position == available or position == count or available == count
+        return IO_INVALID
+
+    return vitte_io_buffered_read_line_slice(descriptor, buffer, position, available, destination, count)
+
+
+# Buffered lookahead
+
+proc io_reader_buffered_has_next(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+    return io_reader_byte_valid(value)
+
+proc io_reader_buffered_is_eof(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    return io_reader_buffered_peek_byte(descriptor, buffer, position, available) == IO_BYTE_EOF
+
+proc io_reader_buffered_next_is_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64, expected: u8) -> Bool
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+    const expected_value: i32 = expected
+
+    return value == expected_value
+
+proc io_reader_buffered_next_is_digit(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+    return io_reader_ascii_is_digit(value)
+
+proc io_reader_buffered_next_is_alpha(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+    return io_reader_ascii_is_alpha(value)
+
+proc io_reader_buffered_next_is_whitespace(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+    return io_reader_ascii_is_whitespace(value)
+
+proc io_reader_buffered_next_is_newline(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> Bool
+    return io_reader_buffered_next_is_byte(descriptor, buffer, position, available, 10)
+
+
+# Conditional buffered consumption
+
+proc io_reader_buffered_consume_if(descriptor: i32, buffer: u8[], position: *u64, available: *u64, expected: u8) -> i32
+    const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if value < 0
+        return IO_ERROR
+
+    const expected_value: i32 = expected
+
+    if value != expected_value
+        return IO_INVALID
+
+    const consumed = io_reader_buffered_read_byte(descriptor, buffer, position, available)
+
+    if consumed != value
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_reader_buffered_consume_newline(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    return io_reader_buffered_consume_if(descriptor, buffer, position, available, 10)
+
+proc io_reader_buffered_consume_space(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    return io_reader_buffered_consume_if(descriptor, buffer, position, available, 32)
+
+proc io_reader_buffered_consume_tab(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i32
+    return io_reader_buffered_consume_if(descriptor, buffer, position, available, 9)
+
+
+# Buffered whitespace skipping
+
+proc io_reader_buffered_skip_whitespace(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i64
+    mut skipped: i64 = 0
+
+    while true
+        const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+        if value == IO_BYTE_EOF
+            return skipped
+
+        if value < 0
+            return IO_ERROR
+
+        if not io_reader_ascii_is_whitespace(value)
+            return skipped
+
+        if skipped == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const consumed = io_reader_buffered_read_byte(descriptor, buffer, position, available)
+
+        if consumed != value
+            return IO_ERROR
+
+        skipped += 1
+
+    return skipped
+
+proc io_reader_buffered_skip_spaces(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i64
+    mut skipped: i64 = 0
+
+    while true
+        const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
+
+        if value == IO_BYTE_EOF
+            return skipped
+
+        if value < 0
+            return IO_ERROR
+
+        if value != 32
+            return skipped
+
+        if skipped == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const consumed = io_reader_buffered_read_byte(descriptor, buffer, position, available)
+
+        if consumed != value
+            return IO_ERROR
+
+        skipped += 1
+
+    return skipped
+
+
+# Buffered bounded discard
+
+proc io_reader_buffered_discard(descriptor: i32, buffer: u8[], position: *u64, available: *u64, count: u64) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    mut discarded: i64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if discarded == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const value = io_reader_buffered_read_byte(descriptor, buffer, position, available)
+
+        if value == IO_BYTE_EOF
+            return discarded
+
+        if value < 0
+            return IO_ERROR
+
+        discarded += 1
+        index += 1
+
+    return discarded
+
+
+# Unbuffered discard
+
+proc io_reader_discard_byte(descriptor: i32) -> i32
+    return io_reader_byte_status(io_reader_read_byte(descriptor))
+
+proc io_reader_discard_char(descriptor: i32) -> i32
+    return io_reader_char_status(io_reader_read_char(descriptor))
+
+proc io_reader_discard(descriptor: i32, count: u64) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    mut discarded: i64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if discarded == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const status = io_reader_discard_byte(descriptor)
+
+        if status == IO_EOF
+            return discarded
+
+        if status != IO_OK
+            return status
+
+        discarded += 1
+        index += 1
+
+    return discarded
+
+proc io_reader_discard_chars(descriptor: i32, count: u64) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    mut discarded: i64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if discarded == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const status = io_reader_discard_char(descriptor)
+
+        if status == IO_EOF
+            return discarded
+
+        if status != IO_OK
+            return status
+
+        discarded += 1
+        index += 1
+
+    return discarded
+
+proc io_reader_discard_all(descriptor: i32) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    mut discarded: i64 = 0
+
+    while true
+        if discarded == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const status = io_reader_discard_byte(descriptor)
+
+        if status == IO_EOF
+            return discarded
+
+        if status != IO_OK
+            return status
+
+        discarded += 1
+
+    return discarded
+
+proc io_reader_discard_until(descriptor: i32, delimiter: u8) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    const delimiter_value: i32 = delimiter
+
+    mut discarded: i64 = 0
+
+    while true
+        if discarded == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const value = io_reader_read_byte(descriptor)
+
+        if value == IO_BYTE_EOF
+            return discarded
+
+        if value < 0
+            return IO_ERROR
+
+        discarded += 1
+
+        if value == delimiter_value
+            return discarded
+
+    return discarded
+
+proc io_reader_discard_line(descriptor: i32) -> i64
+    return io_reader_discard_until(descriptor, 10)
+
+proc io_reader_discard_until_null(descriptor: i32) -> i64
+    return io_reader_discard_until(descriptor, 0)
+
+
+# Stream forwarding
+
+proc io_reader_forward_byte(source: i32, destination: i32) -> i32
+    if source < 0 or destination < 0
+        return IO_INVALID
+
+    if source == destination
+        return IO_INVALID
+
+    const value = io_reader_read_byte(source)
+
+    if value == IO_BYTE_EOF
+        return IO_EOF
+
+    if not io_reader_byte_valid(value)
+        return IO_ERROR
+
+    const byte_value: u8 = value
+
+    if vitte_io_write_byte(destination, byte_value) != 1
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_reader_forward_limit(source: i32, destination: i32, limit: u64) -> i64
+    if source < 0 or destination < 0
+        return IO_INVALID
+
+    if source == destination
+        return IO_INVALID
+
+    mut transferred: i64 = 0
+    mut index: u64 = 0
+
+    while index < limit
+        if transferred == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const status = io_reader_forward_byte(source, destination)
+
+        if status == IO_EOF
+            return transferred
+
+        if status != IO_OK
+            return status
+
+        transferred += 1
+        index += 1
+
+    return transferred
+
+proc io_reader_forward_all(source: i32, destination: i32) -> i64
+    if source < 0 or destination < 0
+        return IO_INVALID
+
+    if source == destination
+        return IO_INVALID
+
+    mut transferred: i64 = 0
+
+    while true
+        if transferred == IO_READER_I64_MAX
+            return IO_ERROR
+
+        const status = io_reader_forward_byte(source, destination)
+
+        if status == IO_EOF
+            return transferred
+
+        if status != IO_OK
+            return status
+
+        transferred += 1
+
+    return transferred
+
+proc io_reader_forward_to_stdout(source: i32) -> i64
+    return io_reader_forward_all(source, 1)
+
+proc io_reader_forward_to_stderr(source: i32) -> i64
+    return io_reader_forward_all(source, 2)
+
+proc io_reader_forward_from_stdin(destination: i32) -> i64
+    return io_reader_forward_all(0, destination)
+
+
+# Descriptor lifecycle
+
+proc io_reader_open(path: String) -> i32
+    if path == ""
+        return IO_READER_INVALID_DESCRIPTOR
+
+    return vitte_io_open_read(path)
+
+proc io_reader_duplicate(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_READER_INVALID_DESCRIPTOR
+
+    return vitte_io_duplicate(descriptor)
+
+proc io_reader_close(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_close(descriptor)
+
+proc io_reader_close_status(descriptor: i32) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    if not io_reader_close(descriptor)
+        return IO_ERROR
+
+    return IO_OK
+
+proc io_reader_close_nonstandard(descriptor: i32) -> Bool
+    if descriptor <= 2
+        return false
+
+    return io_reader_close(descriptor)
+
+
+# Read and close operations
+
+proc io_reader_read_close(descriptor: i32, destination: u8[]) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    const received = io_reader_read(descriptor, destination)
+    const closed = io_reader_close(descriptor)
+
+    if received < 0
+        return received
+
+    if not closed
+        return IO_ERROR
+
+    return received
+
+proc io_reader_read_exact_close(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    const status = io_reader_read_exact(descriptor, destination, count)
+    const closed = io_reader_close(descriptor)
+
+    if status < 0
+        return status
+
+    if not closed
+        return IO_ERROR
+
+    return status
+
+proc io_reader_read_line_close(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    const status = io_reader_read_line(descriptor, destination, count)
+    const closed = io_reader_close(descriptor)
+
+    if status < 0
+        return status
+
+    if not closed
+        return IO_ERROR
+
+    return status
+
+proc io_reader_read_all_close(descriptor: i32, destination: u8[], count: *u64) -> i32
+    if descriptor < 0
+        return IO_INVALID
+
+    const status = io_reader_read_all(descriptor, destination, count)
+    const closed = io_reader_close(descriptor)
+
+    if status < 0
+        return status
+
+    if not closed
+        return IO_ERROR
+
+    return status
+
+
+# File convenience reading
+
+proc io_reader_file_read(path: String, destination: u8[]) -> i64
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_ERROR
+
+    return io_reader_read_close(descriptor, destination)
+
+proc io_reader_file_read_exact(path: String, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_ERROR
+
+    return io_reader_read_exact_close(descriptor, destination, count)
+
+proc io_reader_file_read_line(path: String, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_ERROR
+
+    return io_reader_read_line_close(descriptor, destination, count)
+
+proc io_reader_file_read_all(path: String, destination: u8[], count: *u64) -> i32
+    if count == null
+        return IO_INVALID
+
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_ERROR
+
+    return io_reader_read_all_close(descriptor, destination, count)
+
+proc io_reader_file_read_byte(path: String) -> i32
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
+    const value = io_reader_read_byte(descriptor)
+    const closed = io_reader_close(descriptor)
+
+    if not closed
+        return IO_BYTE_ERROR
+
+    return value
+
+proc io_reader_file_read_char(path: String) -> i32
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_BYTE_ERROR
+
+    const value = io_reader_read_char(descriptor)
+    const closed = io_reader_close(descriptor)
+
+    if not closed
+        return IO_BYTE_ERROR
+
+    return value
+
+
+# Positioning
+# These operations require a seekable descriptor.
+# They must not be mixed with active buffered state.
+
+proc io_reader_seek_origin_valid(origin: i32) -> Bool
+    return origin == IO_READER_SEEK_SET or origin == IO_READER_SEEK_CUR or origin == IO_READER_SEEK_END
+
+proc io_reader_seek(descriptor: i32, offset: i64, origin: i32) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    if not io_reader_seek_origin_valid(origin)
+        return IO_INVALID
+
+    if origin == IO_READER_SEEK_SET and offset < 0
+        return IO_INVALID
+
+    return vitte_io_seek(descriptor, offset, origin)
+
+proc io_reader_tell(descriptor: i32) -> i64
+    if descriptor < 0
+        return IO_INVALID
+
+    return vitte_io_tell(descriptor)
+
+proc io_reader_seek_absolute(descriptor: i32, offset: i64) -> i64
+    return io_reader_seek(descriptor, offset, IO_READER_SEEK_SET)
+
+proc io_reader_seek_relative(descriptor: i32, offset: i64) -> i64
+    return io_reader_seek(descriptor, offset, IO_READER_SEEK_CUR)
+
+proc io_reader_seek_from_end(descriptor: i32, offset: i64) -> i64
+    return io_reader_seek(descriptor, offset, IO_READER_SEEK_END)
+
+proc io_reader_seek_start(descriptor: i32) -> i64
+    return io_reader_seek_absolute(descriptor, 0)
+
+proc io_reader_seek_end(descriptor: i32) -> i64
+    return io_reader_seek_from_end(descriptor, 0)
+
+proc io_reader_rewind(descriptor: i32) -> Bool
+    return io_reader_seek_start(descriptor) == 0
+
+proc io_reader_skip(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_INVALID
+
+    return io_reader_seek_relative(descriptor, distance)
+
+proc io_reader_backward(descriptor: i32, distance: i64) -> i64
+    if distance < 0
+        return IO_INVALID
+
+    return io_reader_seek_relative(descriptor, -distance)
+
+proc io_reader_is_seekable(descriptor: i32) -> Bool
+    return io_reader_tell(descriptor) >= 0
+
+proc io_reader_at_start(descriptor: i32) -> Bool
+    return io_reader_tell(descriptor) == 0
+
+
+# Position snapshots
+
+proc io_reader_position_valid(position: IoReaderPosition) -> Bool
+    return position.descriptor >= 0 and position.offset >= 0
+
+proc io_reader_position_offset(position: IoReaderPosition) -> i64
+    return position.offset
+
+proc io_reader_position_descriptor(position: IoReaderPosition) -> i32
+    return position.descriptor
+
+proc io_reader_position_equal(left: IoReaderPosition, right: IoReaderPosition) -> Bool
+    return left.descriptor == right.descriptor and left.offset == right.offset
+
+proc io_reader_restore_position(position: IoReaderPosition) -> Bool
+    if not io_reader_position_valid(position)
+        return false
+
+    return io_reader_seek_absolute(position.descriptor, position.offset) == position.offset
+
+proc io_reader_position_distance(left: IoReaderPosition, right: IoReaderPosition) -> i64
+    if not io_reader_position_valid(left)
+        return IO_INVALID
+
+    if not io_reader_position_valid(right)
+        return IO_INVALID
+
+    if left.descriptor != right.descriptor
+        return IO_INVALID
+
+    if left.offset >= right.offset
+        return left.offset - right.offset
+
+    return right.offset - left.offset
+
+
+# Stream size
+# Position is restored before returning.
+# Not safe against concurrent changes to the descriptor.
+
+proc io_reader_size(descriptor: i32) -> i64
+    const position = io_reader_tell(descriptor)
+
+    if position < 0
+        return position
+
+    const length = io_reader_seek_end(descriptor)
+
+    if io_reader_seek_absolute(descriptor, position) != position
+        return IO_ERROR
+
+    return length
+
+proc io_reader_remaining(descriptor: i32) -> i64
+    const position = io_reader_tell(descriptor)
+
+    if position < 0
+        return position
+
+    const length = io_reader_size(descriptor)
+
+    if length < 0
+        return length
+
+    if position >= length
+        return 0
+
+    return length - position
+
+proc io_reader_at_end(descriptor: i32) -> Bool
+    return io_reader_remaining(descriptor) == 0
+
+proc io_reader_file_size(path: String) -> i64
+    const descriptor = io_reader_open(path)
+
+    if descriptor < 0
+        return IO_ERROR
+
+    const length = io_reader_size(descriptor)
+    const closed = io_reader_close(descriptor)
+
+    if length < 0
+        return length
+
+    if not closed
+        return IO_ERROR
+
+    return length
+
+
+# Terminal capabilities
+
+proc io_reader_is_terminal(descriptor: i32) -> Bool
+    if descriptor < 0
+        return false
+
+    return vitte_io_is_terminal(descriptor)
+
+proc io_reader_key_available(descriptor: i32) -> Bool
+    if not io_reader_is_terminal(descriptor)
+        return false
+
+    return vitte_io_key_available(descriptor)
+
+# This is a readiness hint, not an atomic nonblocking read.
+
+proc io_reader_try_read_key(descriptor: i32) -> i32
+    if not io_reader_key_available(descriptor)
+        return IO_BYTE_ERROR
+
+    return io_reader_read_key(descriptor)
+
+
+# Reader object operations
+
+proc io_reader_object_read(reader: IoReader, destination: u8[]) -> i64
+    return io_reader_read(reader.descriptor, destination)
+
+proc io_reader_object_read_exact(reader: IoReader, destination: u8[], count: *u64) -> i32
+    return io_reader_read_exact(reader.descriptor, destination, count)
+
+proc io_reader_object_read_line(reader: IoReader, destination: u8[], count: *u64) -> i32
+    return io_reader_read_line(reader.descriptor, destination, count)
+
+proc io_reader_object_read_token(reader: IoReader, destination: u8[], count: *u64) -> i32
+    return io_reader_read_token(reader.descriptor, destination, count)
+
+proc io_reader_object_read_until(reader: IoReader, destination: u8[], delimiter: u8, count: *u64) -> i32
+    return io_reader_read_until(reader.descriptor, destination, delimiter, count)
+
+proc io_reader_object_read_all(reader: IoReader, destination: u8[], count: *u64) -> i32
+    return io_reader_read_all(reader.descriptor, destination, count)
+
+proc io_reader_object_read_byte(reader: IoReader) -> i32
+    return io_reader_read_byte(reader.descriptor)
+
+proc io_reader_object_read_char(reader: IoReader) -> i32
+    return io_reader_read_char(reader.descriptor)
+
+proc io_reader_object_read_key(reader: IoReader) -> i32
+    return io_reader_read_key(reader.descriptor)
+
+proc io_reader_object_read_i8(reader: IoReader, buffer: u8[], count: *u64, output: *i8) -> i32
+    return io_reader_read_i8(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_i16(reader: IoReader, buffer: u8[], count: *u64, output: *i16) -> i32
+    return io_reader_read_i16(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_i32(reader: IoReader, buffer: u8[], count: *u64, output: *i32) -> i32
+    return io_reader_read_i32(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_i64(reader: IoReader, buffer: u8[], count: *u64, output: *i64) -> i32
+    return io_reader_read_i64(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_u8(reader: IoReader, buffer: u8[], count: *u64, output: *u8) -> i32
+    return io_reader_read_u8(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_u16(reader: IoReader, buffer: u8[], count: *u64, output: *u16) -> i32
+    return io_reader_read_u16(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_u32(reader: IoReader, buffer: u8[], count: *u64, output: *u32) -> i32
+    return io_reader_read_u32(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_u64(reader: IoReader, buffer: u8[], count: *u64, output: *u64) -> i32
+    return io_reader_read_u64(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_f32(reader: IoReader, buffer: u8[], count: *u64, output: *f32) -> i32
+    return io_reader_read_f32(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_f64(reader: IoReader, buffer: u8[], count: *u64, output: *f64) -> i32
+    return io_reader_read_f64(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_read_bool(reader: IoReader, buffer: u8[], count: *u64, output: *Bool) -> i32
+    return io_reader_read_bool(reader.descriptor, buffer, count, output)
+
+proc io_reader_object_seek(reader: IoReader, offset: i64, origin: i32) -> i64
+    return io_reader_seek(reader.descriptor, offset, origin)
+
+proc io_reader_object_tell(reader: IoReader) -> i64
+    return io_reader_tell(reader.descriptor)
+
+proc io_reader_object_rewind(reader: IoReader) -> Bool
+    return io_reader_rewind(reader.descriptor)
+
+proc io_reader_object_size(reader: IoReader) -> i64
+    return io_reader_size(reader.descriptor)
+
+proc io_reader_object_remaining(reader: IoReader) -> i64
+    return io_reader_remaining(reader.descriptor)
+
+proc io_reader_object_is_terminal(reader: IoReader) -> Bool
+    return io_reader_is_terminal(reader.descriptor)
+
+proc io_reader_object_is_seekable(reader: IoReader) -> Bool
+    return io_reader_is_seekable(reader.descriptor)
+
+proc io_reader_object_duplicate(reader: IoReader) -> i32
+    return io_reader_duplicate(reader.descriptor)
+
+proc io_reader_object_close(reader: IoReader) -> Bool
+    return io_reader_close(reader.descriptor)
+
+
+# Status classification
+
+proc io_reader_status_valid(status: i32) -> Bool
+    if status == IO_OK
+        return true
+
+    if status == IO_EOF
+        return true
+
+    if status == IO_TRUNCATED
+        return true
+
+    if status == IO_INVALID
+        return true
+
+    return status == IO_ERROR
+
+proc io_reader_status_is_ok(status: i32) -> Bool
+    return status == IO_OK
+
+proc io_reader_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc io_reader_status_is_eof(status: i32) -> Bool
+    return status == IO_EOF
+
+proc io_reader_status_is_truncated(status: i32) -> Bool
+    return status == IO_TRUNCATED
+
+proc io_reader_status_is_invalid(status: i32) -> Bool
+    return status == IO_INVALID
+
+proc io_reader_status_is_os_error(status: i32) -> Bool
+    return status == IO_ERROR
+
+proc io_reader_status_has_partial_data(status: i32, count: u64) -> Bool
+    return status == IO_TRUNCATED and count > 0
+
+proc io_reader_status_name(status: i32) -> String
+    if status == IO_OK
+        return "OK"
+
+    if status == IO_EOF
+        return "EOF"
+
+    if status == IO_TRUNCATED
+        return "TRUNCATED"
+
+    if status == IO_INVALID
+        return "INVALID"
+
+    if status == IO_ERROR
+        return "ERROR"
+
+    return "UNKNOWN"
+
+proc io_reader_status_message(status: i32) -> String
+    if status == IO_OK
+        return "Read operation completed successfully"
+
+    if status == IO_EOF
+        return "End of input stream"
+
+    if status == IO_TRUNCATED
+        return "Input exceeds destination capacity"
+
+    if status == IO_INVALID
+        return "Invalid input or argument"
+
+    if status == IO_ERROR
+        return "Input operation failed"
+
+    return "Unknown reader status"
+
+proc io_reader_last_error() -> i32
+    return io_last_error()
+
+
+# Transfer count classification
+
+proc io_reader_count_is_error(count: i64) -> Bool
+    return count < 0
+
+proc io_reader_count_is_empty(count: i64) -> Bool
+    return count == 0
+
+proc io_reader_count_has_data(count: i64) -> Bool
+    return count > 0
+
+proc io_reader_count_is_valid(count: i64) -> Bool
+    return count >= 0
+
+proc io_reader_count_add(left: i64, right: i64) -> i64
+    if left < 0
+        return left
+
+    if right < 0
+        return right
+
+    if left > IO_READER_I64_MAX - right
+        return IO_ERROR
+
+    return left + right
+
+
+# Reader result accessors
+
+proc io_reader_result_status(result: IoReaderResult) -> i32
+    return result.status
+
+proc io_reader_result_count(result: IoReaderResult) -> u64
+    return result.count
+
+proc io_reader_result_is_ok(result: IoReaderResult) -> Bool
+    return result.status == IO_OK
+
+proc io_reader_result_is_error(result: IoReaderResult) -> Bool
+    return result.status < 0
+
+proc io_reader_result_is_eof(result: IoReaderResult) -> Bool
+    return result.status == IO_EOF
+
+proc io_reader_result_is_truncated(result: IoReaderResult) -> Bool
+    return result.status == IO_TRUNCATED
+
+proc io_reader_result_is_invalid(result: IoReaderResult) -> Bool
+    return result.status == IO_INVALID
+
+proc io_reader_result_has_data(result: IoReaderResult) -> Bool
+    return result.count > 0
+
+proc io_reader_result_is_empty(result: IoReaderResult) -> Bool
+    return result.count == 0
+
+proc io_reader_result_equal(left: IoReaderResult, right: IoReaderResult) -> Bool
+    return left.status == right.status and left.count == right.count
+
+proc io_reader_result_message(result: IoReaderResult) -> String
+    return io_reader_status_message(result.status)
+
+
+# Statistics accessors
+# Statistics are caller-maintained.
+
+proc io_reader_statistics_bytes(statistics: IoReaderStatistics) -> u64
+    return statistics.bytes_read
+
+proc io_reader_statistics_lines(statistics: IoReaderStatistics) -> u64
+    return statistics.lines_read
+
+proc io_reader_statistics_tokens(statistics: IoReaderStatistics) -> u64
+    return statistics.tokens_read
+
+proc io_reader_statistics_operations(statistics: IoReaderStatistics) -> u64
+    return statistics.operations
+
+proc io_reader_statistics_errors(statistics: IoReaderStatistics) -> u64
+    return statistics.errors
+
+proc io_reader_statistics_has_errors(statistics: IoReaderStatistics) -> Bool
+    return statistics.errors > 0
+
+proc io_reader_statistics_has_data(statistics: IoReaderStatistics) -> Bool
+    return statistics.bytes_read > 0
+
+proc io_reader_statistics_is_empty(statistics: IoReaderStatistics) -> Bool
+    return statistics.bytes_read == 0 and statistics.lines_read == 0 and statistics.tokens_read == 0 and statistics.operations == 0 and statistics.errors == 0
+
+proc io_reader_statistics_equal(left: IoReaderStatistics, right: IoReaderStatistics) -> Bool
+    return left.bytes_read == right.bytes_read and left.lines_read == right.lines_read and left.tokens_read == right.tokens_read and left.operations == right.operations and left.errors == right.errors
+
+
+# Pure self-tests
+
+proc io_reader_test_descriptors() -> Bool
+    if io_reader_descriptor_valid(-1)
+        return false
+
+    if not io_reader_descriptor_valid(0)
+        return false
+
+    if not io_reader_descriptor_valid(3)
+        return false
+
+    if not io_reader_is_standard(0)
+        return false
+
+    if not io_reader_is_standard(2)
+        return false
+
+    return not io_reader_is_standard(3)
+
+proc io_reader_test_byte_values() -> Bool
+    if io_reader_byte_valid(-1)
+        return false
+
+    if not io_reader_byte_valid(0)
+        return false
+
+    if not io_reader_byte_valid(255)
+        return false
+
+    if io_reader_byte_valid(256)
+        return false
+
+    if not io_reader_byte_is_eof(IO_BYTE_EOF)
+        return false
+
+    return io_reader_byte_is_error(IO_BYTE_ERROR)
+
+proc io_reader_test_unicode() -> Bool
+    if io_reader_char_valid(-1)
+        return false
+
+    if not io_reader_char_valid(65)
+        return false
+
+    if io_reader_char_valid(55296)
+        return false
+
+    if io_reader_char_valid(57343)
+        return false
+
+    if not io_reader_char_valid(1114111)
+        return false
+
+    return not io_reader_char_valid(1114112)
+
+proc io_reader_test_utf8_width() -> Bool
+    if io_reader_utf8_width(65) != 1
+        return false
+
+    if io_reader_utf8_width(233) != 2
+        return false
+
+    if io_reader_utf8_width(8364) != 3
+        return false
+
+    if io_reader_utf8_width(128512) != 4
+        return false
+
+    return io_reader_utf8_width(55296) == IO_INVALID
+
+proc io_reader_test_utf8_leading() -> Bool
+    if io_reader_utf8_leading_width(65) != 1
+        return false
+
+    if io_reader_utf8_leading_width(194) != 2
+        return false
+
+    if io_reader_utf8_leading_width(224) != 3
+        return false
+
+    if io_reader_utf8_leading_width(240) != 4
+        return false
+
+    if io_reader_utf8_leading_width(192) != IO_INVALID
+        return false
+
+    return io_reader_utf8_leading_width(245) == IO_INVALID
+
+proc io_reader_test_ascii_digits() -> Bool
+    if not io_reader_ascii_is_digit(48)
+        return false
+
+    if not io_reader_ascii_is_digit(57)
+        return false
+
+    if io_reader_ascii_is_digit(65)
+        return false
+
+    if io_reader_ascii_digit_value(53) != 5
+        return false
+
+    return io_reader_ascii_digit_value(65) == IO_INVALID
+
+proc io_reader_test_ascii_hex() -> Bool
+    if io_reader_ascii_hex_value(48) != 0
+        return false
+
+    if io_reader_ascii_hex_value(57) != 9
+        return false
+
+    if io_reader_ascii_hex_value(65) != 10
+        return false
+
+    if io_reader_ascii_hex_value(70) != 15
+        return false
+
+    if io_reader_ascii_hex_value(102) != 15
+        return false
+
+    return io_reader_ascii_hex_value(103) == IO_INVALID
+
+proc io_reader_test_ascii_base() -> Bool
+    if not io_reader_ascii_is_base_digit(49, 2)
+        return false
+
+    if io_reader_ascii_is_base_digit(50, 2)
+        return false
+
+    if not io_reader_ascii_is_base_digit(70, 16)
+        return false
+
+    if not io_reader_ascii_is_base_digit(90, 36)
+        return false
+
+    if io_reader_ascii_base_value(90) != 35
+        return false
+
+    return not io_reader_ascii_is_base_digit(90, 35)
+
+proc io_reader_test_ascii_case() -> Bool
+    if io_reader_ascii_to_lowercase(65) != 97
+        return false
+
+    if io_reader_ascii_to_uppercase(97) != 65
+        return false
+
+    if io_reader_ascii_to_uppercase(48) != 48
+        return false
+
+    return io_reader_ascii_to_lowercase(48) == 48
+
+proc io_reader_test_ascii_whitespace() -> Bool
+    if not io_reader_ascii_is_whitespace(9)
+        return false
+
+    if not io_reader_ascii_is_whitespace(10)
+        return false
+
+    if not io_reader_ascii_is_whitespace(13)
+        return false
+
+    if not io_reader_ascii_is_whitespace(32)
+        return false
+
+    return not io_reader_ascii_is_whitespace(65)
+
+proc io_reader_test_ascii_identifiers() -> Bool
+    if not io_reader_ascii_is_identifier_start(65)
+        return false
+
+    if not io_reader_ascii_is_identifier_start(95)
+        return false
+
+    if io_reader_ascii_is_identifier_start(48)
+        return false
+
+    return io_reader_ascii_is_identifier_continue(48)
+
+proc io_reader_test_status() -> Bool
+    if not io_reader_status_is_ok(IO_OK)
+        return false
+
+    if not io_reader_status_is_eof(IO_EOF)
+        return false
+
+    if not io_reader_status_is_truncated(IO_TRUNCATED)
+        return false
+
+    if not io_reader_status_is_invalid(IO_INVALID)
+        return false
+
+    if not io_reader_status_is_error(IO_ERROR)
+        return false
+
+    return not io_reader_status_valid(100)
+
+proc io_reader_test_count() -> Bool
+    if io_reader_count_add(10, 20) != 30
+        return false
+
+    if io_reader_count_add(-1, 10) != -1
+        return false
+
+    if io_reader_count_add(10, -2) != -2
+        return false
+
+    return io_reader_count_add(IO_READER_I64_MAX, 1) == IO_ERROR
+
+proc io_reader_test_seek_origins() -> Bool
+    if not io_reader_seek_origin_valid(IO_READER_SEEK_SET)
+        return false
+
+    if not io_reader_seek_origin_valid(IO_READER_SEEK_CUR)
+        return false
+
+    if not io_reader_seek_origin_valid(IO_READER_SEEK_END)
+        return false
+
+    if io_reader_seek_origin_valid(-1)
+        return false
+
+    return not io_reader_seek_origin_valid(3)
+
+proc io_reader_self_test() -> Bool
+    if not io_reader_test_descriptors()
+        return false
+
+    if not io_reader_test_byte_values()
+        return false
+
+    if not io_reader_test_unicode()
+        return false
+
+    if not io_reader_test_utf8_width()
+        return false
+
+    if not io_reader_test_utf8_leading()
+        return false
+
+    if not io_reader_test_ascii_digits()
+        return false
+
+    if not io_reader_test_ascii_hex()
+        return false
+
+    if not io_reader_test_ascii_base()
+        return false
+
+    if not io_reader_test_ascii_case()
+        return false
+
+    if not io_reader_test_ascii_whitespace()
+        return false
+
+    if not io_reader_test_ascii_identifiers()
+        return false
+
+    if not io_reader_test_status()
+        return false
+
+    if not io_reader_test_count()
+        return false
+
+    if not io_reader_test_seek_origins()
+        return false
+
+    return true
