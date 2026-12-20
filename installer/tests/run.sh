@@ -187,8 +187,8 @@ ASM
 		lipo_out=$(lipo -info "$test_binary" 2>&1)
 		[[ $lipo_out == *arm64* ]] || fail "universal binary missing arm64 slice: $lipo_out"
 		[[ $lipo_out == *x86_64* ]] || fail "universal binary missing x86_64 slice: $lipo_out"
-		lipo -verify_arch arm64 "$test_binary" || fail 'lipo -verify_arch arm64 failed'
-		lipo -verify_arch x86_64 "$test_binary" || fail 'lipo -verify_arch x86_64 failed'
+		lipo "$test_binary" -verify_arch arm64 || fail 'lipo -verify_arch arm64 failed'
+		lipo "$test_binary" -verify_arch x86_64 || fail 'lipo -verify_arch x86_64 failed'
 		plutil -lint "$app_test_dir/Test.app/Contents/Info.plist" \
 			|| fail 'build-app.sh Info.plist is invalid'
 		pass 'build-app.sh produces a valid arm64+x86_64 universal binary'

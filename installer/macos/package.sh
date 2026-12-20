@@ -252,7 +252,7 @@ arch -x86_64 "$x86_lsp" --version >/dev/null 2>&1 || vitte_die 'the x86_64 langu
 install_root=$work/package-root/usr/local
 mkdir -p "$install_root"
 ditto --norsrc --noextattr --noqtn --noacl "$work/prefix/." "$install_root/"
-lipo -verify_arch arm64 "$install_root/bin/vittec" >/dev/null || vitte_die 'native compiler build is missing arm64'
+lipo "$install_root/bin/vittec" -verify_arch arm64 >/dev/null || vitte_die 'native compiler build is missing arm64'
 lipo -create "$install_root/bin/vittec" "$x86_vittec" \
 	-output "$work/vittec-universal"
 mv -f "$work/vittec-universal" "$install_root/bin/vittec"
@@ -260,7 +260,7 @@ universal_archs=$(lipo -archs "$install_root/bin/vittec")
 normalised_archs=$(tr ' ' '\n' <<< "$universal_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $normalised_archs == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce exactly arm64 and x86_64 slices: $universal_archs"
 file "$install_root/bin/vittec" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify vittec as a Universal Mach-O binary'
-lipo -verify_arch arm64 "$install_root/bin/vitte-lsp" >/dev/null || vitte_die 'native language-server build is missing arm64'
+lipo "$install_root/bin/vitte-lsp" -verify_arch arm64 >/dev/null || vitte_die 'native language-server build is missing arm64'
 lipo -create "$install_root/bin/vitte-lsp" "$x86_lsp" -output "$work/vitte-lsp-universal"
 mv -f "$work/vitte-lsp-universal" "$install_root/bin/vitte-lsp"
 lsp_archs=$(lipo -archs "$install_root/bin/vitte-lsp")

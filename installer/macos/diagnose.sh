@@ -196,9 +196,9 @@ SWIFT
 			else
 				fail "lipo universal binary: unexpected architectures: $lipo_info"
 			fi
-			lipo -verify_arch arm64 "$tmp/hello_universal" \
+			lipo "$tmp/hello_universal" -verify_arch arm64 \
 				|| fail "lipo -verify_arch arm64 failed"
-			lipo -verify_arch x86_64 "$tmp/hello_universal" \
+			lipo "$tmp/hello_universal" -verify_arch x86_64 \
 				|| fail "lipo -verify_arch x86_64 failed"
 		else
 			fail "lipo -create failed"

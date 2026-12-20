@@ -11,33 +11,21 @@ permissions:
 
 jobs:
   powershell-installer:
-    name: Windows installer tests (${{ matrix.windows }}, PowerShell ${{ matrix.edition }})
+    name: Windows installer tests (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - windows: Server 2022
-            runner: windows-2022
-            edition: 5.1
-            shell: powershell
-          - windows: Server 2022
-            runner: windows-2022
-            edition: 7
-            shell: pwsh
-          - windows: Server 2025
-            runner: windows-2025
-            edition: 5.1
-            shell: powershell
-          - windows: Server 2025
-            runner: windows-2025
-            edition: 7
-            shell: pwsh
+        runner: [windows-2022, windows-2025]
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Run Windows installer and packaging tests
-        shell: ${{ matrix.shell }}
+      - name: Run installer tests under Windows PowerShell 5.1
+        shell: powershell
+        run: ./installer/windows/tests/Run-Tests.ps1
+
+      - name: Run installer tests under PowerShell 7
+        shell: pwsh
         run: ./installer/windows/tests/Run-Tests.ps1
