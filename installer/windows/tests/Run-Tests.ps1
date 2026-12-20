@@ -160,6 +160,9 @@ try {
     $verifyPrefix = Join-Path $script:TemporaryRoot 'verify fixture'
     $verifyFixture = New-VitteFixtureManifest -Prefix $verifyPrefix -EnvironmentScope ''
     $verifyResult = Invoke-VitteScriptProcess -ScriptPath (Join-Path $windowsInstaller 'verify.ps1') -Arguments @('-ManifestOnly', '-Prefix', $verifyPrefix, '-DryRun')
+    if ($verifyResult.ExitCode -ne 0) {
+        throw ("Manifest-only verification failed with exit code {0}.{1}{2}{1}{3}" -f $verifyResult.ExitCode, [Environment]::NewLine, $verifyResult.Output, $verifyResult.ErrorOutput)
+    }
     Assert-VitteTest -Condition ($verifyResult.ExitCode -eq 0) -Message 'manifest-only verification accepts correct SHA-256 checksums'
     Assert-VitteTest -Condition (Test-Path -LiteralPath $verifyFixture.FilePath -PathType Leaf) -Message 'manifest verification leaves installed files untouched'
     [IO.File]::WriteAllText($verifyFixture.FilePath, 'checksum mismatch', [Text.UTF8Encoding]::new($false))
