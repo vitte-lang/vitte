@@ -2697,6 +2697,11 @@ def command_publish(root: Path, args: list[str]) -> int:
         catalogue_packages = [item for item in catalogue_packages if not (isinstance(item, dict) and item.get("name") == package["name"])]
         catalogue_packages.append(entry)
         catalogue_packages.sort(key=lambda item: item.get("name", ""))
+        catalogue_by_name = catalogue.get("packages_by_name")
+        if not isinstance(catalogue_by_name, dict):
+            catalogue_by_name = {}
+            catalogue["packages_by_name"] = catalogue_by_name
+        catalogue_by_name[package["name"]] = entry
         for category in catalogue.get("categories", []):
             if isinstance(category, dict) and category.get("slug") == "system":
                 category["count"] = sum(1 for item in catalogue_packages

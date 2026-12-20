@@ -93,10 +93,16 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Confirm the live package index
+      - name: Confirm the live package data and documentation
         run: |
           for attempt in $(seq 1 36); do
-            if curl --fail --silent --show-error https://vitte-lang.org/api/v1/packages/core/metadata.json -o "$RUNNER_TEMP/core-metadata.json" && grep -q '"name": "core"' "$RUNNER_TEMP/core-metadata.json"; then
+            if curl --fail --silent https://vitte-lang.org/api/v1/packages/core/metadata.json -o "$RUNNER_TEMP/core-metadata.json" \
+              && grep -q '"name": "core"' "$RUNNER_TEMP/core-metadata.json" \
+              && curl --fail --silent https://vitte-lang.org/packages/core/documentation.txt -o "$RUNNER_TEMP/core-documentation.txt" \
+              && test "$(wc -c < "$RUNNER_TEMP/core-documentation.txt")" -ge 5000000 \
+              && curl --fail --silent https://vitte-lang.org/packages/core/ -o "$RUNNER_TEMP/core-page.html" \
+              && grep -q 'vitte install core@1.0.0' "$RUNNER_TEMP/core-page.html" \
+              && grep -q 'core/boolean' "$RUNNER_TEMP/core-page.html"; then
               exit 0
             fi
             sleep 10

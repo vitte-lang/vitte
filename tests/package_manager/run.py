@@ -450,10 +450,13 @@ def main() -> int:
             fail("static publisher did not copy Core documentation to the website")
         published_manifest = json.loads((publish_registry / "api/v1/packages/core/1.0.0/manifest.json").read_text(encoding="utf-8"))
         published_metadata = json.loads((publish_registry / "api/v1/packages/core/metadata.json").read_text(encoding="utf-8"))
+        published_catalogue = json.loads(publish_catalogue.read_text(encoding="utf-8"))
         if published_manifest.get("documentation") != "/packages/core/documentation.txt":
             fail("release manifest did not link to the published Core documentation")
         if published_metadata.get("license_url") != "https://www.gnu.org/licenses/gpl-3.0.html":
             fail("Core website metadata does not link to its declared GPL license")
+        if published_catalogue.get("packages_by_name", {}).get("core", {}).get("documentation_url") != "https://vitte-lang.org/packages/core/documentation.txt":
+            fail("site package detail lookup did not expose Core's published documentation")
 
         signature_archive = registry / "packages/signed/1.0.0/signed.tar.gz"
         signature_hash = make_archive(signature_archive, "signed", "1.0.0", "package/signed", {
