@@ -577,7 +577,7 @@ proc io_terminal_write_digit(descriptor: i32, digit: u32) -> Bool
     if digit > 9
         return false
 
-    const value: u8 = digit + 48
+    const value: u8 = (digit + 48) as u8
 
     return io_terminal_write_byte(descriptor, value)
 
@@ -604,7 +604,7 @@ proc io_terminal_write_u64(descriptor: i32, value: u64) -> Bool
         divisor *= 10
 
     while divisor > 0
-        const digit: u32 = value / divisor % 10
+        const digit: u32 = (value / divisor % 10) as u32
 
         if not io_terminal_write_digit(descriptor, digit)
             return false
@@ -812,7 +812,7 @@ proc io_terminal_move_line_end(descriptor: i32) -> Bool
     if columns == 0 or columns > IO_TERMINAL_MAX_COORDINATE
         return false
 
-    const column: u32 = columns
+    const column: u32 = columns as u32
 
     return io_terminal_move_column(descriptor, column)
 
@@ -837,7 +837,7 @@ proc io_terminal_move_top_right(descriptor: i32) -> Bool
     if columns == 0 or columns > IO_TERMINAL_MAX_COORDINATE
         return false
 
-    const column: u32 = columns
+    const column: u32 = columns as u32
 
     return io_terminal_cursor(descriptor, 1, column)
 
@@ -847,7 +847,7 @@ proc io_terminal_move_bottom_left(descriptor: i32) -> Bool
     if rows == 0 or rows > IO_TERMINAL_MAX_COORDINATE
         return false
 
-    const row: u32 = rows
+    const row: u32 = rows as u32
 
     return io_terminal_cursor(descriptor, row, 1)
 
@@ -863,8 +863,8 @@ proc io_terminal_move_bottom_right(descriptor: i32) -> Bool
     if dimensions.columns > IO_TERMINAL_MAX_COORDINATE
         return false
 
-    const row: u32 = dimensions.rows
-    const column: u32 = dimensions.columns
+    const row: u32 = dimensions.rows as u32
+    const column: u32 = dimensions.columns as u32
 
     return io_terminal_cursor(descriptor, row, column)
 
@@ -880,8 +880,8 @@ proc io_terminal_move_center(descriptor: i32) -> Bool
     if dimensions.columns > IO_TERMINAL_MAX_COORDINATE
         return false
 
-    const row: u32 = (dimensions.rows - 1) / 2 + 1
-    const column: u32 = (dimensions.columns - 1) / 2 + 1
+    const row: u32 = ((dimensions.rows - 1) / 2 + 1) as u32
+    const column: u32 = ((dimensions.columns - 1) / 2 + 1) as u32
 
     return io_terminal_cursor(descriptor, row, column)
 
@@ -892,13 +892,13 @@ proc io_terminal_move_relative(descriptor: i32, vertical: i32, horizontal: i32) 
     if row_distance < 0
         row_distance = 0 - row_distance
 
-        const count: u32 = row_distance
+        const count: u32 = row_distance as u32
 
         if not io_terminal_cursor_up(descriptor, count)
             return false
 
     elif row_distance > 0
-        const count: u32 = row_distance
+        const count: u32 = row_distance as u32
 
         if not io_terminal_cursor_down(descriptor, count)
             return false
@@ -906,13 +906,13 @@ proc io_terminal_move_relative(descriptor: i32, vertical: i32, horizontal: i32) 
     if column_distance < 0
         column_distance = 0 - column_distance
 
-        const count: u32 = column_distance
+        const count: u32 = column_distance as u32
 
         if not io_terminal_cursor_left(descriptor, count)
             return false
 
     elif column_distance > 0
-        const count: u32 = column_distance
+        const count: u32 = column_distance as u32
 
         if not io_terminal_cursor_right(descriptor, count)
             return false
@@ -1090,7 +1090,7 @@ proc io_terminal_color_component_clamp(value: i32) -> u8
     if value > 255
         return 255
 
-    const component: u8 = value
+    const component: u8 = value as u8
 
     return component
 
@@ -1427,7 +1427,7 @@ proc io_terminal_palette_cube(red: u32, green: u32, blue: u32) -> i32
     if red > 5 or green > 5 or blue > 5
         return -1
 
-    const color: i32 = 16 + red * 36 + green * 6 + blue
+    const color: i32 = (16 + red * 36 + green * 6 + blue) as i32
 
     return color
 
@@ -1435,7 +1435,7 @@ proc io_terminal_palette_grayscale(level: u32) -> i32
     if level > 23
         return -1
 
-    const color: i32 = 232 + level
+    const color: i32 = (232 + level) as i32
 
     return color
 
@@ -1445,7 +1445,7 @@ proc io_terminal_foreground_grayscale(descriptor: i32, level: u32) -> Bool
     if color < 0
         return false
 
-    const index: u32 = color
+    const index: u32 = color as u32
 
     return io_terminal_foreground_indexed(descriptor, index)
 
@@ -1455,7 +1455,7 @@ proc io_terminal_background_grayscale(descriptor: i32, level: u32) -> Bool
     if color < 0
         return false
 
-    const index: u32 = color
+    const index: u32 = color as u32
 
     return io_terminal_background_indexed(descriptor, index)
 
@@ -1493,9 +1493,9 @@ proc io_terminal_rgb_checked(descriptor: i32, red: i32, green: i32, blue: i32, b
     if not io_terminal_color_component_valid(blue)
         return false
 
-    const r: u8 = red
-    const g: u8 = green
-    const b: u8 = blue
+    const r: u8 = red as u8
+    const g: u8 = green as u8
+    const b: u8 = blue as u8
 
     return io_terminal_set_rgb(descriptor, r, g, b, background)
 
@@ -1520,9 +1520,9 @@ proc io_terminal_rgb_unpack(value: u32, output: *IoTerminalRgb) -> Bool
     if value > 16777215
         return false
 
-    const red: u8 = value / 65536
-    const green: u8 = value / 256 % 256
-    const blue: u8 = value % 256
+    const red: u8 = (value / 65536) as u8
+    const green: u8 = (value / 256 % 256) as u8
+    const blue: u8 = (value % 256) as u8
 
     return io_terminal_rgb_initialize(red, green, blue, output)
 
@@ -1549,7 +1549,7 @@ proc io_terminal_rgb_grayscale(color: IoTerminalRgb) -> u8
     const green: u32 = color.green
     const blue: u32 = color.blue
 
-    const gray: u8 = (red * 299 + green * 587 + blue * 114) / 1000
+    const gray: u8 = ((red * 299 + green * 587 + blue * 114) / 1000) as u8
 
     return gray
 
@@ -1582,9 +1582,9 @@ proc io_terminal_rgb_mix(left: IoTerminalRgb, right: IoTerminalRgb, percentage: 
     const rg: u32 = right.green
     const rb: u32 = right.blue
 
-    (*output).red = (lr * inverse + rr * percentage) / 100
-    (*output).green = (lg * inverse + rg * percentage) / 100
-    (*output).blue = (lb * inverse + rb * percentage) / 100
+    (*output).red = ((lr * inverse + rr * percentage) / 100) as u8
+    (*output).green = ((lg * inverse + rg * percentage) / 100) as u8
+    (*output).blue = ((lb * inverse + rb * percentage) / 100) as u8
 
     return true
 
@@ -1612,7 +1612,7 @@ proc io_terminal_style_apply(descriptor: i32, style: i32) -> Bool
     if not io_terminal_style_valid(style)
         return false
 
-    const value: u32 = style
+    const value: u32 = style as u32
 
     return io_terminal_ansi_sgr(descriptor, value)
 
@@ -2196,7 +2196,6 @@ proc io_terminal_wait_enter(descriptor: i32) -> Bool
         if io_terminal_key_is_enter(key)
             return true
 
-    return false
 
 proc io_terminal_wait_character(descriptor: i32, expected: i32) -> Bool
     if not io_terminal_key_is_valid(expected)
@@ -2211,7 +2210,6 @@ proc io_terminal_wait_character(descriptor: i32, expected: i32) -> Bool
         if key == expected
             return true
 
-    return false
 
 proc io_terminal_wait_any_key(descriptor: i32) -> Bool
     return io_terminal_read_key(descriptor) >= 0

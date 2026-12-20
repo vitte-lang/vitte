@@ -23,6 +23,10 @@ SYMBOL_LINE = re.compile(
     r"^(?P<name>.+?) — (?P<kind>.+?) — (?P<module>.+?) — "
     r"package/(?P<package>[^/]+)/(?P<source>.+\.vitl):(?P<line>[0-9]+)$"
 )
+SYMBOL_LINE_CURRENT = re.compile(
+    r"^(?P<name>.+?) — (?P<qualified>[^ ]+::[^ ]+) — (?P<kind>.+?) — "
+    r"package/(?P<package>[^/]+)/(?P<source>.+\.vitl):(?P<line>[0-9]+)$"
+)
 
 
 def read_front_matter(path: Path) -> dict[str, str]:
@@ -63,18 +67,26 @@ def expected_outputs() -> dict[Path, bytes]:
         package = manifest.get("package", {})
         modules = sorted(path.stem for path in package_root.glob("*.vitl"))
         text = manual.read_text(encoding="utf-8")
-        index_start = re.search(r"(?im)^\s*\d+\.\s+ALPHABETICAL INDEX\s*$", text)
+        index_start = re.search(
+            r"(?im)^\s*\d+\.\s+ALPHABETICAL (?:SYMBOL )?INDEX\s*$", text
+        )
         if not index_start:
             raise RuntimeError(f"no alphabetical symbol index found in {manual}")
         count = 0
         for line in text[index_start.end() :].splitlines():
             match = SYMBOL_LINE.fullmatch(line.strip())
+            current_format = False
+            if not match:
+                match = SYMBOL_LINE_CURRENT.fullmatch(line.strip())
+                current_format = bool(match)
             if not match:
                 continue
             data = match.groupdict()
             if data["package"] != name:
                 continue
-            symbol_records.append([data["name"], data["kind"], data["module"], name])
+            module = data["qualified"] if current_format else data["module"]
+            kind = data["kind"]
+            symbol_records.append([data["name"], kind, module, name])
             count += 1
         if not count:
             raise RuntimeError(f"no symbols indexed for package {name}")

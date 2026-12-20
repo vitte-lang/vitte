@@ -84,7 +84,6 @@ function Assert-VitteInstallPayload {
     $required = @(
         'bin\vittec.exe', 'bin\vitte.ps1', 'bin\qbe.exe',
         'lib\vitte\runtime\vitte.c', 'lib\vitte\runtime\vitte_io.c', 'lib\vitte\runtime\vitte.h',
-        'lib\vitte\package\README.md', 'lib\vitte\package\io\README.md', 'lib\vitte\package\STDLIB.md',
         'share\vitte\windows-validation.json', 'share\vitte\install-manifest.json',
         'share\vitte\installer\common.ps1', 'share\vitte\installer\uninstall.ps1',
         'share\vitte\installer\configure-install.ps1', 'share\vitte\installer\install-payload.ps1',
@@ -94,8 +93,9 @@ function Assert-VitteInstallPayload {
         if (-not (Test-Path -LiteralPath (Join-Path $Root $relative) -PathType Leaf)) { throw "Native Vitte payload file is missing: $relative" }
     }
     $modulesRoot = Join-Path $Root 'lib\vitte\package'
-    if (-not (Test-Path -LiteralPath $modulesRoot -PathType Container) -or @(Get-ChildItem -LiteralPath $modulesRoot -Filter '*.vitl' -File -Recurse).Count -eq 0) {
-        throw 'The payload has no Vitte .vitl modules.'
+    if ((Test-Path -LiteralPath $modulesRoot -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $modulesRoot -Filter '*.vitl' -File -Recurse).Count -gt 0) {
+        throw 'The compiler payload must not bundle Vitte package source modules.'
     }
     $manifest = Get-VitteManifest -Prefix $Root
     $paths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -110,12 +110,10 @@ function Assert-VitteInstallPayload {
         $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
         throw 'The package has no matching native x86_64 Windows validation record.'
     }
-    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'module_imports', 'memory_runtime', 'external_calls')) {
+    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
         $property = $validation.checks.PSObject.Properties[$check]
         if (-not $property -or $property.Value -ne $true) { throw "The native end-to-end validation record is incomplete: checks.$check." }
     }
-    $sourceArchives = @($manifest.files | Where-Object { ([string]$_.path) -match ('^share/source/Vitte-' + [regex]::Escape($version) + '-source\.zip$') })
-    if ($sourceArchives.Count -ne 1) { throw 'The payload must include one matching source archive for the installed Vitte version.' }
     foreach ($binary in @('bin\vittec.exe', 'bin\qbe.exe')) {
         $pe = Get-VittePEInfo -Path (Join-Path $Root $binary)
         if ($pe.Architecture -ne 'x86_64') { throw "$binary is $($pe.Architecture); this payload only supports x86_64 Windows." }

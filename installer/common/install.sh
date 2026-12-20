@@ -4,12 +4,13 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(CDPATH= cd -- "$here/../.." && pwd -P)
 source "$here/lib.sh"
 prefix=/usr/local choice=system
-yes=0 dry=0 offline=0 no_deps=0 update=0 force=0 configure_path=0 skip_tests=0
+yes=0 dry=0 offline=0 no_deps=0 update=0 force=0 configure_path=0 skip_tests=0 no_gui_uninstaller=0
 usage() {
 	cat <<'EOF'
 Usage: install.sh [--help|--version] [--prefix DIR | --user | --system]
                   [--yes] [--dry-run] [--offline] [--no-deps]
-                  [--update] [--force] [--configure-path] [--skip-tests] [--verbose]
+                  [--update] [--force] [--configure-path] [--skip-tests]
+                  [--no-gui-uninstaller] [--verbose]
 
 Builds and tests Vitte, stages and verifies it, then deploys transactionally.
 System install defaults to /usr/local; --user selects ~/.local. --update
@@ -37,6 +38,7 @@ while (($#)); do
 		--force) force=1; shift ;;
 		--configure-path) configure_path=1; shift ;;
 		--skip-tests) skip_tests=1; shift ;;
+		--no-gui-uninstaller) no_gui_uninstaller=1; shift ;;
 		--verbose) set -x; shift ;;
 		*) vitte_die "unknown option: $1" ;;
 	esac
@@ -189,20 +191,8 @@ else
 	make -f Makefile -f "$config" check CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH="$arch"
 fi
 
-vitte_info 'step 2/4: stage compiler, native LSP, runtime and every discovered .vitl module'
+vitte_info 'step 2/4: stage compiler tools, native runtime and package manager'
 make -f Makefile -f "$config" install CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH="$arch" PREFIX="$prefix" BINDIR="$prefix/bin" DESTDIR="$stage"
-# Empty source placeholders do not define importable library modules. Do not
-# install them or let the manifest imply that they are usable modules.
-empty_module_count=$(find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -print | wc -l | tr -d ' ')
-if ((empty_module_count > 0)); then
-	find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -delete
-	# Verify deletion succeeded — empty modules must not reach the manifest or verify step.
-	remaining=$(find "$payload/lib/vitte/package" -type f -name '*.vitl' -size 0c -print | wc -l | tr -d ' ')
-	if ((remaining > 0)); then
-		vitte_die "could not remove $remaining empty .vitl placeholder(s) from staged package; aborting to prevent manifest inconsistency"
-	fi
-	vitte_warn "omitted $empty_module_count empty .vitl placeholder(s) from the installed package"
-fi
 mkdir -p "$payload/share/doc/vitte" "$payload/share/vitte/examples" "$payload/share/vitte/editors" "$payload/share/vitte/syntax"
 install -m 644 "$root/README.md" "$payload/share/doc/vitte/README.md"
 install -m 644 "$root/STDLIB.md" "$payload/share/doc/vitte/STDLIB.md"
@@ -268,9 +258,11 @@ EOF
 else
 	mkdir -p "$installer_payload/macos"
 	install -m 755 "$root/installer/macos/uninstall.sh" "$installer_payload/macos/uninstall.sh"
-	"$root/installer/macos/gui/uninstall/build-app.sh" \
-		--output "$payload/share/vitte/Uninstall Vitte.app" \
-		--version "$(vitte_version "$root")" --logo "$root/assets/logo.png"
+	if ((!no_gui_uninstaller)); then
+		"$root/installer/macos/gui/uninstall/build-app.sh" \
+			--output "$payload/share/vitte/Uninstall Vitte.app" \
+			--version "$(vitte_version "$root")" --logo "$root/assets/logo.png"
+	fi
 fi
 if ((path_configured)); then
 	mkdir -p "$payload/share/vitte"
@@ -300,12 +292,7 @@ manifest="$payload/share/vitte/install-manifest.json"
 		((first)) || printf ',\n'
 		printf '    "%s"' "$(vitte_json_escape "$rel")"; first=0
 	done < <(find "$payload" -type d -print | LC_ALL=C sort -r)
-	printf '\n  ],\n  "modules": [\n'; first=1
-	while IFS= read -r file; do
-		mod=${file#"$payload/lib/vitte/package/"}; mod=${mod%.vitl}
-		((first)) || printf ',\n'; printf '    "%s"' "$(vitte_json_escape "$mod")"; first=0
-	done < <(find "$payload/lib/vitte/package" -type f -name '*.vitl' -print | LC_ALL=C sort)
-	printf '\n  ],\n  "dependencies": ['; first=1
+	printf '\n  ],\n  "modules": [],\n  "dependencies": ['; first=1
 	if [[ -f $record ]]; then
 		while IFS=$'\t' read -r name manager; do
 			[[ -n $name ]] || continue

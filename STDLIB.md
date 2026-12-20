@@ -94,25 +94,38 @@ Le monolithe `math/math.vitl` a été réparti en `math/arithmetic.vitl`, `math/
 
 ## Installation
 
-`make install` copie récursivement les fichiers `.vitl` de `package/` vers `$(PREFIX)/lib/vitte/package`. Les installateurs Linux et macOS utilisent ce staging et leur manifeste. Le builder de payload Windows copie aussi ce tree, mais les paquets natifs Windows restent bloqués tant qu’un backend et un binaire PE/COFF ne sont pas validés.
+`make install` installs the compiler, command-line tools, hosted runtime sources,
+package manager, documentation, examples, and editor resources. It does not
+copy `.vitl` package sources. Use `vitte install NAME` to add a package with a
+compatible release from the configured registry. Core has a published release;
+IO and Math have no official registry release at present. The source checkout
+can still resolve `package/core`, `package/io`, and `package/math` through its
+module path.
 
-`installer/common/verify.sh` vérifie maintenant aussi `#import <io>` et une lecture stdin redirigée depuis le payload installé. L'installation copie récursivement les 44 modules `.vitl` du dépôt; la validation d'installation doit réussir avant qu'une plateforme soit dite testée.
+The Linux and macOS installer verifier compiles and runs a package-free native
+program. Windows native compilation remains unsupported and has no validated
+native installer payload.
 
 ## Validation
 
-- `tests/core/run` vérifie les 24 modules `package/core/*.vitl`, puis compile et exécute `core_example.vit` et `array_algorithms.vit` sur macOS ARM64 avec QBE.
-- `make check` compile le compilateur et réussit les suites runtime, lexer, parser, diagnostics, CLI, gestionnaire de paquets, LSP, formatteur, débogueur, FFI et mémoire. La validation globale reste bloquée dans `package/io/binary.vitl` par des conversions signées/non signées et rétrécissantes non prises en charge; ces erreurs font échouer aussi les suites sémantique, langage, QBE natif et stdlib.
-- `tests/vitte/array_algorithms.vit` compile avec QBE et s’exécute nativement. Il appelle chaque procédure ajoutée, ainsi que toutes les API historiques; il couvre i32[0], i32[1], i32[4], i32[7], i32[16], i32[2][3], des buffers matriciels aplatis, le passage par slice et la longueur runtime pour i64/f64, longueurs incohérentes, buffers trop courts, index invalides, rotations, tris, fusion et opérations ensemblistes, filtrage, transformation scalaire vérifiée, recouvrement exact par auto-déplacement et dépassements de somme.
-- Les slices partiellement chevauchantes ne peuvent pas encore être construites directement en Vitte, donc le sens avant/arrière de `core_array_move_i32` est seulement exercé par auto-déplacement exact dans le test source. Le test exige une slice de destination de longueur suffisante et valide le cas d’auto-déplacement.
-- `tests/vitte/primitive_types.vit` compile et s’exécute pour i8/i16, int, size, u8/u16, uint et uintptr. `rune` est vérifié au niveau des signatures et du code généré, sans valeur runtime constructible dans la syntaxe actuelle.
-- `make check` passe aussi dans un conteneur Debian GNU/Linux 13 (trixie) ARM64/glibc avec QBE et les outils natifs. Cette preuve ne s’étend pas à d’autres distributions, architectures ou à musl.
-- `tests/vitte/io.vit` couvre stdin redirigé, pipes, buffering, octets little-endian, scanner, buffers, UTF-8 et formatage. `tests/runtime.c` vérifie les cas de limite natifs décrits dans `package/io/README.md`.
-- `sh tests/io/benchmark.sh` compare cinq passages alternés sur `/dev/null` : 500 000 écritures unitaires directes et bufferisées avec 8 KiB. La mesure actuelle sur cette machine donne les médianes 177 007 000 ns et 3 249 000 ns (ratio observé 54,48x). Ce microbenchmark du runtime C ne mesure pas un disque, les appels Vitte de bout en bout, ni une garantie portable de performance.
-- `bash installer/tests/run.sh --integration` passe 17 vérifications sur macOS ARM64 et dans Debian GNU/Linux 13 ARM64/glibc, dont le staging, l’installation dans un chemin avec espaces, l’import IO, la réinstallation et la désinstallation préservant un fichier modifié. Aucun test Windows natif n’est disponible dans cet environnement.
-- Le paquet macOS a été construit avec `pkgbuild` et `productbuild` pour Apple Silicon; il reste non signé, car aucun certificat Developer ID Installer n’est disponible.
-- Les chemins Windows n’ont pas été exécutés sur une machine Windows dans cette validation. Les familles de packages manquantes n’ont pas de tests ni de mesures de performance.
+- Core: 24 of 24 source modules pass the package check; its package test passes.
+- IO: 20 of 20 source modules pass the package check; both package tests pass.
+  The module tree includes `buffered_writer.vitl`.
+- Math: 53 of 53 source modules pass the package check; its package test passes.
+- `tests/vitte/io.vit` exercises redirected stdin, pipe read/write and EOF,
+  scanner validation, UTF-8 validation, and numeric output through the aggregate
+  IO import. `package/io/tests/buffered_writer.vit` checks the buffered writer.
+- The C runtime tests cover EOF, truncation, files and seeking, broken pipes,
+  numeric limits, binary data, overlap, UTF-8 edge cases, time helpers, and PTY
+  terminal sequences and dimensions.
+- Package builds currently create deterministic source archives. They do not
+  produce architecture-specific compiled library artifacts. IO and Math have
+  no published signed registry archives.
 
-Les résultats de benchmark ne remplacent pas une mesure sur les charges des applications. Les tests natifs de cette machine utilisent l’UBSan lorsque configuré, mais ne remplacent pas un audit mémoire ou des tests de concurrence. Les pointeurs restent une responsabilité de l’appelant et des erreurs d’index provoquent l’abandon du processus.
+Benchmark results are specific to their recorded host and workload. They do not
+replace measurements of application workloads. Native tests using UBSan do not
+replace a memory audit or concurrency testing. Raw pointer validity and bounds
+remain the caller's responsibility; invalid array access aborts the process.
 
 ## Inventaire exact des fonctions déclarées
 

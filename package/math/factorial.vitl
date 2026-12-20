@@ -1,0 +1,1236 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: factorial
+# ============================================================================
+
+#import <math/exponential>
+
+const MATH_FACTORIAL_OK: i32 = 0
+const MATH_FACTORIAL_INVALID: i32 = -1
+const MATH_FACTORIAL_OVERFLOW: i32 = -2
+const MATH_FACTORIAL_DOMAIN: i32 = -3
+
+const MATH_FACTORIAL_MAX_I64: i64 = 9223372036854775807
+const MATH_FACTORIAL_MAX_U64: u64 = 18446744073709551615
+const MATH_FACTORIAL_LIMIT_I64: i32 = 20
+const MATH_FACTORIAL_LIMIT_U64: i32 = 20
+const MATH_FACTORIAL_LIMIT_F64: i32 = 170
+
+const MATH_FACTORIAL_PI: f64 = 3.14159265358979323846
+const MATH_FACTORIAL_HALF_LOG_TAU: f64 = 0.91893853320467274178
+const MATH_FACTORIAL_EULER: f64 = 0.57721566490153286060
+
+# ============================================================================
+# Result structures
+# ============================================================================
+
+struct MathFactorialI64
+    value: i64
+    status: i32
+
+struct MathFactorialU64
+    value: u64
+    status: i32
+
+struct MathFactorialF64
+    value: f64
+    status: i32
+
+# ============================================================================
+# Result constructors
+# ============================================================================
+
+proc math_factorial_result_i64(value: i64, status: i32) -> MathFactorialI64
+    mut result: MathFactorialI64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_factorial_result_u64(value: u64, status: i32) -> MathFactorialU64
+    mut result: MathFactorialU64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_factorial_result_f64(value: f64, status: i32) -> MathFactorialF64
+    mut result: MathFactorialF64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+# ============================================================================
+# Integer factorials
+# ============================================================================
+
+proc math_factorial_i64(value: i32) -> MathFactorialI64
+    if value < 0
+        return math_factorial_result_i64(0, MATH_FACTORIAL_INVALID)
+
+    if value > MATH_FACTORIAL_LIMIT_I64
+        return math_factorial_result_i64(0, MATH_FACTORIAL_OVERFLOW)
+
+    mut result: i64 = 1
+    mut index: i64 = 2
+
+    while index <= value
+        result *= index
+        index += 1
+
+    return math_factorial_result_i64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_u64(value: i32) -> MathFactorialU64
+    if value < 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    if value > MATH_FACTORIAL_LIMIT_U64
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    mut result: u64 = 1
+    mut index: i32 = 2
+
+    while index <= value
+        const factor: u64 = (index) as u64
+
+        result *= factor
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_f64(value: i32) -> MathFactorialF64
+    if value < 0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_INVALID)
+
+    if value > MATH_FACTORIAL_LIMIT_F64
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    mut result: f64 = 1.0
+    mut index: i32 = 2
+
+    while index <= value
+        const factor: f64 = (index) as f64
+
+        result *= factor
+        index += 1
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Checked multiplication
+# ============================================================================
+
+proc math_factorial_multiply(first: u64, second: u64) -> MathFactorialU64
+    if first == 0 or second == 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    if first > MATH_FACTORIAL_MAX_U64 / second
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_u64(first * second, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Double factorial
+# ============================================================================
+
+proc math_factorial_double(value: i32) -> MathFactorialU64
+    if value < -1
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    mut result: u64 = 1
+    mut index = value
+
+    while index > 1
+        const factor: u64 = (index) as u64
+        const product = math_factorial_multiply(result, factor)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index -= 2
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Multifactorial
+# ============================================================================
+
+proc math_factorial_multiple(value: i32, step: i32) -> MathFactorialU64
+    if value < 0 or step <= 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    mut result: u64 = 1
+    mut index = value
+
+    while index > 1
+        const factor: u64 = (index) as u64
+        const product = math_factorial_multiply(result, factor)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index -= step
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_triple(value: i32) -> MathFactorialU64
+    return math_factorial_multiple(value, 3)
+
+proc math_factorial_quadruple(value: i32) -> MathFactorialU64
+    return math_factorial_multiple(value, 4)
+
+# ============================================================================
+# Falling factorial
+# ============================================================================
+
+proc math_factorial_falling(value: u64, count: u64) -> MathFactorialU64
+    if count > value
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut result: u64 = 1
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_factorial_multiply(result, value - index)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Rising factorial
+# ============================================================================
+
+proc math_factorial_rising(value: u64, count: u64) -> MathFactorialU64
+    if count == 0
+        return math_factorial_result_u64(1, MATH_FACTORIAL_OK)
+
+    if value == 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut result: u64 = 1
+    mut index: u64 = 0
+
+    while index < count
+        if index > MATH_FACTORIAL_MAX_U64 - value
+            return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+        const product = math_factorial_multiply(result, value + index)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Pochhammer symbol
+# ============================================================================
+
+proc math_factorial_pochhammer(value: f64, count: i32) -> MathFactorialF64
+    if count < 0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_INVALID)
+
+    if not math_exp_is_finite(value)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    mut result: f64 = 1.0
+    mut index: i32 = 0
+
+    while index < count
+        const offset: f64 = (index) as f64
+
+        result *= value + offset
+
+        if not math_exp_is_finite(result)
+            return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+        if result == 0.0
+            return math_factorial_result_f64(0.0, MATH_FACTORIAL_OK)
+
+        index += 1
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Factorial ratio
+# ============================================================================
+
+proc math_factorial_ratio(numerator: u64, denominator: u64) -> MathFactorialU64
+    if numerator < denominator
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    return math_factorial_falling(numerator, numerator - denominator)
+
+# ============================================================================
+# Greatest common divisor
+# ============================================================================
+
+proc math_factorial_gcd(first: u64, second: u64) -> u64
+    mut a = first
+    mut b = second
+
+    while b != 0
+        const remainder = a % b
+
+        a = b
+        b = remainder
+
+    return a
+
+# ============================================================================
+# Permutations
+# ============================================================================
+
+proc math_factorial_permutations(value: u64, count: u64) -> MathFactorialU64
+    if count > value
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    return math_factorial_falling(value, count)
+
+# ============================================================================
+# Binomial coefficient
+# ============================================================================
+
+proc math_factorial_binomial(value: u64, count: u64) -> MathFactorialU64
+    if count > value
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut k = count
+
+    if k > value - k
+        k = value - k
+
+    mut result: u64 = 1
+    mut index: u64 = 1
+
+    while index <= k
+        mut numerator = value - k + index
+        mut denominator = index
+
+        const first_gcd = math_factorial_gcd(numerator, denominator)
+
+        numerator /= first_gcd
+        denominator /= first_gcd
+
+        const second_gcd = math_factorial_gcd(result, denominator)
+
+        result /= second_gcd
+        denominator /= second_gcd
+
+        if denominator != 1
+            return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+        const product = math_factorial_multiply(result, numerator)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_combinations(value: u64, count: u64) -> MathFactorialU64
+    return math_factorial_binomial(value, count)
+
+proc math_factorial_central_binomial(value: u64) -> MathFactorialU64
+    if value > MATH_FACTORIAL_MAX_U64 / 2
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_binomial(value * 2, value)
+
+# ============================================================================
+# Multinomial coefficients
+# ============================================================================
+
+proc math_factorial_multinomial2(first: u64, second: u64) -> MathFactorialU64
+    if first > MATH_FACTORIAL_MAX_U64 - second
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_binomial(first + second, first)
+
+proc math_factorial_multinomial3(first: u64, second: u64, third: u64) -> MathFactorialU64
+    if first > MATH_FACTORIAL_MAX_U64 - second
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    const partial = first + second
+
+    if partial > MATH_FACTORIAL_MAX_U64 - third
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    const a = math_factorial_binomial(partial, first)
+    const b = math_factorial_binomial(partial + third, third)
+
+    if a.status != MATH_FACTORIAL_OK
+        return a
+
+    if b.status != MATH_FACTORIAL_OK
+        return b
+
+    return math_factorial_multiply(a.value, b.value)
+
+# ============================================================================
+# Modular arithmetic
+# ============================================================================
+
+proc math_factorial_mod_add(first: u64, second: u64, modulus: u64) -> u64
+    if modulus == 0
+        return 0
+
+    const a = first % modulus
+    const b = second % modulus
+
+    if a >= modulus - b
+        return a - (modulus - b)
+
+    return a + b
+
+proc math_factorial_mod_multiply(first: u64, second: u64, modulus: u64) -> u64
+    if modulus == 0
+        return 0
+
+    mut a = first % modulus
+    mut b = second % modulus
+    mut result: u64 = 0
+
+    while b > 0
+        if b % 2 == 1
+            result = math_factorial_mod_add(result, a, modulus)
+
+        b /= 2
+
+        if b > 0
+            a = math_factorial_mod_add(a, a, modulus)
+
+    return result
+
+proc math_factorial_modular(value: u64, modulus: u64) -> MathFactorialU64
+    if modulus == 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    if value >= modulus
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut result: u64 = 1 % modulus
+    mut index: u64 = 2
+
+    while index <= value
+        result = math_factorial_mod_multiply(result, index, modulus)
+
+        if result == 0
+            return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Logarithmic factorial
+# ============================================================================
+
+proc math_factorial_log(value: u64) -> MathFactorialF64
+    if value <= 1
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OK)
+
+    if value >= 32
+        const n: f64 = (value) as f64
+        const logarithm = math_ln(n)
+
+        if logarithm.status < 0
+            return math_factorial_result_f64(0.0, logarithm.status)
+
+        const inverse = 1.0 / n
+        const inverse2 = inverse * inverse
+        const inverse3 = inverse2 * inverse
+        const inverse5 = inverse3 * inverse2
+        const inverse7 = inverse5 * inverse2
+
+        mut result = (n + 0.5) * logarithm.value
+        result -= n
+        result += MATH_FACTORIAL_HALF_LOG_TAU
+        result += inverse / 12.0
+        result -= inverse3 / 360.0
+        result += inverse5 / 1260.0
+        result -= inverse7 / 1680.0
+
+        return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 2
+
+    while index <= value
+        const number: f64 = (index) as f64
+        const logarithm = math_ln(number)
+
+        if logarithm.status < 0
+            return math_factorial_result_f64(0.0, logarithm.status)
+
+        result += logarithm.value
+        index += 1
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_log10(value: u64) -> MathFactorialF64
+    const result = math_factorial_log(value)
+
+    if result.status != MATH_FACTORIAL_OK
+        return result
+
+    return math_factorial_result_f64(result.value / MATH_EXP_LN10, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Decimal digit count
+# ============================================================================
+
+proc math_factorial_digits(value: u64) -> MathFactorialU64
+    if value <= 1
+        return math_factorial_result_u64(1, MATH_FACTORIAL_OK)
+
+    const logarithm = math_factorial_log10(value)
+
+    if logarithm.status != MATH_FACTORIAL_OK
+        return math_factorial_result_u64(0, logarithm.status)
+
+    if logarithm.value >= 18446744073709551616.0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    const digits: u64 = (logarithm.value) as u64
+
+    return math_factorial_result_u64(digits + 1, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Stirling approximation
+# ============================================================================
+
+proc math_factorial_stirling_log(value: f64) -> MathFactorialF64
+    if not math_exp_is_finite(value)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    if value <= 0.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    const logarithm = math_ln(value)
+
+    if logarithm.status < 0
+        return math_factorial_result_f64(0.0, logarithm.status)
+
+    const result = (value + 0.5) * logarithm.value - value + MATH_FACTORIAL_HALF_LOG_TAU
+
+    if not math_exp_is_finite(result)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_stirling(value: f64) -> MathFactorialF64
+    const logarithm = math_factorial_stirling_log(value)
+
+    if logarithm.status != MATH_FACTORIAL_OK
+        return logarithm
+
+    const result = math_exp_exponential(logarithm.value)
+
+    if result.status < 0
+        return math_factorial_result_f64(0.0, result.status)
+
+    return math_factorial_result_f64(result.value, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Log Gamma function
+# Positive real domain
+# ============================================================================
+
+proc math_factorial_log_gamma(value: f64) -> MathFactorialF64
+    if not math_exp_is_finite(value)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    if value <= 0.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    if value == 1.0 or value == 2.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OK)
+
+    mut x = value
+    mut correction: f64 = 0.0
+
+    while x < 16.0
+        const logarithm = math_ln(x)
+
+        if logarithm.status < 0
+            return math_factorial_result_f64(0.0, logarithm.status)
+
+        correction -= logarithm.value
+        x += 1.0
+
+    const logarithm = math_ln(x)
+
+    if logarithm.status < 0
+        return math_factorial_result_f64(0.0, logarithm.status)
+
+    const inverse = 1.0 / x
+    const inverse2 = inverse * inverse
+    const inverse3 = inverse2 * inverse
+    const inverse5 = inverse3 * inverse2
+    const inverse7 = inverse5 * inverse2
+    const inverse9 = inverse7 * inverse2
+    const inverse11 = inverse9 * inverse2
+
+    mut result = (x - 0.5) * logarithm.value
+    result -= x
+    result += MATH_FACTORIAL_HALF_LOG_TAU
+    result += inverse / 12.0
+    result -= inverse3 / 360.0
+    result += inverse5 / 1260.0
+    result -= inverse7 / 1680.0
+    result += inverse9 / 1188.0
+    result -= 691.0 * inverse11 / 360360.0
+    result += correction
+
+    if not math_exp_is_finite(result)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Gamma function
+# ============================================================================
+
+proc math_factorial_gamma(value: f64) -> MathFactorialF64
+    const logarithm = math_factorial_log_gamma(value)
+
+    if logarithm.status != MATH_FACTORIAL_OK
+        return logarithm
+
+    const result = math_exp_exponential(logarithm.value)
+
+    if result.status < 0
+        return math_factorial_result_f64(0.0, result.status)
+
+    return math_factorial_result_f64(result.value, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Generalized factorial
+# x! = Gamma(x + 1)
+# ============================================================================
+
+proc math_factorial_real(value: f64) -> MathFactorialF64
+    if not math_exp_is_finite(value)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    if value <= -1.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    return math_factorial_gamma(value + 1.0)
+
+# ============================================================================
+# Beta function
+# ============================================================================
+
+proc math_factorial_log_beta(first: f64, second: f64) -> MathFactorialF64
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    if first <= 0.0 or second <= 0.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    const a = math_factorial_log_gamma(first)
+    const b = math_factorial_log_gamma(second)
+    const c = math_factorial_log_gamma(first + second)
+
+    if a.status != MATH_FACTORIAL_OK
+        return a
+
+    if b.status != MATH_FACTORIAL_OK
+        return b
+
+    if c.status != MATH_FACTORIAL_OK
+        return c
+
+    const result = a.value + b.value - c.value
+
+    if not math_exp_is_finite(result)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+proc math_factorial_beta(first: f64, second: f64) -> MathFactorialF64
+    const logarithm = math_factorial_log_beta(first, second)
+
+    if logarithm.status != MATH_FACTORIAL_OK
+        return logarithm
+
+    const result = math_exp_exponential(logarithm.value)
+
+    if result.status < 0
+        return math_factorial_result_f64(0.0, result.status)
+
+    return math_factorial_result_f64(result.value, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Digamma function
+# ============================================================================
+
+proc math_factorial_digamma(value: f64) -> MathFactorialF64
+    if not math_exp_is_finite(value) or value <= 0.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    mut x = value
+    mut result: f64 = 0.0
+
+    while x < 16.0
+        result -= 1.0 / x
+        x += 1.0
+
+    const logarithm = math_ln(x)
+
+    if logarithm.status < 0
+        return math_factorial_result_f64(0.0, logarithm.status)
+
+    const inverse = 1.0 / x
+    const inverse2 = inverse * inverse
+    const inverse4 = inverse2 * inverse2
+    const inverse6 = inverse4 * inverse2
+    const inverse8 = inverse6 * inverse2
+    const inverse10 = inverse8 * inverse2
+
+    result += logarithm.value
+    result -= inverse / 2.0
+    result -= inverse2 / 12.0
+    result += inverse4 / 120.0
+    result -= inverse6 / 252.0
+    result += inverse8 / 240.0
+    result -= inverse10 / 132.0
+
+    if not math_exp_is_finite(result)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Trigamma function
+# ============================================================================
+
+proc math_factorial_trigamma(value: f64) -> MathFactorialF64
+    if not math_exp_is_finite(value) or value <= 0.0
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_DOMAIN)
+
+    mut x = value
+    mut result: f64 = 0.0
+
+    while x < 16.0
+        const inverse = 1.0 / x
+
+        result += inverse * inverse
+        x += 1.0
+
+    const inverse = 1.0 / x
+    const inverse2 = inverse * inverse
+    const inverse3 = inverse2 * inverse
+    const inverse5 = inverse3 * inverse2
+    const inverse7 = inverse5 * inverse2
+    const inverse9 = inverse7 * inverse2
+    const inverse11 = inverse9 * inverse2
+
+    result += inverse
+    result += inverse2 / 2.0
+    result += inverse3 / 6.0
+    result -= inverse5 / 30.0
+    result += inverse7 / 42.0
+    result -= inverse9 / 30.0
+    result += 5.0 * inverse11 / 66.0
+
+    if not math_exp_is_finite(result)
+        return math_factorial_result_f64(0.0, MATH_FACTORIAL_OVERFLOW)
+
+    return math_factorial_result_f64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Prime factorization of factorials
+# Legendre formula
+# ============================================================================
+
+proc math_factorial_is_prime(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2
+        return true
+
+    if value % 2 == 0
+        return false
+
+    mut divisor: u64 = 3
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            return false
+
+        divisor += 2
+
+    return true
+
+proc math_factorial_prime_exponent(value: u64, prime: u64) -> MathFactorialU64
+    if not math_factorial_is_prime(prime)
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    mut quotient = value
+    mut result: u64 = 0
+
+    while quotient > 0
+        quotient /= prime
+        result += quotient
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Trailing zeros
+# ============================================================================
+
+proc math_factorial_trailing_zeros(value: u64) -> u64
+    mut quotient = value
+    mut result: u64 = 0
+
+    while quotient > 0
+        quotient /= 5
+        result += quotient
+
+    return result
+
+proc math_factorial_trailing_zeros_base(value: u64, base: u64) -> MathFactorialU64
+    if base < 2
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    mut remaining = base
+    mut divisor: u64 = 2
+    mut minimum = MATH_FACTORIAL_MAX_U64
+
+    while divisor <= remaining / divisor
+        if remaining % divisor == 0
+            mut multiplicity: u64 = 0
+
+            while remaining % divisor == 0
+                remaining /= divisor
+                multiplicity += 1
+
+            const exponent = math_factorial_prime_exponent(value, divisor)
+
+            if exponent.status != MATH_FACTORIAL_OK
+                return exponent
+
+            const zeros = exponent.value / multiplicity
+
+            if zeros < minimum
+                minimum = zeros
+
+        divisor += 1
+
+    if remaining > 1
+        const exponent = math_factorial_prime_exponent(value, remaining)
+
+        if exponent.status != MATH_FACTORIAL_OK
+            return exponent
+
+        if exponent.value < minimum
+            minimum = exponent.value
+
+    return math_factorial_result_u64(minimum, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Derangements
+# ============================================================================
+
+proc math_factorial_derangements(value: u64) -> MathFactorialU64
+    if value == 0
+        return math_factorial_result_u64(1, MATH_FACTORIAL_OK)
+
+    if value == 1
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut previous: u64 = 1
+    mut current: u64 = 0
+    mut index: u64 = 2
+
+    while index <= value
+        if previous > MATH_FACTORIAL_MAX_U64 - current
+            return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+        const product = math_factorial_multiply(index - 1, previous + current)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        previous = current
+        current = product.value
+        index += 1
+
+    return math_factorial_result_u64(current, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Catalan numbers
+# ============================================================================
+
+proc math_factorial_catalan(value: u64) -> MathFactorialU64
+    if value > 36
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OVERFLOW)
+
+    mut result: u64 = 1
+    mut index: u64 = 0
+
+    while index < value
+        mut numerator = 4 * index + 2
+        mut denominator = index + 2
+
+        const first_gcd = math_factorial_gcd(numerator, denominator)
+
+        numerator /= first_gcd
+        denominator /= first_gcd
+
+        const second_gcd = math_factorial_gcd(result, denominator)
+
+        result /= second_gcd
+        denominator /= second_gcd
+
+        if denominator != 1
+            return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+        const product = math_factorial_multiply(result, numerator)
+
+        if product.status != MATH_FACTORIAL_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_factorial_result_u64(result, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Factorial tables
+# ============================================================================
+
+proc math_factorial_table(destination: *u64, length: u64) -> i32
+    if length == 0
+        return MATH_FACTORIAL_OK
+
+    if destination == null
+        return MATH_FACTORIAL_INVALID
+
+    if length > 21
+        return MATH_FACTORIAL_OVERFLOW
+
+    destination[0] = 1
+
+    mut index: u64 = 1
+
+    while index < length
+        destination[index] = destination[index - 1] * index
+        index += 1
+
+    return MATH_FACTORIAL_OK
+
+proc math_factorial_table_f64(destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_FACTORIAL_OK
+
+    if destination == null
+        return MATH_FACTORIAL_INVALID
+
+    if length > 171
+        return MATH_FACTORIAL_OVERFLOW
+
+    destination[0] = 1.0
+
+    mut index: u64 = 1
+
+    while index < length
+        const factor: f64 = (index) as f64
+
+        destination[index] = destination[index - 1] * factor
+        index += 1
+
+    return MATH_FACTORIAL_OK
+
+# ============================================================================
+# Inverse factorial
+# ============================================================================
+
+proc math_factorial_inverse(value: u64) -> MathFactorialU64
+    if value == 0
+        return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+    if value == 1
+        return math_factorial_result_u64(0, MATH_FACTORIAL_OK)
+
+    mut remaining = value
+    mut index: u64 = 2
+
+    while remaining > 1
+        if remaining % index != 0
+            return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+        remaining /= index
+
+        if remaining == 1
+            return math_factorial_result_u64(index, MATH_FACTORIAL_OK)
+
+        index += 1
+
+    return math_factorial_result_u64(0, MATH_FACTORIAL_INVALID)
+
+proc math_factorial_is_factorial(value: u64) -> Bool
+    const result = math_factorial_inverse(value)
+
+    return result.status == MATH_FACTORIAL_OK
+
+# ============================================================================
+# Reciprocal factorial
+# ============================================================================
+
+proc math_factorial_reciprocal(value: u64) -> MathFactorialF64
+    const logarithm = math_factorial_log(value)
+
+    if logarithm.status != MATH_FACTORIAL_OK
+        return logarithm
+
+    const result = math_exp_exponential(-logarithm.value)
+
+    if result.status < 0
+        return math_factorial_result_f64(0.0, result.status)
+
+    return math_factorial_result_f64(result.value, MATH_FACTORIAL_OK)
+
+# ============================================================================
+# Status utilities
+# ============================================================================
+
+proc math_factorial_status_name(status: i32) -> String
+    if status == MATH_FACTORIAL_OK
+        return "success"
+
+    if status == MATH_FACTORIAL_INVALID
+        return "invalid argument"
+
+    if status == MATH_FACTORIAL_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_FACTORIAL_DOMAIN
+        return "domain error"
+
+    return "external mathematical error"
+
+proc math_factorial_status_valid(status: i32) -> Bool
+    return status == MATH_FACTORIAL_OK
+
+# ============================================================================
+# Self-tests
+# ============================================================================
+
+proc math_factorial_test_integer() -> Bool
+    const a = math_factorial_i64(0)
+    const b = math_factorial_i64(1)
+    const c = math_factorial_i64(5)
+    const d = math_factorial_i64(20)
+
+    return a.status == 0 and a.value == 1 and b.value == 1 and c.value == 120 and d.value == 2432902008176640000
+
+proc math_factorial_test_overflow() -> Bool
+    const a = math_factorial_i64(21)
+    const b = math_factorial_u64(21)
+    const c = math_factorial_f64(171)
+
+    return a.status == MATH_FACTORIAL_OVERFLOW and b.status == MATH_FACTORIAL_OVERFLOW and c.status == MATH_FACTORIAL_OVERFLOW
+
+proc math_factorial_test_double() -> Bool
+    const a = math_factorial_double(8)
+    const b = math_factorial_double(9)
+    const c = math_factorial_double(-1)
+
+    return a.value == 384 and b.value == 945 and c.value == 1
+
+proc math_factorial_test_multiple() -> Bool
+    const a = math_factorial_triple(10)
+    const b = math_factorial_quadruple(10)
+
+    return a.value == 280 and b.value == 120
+
+proc math_factorial_test_falling() -> Bool
+    const result = math_factorial_falling(10, 3)
+
+    return result.status == 0 and result.value == 720
+
+proc math_factorial_test_rising() -> Bool
+    const result = math_factorial_rising(5, 3)
+
+    return result.status == 0 and result.value == 210
+
+proc math_factorial_test_binomial() -> Bool
+    const a = math_factorial_binomial(5, 2)
+    const b = math_factorial_binomial(10, 5)
+    const c = math_factorial_binomial(20, 10)
+
+    return a.value == 10 and b.value == 252 and c.value == 184756
+
+proc math_factorial_test_multinomial() -> Bool
+    const result = math_factorial_multinomial3(2, 2, 2)
+
+    return result.status == 0 and result.value == 90
+
+proc math_factorial_test_modular() -> Bool
+    const a = math_factorial_modular(5, 7)
+    const b = math_factorial_modular(10, 5)
+
+    return a.value == 1 and b.value == 0
+
+proc math_factorial_test_gamma() -> Bool
+    const a = math_factorial_gamma(1.0)
+    const b = math_factorial_gamma(5.0)
+    const c = math_factorial_gamma(0.5)
+
+    if a.status != 0 or b.status != 0 or c.status != 0
+        return false
+
+    if not math_exp_near(a.value, 1.0, 1.0e-10)
+        return false
+
+    if not math_exp_near(b.value, 24.0, 1.0e-10)
+        return false
+
+    return math_exp_near(c.value, 1.772453850905516, 1.0e-10)
+
+proc math_factorial_test_beta() -> Bool
+    const result = math_factorial_beta(2.0, 3.0)
+
+    return result.status == 0 and math_exp_near(result.value, 1.0 / 12.0, 1.0e-10)
+
+proc math_factorial_test_digamma() -> Bool
+    const result = math_factorial_digamma(1.0)
+
+    return result.status == 0 and math_exp_near(result.value, -MATH_FACTORIAL_EULER, 1.0e-10)
+
+proc math_factorial_test_trigamma() -> Bool
+    const result = math_factorial_trigamma(1.0)
+
+    return result.status == 0 and math_exp_near(result.value, MATH_FACTORIAL_PI * MATH_FACTORIAL_PI / 6.0, 1.0e-10)
+
+proc math_factorial_test_prime_exponent() -> Bool
+    const result = math_factorial_prime_exponent(10, 2)
+
+    return result.status == 0 and result.value == 8
+
+proc math_factorial_test_zeros() -> Bool
+    if math_factorial_trailing_zeros(10) != 2
+        return false
+
+    if math_factorial_trailing_zeros(100) != 24
+        return false
+
+    return math_factorial_trailing_zeros(1000) == 249
+
+proc math_factorial_test_derangements() -> Bool
+    const a = math_factorial_derangements(4)
+    const b = math_factorial_derangements(5)
+
+    return a.value == 9 and b.value == 44
+
+proc math_factorial_test_catalan() -> Bool
+    const a = math_factorial_catalan(5)
+    const b = math_factorial_catalan(10)
+
+    return a.value == 42 and b.value == 16796
+
+proc math_factorial_test_inverse() -> Bool
+    const result = math_factorial_inverse(120)
+
+    return result.status == 0 and result.value == 5
+
+proc math_factorial_test_digits() -> Bool
+    const a = math_factorial_digits(5)
+    const b = math_factorial_digits(10)
+
+    return a.value == 3 and b.value == 7
+
+proc math_factorial_test_reciprocal() -> Bool
+    const result = math_factorial_reciprocal(5)
+
+    return result.status == 0 and math_exp_near(result.value, 1.0 / 120.0, 1.0e-12)
+
+proc math_factorial_self_test_count() -> i32
+    return 20
+
+proc math_factorial_self_test() -> Bool
+    if not math_factorial_test_integer()
+        return false
+
+    if not math_factorial_test_overflow()
+        return false
+
+    if not math_factorial_test_double()
+        return false
+
+    if not math_factorial_test_multiple()
+        return false
+
+    if not math_factorial_test_falling()
+        return false
+
+    if not math_factorial_test_rising()
+        return false
+
+    if not math_factorial_test_binomial()
+        return false
+
+    if not math_factorial_test_multinomial()
+        return false
+
+    if not math_factorial_test_modular()
+        return false
+
+    if not math_factorial_test_gamma()
+        return false
+
+    if not math_factorial_test_beta()
+        return false
+
+    if not math_factorial_test_digamma()
+        return false
+
+    if not math_factorial_test_trigamma()
+        return false
+
+    if not math_factorial_test_prime_exponent()
+        return false
+
+    if not math_factorial_test_zeros()
+        return false
+
+    if not math_factorial_test_derangements()
+        return false
+
+    if not math_factorial_test_catalan()
+        return false
+
+    if not math_factorial_test_inverse()
+        return false
+
+    if not math_factorial_test_digits()
+        return false
+
+    if not math_factorial_test_reciprocal()
+        return false
+
+    return true
+
+proc math_factorial_version() -> String
+    return "1.0.0"

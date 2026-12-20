@@ -1,0 +1,2749 @@
+#import <core>
+#import <math/absolute>
+#import <math/algebra>
+
+const MATH_APPROX_PI: f64 = 3.14159265358979323846
+const MATH_APPROX_TWO_PI: f64 = 6.28318530717958647692
+const MATH_APPROX_HALF_PI: f64 = 1.57079632679489661923
+const MATH_APPROX_QUARTER_PI: f64 = 0.78539816339744830962
+const MATH_APPROX_E: f64 = 2.71828182845904523536
+const MATH_APPROX_LN2: f64 = 0.69314718055994530942
+const MATH_APPROX_LN10: f64 = 2.30258509299404568402
+const MATH_APPROX_SQRT2: f64 = 1.41421356237309504880
+const MATH_APPROX_SQRT_PI: f64 = 1.77245385090551602729
+
+const MATH_APPROX_EPSILON_F32: f32 = 0.00000011920928955078125
+const MATH_APPROX_EPSILON_F64: f64 = 0.0000000000000002220446049250313
+
+const MATH_APPROX_DEFAULT_TOLERANCE: f64 = 0.000000000001
+const MATH_APPROX_DEFAULT_ITERATIONS: i32 = 128
+const MATH_APPROX_MAX_ITERATIONS: i32 = 4096
+const MATH_APPROX_MAX_TERMS: i32 = 256
+
+const MATH_APPROX_OK: i32 = 0
+const MATH_APPROX_INVALID: i32 = -1
+const MATH_APPROX_DOMAIN_ERROR: i32 = -2
+const MATH_APPROX_OVERFLOW: i32 = -3
+const MATH_APPROX_UNDERFLOW: i32 = -4
+const MATH_APPROX_NOT_CONVERGED: i32 = -5
+const MATH_APPROX_DIVISION_BY_ZERO: i32 = -6
+const MATH_APPROX_BUFFER_SMALL: i32 = -7
+const MATH_APPROX_DUPLICATE_POINT: i32 = -8
+const MATH_APPROX_NON_FINITE: i32 = -9
+
+struct MathApproxResult
+    value: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathApproxOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    maximum_iterations: i32
+
+struct MathApproxInterval
+    lower: f64
+    upper: f64
+
+struct MathApproxPoint
+    x: f64
+    y: f64
+
+struct MathApproxSinCos
+    sine: f64
+    cosine: f64
+    status: i32
+
+struct MathApproxError
+    absolute: f64
+    relative: f64
+    squared: f64
+    percentage: f64
+    status: i32
+
+struct MathApproxStatistics
+    count: u64
+    mean: f64
+    minimum: f64
+    maximum: f64
+    mean_absolute_error: f64
+    mean_squared_error: f64
+    root_mean_squared_error: f64
+    maximum_absolute_error: f64
+    status: i32
+
+struct MathApproxRegression
+    slope: f64
+    intercept: f64
+    correlation: f64
+    determination: f64
+    residual_sum: f64
+    status: i32
+
+struct MathApproxConvergence
+    previous: f64
+    current: f64
+    absolute_error: f64
+    relative_error: f64
+    iterations: i32
+    converged: Bool
+
+# Result construction
+
+proc math_approx_result(value: f64, error: f64, iterations: i32, status: i32) -> MathApproxResult
+    mut result: MathApproxResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_approx_success(value: f64) -> MathApproxResult
+    return math_approx_result(value, 0.0, 0, MATH_APPROX_OK)
+
+proc math_approx_failure(status: i32) -> MathApproxResult
+    return math_approx_result(0.0, 0.0, 0, status)
+
+proc math_approx_is_finite(value: f64) -> Bool
+    return math_abs_is_finite_f64(value)
+
+proc math_approx_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_approx_options_default() -> MathApproxOptions
+    mut options: MathApproxOptions
+
+    options.absolute_tolerance = MATH_APPROX_DEFAULT_TOLERANCE
+    options.relative_tolerance = MATH_APPROX_DEFAULT_TOLERANCE
+    options.maximum_iterations = MATH_APPROX_DEFAULT_ITERATIONS
+
+    return options
+
+proc math_approx_options_create(absolute_tolerance: f64, relative_tolerance: f64, maximum_iterations: i32) -> MathApproxOptions
+    mut options: MathApproxOptions
+
+    options.absolute_tolerance = absolute_tolerance
+    options.relative_tolerance = relative_tolerance
+    options.maximum_iterations = maximum_iterations
+
+    return options
+
+proc math_approx_options_valid(options: MathApproxOptions) -> Bool
+    if not math_approx_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_approx_is_finite(options.relative_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.absolute_tolerance == 0.0 and options.relative_tolerance == 0.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    if options.maximum_iterations > MATH_APPROX_MAX_ITERATIONS
+        return false
+
+    return true
+
+# Numerical comparisons
+
+proc math_approx_equal(left: f64, right: f64) -> Bool
+    return math_abs_almost_equal_f64(left, right, MATH_APPROX_DEFAULT_TOLERANCE, MATH_APPROX_DEFAULT_TOLERANCE)
+
+proc math_approx_equal_absolute(left: f64, right: f64, tolerance: f64) -> Bool
+    return math_abs_near_f64(left, right, tolerance)
+
+proc math_approx_equal_relative(left: f64, right: f64, tolerance: f64) -> Bool
+    return math_abs_relative_near_f64(left, right, tolerance)
+
+proc math_approx_equal_combined(left: f64, right: f64, absolute_tolerance: f64, relative_tolerance: f64) -> Bool
+    return math_abs_almost_equal_f64(left, right, absolute_tolerance, relative_tolerance)
+
+proc math_approx_near_zero(value: f64, tolerance: f64) -> Bool
+    return math_abs_near_f64(value, 0.0, tolerance)
+
+proc math_approx_converged(previous: f64, current: f64, options: MathApproxOptions) -> Bool
+    if not math_approx_options_valid(options)
+        return false
+
+    if not math_approx_is_finite(previous)
+        return false
+
+    if not math_approx_is_finite(current)
+        return false
+
+    return math_approx_equal_combined(previous, current, options.absolute_tolerance, options.relative_tolerance)
+
+# Error analysis
+
+proc math_approx_absolute_error(expected: f64, actual: f64) -> f64
+    return math_abs_diff_f64(expected, actual)
+
+proc math_approx_relative_error(expected: f64, actual: f64) -> MathApproxResult
+    if not math_approx_is_finite(expected) or not math_approx_is_finite(actual)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if expected == 0.0
+        if actual == 0.0
+            return math_approx_success(0.0)
+
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const value = math_abs_f64(actual / expected - 1.0)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(value)
+
+proc math_approx_squared_error(expected: f64, actual: f64) -> f64
+    const difference = actual - expected
+
+    return difference * difference
+
+proc math_approx_percentage_error(expected: f64, actual: f64) -> MathApproxResult
+    const relative = math_approx_relative_error(expected, actual)
+
+    if relative.status != MATH_APPROX_OK
+        return relative
+
+    const percentage = relative.value * 100.0
+
+    if not math_approx_is_finite(percentage)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(percentage)
+
+proc math_approx_error_analyze(expected: f64, actual: f64) -> MathApproxError
+    mut result: MathApproxError
+
+    result.absolute = math_approx_absolute_error(expected, actual)
+    result.squared = math_approx_squared_error(expected, actual)
+    result.relative = 0.0
+    result.percentage = 0.0
+    result.status = MATH_APPROX_OK
+
+    const relative = math_approx_relative_error(expected, actual)
+
+    if relative.status != MATH_APPROX_OK
+        result.status = relative.status
+        return result
+
+    result.relative = relative.value
+    result.percentage = relative.value * 100.0
+
+    if not math_approx_is_finite(result.absolute)
+        result.status = MATH_APPROX_OVERFLOW
+
+    if not math_approx_is_finite(result.squared)
+        result.status = MATH_APPROX_OVERFLOW
+
+    if not math_approx_is_finite(result.percentage)
+        result.status = MATH_APPROX_OVERFLOW
+
+    return result
+
+# Interval operations
+
+proc math_approx_interval_create(lower: f64, upper: f64) -> MathApproxInterval
+    mut interval: MathApproxInterval
+
+    if lower <= upper
+        interval.lower = lower
+        interval.upper = upper
+    else
+        interval.lower = upper
+        interval.upper = lower
+
+    return interval
+
+proc math_approx_interval_valid(interval: MathApproxInterval) -> Bool
+    return math_approx_is_finite(interval.lower) and math_approx_is_finite(interval.upper) and interval.lower <= interval.upper
+
+proc math_approx_interval_width(interval: MathApproxInterval) -> f64
+    return interval.upper - interval.lower
+
+proc math_approx_interval_midpoint(interval: MathApproxInterval) -> f64
+    return 0.5 * interval.lower + 0.5 * interval.upper
+
+proc math_approx_interval_radius(interval: MathApproxInterval) -> f64
+    return 0.5 * interval.upper - 0.5 * interval.lower
+
+proc math_approx_interval_contains(interval: MathApproxInterval, value: f64) -> Bool
+    return value >= interval.lower and value <= interval.upper
+
+proc math_approx_interval_clamp(interval: MathApproxInterval, value: f64) -> f64
+    if value < interval.lower
+        return interval.lower
+
+    if value > interval.upper
+        return interval.upper
+
+    return value
+
+proc math_approx_interval_normalize(interval: MathApproxInterval, value: f64) -> MathApproxResult
+    if not math_approx_interval_valid(interval)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if interval.lower == interval.upper
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const midpoint = math_approx_interval_midpoint(interval)
+    const radius = math_approx_interval_radius(interval)
+
+    if radius == 0.0
+        return math_approx_failure(MATH_APPROX_UNDERFLOW)
+
+    const normalized = value / radius - midpoint / radius
+
+    if not math_approx_is_finite(normalized)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(normalized)
+
+proc math_approx_interval_denormalize(interval: MathApproxInterval, value: f64) -> f64
+    const midpoint = math_approx_interval_midpoint(interval)
+    const radius = math_approx_interval_radius(interval)
+
+    return midpoint + radius * value
+
+# Convergence tracking
+
+proc math_approx_convergence_create(initial: f64) -> MathApproxConvergence
+    mut result: MathApproxConvergence
+
+    result.previous = initial
+    result.current = initial
+    result.absolute_error = 0.0
+    result.relative_error = 0.0
+    result.iterations = 0
+    result.converged = false
+
+    return result
+
+proc math_approx_convergence_update(state: MathApproxConvergence, value: f64, options: MathApproxOptions) -> MathApproxConvergence
+    mut result = state
+
+    result.previous = state.current
+    result.current = value
+    result.absolute_error = math_abs_diff_f64(state.current, value)
+    result.iterations += 1
+
+    const scale = math_abs_max_f64(state.current, value)
+
+    result.relative_error = 0.0
+
+    if scale != 0.0
+        result.relative_error = math_abs_diff_f64(state.current / scale, value / scale)
+
+    result.converged = math_approx_converged(state.current, value, options)
+
+    return result
+
+# Reciprocal approximation
+
+proc math_approx_reciprocal(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const result = 1.0 / value
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Newton square root
+
+proc math_approx_sqrt_newton(value: f64, options: MathApproxOptions) -> MathApproxResult
+    if not math_approx_options_valid(options)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value < 0.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    if value == 0.0
+        return math_approx_success(0.0)
+
+    mut normalized = value
+    mut scale: f64 = 1.0
+
+    while normalized >= 4.0
+        normalized /= 4.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 4.0
+        scale /= 2.0
+
+    mut estimate: f64 = 1.0
+    mut iteration = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const next = 0.5 * (estimate + normalized / estimate)
+
+        error = math_abs_diff_f64(next, estimate)
+
+        iteration += 1
+
+        if math_approx_converged(estimate, next, options)
+            return math_approx_result(next * scale, error * scale, iteration, MATH_APPROX_OK)
+
+        estimate = next
+
+    return math_approx_result(estimate * scale, error * scale, iteration, MATH_APPROX_NOT_CONVERGED)
+
+proc math_approx_sqrt(value: f64) -> MathApproxResult
+    return math_approx_sqrt_newton(value, math_approx_options_default())
+
+proc math_approx_inverse_sqrt(value: f64) -> MathApproxResult
+    if value <= 0.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt(value)
+
+    if root.status != MATH_APPROX_OK
+        return root
+
+    const result = 1.0 / root.value
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_result(result, 0.0, root.iterations, MATH_APPROX_OK)
+
+# Cube root
+
+proc math_approx_cbrt(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value == 0.0
+        return math_approx_success(0.0)
+
+    mut normalized = math_abs_f64(value)
+    mut scale: f64 = 1.0
+
+    while normalized >= 8.0
+        normalized /= 8.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 8.0
+        scale /= 2.0
+
+    mut estimate: f64 = 1.0
+    mut iteration = 0
+
+    const options = math_approx_options_default()
+
+    while iteration < options.maximum_iterations
+        const next = (2.0 * estimate + normalized / (estimate * estimate)) / 3.0
+
+        const error = math_abs_diff_f64(next, estimate)
+
+        iteration += 1
+
+        if math_approx_converged(estimate, next, options)
+            mut result = next * scale
+
+            if value < 0.0
+                result = -result
+
+            return math_approx_result(result, error * scale, iteration, MATH_APPROX_OK)
+
+        estimate = next
+
+    if value < 0.0
+        estimate = -estimate
+
+    return math_approx_result(estimate * scale, 0.0, iteration, MATH_APPROX_NOT_CONVERGED)
+
+# Exponential Maclaurin series
+
+proc math_approx_exp_series(value: f64, terms: i32) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if terms <= 0 or terms > MATH_APPROX_MAX_TERMS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut sum: f64 = 1.0
+    mut term: f64 = 1.0
+    mut index = 1
+    mut denominator: f64 = 1.0
+
+    while index < terms
+        term *= value / denominator
+        sum += term
+
+        if not math_approx_is_finite(sum)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        index += 1
+        denominator += 1.0
+
+    const next_term = term * value / denominator
+
+    return math_approx_result(sum, math_abs_f64(next_term), terms, MATH_APPROX_OK)
+
+# Exponential with range reduction
+
+proc math_approx_exp(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value > 709.782712893384
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    if value < -745.133219101941
+        return math_approx_failure(MATH_APPROX_UNDERFLOW)
+
+    mut reduced = value
+    mut exponent: i32 = 0
+
+    while reduced > 0.5 * MATH_APPROX_LN2
+        reduced -= MATH_APPROX_LN2
+        exponent += 1
+
+    while reduced < -0.5 * MATH_APPROX_LN2
+        reduced += MATH_APPROX_LN2
+        exponent -= 1
+
+    const series = math_approx_exp_series(reduced, 24)
+
+    if series.status != MATH_APPROX_OK
+        return series
+
+    mut result = series.value
+    mut error = series.error
+
+    while exponent > 0
+        result *= 2.0
+        error *= 2.0
+        exponent -= 1
+
+    while exponent < 0
+        result *= 0.5
+        error *= 0.5
+        exponent += 1
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    if result == 0.0
+        return math_approx_failure(MATH_APPROX_UNDERFLOW)
+
+    return math_approx_result(result, error, series.iterations, MATH_APPROX_OK)
+
+# Accurate exp(x) - 1 near zero
+
+proc math_approx_expm1(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 0.5
+        const exponential = math_approx_exp(value)
+
+        if exponential.status == MATH_APPROX_UNDERFLOW
+            return math_approx_success(-1.0)
+
+        if exponential.status != MATH_APPROX_OK
+            return exponential
+
+        return math_approx_result(exponential.value - 1.0, exponential.error, exponential.iterations, MATH_APPROX_OK)
+
+    mut term = value
+    mut sum = value
+    mut denominator: f64 = 2.0
+    mut index = 1
+
+    while index < 32
+        term *= value / denominator
+        sum += term
+
+        if math_abs_f64(term) <= MATH_APPROX_EPSILON_F64 * math_abs_f64(sum)
+            return math_approx_result(sum, math_abs_f64(term), index, MATH_APPROX_OK)
+
+        denominator += 1.0
+        index += 1
+
+    return math_approx_result(sum, math_abs_f64(term), index, MATH_APPROX_NOT_CONVERGED)
+
+# Natural logarithm
+
+proc math_approx_ln(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value <= 0.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    if value == 1.0
+        return math_approx_success(0.0)
+
+    mut normalized = value
+    mut exponent: f64 = 0.0
+
+    while normalized >= MATH_APPROX_SQRT2
+        normalized *= 0.5
+        exponent += 1.0
+
+    while normalized < 1.0 / MATH_APPROX_SQRT2
+        normalized *= 2.0
+        exponent -= 1.0
+
+    const z = (normalized - 1.0) / (normalized + 1.0)
+    const square = z * z
+
+    mut term = z
+    mut sum = z
+    mut denominator: f64 = 3.0
+    mut index = 1
+
+    while index < 64
+        term *= square
+
+        const addition = term / denominator
+
+        sum += addition
+
+        if math_abs_f64(addition) <= MATH_APPROX_EPSILON_F64 * math_abs_f64(sum)
+            const result = 2.0 * sum + exponent * MATH_APPROX_LN2
+
+            return math_approx_result(result, 2.0 * math_abs_f64(addition), index, MATH_APPROX_OK)
+
+        denominator += 2.0
+        index += 1
+
+    return math_approx_result(2.0 * sum + exponent * MATH_APPROX_LN2, math_abs_f64(term), index, MATH_APPROX_NOT_CONVERGED)
+
+proc math_approx_log2(value: f64) -> MathApproxResult
+    const logarithm = math_approx_ln(value)
+
+    if logarithm.status != MATH_APPROX_OK
+        return logarithm
+
+    return math_approx_result(logarithm.value / MATH_APPROX_LN2, logarithm.error / MATH_APPROX_LN2, logarithm.iterations, MATH_APPROX_OK)
+
+proc math_approx_log10(value: f64) -> MathApproxResult
+    const logarithm = math_approx_ln(value)
+
+    if logarithm.status != MATH_APPROX_OK
+        return logarithm
+
+    return math_approx_result(logarithm.value / MATH_APPROX_LN10, logarithm.error / MATH_APPROX_LN10, logarithm.iterations, MATH_APPROX_OK)
+
+proc math_approx_log(value: f64, base: f64) -> MathApproxResult
+    if base <= 0.0 or base == 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const numerator = math_approx_ln(value)
+    const denominator = math_approx_ln(base)
+
+    if numerator.status != MATH_APPROX_OK
+        return numerator
+
+    if denominator.status != MATH_APPROX_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const result = numerator.value / denominator.value
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_result(result, 0.0, numerator.iterations + denominator.iterations, MATH_APPROX_OK)
+
+# Accurate ln(1 + x) near zero
+
+proc math_approx_log1p(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value <= -1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    if math_abs_f64(value) > 0.5
+        return math_approx_ln(1.0 + value)
+
+    const z = value / (2.0 + value)
+    const square = z * z
+
+    mut term = z
+    mut sum = z
+    mut denominator: f64 = 3.0
+    mut index = 1
+
+    while index < 64
+        term *= square
+
+        const addition = term / denominator
+
+        sum += addition
+
+        if math_abs_f64(addition) <= MATH_APPROX_EPSILON_F64 * math_abs_f64(sum)
+            return math_approx_result(2.0 * sum, 2.0 * math_abs_f64(addition), index, MATH_APPROX_OK)
+
+        denominator += 2.0
+        index += 1
+
+    return math_approx_result(2.0 * sum, math_abs_f64(term), index, MATH_APPROX_NOT_CONVERGED)
+
+# Real powers
+
+proc math_approx_pow(base: f64, exponent: f64) -> MathApproxResult
+    if not math_approx_is_finite(base) or not math_approx_is_finite(exponent)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if exponent == 0.0
+        return math_approx_success(1.0)
+
+    if base == 0.0
+        if exponent > 0.0
+            return math_approx_success(0.0)
+
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    if base < 0.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const logarithm = math_approx_ln(base)
+
+    if logarithm.status != MATH_APPROX_OK
+        return logarithm
+
+    const argument = exponent * logarithm.value
+
+    if not math_approx_is_finite(argument)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_exp(argument)
+
+proc math_approx_nth_root(value: f64, degree: i32) -> MathApproxResult
+    if degree <= 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value == 0.0
+        return math_approx_success(0.0)
+
+    if degree == 1
+        return math_approx_success(value)
+
+    if degree == 2
+        return math_approx_sqrt(value)
+
+    if degree == 3
+        return math_approx_cbrt(value)
+
+    if value < 0.0 and degree % 2 == 0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    mut divisor: f64 = 0.0
+    mut index = 0
+
+    while index < degree
+        divisor += 1.0
+        index += 1
+
+    mut result = math_approx_pow(math_abs_f64(value), 1.0 / divisor)
+
+    if value < 0.0
+        result.value = -result.value
+
+    return result
+
+# Angle reduction
+
+proc math_approx_reduce_angle(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 1000000.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    mut result = value
+
+    while result > MATH_APPROX_PI
+        mut step = MATH_APPROX_TWO_PI
+
+        while step * 2.0 <= result
+            step *= 2.0
+
+        result -= step
+
+    while result < -MATH_APPROX_PI
+        mut step = MATH_APPROX_TWO_PI
+
+        while step * 2.0 <= -result
+            step *= 2.0
+
+        result += step
+
+    return math_approx_success(result)
+
+# Sine Maclaurin series
+
+proc math_approx_sin_series(value: f64, terms: i32) -> MathApproxResult
+    if terms <= 0 or terms > MATH_APPROX_MAX_TERMS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    const square = value * value
+
+    mut term = value
+    mut sum = value
+    mut denominator: f64 = 2.0
+    mut index = 1
+
+    while index < terms
+        term *= -square / (denominator * (denominator + 1.0))
+        sum += term
+
+        denominator += 2.0
+        index += 1
+
+    if not math_approx_is_finite(sum)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    const next_term = -term * square / (denominator * (denominator + 1.0))
+
+    return math_approx_result(sum, math_abs_f64(next_term), terms, MATH_APPROX_OK)
+
+# Cosine Maclaurin series
+
+proc math_approx_cos_series(value: f64, terms: i32) -> MathApproxResult
+    if terms <= 0 or terms > MATH_APPROX_MAX_TERMS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    const square = value * value
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut denominator: f64 = 1.0
+    mut index = 1
+
+    while index < terms
+        term *= -square / (denominator * (denominator + 1.0))
+        sum += term
+
+        denominator += 2.0
+        index += 1
+
+    if not math_approx_is_finite(sum)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    const next_term = -term * square / (denominator * (denominator + 1.0))
+
+    return math_approx_result(sum, math_abs_f64(next_term), terms, MATH_APPROX_OK)
+
+proc math_approx_sincos(value: f64) -> MathApproxSinCos
+    mut result: MathApproxSinCos
+
+    result.sine = 0.0
+    result.cosine = 0.0
+    result.status = MATH_APPROX_OK
+
+    const reduced = math_approx_reduce_angle(value)
+
+    if reduced.status != MATH_APPROX_OK
+        result.status = reduced.status
+        return result
+
+    mut angle = reduced.value
+    mut cosine_sign: f64 = 1.0
+
+    if angle > MATH_APPROX_HALF_PI
+        angle = MATH_APPROX_PI - angle
+        cosine_sign = -1.0
+
+    elif angle < -MATH_APPROX_HALF_PI
+        angle = -MATH_APPROX_PI - angle
+        cosine_sign = -1.0
+
+    const sine = math_approx_sin_series(angle, 16)
+    const cosine = math_approx_cos_series(angle, 16)
+
+    if sine.status != MATH_APPROX_OK
+        result.status = sine.status
+        return result
+
+    if cosine.status != MATH_APPROX_OK
+        result.status = cosine.status
+        return result
+
+    result.sine = sine.value
+    result.cosine = cosine.value * cosine_sign
+
+    return result
+
+proc math_approx_sin(value: f64) -> MathApproxResult
+    const result = math_approx_sincos(value)
+
+    if result.status != MATH_APPROX_OK
+        return math_approx_failure(result.status)
+
+    return math_approx_success(result.sine)
+
+proc math_approx_cos(value: f64) -> MathApproxResult
+    const result = math_approx_sincos(value)
+
+    if result.status != MATH_APPROX_OK
+        return math_approx_failure(result.status)
+
+    return math_approx_success(result.cosine)
+
+proc math_approx_tan(value: f64) -> MathApproxResult
+    const result = math_approx_sincos(value)
+
+    if result.status != MATH_APPROX_OK
+        return math_approx_failure(result.status)
+
+    if math_abs_f64(result.cosine) <= MATH_APPROX_EPSILON_F64
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    return math_approx_success(result.sine / result.cosine)
+
+proc math_approx_cot(value: f64) -> MathApproxResult
+    const result = math_approx_sincos(value)
+
+    if result.status != MATH_APPROX_OK
+        return math_approx_failure(result.status)
+
+    if math_abs_f64(result.sine) <= MATH_APPROX_EPSILON_F64
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    return math_approx_success(result.cosine / result.sine)
+
+proc math_approx_sinc(value: f64) -> MathApproxResult
+    if value == 0.0
+        return math_approx_success(1.0)
+
+    const sine = math_approx_sin(value)
+
+    if sine.status != MATH_APPROX_OK
+        return sine
+
+    return math_approx_success(sine.value / value)
+
+# Inverse trigonometric approximations
+
+proc math_approx_atan_series(value: f64, terms: i32) -> MathApproxResult
+    if terms <= 0 or terms > MATH_APPROX_MAX_TERMS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const square = value * value
+
+    mut term = value
+    mut sum = value
+    mut denominator: f64 = 3.0
+    mut index = 1
+
+    while index < terms
+        term *= -square
+        sum += term / denominator
+
+        denominator += 2.0
+        index += 1
+
+    const error = math_abs_f64(term * square / denominator)
+
+    return math_approx_result(sum, error, terms, MATH_APPROX_OK)
+
+proc math_approx_atan(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    mut argument = math_abs_f64(value)
+    mut offset: f64 = 0.0
+    mut inverted = false
+
+    if argument > 1.0
+        argument = 1.0 / argument
+        inverted = true
+
+    if argument > 0.41421356237309504880
+        argument = (argument - 1.0) / (argument + 1.0)
+        offset = MATH_APPROX_QUARTER_PI
+
+    const series = math_approx_atan_series(argument, 48)
+
+    if series.status != MATH_APPROX_OK
+        return series
+
+    mut result = offset + series.value
+
+    if inverted
+        result = MATH_APPROX_HALF_PI - result
+
+    if value < 0.0
+        result = -result
+
+    return math_approx_result(result, series.error, series.iterations, MATH_APPROX_OK)
+
+proc math_approx_atan2(y: f64, x: f64) -> MathApproxResult
+    if not math_approx_is_finite(x) or not math_approx_is_finite(y)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if x == 0.0
+        if y > 0.0
+            return math_approx_success(MATH_APPROX_HALF_PI)
+
+        if y < 0.0
+            return math_approx_success(-MATH_APPROX_HALF_PI)
+
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const ax = math_abs_f64(x)
+    const ay = math_abs_f64(y)
+
+    mut angle: f64 = 0.0
+
+    if ay > ax
+        const result = math_approx_atan(ax / ay)
+
+        angle = MATH_APPROX_HALF_PI - result.value
+    else
+        const result = math_approx_atan(ay / ax)
+
+        angle = result.value
+
+    if x < 0.0
+        angle = MATH_APPROX_PI - angle
+
+    if y < 0.0
+        angle = -angle
+
+    return math_approx_success(angle)
+
+proc math_approx_asin(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value < -1.0 or value > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt((1.0 - value) * (1.0 + value))
+
+    if root.status != MATH_APPROX_OK
+        return root
+
+    return math_approx_atan2(value, root.value)
+
+proc math_approx_acos(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value < -1.0 or value > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt((1.0 - value) * (1.0 + value))
+
+    if root.status != MATH_APPROX_OK
+        return root
+
+    return math_approx_atan2(root.value, value)
+
+# Hyperbolic approximations
+
+proc math_approx_sinh(value: f64) -> MathApproxResult
+    const magnitude = math_abs_f64(value)
+
+    if magnitude < 0.5
+        const positive = math_approx_expm1(value)
+        const negative = math_approx_expm1(-value)
+
+        if positive.status != MATH_APPROX_OK
+            return positive
+
+        if negative.status != MATH_APPROX_OK
+            return negative
+
+        return math_approx_success(0.5 * (positive.value - negative.value))
+
+    const positive = math_approx_exp(magnitude - MATH_APPROX_LN2)
+
+    if positive.status != MATH_APPROX_OK
+        return positive
+
+    const negative = math_approx_exp(-magnitude - MATH_APPROX_LN2)
+
+    mut result = positive.value
+
+    if negative.status == MATH_APPROX_OK
+        result -= negative.value
+
+    if value < 0.0
+        result = -result
+
+    return math_approx_success(result)
+
+proc math_approx_cosh(value: f64) -> MathApproxResult
+    const magnitude = math_abs_f64(value)
+
+    const positive = math_approx_exp(magnitude - MATH_APPROX_LN2)
+
+    if positive.status != MATH_APPROX_OK
+        return positive
+
+    const negative = math_approx_exp(-magnitude - MATH_APPROX_LN2)
+
+    mut result = positive.value
+
+    if negative.status == MATH_APPROX_OK
+        result += negative.value
+
+    return math_approx_success(result)
+
+proc math_approx_tanh(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value >= 20.0
+        return math_approx_success(1.0)
+
+    if value <= -20.0
+        return math_approx_success(-1.0)
+
+    const exponential = math_approx_expm1(-2.0 * math_abs_f64(value))
+
+    if exponential.status != MATH_APPROX_OK
+        return exponential
+
+    mut result = -exponential.value / (2.0 + exponential.value)
+
+    if value < 0.0
+        result = -result
+
+    return math_approx_success(result)
+
+# Logistic function
+
+proc math_approx_sigmoid(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value >= 0.0
+        const exponential = math_approx_exp(-value)
+
+        if exponential.status == MATH_APPROX_UNDERFLOW
+            return math_approx_success(1.0)
+
+        if exponential.status != MATH_APPROX_OK
+            return exponential
+
+        return math_approx_success(1.0 / (1.0 + exponential.value))
+
+    const exponential = math_approx_exp(value)
+
+    if exponential.status == MATH_APPROX_UNDERFLOW
+        return math_approx_success(0.0)
+
+    if exponential.status != MATH_APPROX_OK
+        return exponential
+
+    return math_approx_success(exponential.value / (1.0 + exponential.value))
+
+proc math_approx_sigmoid_derivative(value: f64) -> MathApproxResult
+    const sigmoid = math_approx_sigmoid(value)
+
+    if sigmoid.status != MATH_APPROX_OK
+        return sigmoid
+
+    return math_approx_success(sigmoid.value * (1.0 - sigmoid.value))
+
+proc math_approx_softplus(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    const exponential = math_approx_exp(-math_abs_f64(value))
+
+    if exponential.status == MATH_APPROX_UNDERFLOW
+        if value > 0.0
+            return math_approx_success(value)
+
+        return math_approx_success(0.0)
+
+    if exponential.status != MATH_APPROX_OK
+        return exponential
+
+    const logarithm = math_approx_log1p(exponential.value)
+
+    if logarithm.status != MATH_APPROX_OK
+        return logarithm
+
+    if value > 0.0
+        return math_approx_success(value + logarithm.value)
+
+    return logarithm
+
+# Polynomial approximation
+
+proc math_approx_horner(coefficients: f64[], value: f64) -> f64
+    mut index = core_slice_length(coefficients)
+    mut result: f64 = 0.0
+
+    while index > 0
+        index -= 1
+
+        result = result * value + coefficients[index]
+
+    return result
+
+proc math_approx_polynomial(coefficients: f64[], value: f64) -> MathApproxResult
+    const result = math_approx_horner(coefficients, value)
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_taylor(derivatives: f64[], center: f64, value: f64) -> MathApproxResult
+    const length = core_slice_length(derivatives)
+
+    if length == 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const difference = value - center
+
+    mut factor: f64 = 1.0
+    mut denominator: f64 = 1.0
+    mut result = derivatives[0]
+
+    mut index: size = 1
+
+    while index < length
+        factor *= difference / denominator
+
+        result += derivatives[index] * factor
+
+        denominator += 1.0
+        index += 1
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_maclaurin(derivatives: f64[], value: f64) -> MathApproxResult
+    return math_approx_taylor(derivatives, 0.0, value)
+
+# Rational approximations
+
+proc math_approx_rational(numerator: f64[], denominator: f64[], value: f64) -> MathApproxResult
+    if core_slice_length(denominator) == 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const top = math_approx_horner(numerator, value)
+    const bottom = math_approx_horner(denominator, value)
+
+    if bottom == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    if not math_approx_is_finite(top) or not math_approx_is_finite(bottom)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    const result = top / bottom
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Pade exponential approximations
+
+proc math_approx_pade_exp_11(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    const denominator = 1.0 - 0.5 * value
+
+    if denominator == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    return math_approx_success((1.0 + 0.5 * value) / denominator)
+
+proc math_approx_pade_exp_22(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const square = value * value
+
+    const numerator = 12.0 + 6.0 * value + square
+    const denominator = 12.0 - 6.0 * value + square
+
+    return math_approx_success(numerator / denominator)
+
+proc math_approx_pade_exp_33(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const square = value * value
+    const cube = square * value
+
+    const numerator = 120.0 + 60.0 * value + 12.0 * square + cube
+    const denominator = 120.0 - 60.0 * value + 12.0 * square - cube
+
+    return math_approx_success(numerator / denominator)
+
+proc math_approx_pade_exp_44(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if math_abs_f64(value) > 1.0
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    const square = value * value
+    const cube = square * value
+    const fourth = square * square
+
+    const numerator = 1680.0 + 840.0 * value + 180.0 * square + 20.0 * cube + fourth
+    const denominator = 1680.0 - 840.0 * value + 180.0 * square - 20.0 * cube + fourth
+
+    return math_approx_success(numerator / denominator)
+
+# Chebyshev polynomials of the first kind
+
+proc math_approx_chebyshev_t(degree: i32, value: f64) -> MathApproxResult
+    if degree < 0 or degree > MATH_APPROX_MAX_ITERATIONS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if degree == 0
+        return math_approx_success(1.0)
+
+    if degree == 1
+        return math_approx_success(value)
+
+    mut previous: f64 = 1.0
+    mut current = value
+    mut index = 2
+
+    while index <= degree
+        const next = 2.0 * value * current - previous
+
+        if not math_approx_is_finite(next)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_approx_success(current)
+
+# Chebyshev polynomials of the second kind
+
+proc math_approx_chebyshev_u(degree: i32, value: f64) -> MathApproxResult
+    if degree < 0 or degree > MATH_APPROX_MAX_ITERATIONS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if degree == 0
+        return math_approx_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 2.0 * value
+    mut index = 2
+
+    while index <= degree
+        const next = 2.0 * value * current - previous
+
+        if not math_approx_is_finite(next)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_approx_success(current)
+
+# Clenshaw evaluation
+
+proc math_approx_chebyshev_evaluate(coefficients: f64[], value: f64) -> MathApproxResult
+    const length = core_slice_length(coefficients)
+
+    if length == 0
+        return math_approx_success(0.0)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    mut next: f64 = 0.0
+    mut following: f64 = 0.0
+
+    mut index = length
+
+    while index > 1
+        index -= 1
+
+        const current = coefficients[index] + 2.0 * value * next - following
+
+        following = next
+        next = current
+
+    const result = coefficients[0] + value * next - following
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_chebyshev_interval(coefficients: f64[], interval: MathApproxInterval, value: f64) -> MathApproxResult
+    const normalized = math_approx_interval_normalize(interval, value)
+
+    if normalized.status != MATH_APPROX_OK
+        return normalized
+
+    return math_approx_chebyshev_evaluate(coefficients, normalized.value)
+
+# Legendre polynomials
+
+proc math_approx_legendre(degree: i32, value: f64) -> MathApproxResult
+    if degree < 0 or degree > MATH_APPROX_MAX_ITERATIONS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if degree == 0
+        return math_approx_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = value
+
+    mut order: f64 = 2.0
+    mut index = 2
+
+    while index <= degree
+        const next = ((2.0 * order - 1.0) * value * current - (order - 1.0) * previous) / order
+
+        if not math_approx_is_finite(next)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        previous = current
+        current = next
+
+        order += 1.0
+        index += 1
+
+    return math_approx_success(current)
+
+# Physicists Hermite polynomials
+
+proc math_approx_hermite(degree: i32, value: f64) -> MathApproxResult
+    if degree < 0 or degree > MATH_APPROX_MAX_ITERATIONS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if degree == 0
+        return math_approx_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 2.0 * value
+
+    mut order: f64 = 1.0
+    mut index = 1
+
+    while index < degree
+        const next = 2.0 * value * current - 2.0 * order * previous
+
+        if not math_approx_is_finite(next)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        previous = current
+        current = next
+
+        order += 1.0
+        index += 1
+
+    return math_approx_success(current)
+
+# Laguerre polynomials
+
+proc math_approx_laguerre(degree: i32, value: f64) -> MathApproxResult
+    if degree < 0 or degree > MATH_APPROX_MAX_ITERATIONS
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if degree == 0
+        return math_approx_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 1.0 - value
+
+    mut order: f64 = 2.0
+    mut index = 2
+
+    while index <= degree
+        const next = ((2.0 * order - 1.0 - value) * current - (order - 1.0) * previous) / order
+
+        if not math_approx_is_finite(next)
+            return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+        previous = current
+        current = next
+
+        order += 1.0
+        index += 1
+
+    return math_approx_success(current)
+
+# Linear interpolation
+
+proc math_approx_lerp(left: f64, right: f64, t: f64) -> f64
+    if t == 0.0
+        return left
+
+    if t == 1.0
+        return right
+
+    return left * (1.0 - t) + right * t
+
+proc math_approx_lerp_clamped(left: f64, right: f64, t: f64) -> f64
+    if t <= 0.0
+        return left
+
+    if t >= 1.0
+        return right
+
+    return math_approx_lerp(left, right, t)
+
+proc math_approx_inverse_lerp(left: f64, right: f64, value: f64) -> MathApproxResult
+    if left == right
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const result = (value - left) / (right - left)
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_linear_interpolation(x0: f64, y0: f64, x1: f64, y1: f64, value: f64) -> MathApproxResult
+    if x0 == x1
+        return math_approx_failure(MATH_APPROX_DUPLICATE_POINT)
+
+    const normalized = math_approx_inverse_lerp(x0, x1, value)
+
+    if normalized.status != MATH_APPROX_OK
+        return normalized
+
+    return math_approx_success(math_approx_lerp(y0, y1, normalized.value))
+
+# Bilinear interpolation
+
+proc math_approx_bilinear(v00: f64, v10: f64, v01: f64, v11: f64, x: f64, y: f64) -> f64
+    const first = math_approx_lerp(v00, v10, x)
+    const second = math_approx_lerp(v01, v11, x)
+
+    return math_approx_lerp(first, second, y)
+
+# Trilinear interpolation
+
+proc math_approx_trilinear(v000: f64, v100: f64, v010: f64, v110: f64, v001: f64, v101: f64, v011: f64, v111: f64, x: f64, y: f64, z: f64) -> f64
+    const first = math_approx_bilinear(v000, v100, v010, v110, x, y)
+    const second = math_approx_bilinear(v001, v101, v011, v111, x, y)
+
+    return math_approx_lerp(first, second, z)
+
+# Cubic Hermite interpolation
+
+proc math_approx_cubic_hermite(y0: f64, y1: f64, tangent0: f64, tangent1: f64, t: f64) -> f64
+    const square = t * t
+    const cube = square * t
+
+    const h00 = 2.0 * cube - 3.0 * square + 1.0
+    const h10 = cube - 2.0 * square + t
+    const h01 = -2.0 * cube + 3.0 * square
+    const h11 = cube - square
+
+    return h00 * y0 + h10 * tangent0 + h01 * y1 + h11 * tangent1
+
+# Catmull-Rom interpolation
+
+proc math_approx_catmull_rom(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const tangent1 = 0.5 * (p2 - p0)
+    const tangent2 = 0.5 * (p3 - p1)
+
+    return math_approx_cubic_hermite(p1, p2, tangent1, tangent2, t)
+
+# Quadratic interpolation
+
+proc math_approx_quadratic_interpolation(x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64, value: f64) -> MathApproxResult
+    if x0 == x1 or x0 == x2 or x1 == x2
+        return math_approx_failure(MATH_APPROX_DUPLICATE_POINT)
+
+    const a = y0 * ((value - x1) / (x0 - x1)) * ((value - x2) / (x0 - x2))
+    const b = y1 * ((value - x0) / (x1 - x0)) * ((value - x2) / (x1 - x2))
+    const c = y2 * ((value - x0) / (x2 - x0)) * ((value - x1) / (x2 - x1))
+
+    const result = a + b + c
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Lagrange interpolation
+
+proc math_approx_lagrange(xs: f64[], ys: f64[], value: f64) -> MathApproxResult
+    const length = core_slice_length(xs)
+
+    if length == 0 or length != core_slice_length(ys)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut i: size = 0
+
+    while i < length
+        if not math_approx_is_finite(xs[i]) or not math_approx_is_finite(ys[i])
+            return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+        mut j: size = i + 1
+
+        while j < length
+            if xs[i] == xs[j]
+                return math_approx_failure(MATH_APPROX_DUPLICATE_POINT)
+
+            j += 1
+
+        i += 1
+
+    i = 0
+
+    while i < length
+        if value == xs[i]
+            return math_approx_success(ys[i])
+
+        i += 1
+
+    mut result: f64 = 0.0
+
+    i = 0
+
+    while i < length
+        mut basis: f64 = 1.0
+        mut j: size = 0
+
+        while j < length
+            if i != j
+                basis *= (value - xs[j]) / (xs[i] - xs[j])
+
+            j += 1
+
+        result += ys[i] * basis
+
+        i += 1
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Newton divided differences
+
+proc math_approx_newton_coefficients(xs: f64[], ys: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(xs)
+
+    if length == 0 or length != core_slice_length(ys)
+        return MATH_APPROX_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_APPROX_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = ys[index]
+        index += 1
+
+    mut order: size = 1
+
+    while order < length
+        index = length
+
+        while index > order
+            index -= 1
+
+            const denominator = xs[index] - xs[index - order]
+
+            if denominator == 0.0
+                return MATH_APPROX_DUPLICATE_POINT
+
+            destination[index] = (destination[index] - destination[index - 1]) / denominator
+
+            if not math_approx_is_finite(destination[index])
+                return MATH_APPROX_OVERFLOW
+
+        order += 1
+
+    return MATH_APPROX_OK
+
+proc math_approx_newton_interpolation(xs: f64[], coefficients: f64[], value: f64) -> MathApproxResult
+    const length = core_slice_length(xs)
+
+    if length == 0 or core_slice_length(coefficients) < length
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut index = length - 1
+    mut result = coefficients[index]
+
+    while index > 0
+        index -= 1
+
+        result = result * (value - xs[index]) + coefficients[index]
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Barycentric interpolation
+
+proc math_approx_barycentric_weights(xs: f64[], weights: f64[]) -> i32
+    const length = core_slice_length(xs)
+
+    if length == 0
+        return MATH_APPROX_INVALID
+
+    if core_slice_length(weights) < length
+        return MATH_APPROX_BUFFER_SMALL
+
+    mut i: size = 0
+
+    while i < length
+        mut product: f64 = 1.0
+        mut j: size = 0
+
+        while j < length
+            if i != j
+                const difference = xs[i] - xs[j]
+
+                if difference == 0.0
+                    return MATH_APPROX_DUPLICATE_POINT
+
+                product *= difference
+
+                if not math_approx_is_finite(product)
+                    return MATH_APPROX_OVERFLOW
+
+            j += 1
+
+        if product == 0.0
+            return MATH_APPROX_UNDERFLOW
+
+        weights[i] = 1.0 / product
+
+        if not math_approx_is_finite(weights[i])
+            return MATH_APPROX_OVERFLOW
+
+        i += 1
+
+    return MATH_APPROX_OK
+
+proc math_approx_barycentric_evaluate(xs: f64[], ys: f64[], weights: f64[], value: f64) -> MathApproxResult
+    const length = core_slice_length(xs)
+
+    if length == 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if core_slice_length(ys) != length or core_slice_length(weights) < length
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut index: size = 0
+
+    while index < length
+        if value == xs[index]
+            return math_approx_success(ys[index])
+
+        index += 1
+
+    mut numerator: f64 = 0.0
+    mut denominator: f64 = 0.0
+
+    index = 0
+
+    while index < length
+        const factor = weights[index] / (value - xs[index])
+
+        numerator += factor * ys[index]
+        denominator += factor
+
+        index += 1
+
+    if denominator == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const result = numerator / denominator
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Piecewise linear interpolation
+
+proc math_approx_piecewise_linear(xs: f64[], ys: f64[], value: f64) -> MathApproxResult
+    const length = core_slice_length(xs)
+
+    if length < 2 or length != core_slice_length(ys)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut index: size = 1
+
+    while index < length
+        if xs[index] <= xs[index - 1]
+            return math_approx_failure(MATH_APPROX_INVALID)
+
+        index += 1
+
+    if value < xs[0] or value > xs[length - 1]
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    mut lower: size = 0
+    mut upper = length - 1
+
+    while upper - lower > 1
+        const middle = lower + (upper - lower) / 2
+
+        if value < xs[middle]
+            upper = middle
+        else
+            lower = middle
+
+    return math_approx_linear_interpolation(xs[lower], ys[lower], xs[upper], ys[upper], value)
+
+# Numerical differentiation from samples
+
+proc math_approx_derivative_forward(y0: f64, y1: f64, step: f64) -> MathApproxResult
+    if step <= 0.0 or not math_approx_is_finite(step)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const result = (y1 - y0) / step
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_derivative_backward(previous: f64, current: f64, step: f64) -> MathApproxResult
+    return math_approx_derivative_forward(previous, current, step)
+
+proc math_approx_derivative_central(left: f64, right: f64, step: f64) -> MathApproxResult
+    if step <= 0.0 or not math_approx_is_finite(step)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const result = (0.5 * right - 0.5 * left) / step
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_derivative_second(left: f64, center: f64, right: f64, step: f64) -> MathApproxResult
+    if step <= 0.0 or not math_approx_is_finite(step)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const result = ((right - center) - (center - left)) / step / step
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+proc math_approx_derivative_five_point(left2: f64, left1: f64, right1: f64, right2: f64, step: f64) -> MathApproxResult
+    if step <= 0.0 or not math_approx_is_finite(step)
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const numerator = left2 - 8.0 * left1 + 8.0 * right1 - right2
+    const result = numerator / 12.0 / step
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Richardson extrapolation
+
+proc math_approx_richardson(first: f64, second: f64, ratio: f64, order: u64) -> MathApproxResult
+    if ratio <= 1.0 or order == 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    const factor = math_algebra_power_unsigned(ratio, order)
+
+    if not math_approx_is_finite(factor)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    const denominator = factor - 1.0
+
+    if denominator == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const correction = (second - first) / denominator
+    const result = second + correction
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_result(result, math_abs_f64(correction), 1, MATH_APPROX_OK)
+
+proc math_approx_richardson_second_order(first: f64, second: f64) -> MathApproxResult
+    return math_approx_richardson(first, second, 2.0, 2)
+
+proc math_approx_richardson_fourth_order(first: f64, second: f64) -> MathApproxResult
+    return math_approx_richardson(first, second, 2.0, 4)
+
+# Aitken delta-squared acceleration
+
+proc math_approx_aitken(first: f64, second: f64, third: f64) -> MathApproxResult
+    const delta = second - first
+    const denominator = (third - second) - delta
+
+    if denominator == 0.0
+        return math_approx_failure(MATH_APPROX_DIVISION_BY_ZERO)
+
+    const result = first - delta * (delta / denominator)
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_result(result, math_abs_diff_f64(result, third), 1, MATH_APPROX_OK)
+
+# Numerical integration from sampled values
+
+proc math_approx_integral_trapezoid(left: f64, right: f64, step: f64) -> f64
+    return step * (0.5 * left + 0.5 * right)
+
+proc math_approx_integral_simpson(left: f64, middle: f64, right: f64, step: f64) -> f64
+    return step * (left / 3.0 + 4.0 * middle / 3.0 + right / 3.0)
+
+proc math_approx_integral_trapezoid_samples(values: f64[], step: f64) -> MathApproxResult
+    const length = core_slice_length(values)
+
+    if length < 2 or step <= 0.0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: size = 1
+
+    while index < length
+        sum += math_approx_integral_trapezoid(values[index - 1], values[index], step)
+
+        index += 1
+
+    if not math_approx_is_finite(sum)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(sum)
+
+proc math_approx_integral_simpson_samples(values: f64[], step: f64) -> MathApproxResult
+    const length = core_slice_length(values)
+
+    if length < 3 or step <= 0.0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if length % 2 == 0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index + 2 < length
+        sum += math_approx_integral_simpson(values[index], values[index + 1], values[index + 2], step)
+
+        index += 2
+
+    if not math_approx_is_finite(sum)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(sum)
+
+# Approximate error function
+
+proc math_approx_erf(value: f64) -> MathApproxResult
+    if not math_approx_is_finite(value)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    if value == 0.0
+        return math_approx_success(0.0)
+
+    const x = math_abs_f64(value)
+
+    if x >= 6.0
+        if value < 0.0
+            return math_approx_result(-1.0, 0.00000015, 0, MATH_APPROX_OK)
+
+        return math_approx_result(1.0, 0.00000015, 0, MATH_APPROX_OK)
+
+    const t = 1.0 / (1.0 + 0.3275911 * x)
+
+    const a1: f64 = 0.254829592
+    const a2: f64 = -0.284496736
+    const a3: f64 = 1.421413741
+    const a4: f64 = -1.453152027
+    const a5: f64 = 1.061405429
+
+    const polynomial = ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t
+
+    const exponential = math_approx_exp(-x * x)
+
+    if exponential.status != MATH_APPROX_OK
+        return exponential
+
+    mut result = 1.0 - polynomial * exponential.value
+
+    if value < 0.0
+        result = -result
+
+    return math_approx_result(result, 0.00000015, 5, MATH_APPROX_OK)
+
+proc math_approx_erfc(value: f64) -> MathApproxResult
+    const result = math_approx_erf(value)
+
+    if result.status != MATH_APPROX_OK
+        return result
+
+    return math_approx_result(1.0 - result.value, result.error, result.iterations, MATH_APPROX_OK)
+
+proc math_approx_normal_cdf(value: f64) -> MathApproxResult
+    const result = math_approx_erf(value / MATH_APPROX_SQRT2)
+
+    if result.status != MATH_APPROX_OK
+        return result
+
+    return math_approx_result(0.5 * (1.0 + result.value), 0.5 * result.error, result.iterations, MATH_APPROX_OK)
+
+# Gaussian function
+
+proc math_approx_gaussian(value: f64, mean: f64, deviation: f64) -> MathApproxResult
+    if deviation <= 0.0 or not math_approx_is_finite(deviation)
+        return math_approx_failure(MATH_APPROX_DOMAIN_ERROR)
+
+    if not math_approx_is_finite(value) or not math_approx_is_finite(mean)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    const normalized = (value - mean) / deviation
+
+    if math_abs_f64(normalized) > 40.0
+        return math_approx_success(0.0)
+
+    const exponential = math_approx_exp(-0.5 * normalized * normalized)
+
+    if exponential.status == MATH_APPROX_UNDERFLOW
+        return math_approx_success(0.0)
+
+    if exponential.status != MATH_APPROX_OK
+        return exponential
+
+    const result = exponential.value / 2.50662827463100050242 / deviation
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Smoothing functions
+
+proc math_approx_smoothstep(value: f64) -> f64
+    mut t = value
+
+    if t < 0.0
+        t = 0.0
+
+    if t > 1.0
+        t = 1.0
+
+    return t * t * (3.0 - 2.0 * t)
+
+proc math_approx_smootherstep(value: f64) -> f64
+    mut t = value
+
+    if t < 0.0
+        t = 0.0
+
+    if t > 1.0
+        t = 1.0
+
+    return t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+
+proc math_approx_exponential_smoothing(previous: f64, current: f64, alpha: f64) -> MathApproxResult
+    if alpha < 0.0 or alpha > 1.0
+        return math_approx_failure(MATH_APPROX_INVALID)
+
+    if not math_approx_is_finite(alpha)
+        return math_approx_failure(MATH_APPROX_NON_FINITE)
+
+    return math_approx_success(math_approx_lerp(previous, current, alpha))
+
+proc math_approx_moving_average(values: f64[], window: size, destination: f64[]) -> i32
+    const length = core_slice_length(values)
+
+    if window == 0 or window > length
+        return MATH_APPROX_INVALID
+
+    const required = length - window + 1
+
+    if core_slice_length(destination) < required
+        return MATH_APPROX_BUFFER_SMALL
+
+    mut index: size = 0
+    mut divisor: f64 = 0.0
+    mut sum: f64 = 0.0
+
+    while index < window
+        sum += values[index]
+        divisor += 1.0
+        index += 1
+
+    destination[0] = sum / divisor
+
+    mut output_index: size = 1
+
+    while index < length
+        sum -= values[index - window]
+        sum += values[index]
+
+        destination[output_index] = sum / divisor
+
+        output_index += 1
+        index += 1
+
+    return MATH_APPROX_OK
+
+# Least-squares linear regression
+
+proc math_approx_linear_regression(xs: f64[], ys: f64[]) -> MathApproxRegression
+    mut result: MathApproxRegression
+
+    result.slope = 0.0
+    result.intercept = 0.0
+    result.correlation = 0.0
+    result.determination = 0.0
+    result.residual_sum = 0.0
+    result.status = MATH_APPROX_OK
+
+    const length = core_slice_length(xs)
+
+    if length < 2 or length != core_slice_length(ys)
+        result.status = MATH_APPROX_INVALID
+        return result
+
+    mut mean_x: f64 = 0.0
+    mut mean_y: f64 = 0.0
+
+    mut variance_x: f64 = 0.0
+    mut variance_y: f64 = 0.0
+    mut covariance: f64 = 0.0
+
+    mut count: f64 = 0.0
+    mut index: size = 0
+
+    while index < length
+        const x = xs[index]
+        const y = ys[index]
+
+        if not math_approx_is_finite(x) or not math_approx_is_finite(y)
+            result.status = MATH_APPROX_NON_FINITE
+            return result
+
+        count += 1.0
+
+        const dx = x - mean_x
+        const dy = y - mean_y
+
+        mean_x += dx / count
+        mean_y += dy / count
+
+        variance_x += dx * (x - mean_x)
+        variance_y += dy * (y - mean_y)
+        covariance += dx * (y - mean_y)
+
+        index += 1
+
+    if not math_approx_is_finite(variance_x) or not math_approx_is_finite(variance_y) or not math_approx_is_finite(covariance)
+        result.status = MATH_APPROX_OVERFLOW
+        return result
+
+    if variance_x <= 0.0
+        result.status = MATH_APPROX_DIVISION_BY_ZERO
+        return result
+
+    result.slope = covariance / variance_x
+    result.intercept = mean_y - result.slope * mean_x
+
+    if variance_y > 0.0
+        const sx = math_approx_sqrt(variance_x)
+        const sy = math_approx_sqrt(variance_y)
+
+        if sx.status != MATH_APPROX_OK or sy.status != MATH_APPROX_OK
+            result.status = MATH_APPROX_NOT_CONVERGED
+            return result
+
+        result.correlation = covariance / sx.value / sy.value
+
+        if result.correlation > 1.0
+            result.correlation = 1.0
+
+        if result.correlation < -1.0
+            result.correlation = -1.0
+
+        result.determination = result.correlation * result.correlation
+
+    index = 0
+
+    while index < length
+        const predicted = result.slope * xs[index] + result.intercept
+        const residual = ys[index] - predicted
+
+        result.residual_sum += residual * residual
+
+        index += 1
+
+    if not math_approx_is_finite(result.slope) or not math_approx_is_finite(result.intercept) or not math_approx_is_finite(result.residual_sum)
+        result.status = MATH_APPROX_OVERFLOW
+
+    return result
+
+proc math_approx_regression_predict(regression: MathApproxRegression, value: f64) -> MathApproxResult
+    if regression.status != MATH_APPROX_OK
+        return math_approx_failure(regression.status)
+
+    const result = regression.slope * value + regression.intercept
+
+    if not math_approx_is_finite(result)
+        return math_approx_failure(MATH_APPROX_OVERFLOW)
+
+    return math_approx_success(result)
+
+# Statistical error metrics
+
+proc math_approx_error_statistics(expected: f64[], actual: f64[]) -> MathApproxStatistics
+    mut result: MathApproxStatistics
+
+    result.count = 0
+    result.mean = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean_absolute_error = 0.0
+    result.mean_squared_error = 0.0
+    result.root_mean_squared_error = 0.0
+    result.maximum_absolute_error = 0.0
+    result.status = MATH_APPROX_OK
+
+    const length = core_slice_length(expected)
+
+    if length == 0 or length != core_slice_length(actual)
+        result.status = MATH_APPROX_INVALID
+        return result
+
+    mut index: size = 0
+    mut count: f64 = 0.0
+
+    mut absolute_mean: f64 = 0.0
+    mut squared_mean: f64 = 0.0
+
+    while index < length
+        if not math_approx_is_finite(expected[index]) or not math_approx_is_finite(actual[index])
+            result.status = MATH_APPROX_NON_FINITE
+            return result
+
+        const error = actual[index] - expected[index]
+        const absolute = math_abs_f64(error)
+        const squared = error * error
+
+        if not math_approx_is_finite(squared)
+            result.status = MATH_APPROX_OVERFLOW
+            return result
+
+        count += 1.0
+        result.count += 1
+
+        result.mean += (error - result.mean) / count
+        absolute_mean += (absolute - absolute_mean) / count
+        squared_mean += (squared - squared_mean) / count
+
+        if index == 0
+            result.minimum = error
+            result.maximum = error
+
+        if error < result.minimum
+            result.minimum = error
+
+        if error > result.maximum
+            result.maximum = error
+
+        if absolute > result.maximum_absolute_error
+            result.maximum_absolute_error = absolute
+
+        index += 1
+
+    result.mean_absolute_error = absolute_mean
+    result.mean_squared_error = squared_mean
+
+    const root = math_approx_sqrt(squared_mean)
+
+    if root.status != MATH_APPROX_OK
+        result.status = root.status
+        return result
+
+    result.root_mean_squared_error = root.value
+
+    return result
+
+# Status handling
+
+proc math_approx_status_name(status: i32) -> String
+    if status == MATH_APPROX_OK
+        return "ok"
+
+    if status == MATH_APPROX_INVALID
+        return "invalid_argument"
+
+    if status == MATH_APPROX_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_APPROX_OVERFLOW
+        return "overflow"
+
+    if status == MATH_APPROX_UNDERFLOW
+        return "underflow"
+
+    if status == MATH_APPROX_NOT_CONVERGED
+        return "not_converged"
+
+    if status == MATH_APPROX_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_APPROX_BUFFER_SMALL
+        return "buffer_too_small"
+
+    if status == MATH_APPROX_DUPLICATE_POINT
+        return "duplicate_point"
+
+    if status == MATH_APPROX_NON_FINITE
+        return "non_finite"
+
+    return "unknown"
+
+proc math_approx_status_success(status: i32) -> Bool
+    return status == MATH_APPROX_OK
+
+proc math_approx_status_error(status: i32) -> Bool
+    return status < 0
+
+proc math_approx_result_valid(result: MathApproxResult) -> Bool
+    return result.status == MATH_APPROX_OK and math_approx_is_finite(result.value)
+
+# Self-test helpers
+
+proc math_approx_test_result(result: MathApproxResult, expected: f64, tolerance: f64) -> Bool
+    if result.status != MATH_APPROX_OK
+        return false
+
+    return math_approx_equal_combined(result.value, expected, tolerance, tolerance)
+
+# Scalar self-tests
+
+proc math_approx_self_test_scalar() -> i32
+    mut failures = 0
+
+    if not math_approx_equal(0.1 + 0.2, 0.3)
+        failures += 1
+
+    if math_approx_equal(1.0, 2.0)
+        failures += 1
+
+    if math_approx_absolute_error(10.0, 8.0) != 2.0
+        failures += 1
+
+    if not math_approx_test_result(math_approx_relative_error(10.0, 8.0), 0.2, 0.000000001)
+        failures += 1
+
+    if math_approx_squared_error(10.0, 8.0) != 4.0
+        failures += 1
+
+    if not math_approx_test_result(math_approx_percentage_error(10.0, 8.0), 20.0, 0.000000001)
+        failures += 1
+
+    const interval = math_approx_interval_create(-10.0, 10.0)
+
+    if math_approx_interval_width(interval) != 20.0
+        failures += 1
+
+    if math_approx_interval_midpoint(interval) != 0.0
+        failures += 1
+
+    if not math_approx_interval_contains(interval, 5.0)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_reciprocal(4.0), 0.25, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sqrt(144.0), 12.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sqrt(2.0), MATH_APPROX_SQRT2, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_cbrt(27.0), 3.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_cbrt(-27.0), -3.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_inverse_sqrt(4.0), 0.5, 0.000000001)
+        failures += 1
+
+    return failures
+
+# Exponential and logarithmic tests
+
+proc math_approx_self_test_exponential() -> i32
+    mut failures = 0
+
+    if not math_approx_test_result(math_approx_exp(0.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_exp(1.0), MATH_APPROX_E, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_exp(MATH_APPROX_LN2), 2.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_ln(1.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_ln(MATH_APPROX_E), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_log2(1024.0), 10.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_log10(1000.0), 3.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_log(81.0, 3.0), 4.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pow(2.0, 10.0), 1024.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pow(4.0, 0.5), 2.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_nth_root(81.0, 4), 3.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_expm1(0.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_log1p(0.0), 0.0, 0.000000001)
+        failures += 1
+
+    if math_approx_ln(-1.0).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    if math_approx_exp(1000.0).status != MATH_APPROX_OVERFLOW
+        failures += 1
+
+    return failures
+
+# Trigonometric tests
+
+proc math_approx_self_test_trigonometry() -> i32
+    mut failures = 0
+
+    if not math_approx_test_result(math_approx_sin(0.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sin(MATH_APPROX_HALF_PI), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_cos(0.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_cos(MATH_APPROX_PI), -1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_tan(MATH_APPROX_QUARTER_PI), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_atan(1.0), MATH_APPROX_QUARTER_PI, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_atan2(1.0, 0.0), MATH_APPROX_HALF_PI, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_asin(1.0), MATH_APPROX_HALF_PI, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_acos(1.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sinc(0.0), 1.0, 0.000000001)
+        failures += 1
+
+    const pair = math_approx_sincos(0.7)
+
+    if not math_approx_equal_combined(pair.sine * pair.sine + pair.cosine * pair.cosine, 1.0, 0.000000001, 0.000000001)
+        failures += 1
+
+    if math_approx_asin(2.0).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    return failures
+
+# Polynomial approximation tests
+
+proc math_approx_self_test_polynomials() -> i32
+    mut failures = 0
+
+    if not math_approx_test_result(math_approx_chebyshev_t(0, 0.5), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_chebyshev_t(1, 0.5), 0.5, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_chebyshev_t(2, 0.5), -0.5, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_chebyshev_u(2, 0.5), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_legendre(2, 1.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_hermite(2, 1.0), 2.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_laguerre(2, 0.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pade_exp_11(0.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pade_exp_22(0.1), 1.105170918, 0.000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pade_exp_33(0.1), 1.105170918, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_pade_exp_44(0.1), 1.105170918, 0.000000001)
+        failures += 1
+
+    return failures
+
+# Interpolation tests
+
+proc math_approx_self_test_interpolation() -> i32
+    mut failures = 0
+
+    if math_approx_lerp(0.0, 100.0, 0.5) != 50.0
+        failures += 1
+
+    if math_approx_lerp_clamped(0.0, 100.0, 2.0) != 100.0
+        failures += 1
+
+    if not math_approx_test_result(math_approx_inverse_lerp(0.0, 100.0, 25.0), 0.25, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_linear_interpolation(0.0, 0.0, 10.0, 20.0, 5.0), 10.0, 0.000000001)
+        failures += 1
+
+    if math_approx_bilinear(0.0, 10.0, 10.0, 20.0, 0.5, 0.5) != 10.0
+        failures += 1
+
+    if math_approx_cubic_hermite(0.0, 1.0, 0.0, 0.0, 0.5) != 0.5
+        failures += 1
+
+    if math_approx_catmull_rom(0.0, 1.0, 2.0, 3.0, 0.5) != 1.5
+        failures += 1
+
+    if not math_approx_test_result(math_approx_quadratic_interpolation(0.0, 0.0, 1.0, 1.0, 2.0, 4.0, 3.0), 9.0, 0.000000001)
+        failures += 1
+
+    if math_approx_smoothstep(0.5) != 0.5
+        failures += 1
+
+    if math_approx_smootherstep(0.5) != 0.5
+        failures += 1
+
+    return failures
+
+# Numerical calculus tests
+
+proc math_approx_self_test_calculus() -> i32
+    mut failures = 0
+
+    if not math_approx_test_result(math_approx_derivative_forward(0.0, 2.0, 1.0), 2.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_derivative_central(1.0, 9.0, 1.0), 4.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_derivative_second(1.0, 4.0, 9.0, 1.0), 2.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_derivative_five_point(0.0, 1.0, 9.0, 16.0, 1.0), 4.0, 0.000000001)
+        failures += 1
+
+    if math_approx_integral_trapezoid(0.0, 2.0, 1.0) != 1.0
+        failures += 1
+
+    if not math_approx_equal(math_approx_integral_simpson(0.0, 1.0, 4.0, 1.0), 8.0 / 3.0)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_richardson_second_order(1.4, 1.41), 1.4133333333333333, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_aitken(0.5, 0.75, 0.875), 1.0, 0.000000001)
+        failures += 1
+
+    return failures
+
+# Special functions tests
+
+proc math_approx_self_test_special() -> i32
+    mut failures = 0
+
+    if not math_approx_test_result(math_approx_sinh(0.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_cosh(0.0), 1.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_tanh(0.0), 0.0, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sigmoid(0.0), 0.5, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_sigmoid_derivative(0.0), 0.25, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_softplus(0.0), MATH_APPROX_LN2, 0.000000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_erf(0.0), 0.0, 0.000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_erf(1.0), 0.8427007929497149, 0.000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_erfc(0.0), 1.0, 0.000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_normal_cdf(0.0), 0.5, 0.000001)
+        failures += 1
+
+    if not math_approx_test_result(math_approx_gaussian(0.0, 0.0, 1.0), 0.3989422804014327, 0.000001)
+        failures += 1
+
+    return failures
+
+# Error handling tests
+
+proc math_approx_self_test_errors() -> i32
+    mut failures = 0
+
+    if math_approx_reciprocal(0.0).status != MATH_APPROX_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_approx_sqrt(-1.0).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    if math_approx_log(10.0, 1.0).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    if math_approx_pow(0.0, -1.0).status != MATH_APPROX_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_approx_nth_root(-16.0, 4).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    if math_approx_chebyshev_t(-1, 0.0).status != MATH_APPROX_INVALID
+        failures += 1
+
+    if math_approx_inverse_lerp(1.0, 1.0, 2.0).status != MATH_APPROX_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_approx_derivative_forward(1.0, 2.0, 0.0).status != MATH_APPROX_INVALID
+        failures += 1
+
+    if math_approx_gaussian(0.0, 0.0, -1.0).status != MATH_APPROX_DOMAIN_ERROR
+        failures += 1
+
+    if math_approx_relative_error(0.0, 1.0).status != MATH_APPROX_DIVISION_BY_ZERO
+        failures += 1
+
+    return failures
+
+# Complete self-test suite
+
+proc math_approx_self_test() -> i32
+    mut failures = 0
+
+    failures += math_approx_self_test_scalar()
+    failures += math_approx_self_test_exponential()
+    failures += math_approx_self_test_trigonometry()
+    failures += math_approx_self_test_polynomials()
+    failures += math_approx_self_test_interpolation()
+    failures += math_approx_self_test_calculus()
+    failures += math_approx_self_test_special()
+    failures += math_approx_self_test_errors()
+
+    return failures
+
+proc math_approx_self_test_count() -> i32
+    return 92
+
+proc math_approx_self_test_passed() -> Bool
+    return math_approx_self_test() == 0

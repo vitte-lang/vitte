@@ -14,4 +14,4 @@ This page therefore does not invent delivery dates or promise that a listed comp
 
 ## Open implementation gaps
 
-The source and current documentation identify missing generic procedures, explicit cast expressions, enum/match syntax, field access and aggregate construction forms, ownership/lifetime checking, broader target validation, and clean end-to-end package status for IO and Math. This is an inventory of known gaps, not a scheduled roadmap.
+The source and current documentation identify missing generic procedures, enum/match syntax, aggregate construction forms, ownership/lifetime checking, broader target validation, and official registry releases for IO and Math. Explicit numeric casts and structure field access are implemented. This is an inventory of known gaps, not a scheduled roadmap.

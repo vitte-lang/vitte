@@ -1,0 +1,3592 @@
+#import <core>
+
+const MATH_CALCULUS_OK: i32 = 0
+const MATH_CALCULUS_INVALID: i32 = -1
+const MATH_CALCULUS_DOMAIN_ERROR: i32 = -2
+const MATH_CALCULUS_NON_FINITE: i32 = -3
+const MATH_CALCULUS_NO_CONVERGENCE: i32 = -4
+const MATH_CALCULUS_DIVISION_BY_ZERO: i32 = -5
+const MATH_CALCULUS_BUFFER_SMALL: i32 = -6
+const MATH_CALCULUS_SINGULAR: i32 = -7
+const MATH_CALCULUS_OVERFLOW: i32 = -8
+const MATH_CALCULUS_NOT_BRACKETED: i32 = -9
+const MATH_CALCULUS_EMPTY: i32 = -10
+
+const MATH_CALCULUS_PI: f64 = 3.14159265358979323846
+const MATH_CALCULUS_E: f64 = 2.71828182845904523536
+const MATH_CALCULUS_EPSILON: f64 = 2.220446049250313e-16
+const MATH_CALCULUS_MAX_F64: f64 = 1.7976931348623157e308
+
+const MATH_CALCULUS_DEFAULT_STEP: f64 = 0.00001
+const MATH_CALCULUS_DEFAULT_TOLERANCE: f64 = 0.000000001
+const MATH_CALCULUS_DEFAULT_ITERATIONS: u32 = 1000
+const MATH_CALCULUS_MAX_ITERATIONS: u32 = 1000000
+
+const MATH_CALCULUS_FUNCTION_ZERO: i32 = 0
+const MATH_CALCULUS_FUNCTION_IDENTITY: i32 = 1
+const MATH_CALCULUS_FUNCTION_SQUARE: i32 = 2
+const MATH_CALCULUS_FUNCTION_CUBE: i32 = 3
+const MATH_CALCULUS_FUNCTION_QUARTIC: i32 = 4
+const MATH_CALCULUS_FUNCTION_RECIPROCAL: i32 = 5
+const MATH_CALCULUS_FUNCTION_LINEAR: i32 = 6
+const MATH_CALCULUS_FUNCTION_QUADRATIC: i32 = 7
+const MATH_CALCULUS_FUNCTION_POLYNOMIAL: i32 = 8
+const MATH_CALCULUS_FUNCTION_EXPONENTIAL: i32 = 9
+const MATH_CALCULUS_FUNCTION_SINE: i32 = 10
+const MATH_CALCULUS_FUNCTION_COSINE: i32 = 11
+const MATH_CALCULUS_FUNCTION_LOGARITHM: i32 = 12
+const MATH_CALCULUS_FUNCTION_GAUSSIAN: i32 = 13
+const MATH_CALCULUS_FUNCTION_LOGISTIC: i32 = 14
+const MATH_CALCULUS_FUNCTION_ABSOLUTE: i32 = 15
+const MATH_CALCULUS_FUNCTION_SQRT: i32 = 16
+
+const MATH_CALCULUS_ODE_CONSTANT: i32 = 0
+const MATH_CALCULUS_ODE_EXPONENTIAL: i32 = 1
+const MATH_CALCULUS_ODE_LOGISTIC: i32 = 2
+const MATH_CALCULUS_ODE_LINEAR: i32 = 3
+const MATH_CALCULUS_ODE_DECAY: i32 = 4
+
+const MATH_CALCULUS_ODE_EULER: i32 = 0
+const MATH_CALCULUS_ODE_MIDPOINT: i32 = 1
+const MATH_CALCULUS_ODE_HEUN: i32 = 2
+const MATH_CALCULUS_ODE_RK4: i32 = 3
+
+struct MathCalculusResult
+    value: f64
+    error: f64
+    iterations: u32
+    status: i32
+
+struct MathCalculusOptions
+    tolerance: f64
+    relative_tolerance: f64
+    step: f64
+    max_iterations: u32
+
+struct MathCalculusFunction
+    kind: i32
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+
+struct MathCalculusInterval
+    lower: f64
+    upper: f64
+
+struct MathCalculusRoot
+    value: f64
+    residual: f64
+    lower: f64
+    upper: f64
+    iterations: u32
+    status: i32
+
+struct MathCalculusOptimization
+    position: f64
+    value: f64
+    error: f64
+    iterations: u32
+    status: i32
+
+struct MathCalculusDerivative
+    value: f64
+    first: f64
+    second: f64
+    third: f64
+    status: i32
+
+struct MathCalculusVector2
+    x: f64
+    y: f64
+
+struct MathCalculusVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct MathCalculusMatrix2
+    xx: f64
+    xy: f64
+    yx: f64
+    yy: f64
+
+struct MathCalculusMatrix3
+    xx: f64
+    xy: f64
+    xz: f64
+    yx: f64
+    yy: f64
+    yz: f64
+    zx: f64
+    zy: f64
+    zz: f64
+
+struct MathCalculusField2
+    xx: f64
+    xy: f64
+    yy: f64
+    x: f64
+    y: f64
+    constant: f64
+
+struct MathCalculusOde
+    kind: i32
+    a: f64
+    b: f64
+    c: f64
+
+struct MathCalculusOdeState
+    time: f64
+    value: f64
+    iterations: u32
+    status: i32
+
+struct MathCalculusSeries
+    value: f64
+    last_term: f64
+    terms: u32
+    status: i32
+
+struct MathCalculusSamples
+    count: u64
+    minimum: f64
+    maximum: f64
+    integral: f64
+    mean: f64
+    status: i32
+
+# ------------------------------------------------------------
+# Fundamental numerical utilities
+# ------------------------------------------------------------
+
+proc math_calculus_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_calculus_min(left: f64, right: f64) -> f64
+    if left < right
+        return left
+
+    return right
+
+proc math_calculus_max(left: f64, right: f64) -> f64
+    if left > right
+        return left
+
+    return right
+
+proc math_calculus_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_calculus_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_CALCULUS_MAX_F64 and value >= -MATH_CALCULUS_MAX_F64
+
+proc math_calculus_sign(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_calculus_same_sign(left: f64, right: f64) -> Bool
+    return (left > 0.0 and right > 0.0) or (left < 0.0 and right < 0.0)
+
+proc math_calculus_midpoint(left: f64, right: f64) -> f64
+    return left / 2.0 + right / 2.0
+
+proc math_calculus_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_calculus_near(left: f64, right: f64, tolerance: f64) -> Bool
+    return math_calculus_abs(left - right) <= tolerance
+
+proc math_calculus_near_relative(left: f64, right: f64, absolute_tolerance: f64, relative_tolerance: f64) -> Bool
+    if not math_calculus_is_finite(left) or not math_calculus_is_finite(right)
+        return false
+
+    const scale = math_calculus_max(math_calculus_abs(left), math_calculus_abs(right))
+    const threshold = absolute_tolerance + relative_tolerance * scale
+
+    return math_calculus_abs(left - right) <= threshold
+
+proc math_calculus_result(value: f64, error: f64, iterations: u32, status: i32) -> MathCalculusResult
+    mut result: MathCalculusResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_calculus_error(status: i32) -> MathCalculusResult
+    return math_calculus_result(0.0, 0.0, 0, status)
+
+proc math_calculus_options_default() -> MathCalculusOptions
+    mut result: MathCalculusOptions
+
+    result.tolerance = MATH_CALCULUS_DEFAULT_TOLERANCE
+    result.relative_tolerance = MATH_CALCULUS_DEFAULT_TOLERANCE
+    result.step = MATH_CALCULUS_DEFAULT_STEP
+    result.max_iterations = MATH_CALCULUS_DEFAULT_ITERATIONS
+
+    return result
+
+proc math_calculus_options_valid(options: MathCalculusOptions) -> Bool
+    if not math_calculus_is_finite(options.tolerance)
+        return false
+
+    if not math_calculus_is_finite(options.relative_tolerance)
+        return false
+
+    if not math_calculus_is_finite(options.step)
+        return false
+
+    if options.tolerance <= 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.step <= 0.0
+        return false
+
+    if options.max_iterations == 0
+        return false
+
+    return options.max_iterations <= MATH_CALCULUS_MAX_ITERATIONS
+
+proc math_calculus_interval(lower: f64, upper: f64) -> MathCalculusInterval
+    mut result: MathCalculusInterval
+
+    result.lower = lower
+    result.upper = upper
+
+    return result
+
+proc math_calculus_interval_valid(interval: MathCalculusInterval) -> Bool
+    return math_calculus_is_finite(interval.lower) and math_calculus_is_finite(interval.upper) and interval.lower <= interval.upper
+
+proc math_calculus_interval_width(interval: MathCalculusInterval) -> f64
+    return interval.upper - interval.lower
+
+proc math_calculus_interval_contains(interval: MathCalculusInterval, value: f64) -> Bool
+    return value >= interval.lower and value <= interval.upper
+
+# ------------------------------------------------------------
+# Elementary mathematical functions
+# ------------------------------------------------------------
+
+proc math_calculus_power_integer(base: f64, exponent: u32) -> f64
+    mut factor = base
+    mut power = exponent
+    mut result: f64 = 1.0
+
+    while power > 0
+        if power % 2 == 1
+            result *= factor
+
+        power /= 2
+
+        if power > 0
+            factor *= factor
+
+    return result
+
+proc math_calculus_sqrt(value: f64) -> MathCalculusResult
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if value < 0.0
+        return math_calculus_error(MATH_CALCULUS_DOMAIN_ERROR)
+
+    if value == 0.0
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    mut scaled = value
+    mut factor: f64 = 1.0
+
+    while scaled > 4.0
+        scaled /= 4.0
+        factor *= 2.0
+
+    while scaled < 1.0
+        scaled *= 4.0
+        factor /= 2.0
+
+    mut estimate: f64 = 2.0
+    mut iteration: u32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < 64
+        const next = (estimate + scaled / estimate) / 2.0
+
+        error = math_calculus_abs(next - estimate)
+        iteration += 1
+
+        if error <= MATH_CALCULUS_EPSILON * next
+            return math_calculus_result(next * factor, error * factor, iteration, MATH_CALCULUS_OK)
+
+        estimate = next
+
+    return math_calculus_result(estimate * factor, error * factor, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_exp(value: f64) -> MathCalculusResult
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if value > 709.782712893384
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    if value < -745.133219101941
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    mut reduced = value
+    mut reductions: u32 = 0
+
+    while math_calculus_abs(reduced) > 0.5
+        reduced /= 2.0
+        reductions += 1
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut divisor: f64 = 1.0
+    mut iteration: u32 = 0
+
+    while iteration < 64
+        term *= reduced / divisor
+        sum += term
+
+        divisor += 1.0
+        iteration += 1
+
+        if math_calculus_abs(term) <= MATH_CALCULUS_EPSILON * math_calculus_abs(sum)
+            mut index: u32 = 0
+
+            while index < reductions
+                sum *= sum
+                index += 1
+
+            if not math_calculus_is_finite(sum)
+                return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+            return math_calculus_result(sum, 0.0, iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_result(sum, math_calculus_abs(term), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_ln(value: f64) -> MathCalculusResult
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if value <= 0.0
+        return math_calculus_error(MATH_CALCULUS_DOMAIN_ERROR)
+
+    const ln2: f64 = 0.69314718055994530942
+
+    mut scaled = value
+    mut correction: f64 = 0.0
+
+    while scaled > 2.0
+        scaled /= 2.0
+        correction += ln2
+
+    while scaled < 1.0
+        scaled *= 2.0
+        correction -= ln2
+
+    const z = (scaled - 1.0) / (scaled + 1.0)
+    const z2 = z * z
+
+    mut power = z
+    mut sum = z
+    mut divisor: f64 = 3.0
+    mut iteration: u32 = 0
+
+    while iteration < 128
+        power *= z2
+
+        const term = power / divisor
+
+        sum += term
+        divisor += 2.0
+        iteration += 1
+
+        if math_calculus_abs(term) <= MATH_CALCULUS_EPSILON
+            return math_calculus_result(2.0 * sum + correction, 2.0 * math_calculus_abs(term), iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_result(2.0 * sum + correction, math_calculus_abs(power), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_reduce_angle(value: f64) -> MathCalculusResult
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if math_calculus_abs(value) > 1000000.0
+        return math_calculus_error(MATH_CALCULUS_DOMAIN_ERROR)
+
+    const period = 2.0 * MATH_CALCULUS_PI
+
+    mut angle = value
+
+    while angle > MATH_CALCULUS_PI
+        angle -= period
+
+    while angle < -MATH_CALCULUS_PI
+        angle += period
+
+    return math_calculus_result(angle, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_sin(value: f64) -> MathCalculusResult
+    const reduced = math_calculus_reduce_angle(value)
+
+    if reduced.status != MATH_CALCULUS_OK
+        return reduced
+
+    const x = reduced.value
+    const square = x * x
+
+    mut term = x
+    mut sum = x
+    mut n: f64 = 2.0
+    mut iteration: u32 = 0
+
+    while iteration < 64
+        term *= -square / (n * (n + 1.0))
+        sum += term
+
+        n += 2.0
+        iteration += 1
+
+        if math_calculus_abs(term) <= MATH_CALCULUS_EPSILON
+            return math_calculus_result(sum, math_calculus_abs(term), iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_result(sum, math_calculus_abs(term), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_cos(value: f64) -> MathCalculusResult
+    const reduced = math_calculus_reduce_angle(value)
+
+    if reduced.status != MATH_CALCULUS_OK
+        return reduced
+
+    const x = reduced.value
+    const square = x * x
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut n: f64 = 1.0
+    mut iteration: u32 = 0
+
+    while iteration < 64
+        term *= -square / (n * (n + 1.0))
+        sum += term
+
+        n += 2.0
+        iteration += 1
+
+        if math_calculus_abs(term) <= MATH_CALCULUS_EPSILON
+            return math_calculus_result(sum, math_calculus_abs(term), iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_result(sum, math_calculus_abs(term), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Function descriptors
+# ------------------------------------------------------------
+
+proc math_calculus_function(kind: i32, a: f64, b: f64, c: f64, d: f64) -> MathCalculusFunction
+    mut result: MathCalculusFunction
+
+    result.kind = kind
+    result.a = a
+    result.b = b
+    result.c = c
+    result.d = d
+
+    return result
+
+proc math_calculus_function_identity() -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_IDENTITY, 0.0, 0.0, 0.0, 0.0)
+
+proc math_calculus_function_square() -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_SQUARE, 0.0, 0.0, 0.0, 0.0)
+
+proc math_calculus_function_cube() -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_CUBE, 0.0, 0.0, 0.0, 0.0)
+
+proc math_calculus_function_linear(a: f64, b: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_LINEAR, a, b, 0.0, 0.0)
+
+proc math_calculus_function_quadratic(a: f64, b: f64, c: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_QUADRATIC, a, b, c, 0.0)
+
+proc math_calculus_function_polynomial(a: f64, b: f64, c: f64, d: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_POLYNOMIAL, a, b, c, d)
+
+proc math_calculus_function_sine(amplitude: f64, frequency: f64, phase: f64, offset: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_SINE, amplitude, frequency, phase, offset)
+
+proc math_calculus_function_cosine(amplitude: f64, frequency: f64, phase: f64, offset: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_COSINE, amplitude, frequency, phase, offset)
+
+proc math_calculus_function_exponential(amplitude: f64, rate: f64, offset: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_EXPONENTIAL, amplitude, rate, offset, 0.0)
+
+proc math_calculus_function_gaussian(amplitude: f64, center: f64, sigma: f64, offset: f64) -> MathCalculusFunction
+    return math_calculus_function(MATH_CALCULUS_FUNCTION_GAUSSIAN, amplitude, center, sigma, offset)
+
+proc math_calculus_function_valid(function: MathCalculusFunction) -> Bool
+    if function.kind < MATH_CALCULUS_FUNCTION_ZERO
+        return false
+
+    if function.kind > MATH_CALCULUS_FUNCTION_SQRT
+        return false
+
+    return math_calculus_is_finite(function.a) and math_calculus_is_finite(function.b) and math_calculus_is_finite(function.c) and math_calculus_is_finite(function.d)
+
+proc math_calculus_evaluate(function: MathCalculusFunction, x: f64) -> MathCalculusResult
+    if not math_calculus_function_valid(function)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(x)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    mut value: f64 = 0.0
+
+    if function.kind == MATH_CALCULUS_FUNCTION_ZERO
+        value = 0.0
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_IDENTITY
+        value = x
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_SQUARE
+        value = x * x
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_CUBE
+        value = x * x * x
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_QUARTIC
+        const square = x * x
+
+        value = square * square
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_RECIPROCAL
+        if x == 0.0
+            return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+        value = 1.0 / x
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_LINEAR
+        value = function.a * x + function.b
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_QUADRATIC
+        value = (function.a * x + function.b) * x + function.c
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_POLYNOMIAL
+        value = ((function.a * x + function.b) * x + function.c) * x + function.d
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_EXPONENTIAL
+        const result = math_calculus_exp(function.b * x)
+
+        if result.status != MATH_CALCULUS_OK
+            return result
+
+        value = function.a * result.value + function.c
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_SINE
+        const result = math_calculus_sin(function.b * x + function.c)
+
+        if result.status != MATH_CALCULUS_OK
+            return result
+
+        value = function.a * result.value + function.d
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_COSINE
+        const result = math_calculus_cos(function.b * x + function.c)
+
+        if result.status != MATH_CALCULUS_OK
+            return result
+
+        value = function.a * result.value + function.d
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_LOGARITHM
+        return math_calculus_ln(x)
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_GAUSSIAN
+        if function.c <= 0.0
+            return math_calculus_error(MATH_CALCULUS_DOMAIN_ERROR)
+
+        const z = (x - function.b) / function.c
+        const result = math_calculus_exp(-0.5 * z * z)
+
+        if result.status != MATH_CALCULUS_OK
+            return result
+
+        value = function.a * result.value + function.d
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_LOGISTIC
+        const z = function.b * (x - function.c)
+
+        if z >= 0.0
+            const result = math_calculus_exp(-z)
+
+            if result.status != MATH_CALCULUS_OK
+                return result
+
+            value = function.a / (1.0 + result.value) + function.d
+
+        else
+            const result = math_calculus_exp(z)
+
+            if result.status != MATH_CALCULUS_OK
+                return result
+
+            value = function.a * result.value / (1.0 + result.value) + function.d
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_ABSOLUTE
+        value = math_calculus_abs(x)
+
+    elif function.kind == MATH_CALCULUS_FUNCTION_SQRT
+        return math_calculus_sqrt(x)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Polynomial calculus
+# Coefficients are ordered from lowest to highest degree.
+# ------------------------------------------------------------
+
+proc math_calculus_polynomial_evaluate(coefficients: f64[], x: f64) -> MathCalculusResult
+    const length = core_slice_length(coefficients)
+
+    if length == 0
+        return math_calculus_error(MATH_CALCULUS_EMPTY)
+
+    if not math_calculus_is_finite(x)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    mut index = length
+    mut value: f64 = 0.0
+
+    while index > 0
+        index -= 1
+
+        if not math_calculus_is_finite(coefficients[index])
+            return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+        value = value * x + coefficients[index]
+
+        if not math_calculus_is_finite(value)
+            return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_polynomial_derivative(coefficients: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(coefficients)
+
+    if length == 0
+        return MATH_CALCULUS_EMPTY
+
+    if length == 1
+        if core_slice_length(destination) == 0
+            return MATH_CALCULUS_BUFFER_SMALL
+
+        destination[0] = 0.0
+        return MATH_CALCULUS_OK
+
+    if core_slice_length(destination) < length - 1
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    mut index: size = 1
+    mut degree: f64 = 1.0
+
+    while index < length
+        const value = coefficients[index] * degree
+
+        if not math_calculus_is_finite(value)
+            return MATH_CALCULUS_NON_FINITE
+
+        destination[index - 1] = value
+
+        degree += 1.0
+        index += 1
+
+    return MATH_CALCULUS_OK
+
+proc math_calculus_polynomial_antiderivative(coefficients: f64[], constant: f64, destination: f64[]) -> i32
+    const length = core_slice_length(coefficients)
+    const capacity = core_slice_length(destination)
+
+    if capacity == 0
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    if length >= capacity
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    if not math_calculus_is_finite(constant)
+        return MATH_CALCULUS_NON_FINITE
+
+    mut index = length
+    mut degree: f64 = 0.0
+    mut counter: size = 0
+
+    while counter < length
+        degree += 1.0
+        counter += 1
+
+    while index > 0
+        index -= 1
+
+        const value = coefficients[index] / degree
+
+        if not math_calculus_is_finite(value)
+            return MATH_CALCULUS_NON_FINITE
+
+        destination[index + 1] = value
+
+        degree -= 1.0
+
+    destination[0] = constant
+
+    return MATH_CALCULUS_OK
+
+proc math_calculus_polynomial_derivative_at(coefficients: f64[], x: f64) -> MathCalculusResult
+    const length = core_slice_length(coefficients)
+
+    if length == 0
+        return math_calculus_error(MATH_CALCULUS_EMPTY)
+
+    mut index = length
+    mut value: f64 = 0.0
+    mut derivative: f64 = 0.0
+
+    while index > 0
+        index -= 1
+
+        derivative = derivative * x + value
+        value = value * x + coefficients[index]
+
+        if not math_calculus_is_finite(value) or not math_calculus_is_finite(derivative)
+            return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(derivative, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_polynomial_primitive_at(coefficients: f64[], x: f64) -> MathCalculusResult
+    const length = core_slice_length(coefficients)
+
+    if length == 0
+        return math_calculus_error(MATH_CALCULUS_EMPTY)
+
+    mut index = length
+    mut degree: f64 = 0.0
+    mut counter: size = 0
+    mut value: f64 = 0.0
+
+    while counter < length
+        degree += 1.0
+        counter += 1
+
+    while index > 0
+        index -= 1
+
+        value = value * x + coefficients[index] / degree
+        degree -= 1.0
+
+    value *= x
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_polynomial_integral(coefficients: f64[], lower: f64, upper: f64) -> MathCalculusResult
+    const left = math_calculus_polynomial_primitive_at(coefficients, lower)
+    const right = math_calculus_polynomial_primitive_at(coefficients, upper)
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    const value = right.value - left.value
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Numerical differentiation
+# ------------------------------------------------------------
+
+proc math_calculus_step_valid(x: f64, step: f64) -> Bool
+    if not math_calculus_is_finite(x) or not math_calculus_is_finite(step)
+        return false
+
+    if step <= 0.0
+        return false
+
+    if x + step == x or x - step == x
+        return false
+
+    return math_calculus_is_finite(x + step) and math_calculus_is_finite(x - step)
+
+proc math_calculus_derivative_forward(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const center = math_calculus_evaluate(function, x)
+    const right = math_calculus_evaluate(function, x + step)
+
+    if center.status != MATH_CALCULUS_OK
+        return center
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    const value = (right.value - center.value) / step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 2, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_backward(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const center = math_calculus_evaluate(function, x)
+    const left = math_calculus_evaluate(function, x - step)
+
+    if center.status != MATH_CALCULUS_OK
+        return center
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    const value = (center.value - left.value) / step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 2, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_central(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const left = math_calculus_evaluate(function, x - step)
+    const right = math_calculus_evaluate(function, x + step)
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    const value = (right.value - left.value) / (2.0 * step)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 2, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_five_point(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const a = math_calculus_evaluate(function, x - 2.0 * step)
+    const b = math_calculus_evaluate(function, x - step)
+    const c = math_calculus_evaluate(function, x + step)
+    const d = math_calculus_evaluate(function, x + 2.0 * step)
+
+    if a.status != MATH_CALCULUS_OK
+        return a
+
+    if b.status != MATH_CALCULUS_OK
+        return b
+
+    if c.status != MATH_CALCULUS_OK
+        return c
+
+    if d.status != MATH_CALCULUS_OK
+        return d
+
+    const value = (a.value - 8.0 * b.value + 8.0 * c.value - d.value) / (12.0 * step)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 4, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_second(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const denominator = step * step
+
+    if denominator == 0.0
+        return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+    const left = math_calculus_evaluate(function, x - step)
+    const center = math_calculus_evaluate(function, x)
+    const right = math_calculus_evaluate(function, x + step)
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    if center.status != MATH_CALCULUS_OK
+        return center
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    const value = (left.value - 2.0 * center.value + right.value) / denominator
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 3, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_third(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const denominator = 2.0 * step * step * step
+
+    if denominator == 0.0
+        return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+    const a = math_calculus_evaluate(function, x - 2.0 * step)
+    const b = math_calculus_evaluate(function, x - step)
+    const c = math_calculus_evaluate(function, x + step)
+    const d = math_calculus_evaluate(function, x + 2.0 * step)
+
+    if a.status != MATH_CALCULUS_OK
+        return a
+
+    if b.status != MATH_CALCULUS_OK
+        return b
+
+    if c.status != MATH_CALCULUS_OK
+        return c
+
+    if d.status != MATH_CALCULUS_OK
+        return d
+
+    const value = (-a.value + 2.0 * b.value - 2.0 * c.value + d.value) / denominator
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 4, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_fourth(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    if not math_calculus_step_valid(x, step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const square = step * step
+    const denominator = square * square
+
+    if denominator == 0.0
+        return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+    const a = math_calculus_evaluate(function, x - 2.0 * step)
+    const b = math_calculus_evaluate(function, x - step)
+    const c = math_calculus_evaluate(function, x)
+    const d = math_calculus_evaluate(function, x + step)
+    const e = math_calculus_evaluate(function, x + 2.0 * step)
+
+    if a.status != MATH_CALCULUS_OK
+        return a
+
+    if b.status != MATH_CALCULUS_OK
+        return b
+
+    if c.status != MATH_CALCULUS_OK
+        return c
+
+    if d.status != MATH_CALCULUS_OK
+        return d
+
+    if e.status != MATH_CALCULUS_OK
+        return e
+
+    const value = (a.value - 4.0 * b.value + 6.0 * c.value - 4.0 * d.value + e.value) / denominator
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 5, MATH_CALCULUS_OK)
+
+# Richardson extrapolation
+
+proc math_calculus_derivative_richardson(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    const coarse = math_calculus_derivative_central(function, x, step)
+    const fine = math_calculus_derivative_central(function, x, step / 2.0)
+
+    if coarse.status != MATH_CALCULUS_OK
+        return coarse
+
+    if fine.status != MATH_CALCULUS_OK
+        return fine
+
+    const value = (4.0 * fine.value - coarse.value) / 3.0
+    const error = math_calculus_abs(value - fine.value)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, error, 4, MATH_CALCULUS_OK)
+
+proc math_calculus_derivative_adaptive(function: MathCalculusFunction, x: f64, options: MathCalculusOptions) -> MathCalculusResult
+    if not math_calculus_options_valid(options)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut step = options.step
+    mut previous = math_calculus_derivative_richardson(function, x, step)
+
+    if previous.status != MATH_CALCULUS_OK
+        return previous
+
+    mut best = previous
+    mut best_error = MATH_CALCULUS_MAX_F64
+    mut iteration: u32 = 1
+
+    while iteration < options.max_iterations
+        step /= 2.0
+
+        if not math_calculus_step_valid(x, step)
+            best.status = MATH_CALCULUS_NO_CONVERGENCE
+            return best
+
+        const current = math_calculus_derivative_richardson(function, x, step)
+
+        if current.status != MATH_CALCULUS_OK
+            best.status = MATH_CALCULUS_NO_CONVERGENCE
+            return best
+
+        const error = math_calculus_abs(current.value - previous.value)
+
+        iteration += 1
+
+        if error < best_error
+            best = current
+            best.error = error
+            best.iterations = iteration
+            best_error = error
+
+        if math_calculus_near_relative(current.value, previous.value, options.tolerance, options.relative_tolerance)
+            return math_calculus_result(current.value, error, iteration, MATH_CALCULUS_OK)
+
+        if error > best_error * 8.0
+            best.status = MATH_CALCULUS_NO_CONVERGENCE
+            return best
+
+        previous = current
+
+    best.status = MATH_CALCULUS_NO_CONVERGENCE
+
+    return best
+
+proc math_calculus_derivative(function: MathCalculusFunction, x: f64) -> MathCalculusResult
+    return math_calculus_derivative_adaptive(function, x, math_calculus_options_default())
+
+# ------------------------------------------------------------
+# Numerical integration
+# ------------------------------------------------------------
+
+proc math_calculus_integral_left(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(lower) or not math_calculus_is_finite(upper)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if lower == upper
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        const adjusted = sample.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        x += step
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+proc math_calculus_integral_right(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    const result = math_calculus_integral_left(function, upper, lower, count)
+
+    if result.status != MATH_CALCULUS_OK
+        return result
+
+    return math_calculus_result(-result.value, result.error, result.iterations, result.status)
+
+proc math_calculus_integral_midpoint(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(lower) or not math_calculus_is_finite(upper)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if lower == upper
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower + step / 2.0
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        const adjusted = sample.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        x += step
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+proc math_calculus_integral_trapezoid(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(lower) or not math_calculus_is_finite(upper)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if lower == upper
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    const first = math_calculus_evaluate(function, lower)
+    const last = math_calculus_evaluate(function, upper)
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    if last.status != MATH_CALCULUS_OK
+        return last
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut sum = first.value / 2.0 + last.value / 2.0
+    mut correction: f64 = 0.0
+    mut x = lower + step
+
+    index = 1
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        const adjusted = sample.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        x += step
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+proc math_calculus_integral_simpson(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count < 2 or count % 2 != 0
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(lower) or not math_calculus_is_finite(upper)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if lower == upper
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    const first = math_calculus_evaluate(function, lower)
+    const last = math_calculus_evaluate(function, upper)
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    if last.status != MATH_CALCULUS_OK
+        return last
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut sum = first.value + last.value
+    mut correction: f64 = 0.0
+    mut x = lower + step
+
+    index = 1
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        mut weighted = 2.0 * sample.value
+
+        if index % 2 == 1
+            weighted = 4.0 * sample.value
+
+        const adjusted = weighted - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        x += step
+        index += 1
+
+    const value = sum * step / 3.0
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+# Simpson 3/8 rule
+
+proc math_calculus_integral_simpson38(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count < 3 or count % 3 != 0
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    const first = math_calculus_evaluate(function, lower)
+    const last = math_calculus_evaluate(function, upper)
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    if last.status != MATH_CALCULUS_OK
+        return last
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut sum = first.value + last.value
+    mut x = lower + step
+
+    index = 1
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        if index % 3 == 0
+            sum += 2.0 * sample.value
+        else
+            sum += 3.0 * sample.value
+
+        x += step
+        index += 1
+
+    const value = 3.0 * step * sum / 8.0
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+# Composite Simpson refinement
+
+proc math_calculus_integral_adaptive(function: MathCalculusFunction, lower: f64, upper: f64, options: MathCalculusOptions) -> MathCalculusResult
+    if not math_calculus_options_valid(options)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut count: u32 = 4
+    mut previous = math_calculus_integral_simpson(function, lower, upper, count)
+
+    if previous.status != MATH_CALCULUS_OK
+        return previous
+
+    mut iteration: u32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.max_iterations
+        if count > MATH_CALCULUS_MAX_ITERATIONS / 2
+            return math_calculus_result(previous.value, error, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        count *= 2
+
+        const current = math_calculus_integral_simpson(function, lower, upper, count)
+
+        if current.status != MATH_CALCULUS_OK
+            return current
+
+        error = math_calculus_abs(current.value - previous.value) / 15.0
+        iteration += 1
+
+        const tolerance = options.tolerance + options.relative_tolerance * math_calculus_abs(current.value)
+
+        if error <= tolerance
+            const corrected = current.value + (current.value - previous.value) / 15.0
+
+            return math_calculus_result(corrected, error, iteration, MATH_CALCULUS_OK)
+
+        previous = current
+
+    return math_calculus_result(previous.value, error, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_integral(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusResult
+    return math_calculus_integral_adaptive(function, lower, upper, math_calculus_options_default())
+
+# ------------------------------------------------------------
+# Gaussian quadrature
+# ------------------------------------------------------------
+
+proc math_calculus_integral_gauss2(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusResult
+    const node: f64 = 0.57735026918962576451
+
+    const center = math_calculus_midpoint(lower, upper)
+    const radius = upper / 2.0 - lower / 2.0
+
+    const left = math_calculus_evaluate(function, center - radius * node)
+    const right = math_calculus_evaluate(function, center + radius * node)
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    const value = radius * (left.value + right.value)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 2, MATH_CALCULUS_OK)
+
+proc math_calculus_integral_gauss3(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusResult
+    const node: f64 = 0.77459666924148337704
+
+    const center = math_calculus_midpoint(lower, upper)
+    const radius = upper / 2.0 - lower / 2.0
+
+    const a = math_calculus_evaluate(function, center - radius * node)
+    const b = math_calculus_evaluate(function, center)
+    const c = math_calculus_evaluate(function, center + radius * node)
+
+    if a.status != MATH_CALCULUS_OK
+        return a
+
+    if b.status != MATH_CALCULUS_OK
+        return b
+
+    if c.status != MATH_CALCULUS_OK
+        return c
+
+    const value = radius * (5.0 * a.value + 8.0 * b.value + 5.0 * c.value) / 9.0
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 3, MATH_CALCULUS_OK)
+
+proc math_calculus_integral_gauss5(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusResult
+    const node1: f64 = 0.53846931010568309104
+    const node2: f64 = 0.90617984593866399280
+
+    const weight0: f64 = 0.56888888888888888889
+    const weight1: f64 = 0.47862867049936646804
+    const weight2: f64 = 0.23692688505618908751
+
+    const center = math_calculus_midpoint(lower, upper)
+    const radius = upper / 2.0 - lower / 2.0
+
+    const a = math_calculus_evaluate(function, center - radius * node2)
+    const b = math_calculus_evaluate(function, center - radius * node1)
+    const c = math_calculus_evaluate(function, center)
+    const d = math_calculus_evaluate(function, center + radius * node1)
+    const e = math_calculus_evaluate(function, center + radius * node2)
+
+    if a.status != MATH_CALCULUS_OK
+        return a
+
+    if b.status != MATH_CALCULUS_OK
+        return b
+
+    if c.status != MATH_CALCULUS_OK
+        return c
+
+    if d.status != MATH_CALCULUS_OK
+        return d
+
+    if e.status != MATH_CALCULUS_OK
+        return e
+
+    const value = radius * (weight2 * (a.value + e.value) + weight1 * (b.value + d.value) + weight0 * c.value)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 5, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Romberg integration
+# ------------------------------------------------------------
+
+proc math_calculus_integral_romberg(function: MathCalculusFunction, lower: f64, upper: f64, tolerance: f64, levels: u32) -> MathCalculusResult
+    if levels == 0 or levels > 16 or tolerance <= 0.0
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(tolerance)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    mut previous: f64[16]
+    mut current: f64[16]
+
+    const initial = math_calculus_integral_trapezoid(function, lower, upper, 1)
+
+    if initial.status != MATH_CALCULUS_OK
+        return initial
+
+    previous[0] = initial.value
+
+    mut level: u32 = 1
+    mut count: u32 = 1
+    mut estimate = initial.value
+    mut error: f64 = 0.0
+
+    while level < levels
+        count *= 2
+
+        const trapezoid = math_calculus_integral_trapezoid(function, lower, upper, count)
+
+        if trapezoid.status != MATH_CALCULUS_OK
+            return trapezoid
+
+        current[0] = trapezoid.value
+
+        mut column: u32 = 1
+        mut factor: f64 = 4.0
+
+        while column <= level
+            current[column] = current[column - 1] + (current[column - 1] - previous[column - 1]) / (factor - 1.0)
+
+            factor *= 4.0
+            column += 1
+
+        estimate = current[level]
+        error = math_calculus_abs(estimate - previous[level - 1])
+
+        if not math_calculus_is_finite(estimate)
+            return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+        if error <= tolerance
+            return math_calculus_result(estimate, error, level + 1, MATH_CALCULUS_OK)
+
+        column = 0
+
+        while column <= level
+            previous[column] = current[column]
+            column += 1
+
+        level += 1
+
+    return math_calculus_result(estimate, error, levels, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Root finding
+# ------------------------------------------------------------
+
+proc math_calculus_root_result(value: f64, residual: f64, lower: f64, upper: f64, iterations: u32, status: i32) -> MathCalculusRoot
+    mut result: MathCalculusRoot
+
+    result.value = value
+    result.residual = residual
+    result.lower = lower
+    result.upper = upper
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_calculus_root_error(status: i32) -> MathCalculusRoot
+    return math_calculus_root_result(0.0, 0.0, 0.0, 0.0, 0, status)
+
+# Bisection method
+
+proc math_calculus_root_bisection(function: MathCalculusFunction, lower: f64, upper: f64, options: MathCalculusOptions) -> MathCalculusRoot
+    if not math_calculus_options_valid(options)
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    if lower >= upper
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    mut a = lower
+    mut b = upper
+
+    const first = math_calculus_evaluate(function, a)
+    const last = math_calculus_evaluate(function, b)
+
+    if first.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(first.status)
+
+    if last.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(last.status)
+
+    mut fa = first.value
+    mut fb = last.value
+
+    if math_calculus_abs(fa) <= options.tolerance
+        return math_calculus_root_result(a, fa, a, b, 0, MATH_CALCULUS_OK)
+
+    if math_calculus_abs(fb) <= options.tolerance
+        return math_calculus_root_result(b, fb, a, b, 0, MATH_CALCULUS_OK)
+
+    if math_calculus_same_sign(fa, fb)
+        return math_calculus_root_error(MATH_CALCULUS_NOT_BRACKETED)
+
+    mut iteration: u32 = 0
+    mut middle = math_calculus_midpoint(a, b)
+    mut fm: f64 = 0.0
+
+    while iteration < options.max_iterations
+        middle = math_calculus_midpoint(a, b)
+
+        const sample = math_calculus_evaluate(function, middle)
+
+        if sample.status != MATH_CALCULUS_OK
+            return math_calculus_root_error(sample.status)
+
+        fm = sample.value
+        iteration += 1
+
+        if math_calculus_abs(fm) <= options.tolerance
+            return math_calculus_root_result(middle, fm, a, b, iteration, MATH_CALCULUS_OK)
+
+        const width = math_calculus_abs(b / 2.0 - a / 2.0)
+        const tolerance = options.tolerance + options.relative_tolerance * math_calculus_abs(middle)
+
+        if width <= tolerance
+            return math_calculus_root_result(middle, fm, a, b, iteration, MATH_CALCULUS_OK)
+
+        if middle == a or middle == b
+            return math_calculus_root_result(middle, fm, a, b, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        if math_calculus_same_sign(fa, fm)
+            a = middle
+            fa = fm
+        else
+            b = middle
+            fb = fm
+
+    return math_calculus_root_result(middle, fm, a, b, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# Newton-Raphson method
+
+proc math_calculus_root_newton(function: MathCalculusFunction, initial: f64, options: MathCalculusOptions) -> MathCalculusRoot
+    if not math_calculus_options_valid(options)
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    mut x = initial
+    mut iteration: u32 = 0
+    mut residual: f64 = 0.0
+
+    while iteration < options.max_iterations
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return math_calculus_root_error(sample.status)
+
+        residual = sample.value
+
+        if math_calculus_abs(residual) <= options.tolerance
+            return math_calculus_root_result(x, residual, x, x, iteration, MATH_CALCULUS_OK)
+
+        const derivative = math_calculus_derivative_five_point(function, x, options.step)
+
+        if derivative.status != MATH_CALCULUS_OK
+            return math_calculus_root_error(derivative.status)
+
+        if derivative.value == 0.0
+            return math_calculus_root_result(x, residual, x, x, iteration, MATH_CALCULUS_SINGULAR)
+
+        const next = x - residual / derivative.value
+
+        if not math_calculus_is_finite(next)
+            return math_calculus_root_error(MATH_CALCULUS_OVERFLOW)
+
+        iteration += 1
+
+        if math_calculus_near_relative(next, x, options.tolerance, options.relative_tolerance)
+            const final_sample = math_calculus_evaluate(function, next)
+
+            if final_sample.status != MATH_CALCULUS_OK
+                return math_calculus_root_error(final_sample.status)
+
+            if math_calculus_abs(final_sample.value) <= options.tolerance
+                return math_calculus_root_result(next, final_sample.value, x, next, iteration, MATH_CALCULUS_OK)
+
+            return math_calculus_root_result(next, final_sample.value, x, next, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        x = next
+
+    const final_sample = math_calculus_evaluate(function, x)
+
+    if final_sample.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(final_sample.status)
+
+    return math_calculus_root_result(x, final_sample.value, x, x, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# Secant method
+
+proc math_calculus_root_secant(function: MathCalculusFunction, first: f64, second: f64, options: MathCalculusOptions) -> MathCalculusRoot
+    if not math_calculus_options_valid(options)
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    if first == second
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    mut a = first
+    mut b = second
+
+    const initial_a = math_calculus_evaluate(function, a)
+    const initial_b = math_calculus_evaluate(function, b)
+
+    if initial_a.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(initial_a.status)
+
+    if initial_b.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(initial_b.status)
+
+    mut fa = initial_a.value
+    mut fb = initial_b.value
+    mut iteration: u32 = 0
+
+    while iteration < options.max_iterations
+        if math_calculus_abs(fb) <= options.tolerance
+            return math_calculus_root_result(b, fb, math_calculus_min(a, b), math_calculus_max(a, b), iteration, MATH_CALCULUS_OK)
+
+        const denominator = fb - fa
+
+        if denominator == 0.0
+            return math_calculus_root_result(b, fb, a, b, iteration, MATH_CALCULUS_SINGULAR)
+
+        const next = b - fb * ((b - a) / denominator)
+
+        if not math_calculus_is_finite(next)
+            return math_calculus_root_error(MATH_CALCULUS_OVERFLOW)
+
+        const sample = math_calculus_evaluate(function, next)
+
+        if sample.status != MATH_CALCULUS_OK
+            return math_calculus_root_error(sample.status)
+
+        iteration += 1
+
+        if next == b and math_calculus_abs(sample.value) > options.tolerance
+            return math_calculus_root_result(next, sample.value, a, b, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        a = b
+        fa = fb
+
+        b = next
+        fb = sample.value
+
+    return math_calculus_root_result(b, fb, a, b, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# Regula falsi with Illinois correction
+
+proc math_calculus_root_false_position(function: MathCalculusFunction, lower: f64, upper: f64, options: MathCalculusOptions) -> MathCalculusRoot
+    if not math_calculus_options_valid(options)
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    if lower >= upper
+        return math_calculus_root_error(MATH_CALCULUS_INVALID)
+
+    mut a = lower
+    mut b = upper
+
+    const first = math_calculus_evaluate(function, a)
+    const last = math_calculus_evaluate(function, b)
+
+    if first.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(first.status)
+
+    if last.status != MATH_CALCULUS_OK
+        return math_calculus_root_error(last.status)
+
+    mut fa = first.value
+    mut fb = last.value
+
+    if math_calculus_abs(fa) <= options.tolerance
+        return math_calculus_root_result(a, fa, a, b, 0, MATH_CALCULUS_OK)
+
+    if math_calculus_abs(fb) <= options.tolerance
+        return math_calculus_root_result(b, fb, a, b, 0, MATH_CALCULUS_OK)
+
+    if math_calculus_same_sign(fa, fb)
+        return math_calculus_root_error(MATH_CALCULUS_NOT_BRACKETED)
+
+    mut iteration: u32 = 0
+    mut previous_side: i32 = 0
+    mut x = math_calculus_midpoint(a, b)
+    mut fx: f64 = 0.0
+
+    while iteration < options.max_iterations
+        const denominator = fb - fa
+
+        if denominator == 0.0
+            return math_calculus_root_error(MATH_CALCULUS_SINGULAR)
+
+        x = a - fa * ((b - a) / denominator)
+
+        if not math_calculus_is_finite(x) or x <= a or x >= b
+            x = math_calculus_midpoint(a, b)
+
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return math_calculus_root_error(sample.status)
+
+        fx = sample.value
+        iteration += 1
+
+        if math_calculus_abs(fx) <= options.tolerance
+            return math_calculus_root_result(x, fx, a, b, iteration, MATH_CALCULUS_OK)
+
+        if math_calculus_same_sign(fa, fx)
+            a = x
+            fa = fx
+
+            if previous_side == 1
+                fb /= 2.0
+
+            previous_side = 1
+
+        else
+            b = x
+            fb = fx
+
+            if previous_side == -1
+                fa /= 2.0
+
+            previous_side = -1
+
+        if math_calculus_near_relative(a, b, options.tolerance, options.relative_tolerance)
+            return math_calculus_root_result(x, fx, a, b, iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_root_result(x, fx, a, b, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Fixed-point iteration
+# ------------------------------------------------------------
+
+proc math_calculus_fixed_point(function: MathCalculusFunction, initial: f64, options: MathCalculusOptions) -> MathCalculusResult
+    if not math_calculus_options_valid(options)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut x = initial
+    mut iteration: u32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.max_iterations
+        const next = math_calculus_evaluate(function, x)
+
+        if next.status != MATH_CALCULUS_OK
+            return next
+
+        error = math_calculus_abs(next.value - x)
+        iteration += 1
+
+        if math_calculus_near_relative(next.value, x, options.tolerance, options.relative_tolerance)
+            return math_calculus_result(next.value, error, iteration, MATH_CALCULUS_OK)
+
+        x = next.value
+
+    return math_calculus_result(x, error, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Numerical limits
+# ------------------------------------------------------------
+
+proc math_calculus_limit_one_sided(function: MathCalculusFunction, x: f64, direction: i32, options: MathCalculusOptions) -> MathCalculusResult
+    if not math_calculus_options_valid(options)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if direction != -1 and direction != 1
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut step = options.step
+
+    if direction < 0
+        step = -step
+
+    mut previous = math_calculus_evaluate(function, x + step)
+
+    if previous.status != MATH_CALCULUS_OK
+        return previous
+
+    mut iteration: u32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.max_iterations
+        step /= 2.0
+
+        if x + step == x
+            return math_calculus_result(previous.value, error, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        const current = math_calculus_evaluate(function, x + step)
+
+        if current.status != MATH_CALCULUS_OK
+            return current
+
+        error = math_calculus_abs(current.value - previous.value)
+        iteration += 1
+
+        if math_calculus_near_relative(current.value, previous.value, options.tolerance, options.relative_tolerance)
+            return math_calculus_result(current.value, error, iteration, MATH_CALCULUS_OK)
+
+        previous = current
+
+    return math_calculus_result(previous.value, error, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_limit_left(function: MathCalculusFunction, x: f64, options: MathCalculusOptions) -> MathCalculusResult
+    return math_calculus_limit_one_sided(function, x, -1, options)
+
+proc math_calculus_limit_right(function: MathCalculusFunction, x: f64, options: MathCalculusOptions) -> MathCalculusResult
+    return math_calculus_limit_one_sided(function, x, 1, options)
+
+proc math_calculus_limit(function: MathCalculusFunction, x: f64, options: MathCalculusOptions) -> MathCalculusResult
+    const left = math_calculus_limit_left(function, x, options)
+    const right = math_calculus_limit_right(function, x, options)
+
+    if left.status != MATH_CALCULUS_OK
+        return left
+
+    if right.status != MATH_CALCULUS_OK
+        return right
+
+    if not math_calculus_near_relative(left.value, right.value, options.tolerance, options.relative_tolerance)
+        return math_calculus_error(MATH_CALCULUS_NO_CONVERGENCE)
+
+    return math_calculus_result(math_calculus_midpoint(left.value, right.value), math_calculus_abs(left.value - right.value), left.iterations + right.iterations, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Optimization
+# ------------------------------------------------------------
+
+proc math_calculus_optimization_result(position: f64, value: f64, error: f64, iterations: u32, status: i32) -> MathCalculusOptimization
+    mut result: MathCalculusOptimization
+
+    result.position = position
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_calculus_optimization_error(status: i32) -> MathCalculusOptimization
+    return math_calculus_optimization_result(0.0, 0.0, 0.0, 0, status)
+
+# Golden-section search
+
+proc math_calculus_optimize_golden(function: MathCalculusFunction, lower: f64, upper: f64, maximize: Bool, options: MathCalculusOptions) -> MathCalculusOptimization
+    if not math_calculus_options_valid(options)
+        return math_calculus_optimization_error(MATH_CALCULUS_INVALID)
+
+    if lower >= upper
+        return math_calculus_optimization_error(MATH_CALCULUS_INVALID)
+
+    const ratio: f64 = 0.61803398874989484820
+
+    mut a = lower
+    mut b = upper
+
+    mut c = b - ratio * (b - a)
+    mut d = a + ratio * (b - a)
+
+    mut fc = math_calculus_evaluate(function, c)
+    mut fd = math_calculus_evaluate(function, d)
+
+    if fc.status != MATH_CALCULUS_OK
+        return math_calculus_optimization_error(fc.status)
+
+    if fd.status != MATH_CALCULUS_OK
+        return math_calculus_optimization_error(fd.status)
+
+    mut iteration: u32 = 0
+
+    while iteration < options.max_iterations
+        if math_calculus_near_relative(a, b, options.tolerance, options.relative_tolerance)
+            const position = math_calculus_midpoint(a, b)
+            const sample = math_calculus_evaluate(function, position)
+
+            return math_calculus_optimization_result(position, sample.value, math_calculus_abs(b - a), iteration, sample.status)
+
+        mut choose_left = fc.value < fd.value
+
+        if maximize
+            choose_left = fc.value > fd.value
+
+        if choose_left
+            b = d
+            d = c
+            fd = fc
+
+            c = b - ratio * (b - a)
+            fc = math_calculus_evaluate(function, c)
+
+            if fc.status != MATH_CALCULUS_OK
+                return math_calculus_optimization_error(fc.status)
+
+        else
+            a = c
+            c = d
+            fc = fd
+
+            d = a + ratio * (b - a)
+            fd = math_calculus_evaluate(function, d)
+
+            if fd.status != MATH_CALCULUS_OK
+                return math_calculus_optimization_error(fd.status)
+
+        iteration += 1
+
+    const position = math_calculus_midpoint(a, b)
+    const sample = math_calculus_evaluate(function, position)
+
+    if sample.status != MATH_CALCULUS_OK
+        return math_calculus_optimization_error(sample.status)
+
+    return math_calculus_optimization_result(position, sample.value, math_calculus_abs(b - a), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+proc math_calculus_minimize(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusOptimization
+    return math_calculus_optimize_golden(function, lower, upper, false, math_calculus_options_default())
+
+proc math_calculus_maximize(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusOptimization
+    return math_calculus_optimize_golden(function, lower, upper, true, math_calculus_options_default())
+
+# Gradient descent with backtracking
+
+proc math_calculus_gradient_descent(function: MathCalculusFunction, initial: f64, learning_rate: f64, options: MathCalculusOptions) -> MathCalculusOptimization
+    if not math_calculus_options_valid(options)
+        return math_calculus_optimization_error(MATH_CALCULUS_INVALID)
+
+    if learning_rate <= 0.0 or not math_calculus_is_finite(learning_rate)
+        return math_calculus_optimization_error(MATH_CALCULUS_INVALID)
+
+    mut x = initial
+    mut iteration: u32 = 0
+
+    while iteration < options.max_iterations
+        const current = math_calculus_evaluate(function, x)
+        const gradient = math_calculus_derivative_five_point(function, x, options.step)
+
+        if current.status != MATH_CALCULUS_OK
+            return math_calculus_optimization_error(current.status)
+
+        if gradient.status != MATH_CALCULUS_OK
+            return math_calculus_optimization_error(gradient.status)
+
+        if math_calculus_abs(gradient.value) <= options.tolerance
+            return math_calculus_optimization_result(x, current.value, math_calculus_abs(gradient.value), iteration, MATH_CALCULUS_OK)
+
+        mut rate = learning_rate
+        mut accepted = false
+        mut attempts: u32 = 0
+
+        while attempts < 32 and not accepted
+            const next = x - rate * gradient.value
+            const sample = math_calculus_evaluate(function, next)
+
+            if sample.status == MATH_CALCULUS_OK
+                if sample.value < current.value
+                    x = next
+                    accepted = true
+
+            if not accepted
+                rate /= 2.0
+
+            attempts += 1
+
+        if not accepted
+            return math_calculus_optimization_result(x, current.value, math_calculus_abs(gradient.value), iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        iteration += 1
+
+    const sample = math_calculus_evaluate(function, x)
+
+    if sample.status != MATH_CALCULUS_OK
+        return math_calculus_optimization_error(sample.status)
+
+    return math_calculus_optimization_result(x, sample.value, 0.0, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Differential geometry
+# ------------------------------------------------------------
+
+proc math_calculus_tangent_slope(function: MathCalculusFunction, x: f64) -> MathCalculusResult
+    return math_calculus_derivative(function, x)
+
+proc math_calculus_normal_slope(function: MathCalculusFunction, x: f64) -> MathCalculusResult
+    const derivative = math_calculus_derivative(function, x)
+
+    if derivative.status != MATH_CALCULUS_OK
+        return derivative
+
+    if derivative.value == 0.0
+        return math_calculus_error(MATH_CALCULUS_SINGULAR)
+
+    return math_calculus_result(-1.0 / derivative.value, derivative.error, derivative.iterations, MATH_CALCULUS_OK)
+
+proc math_calculus_tangent_at(function: MathCalculusFunction, x: f64, target: f64) -> MathCalculusResult
+    const sample = math_calculus_evaluate(function, x)
+    const derivative = math_calculus_derivative(function, x)
+
+    if sample.status != MATH_CALCULUS_OK
+        return sample
+
+    if derivative.status != MATH_CALCULUS_OK
+        return derivative
+
+    const value = sample.value + derivative.value * (target - x)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, derivative.error, derivative.iterations, MATH_CALCULUS_OK)
+
+proc math_calculus_curvature(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    const first = math_calculus_derivative_five_point(function, x, step)
+    const second = math_calculus_derivative_second(function, x, step)
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    if second.status != MATH_CALCULUS_OK
+        return second
+
+    const base = 1.0 + first.value * first.value
+    const root = math_calculus_sqrt(base)
+
+    if root.status != MATH_CALCULUS_OK
+        return root
+
+    const denominator = base * root.value
+    const value = math_calculus_abs(second.value) / denominator
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_radius_of_curvature(function: MathCalculusFunction, x: f64, step: f64) -> MathCalculusResult
+    const curvature = math_calculus_curvature(function, x, step)
+
+    if curvature.status != MATH_CALCULUS_OK
+        return curvature
+
+    if curvature.value == 0.0
+        return math_calculus_error(MATH_CALCULUS_SINGULAR)
+
+    return math_calculus_result(1.0 / curvature.value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_arc_length(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if lower > upper
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower + step / 2.0
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const derivative = math_calculus_derivative_five_point(function, x, MATH_CALCULUS_DEFAULT_STEP)
+
+        if derivative.status != MATH_CALCULUS_OK
+            return derivative
+
+        const root = math_calculus_sqrt(1.0 + derivative.value * derivative.value)
+
+        if root.status != MATH_CALCULUS_OK
+            return root
+
+        sum += root.value
+
+        x += step
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Taylor series
+# ------------------------------------------------------------
+
+proc math_calculus_series_result(value: f64, last_term: f64, terms: u32, status: i32) -> MathCalculusSeries
+    mut result: MathCalculusSeries
+
+    result.value = value
+    result.last_term = last_term
+    result.terms = terms
+    result.status = status
+
+    return result
+
+proc math_calculus_taylor_evaluate(derivatives: f64[], center: f64, x: f64) -> MathCalculusResult
+    const length = core_slice_length(derivatives)
+
+    if length == 0
+        return math_calculus_error(MATH_CALCULUS_EMPTY)
+
+    const delta = x - center
+
+    mut index: size = 1
+    mut order: f64 = 1.0
+    mut factor: f64 = 1.0
+    mut sum = derivatives[0]
+
+    while index < length
+        factor *= delta / order
+
+        sum += derivatives[index] * factor
+
+        if not math_calculus_is_finite(sum)
+            return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+        order += 1.0
+        index += 1
+
+    if not math_calculus_is_finite(sum)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    return math_calculus_result(sum, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_taylor_first(function: MathCalculusFunction, center: f64, x: f64, step: f64) -> MathCalculusResult
+    const value = math_calculus_evaluate(function, center)
+    const first = math_calculus_derivative_five_point(function, center, step)
+
+    if value.status != MATH_CALCULUS_OK
+        return value
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    return math_calculus_result(value.value + first.value * (x - center), 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_taylor_second(function: MathCalculusFunction, center: f64, x: f64, step: f64) -> MathCalculusResult
+    const value = math_calculus_evaluate(function, center)
+    const first = math_calculus_derivative_five_point(function, center, step)
+    const second = math_calculus_derivative_second(function, center, step)
+
+    if value.status != MATH_CALCULUS_OK
+        return value
+
+    if first.status != MATH_CALCULUS_OK
+        return first
+
+    if second.status != MATH_CALCULUS_OK
+        return second
+
+    const delta = x - center
+
+    const result = value.value + first.value * delta + second.value * delta * delta / 2.0
+
+    if not math_calculus_is_finite(result)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(result, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_taylor_third(function: MathCalculusFunction, center: f64, x: f64, step: f64) -> MathCalculusResult
+    const second = math_calculus_taylor_second(function, center, x, step)
+    const third = math_calculus_derivative_third(function, center, step)
+
+    if second.status != MATH_CALCULUS_OK
+        return second
+
+    if third.status != MATH_CALCULUS_OK
+        return third
+
+    const delta = x - center
+    const result = second.value + third.value * delta * delta * delta / 6.0
+
+    if not math_calculus_is_finite(result)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(result, 0.0, 0, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Numerical series
+# ------------------------------------------------------------
+
+proc math_calculus_geometric_series(first: f64, ratio: f64, count: u32) -> MathCalculusSeries
+    if count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_series_result(0.0, 0.0, 0, MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(first) or not math_calculus_is_finite(ratio)
+        return math_calculus_series_result(0.0, 0.0, 0, MATH_CALCULUS_NON_FINITE)
+
+    mut term = first
+    mut last: f64 = 0.0
+    mut sum: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        sum += term
+        last = term
+
+        if not math_calculus_is_finite(sum)
+            return math_calculus_series_result(sum, last, index, MATH_CALCULUS_OVERFLOW)
+
+        index += 1
+
+        if index < count
+            term *= ratio
+
+    return math_calculus_series_result(sum, last, count, MATH_CALCULUS_OK)
+
+proc math_calculus_geometric_infinite(first: f64, ratio: f64) -> MathCalculusResult
+    if not math_calculus_is_finite(first) or not math_calculus_is_finite(ratio)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    if math_calculus_abs(ratio) >= 1.0
+        return math_calculus_error(MATH_CALCULUS_NO_CONVERGENCE)
+
+    const value = first / (1.0 - ratio)
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_harmonic_series(count: u32) -> MathCalculusSeries
+    if count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_series_result(0.0, 0.0, 0, MATH_CALCULUS_INVALID)
+
+    mut index: u32 = 0
+    mut divisor: f64 = 1.0
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut term: f64 = 0.0
+
+    while index < count
+        term = 1.0 / divisor
+
+        const adjusted = term - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        divisor += 1.0
+        index += 1
+
+    return math_calculus_series_result(sum, term, count, MATH_CALCULUS_OK)
+
+proc math_calculus_alternating_harmonic(count: u32) -> MathCalculusSeries
+    if count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_series_result(0.0, 0.0, 0, MATH_CALCULUS_INVALID)
+
+    mut index: u32 = 0
+    mut divisor: f64 = 1.0
+    mut sign: f64 = 1.0
+    mut sum: f64 = 0.0
+    mut term: f64 = 0.0
+
+    while index < count
+        term = sign / divisor
+        sum += term
+
+        sign = -sign
+        divisor += 1.0
+        index += 1
+
+    return math_calculus_series_result(sum, term, count, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Multivariable calculus
+# Quadratic scalar fields in two dimensions
+# ------------------------------------------------------------
+
+proc math_calculus_vector2(x: f64, y: f64) -> MathCalculusVector2
+    mut result: MathCalculusVector2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_calculus_vector3(x: f64, y: f64, z: f64) -> MathCalculusVector3
+    mut result: MathCalculusVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_calculus_field2(xx: f64, xy: f64, yy: f64, x: f64, y: f64, constant: f64) -> MathCalculusField2
+    mut result: MathCalculusField2
+
+    result.xx = xx
+    result.xy = xy
+    result.yy = yy
+    result.x = x
+    result.y = y
+    result.constant = constant
+
+    return result
+
+proc math_calculus_field2_evaluate(field: MathCalculusField2, x: f64, y: f64) -> f64
+    return field.xx * x * x + field.xy * x * y + field.yy * y * y + field.x * x + field.y * y + field.constant
+
+proc math_calculus_field2_partial_x(field: MathCalculusField2, x: f64, y: f64) -> f64
+    return 2.0 * field.xx * x + field.xy * y + field.x
+
+proc math_calculus_field2_partial_y(field: MathCalculusField2, x: f64, y: f64) -> f64
+    return field.xy * x + 2.0 * field.yy * y + field.y
+
+proc math_calculus_field2_gradient(field: MathCalculusField2, x: f64, y: f64) -> MathCalculusVector2
+    const dx = math_calculus_field2_partial_x(field, x, y)
+    const dy = math_calculus_field2_partial_y(field, x, y)
+
+    return math_calculus_vector2(dx, dy)
+
+proc math_calculus_field2_gradient_numeric(field: MathCalculusField2, x: f64, y: f64, step: f64) -> MathCalculusVector2
+    const left = math_calculus_field2_evaluate(field, x - step, y)
+    const right = math_calculus_field2_evaluate(field, x + step, y)
+
+    const bottom = math_calculus_field2_evaluate(field, x, y - step)
+    const top = math_calculus_field2_evaluate(field, x, y + step)
+
+    return math_calculus_vector2((right - left) / (2.0 * step), (top - bottom) / (2.0 * step))
+
+proc math_calculus_field2_hessian(field: MathCalculusField2) -> MathCalculusMatrix2
+    mut result: MathCalculusMatrix2
+
+    result.xx = 2.0 * field.xx
+    result.xy = field.xy
+    result.yx = field.xy
+    result.yy = 2.0 * field.yy
+
+    return result
+
+proc math_calculus_field2_laplacian(field: MathCalculusField2) -> f64
+    return 2.0 * field.xx + 2.0 * field.yy
+
+proc math_calculus_vector2_dot(left: MathCalculusVector2, right: MathCalculusVector2) -> f64
+    return left.x * right.x + left.y * right.y
+
+proc math_calculus_vector3_dot(left: MathCalculusVector3, right: MathCalculusVector3) -> f64
+    return left.x * right.x + left.y * right.y + left.z * right.z
+
+proc math_calculus_vector3_cross(left: MathCalculusVector3, right: MathCalculusVector3) -> MathCalculusVector3
+    return math_calculus_vector3(left.y * right.z - left.z * right.y, left.z * right.x - left.x * right.z, left.x * right.y - left.y * right.x)
+
+proc math_calculus_vector2_norm(vector: MathCalculusVector2) -> MathCalculusResult
+    const scale = math_calculus_max(math_calculus_abs(vector.x), math_calculus_abs(vector.y))
+
+    if scale == 0.0
+        return math_calculus_result(0.0, 0.0, 0, MATH_CALCULUS_OK)
+
+    const x = vector.x / scale
+    const y = vector.y / scale
+
+    const root = math_calculus_sqrt(x * x + y * y)
+
+    if root.status != MATH_CALCULUS_OK
+        return root
+
+    const value = root.value * scale
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, root.error * scale, root.iterations, MATH_CALCULUS_OK)
+
+proc math_calculus_field2_directional_derivative(field: MathCalculusField2, x: f64, y: f64, direction: MathCalculusVector2) -> MathCalculusResult
+    const norm = math_calculus_vector2_norm(direction)
+
+    if norm.status != MATH_CALCULUS_OK
+        return norm
+
+    if norm.value == 0.0
+        return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+    const gradient = math_calculus_field2_gradient(field, x, y)
+
+    const value = gradient.x * (direction.x / norm.value) + gradient.y * (direction.y / norm.value)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_matrix2_determinant(matrix: MathCalculusMatrix2) -> f64
+    return matrix.xx * matrix.yy - matrix.xy * matrix.yx
+
+proc math_calculus_matrix2_trace(matrix: MathCalculusMatrix2) -> f64
+    return matrix.xx + matrix.yy
+
+proc math_calculus_matrix3_trace(matrix: MathCalculusMatrix3) -> f64
+    return matrix.xx + matrix.yy + matrix.zz
+
+proc math_calculus_matrix3_determinant(matrix: MathCalculusMatrix3) -> f64
+    const a = matrix.xx * (matrix.yy * matrix.zz - matrix.yz * matrix.zy)
+    const b = matrix.xy * (matrix.yx * matrix.zz - matrix.yz * matrix.zx)
+    const c = matrix.xz * (matrix.yx * matrix.zy - matrix.yy * matrix.zx)
+
+    return a - b + c
+
+proc math_calculus_field2_divergence(first: MathCalculusField2, second: MathCalculusField2, x: f64, y: f64) -> f64
+    return math_calculus_field2_partial_x(first, x, y) + math_calculus_field2_partial_y(second, x, y)
+
+proc math_calculus_field2_curl(first: MathCalculusField2, second: MathCalculusField2, x: f64, y: f64) -> f64
+    return math_calculus_field2_partial_x(second, x, y) - math_calculus_field2_partial_y(first, x, y)
+
+# ------------------------------------------------------------
+# Double integration
+# ------------------------------------------------------------
+
+proc math_calculus_integral_double_midpoint(field: MathCalculusField2, x_lower: f64, x_upper: f64, y_lower: f64, y_upper: f64, x_count: u32, y_count: u32) -> MathCalculusResult
+    if x_count == 0 or y_count == 0
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if x_count > MATH_CALCULUS_MAX_ITERATIONS / y_count
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut nx: f64 = 0.0
+    mut ny: f64 = 0.0
+
+    mut index: u32 = 0
+
+    while index < x_count
+        nx += 1.0
+        index += 1
+
+    index = 0
+
+    while index < y_count
+        ny += 1.0
+        index += 1
+
+    const dx = (x_upper - x_lower) / nx
+    const dy = (y_upper - y_lower) / ny
+
+    mut x = x_lower + dx / 2.0
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut i: u32 = 0
+
+    while i < x_count
+        mut y = y_lower + dy / 2.0
+        mut j: u32 = 0
+
+        while j < y_count
+            const sample = math_calculus_field2_evaluate(field, x, y)
+
+            if not math_calculus_is_finite(sample)
+                return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+            const adjusted = sample - correction
+            const next = sum + adjusted
+
+            correction = (next - sum) - adjusted
+            sum = next
+
+            y += dy
+            j += 1
+
+        x += dx
+        i += 1
+
+    const value = sum * dx * dy
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, x_count * y_count, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Ordinary differential equations
+# dy/dt = f(t, y)
+# ------------------------------------------------------------
+
+proc math_calculus_ode(kind: i32, a: f64, b: f64, c: f64) -> MathCalculusOde
+    mut result: MathCalculusOde
+
+    result.kind = kind
+    result.a = a
+    result.b = b
+    result.c = c
+
+    return result
+
+proc math_calculus_ode_exponential(rate: f64) -> MathCalculusOde
+    return math_calculus_ode(MATH_CALCULUS_ODE_EXPONENTIAL, rate, 0.0, 0.0)
+
+proc math_calculus_ode_logistic(rate: f64, capacity: f64) -> MathCalculusOde
+    return math_calculus_ode(MATH_CALCULUS_ODE_LOGISTIC, rate, capacity, 0.0)
+
+proc math_calculus_ode_decay(rate: f64) -> MathCalculusOde
+    return math_calculus_ode(MATH_CALCULUS_ODE_DECAY, rate, 0.0, 0.0)
+
+proc math_calculus_ode_evaluate(equation: MathCalculusOde, time: f64, value: f64) -> MathCalculusResult
+    mut result: f64 = 0.0
+
+    if equation.kind == MATH_CALCULUS_ODE_CONSTANT
+        result = equation.a
+
+    elif equation.kind == MATH_CALCULUS_ODE_EXPONENTIAL
+        result = equation.a * value
+
+    elif equation.kind == MATH_CALCULUS_ODE_LOGISTIC
+        if equation.b <= 0.0
+            return math_calculus_error(MATH_CALCULUS_DOMAIN_ERROR)
+
+        result = equation.a * value * (1.0 - value / equation.b)
+
+    elif equation.kind == MATH_CALCULUS_ODE_LINEAR
+        result = equation.a * value + equation.b * time + equation.c
+
+    elif equation.kind == MATH_CALCULUS_ODE_DECAY
+        result = -equation.a * value
+
+    else
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(result)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    return math_calculus_result(result, 0.0, 0, MATH_CALCULUS_OK)
+
+# Euler integration
+
+proc math_calculus_ode_step_euler(equation: MathCalculusOde, time: f64, value: f64, step: f64) -> MathCalculusResult
+    const derivative = math_calculus_ode_evaluate(equation, time, value)
+
+    if derivative.status != MATH_CALCULUS_OK
+        return derivative
+
+    const next = value + step * derivative.value
+
+    if not math_calculus_is_finite(next)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(next, 0.0, 1, MATH_CALCULUS_OK)
+
+# Explicit midpoint method
+
+proc math_calculus_ode_step_midpoint(equation: MathCalculusOde, time: f64, value: f64, step: f64) -> MathCalculusResult
+    const k1 = math_calculus_ode_evaluate(equation, time, value)
+
+    if k1.status != MATH_CALCULUS_OK
+        return k1
+
+    const k2 = math_calculus_ode_evaluate(equation, time + step / 2.0, value + step * k1.value / 2.0)
+
+    if k2.status != MATH_CALCULUS_OK
+        return k2
+
+    const next = value + step * k2.value
+
+    if not math_calculus_is_finite(next)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(next, 0.0, 2, MATH_CALCULUS_OK)
+
+# Heun method
+
+proc math_calculus_ode_step_heun(equation: MathCalculusOde, time: f64, value: f64, step: f64) -> MathCalculusResult
+    const k1 = math_calculus_ode_evaluate(equation, time, value)
+
+    if k1.status != MATH_CALCULUS_OK
+        return k1
+
+    const predictor = value + step * k1.value
+
+    const k2 = math_calculus_ode_evaluate(equation, time + step, predictor)
+
+    if k2.status != MATH_CALCULUS_OK
+        return k2
+
+    const next = value + step * (k1.value + k2.value) / 2.0
+
+    if not math_calculus_is_finite(next)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(next, math_calculus_abs(next - predictor), 2, MATH_CALCULUS_OK)
+
+# Classical fourth-order Runge-Kutta
+
+proc math_calculus_ode_step_rk4(equation: MathCalculusOde, time: f64, value: f64, step: f64) -> MathCalculusResult
+    const half = step / 2.0
+
+    const k1 = math_calculus_ode_evaluate(equation, time, value)
+
+    if k1.status != MATH_CALCULUS_OK
+        return k1
+
+    const k2 = math_calculus_ode_evaluate(equation, time + half, value + half * k1.value)
+
+    if k2.status != MATH_CALCULUS_OK
+        return k2
+
+    const k3 = math_calculus_ode_evaluate(equation, time + half, value + half * k2.value)
+
+    if k3.status != MATH_CALCULUS_OK
+        return k3
+
+    const k4 = math_calculus_ode_evaluate(equation, time + step, value + step * k3.value)
+
+    if k4.status != MATH_CALCULUS_OK
+        return k4
+
+    const next = value + step * (k1.value + 2.0 * k2.value + 2.0 * k3.value + k4.value) / 6.0
+
+    if not math_calculus_is_finite(next)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(next, 0.0, 4, MATH_CALCULUS_OK)
+
+proc math_calculus_ode_step(equation: MathCalculusOde, method: i32, time: f64, value: f64, step: f64) -> MathCalculusResult
+    if method == MATH_CALCULUS_ODE_EULER
+        return math_calculus_ode_step_euler(equation, time, value, step)
+
+    if method == MATH_CALCULUS_ODE_MIDPOINT
+        return math_calculus_ode_step_midpoint(equation, time, value, step)
+
+    if method == MATH_CALCULUS_ODE_HEUN
+        return math_calculus_ode_step_heun(equation, time, value, step)
+
+    if method == MATH_CALCULUS_ODE_RK4
+        return math_calculus_ode_step_rk4(equation, time, value, step)
+
+    return math_calculus_error(MATH_CALCULUS_INVALID)
+
+proc math_calculus_ode_state(time: f64, value: f64, iterations: u32, status: i32) -> MathCalculusOdeState
+    mut result: MathCalculusOdeState
+
+    result.time = time
+    result.value = value
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_calculus_ode_solve(equation: MathCalculusOde, method: i32, initial_time: f64, initial_value: f64, final_time: f64, count: u32) -> MathCalculusOdeState
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_ode_state(initial_time, initial_value, 0, MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(initial_time) or not math_calculus_is_finite(final_time) or not math_calculus_is_finite(initial_value)
+        return math_calculus_ode_state(initial_time, initial_value, 0, MATH_CALCULUS_NON_FINITE)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (final_time - initial_time) / divisor
+
+    mut time = initial_time
+    mut value = initial_value
+
+    index = 0
+
+    while index < count
+        const next = math_calculus_ode_step(equation, method, time, value, step)
+
+        if next.status != MATH_CALCULUS_OK
+            return math_calculus_ode_state(time, value, index, next.status)
+
+        value = next.value
+        time += step
+
+        index += 1
+
+    return math_calculus_ode_state(final_time, value, count, MATH_CALCULUS_OK)
+
+proc math_calculus_ode_solve_rk4(equation: MathCalculusOde, initial_time: f64, initial_value: f64, final_time: f64, count: u32) -> MathCalculusOdeState
+    return math_calculus_ode_solve(equation, MATH_CALCULUS_ODE_RK4, initial_time, initial_value, final_time, count)
+
+# Adaptive RK4 using step doubling
+
+proc math_calculus_ode_adaptive(equation: MathCalculusOde, initial_time: f64, initial_value: f64, final_time: f64, options: MathCalculusOptions) -> MathCalculusOdeState
+    if not math_calculus_options_valid(options)
+        return math_calculus_ode_state(initial_time, initial_value, 0, MATH_CALCULUS_INVALID)
+
+    if not math_calculus_is_finite(initial_time) or not math_calculus_is_finite(final_time) or not math_calculus_is_finite(initial_value)
+        return math_calculus_ode_state(initial_time, initial_value, 0, MATH_CALCULUS_NON_FINITE)
+
+    mut time = initial_time
+    mut value = initial_value
+    mut step = options.step
+    mut iteration: u32 = 0
+
+    if final_time < initial_time
+        step = -step
+
+    while iteration < options.max_iterations
+        if time == final_time
+            return math_calculus_ode_state(time, value, iteration, MATH_CALCULUS_OK)
+
+        const remaining = final_time - time
+
+        if math_calculus_abs(step) > math_calculus_abs(remaining)
+            step = remaining
+
+        if time + step == time
+            return math_calculus_ode_state(time, value, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+        const full = math_calculus_ode_step_rk4(equation, time, value, step)
+
+        if full.status != MATH_CALCULUS_OK
+            return math_calculus_ode_state(time, value, iteration, full.status)
+
+        const first = math_calculus_ode_step_rk4(equation, time, value, step / 2.0)
+
+        if first.status != MATH_CALCULUS_OK
+            return math_calculus_ode_state(time, value, iteration, first.status)
+
+        const second = math_calculus_ode_step_rk4(equation, time + step / 2.0, first.value, step / 2.0)
+
+        if second.status != MATH_CALCULUS_OK
+            return math_calculus_ode_state(time, value, iteration, second.status)
+
+        const error = math_calculus_abs(second.value - full.value) / 15.0
+        const tolerance = options.tolerance + options.relative_tolerance * math_calculus_abs(second.value)
+
+        if error <= tolerance
+            value = second.value + (second.value - full.value) / 15.0
+
+            if not math_calculus_is_finite(value)
+                return math_calculus_ode_state(time, value, iteration, MATH_CALCULUS_OVERFLOW)
+
+            if step == remaining
+                time = final_time
+            else
+                time += step
+
+            if error < tolerance / 32.0
+                step *= 2.0
+
+        else
+            step /= 2.0
+
+        iteration += 1
+
+    if time == final_time
+        return math_calculus_ode_state(time, value, iteration, MATH_CALCULUS_OK)
+
+    return math_calculus_ode_state(time, value, iteration, MATH_CALCULUS_NO_CONVERGENCE)
+
+# ------------------------------------------------------------
+# Sampled numerical data
+# ------------------------------------------------------------
+
+proc math_calculus_samples_integral(values: f64[], step: f64) -> MathCalculusResult
+    const length = core_slice_length(values)
+
+    if length < 2
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if step == 0.0 or not math_calculus_is_finite(step)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut sum = values[0] / 2.0 + values[length - 1] / 2.0
+    mut index: size = 1
+
+    while index < length - 1
+        sum += values[index]
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+    return math_calculus_result(value, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_samples_integral_nonuniform(positions: f64[], values: f64[]) -> MathCalculusResult
+    const length = core_slice_length(values)
+
+    if length < 2 or length != core_slice_length(positions)
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut index: size = 1
+    mut sum: f64 = 0.0
+
+    while index < length
+        const width = positions[index] - positions[index - 1]
+
+        if width <= 0.0 or not math_calculus_is_finite(width)
+            return math_calculus_error(MATH_CALCULUS_INVALID)
+
+        const average = values[index] / 2.0 + values[index - 1] / 2.0
+
+        sum += width * average
+
+        if not math_calculus_is_finite(sum)
+            return math_calculus_error(MATH_CALCULUS_NON_FINITE)
+
+        index += 1
+
+    return math_calculus_result(sum, 0.0, 0, MATH_CALCULUS_OK)
+
+proc math_calculus_samples_derivative(values: f64[], step: f64, destination: f64[]) -> i32
+    const length = core_slice_length(values)
+
+    if length < 2 or step <= 0.0
+        return MATH_CALCULUS_INVALID
+
+    if not math_calculus_is_finite(step)
+        return MATH_CALCULUS_NON_FINITE
+
+    if core_slice_length(destination) < length
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    destination[0] = (values[1] - values[0]) / step
+
+    mut index: size = 1
+
+    while index < length - 1
+        destination[index] = (values[index + 1] - values[index - 1]) / (2.0 * step)
+
+        if not math_calculus_is_finite(destination[index])
+            return MATH_CALCULUS_NON_FINITE
+
+        index += 1
+
+    destination[length - 1] = (values[length - 1] - values[length - 2]) / step
+
+    if not math_calculus_is_finite(destination[0]) or not math_calculus_is_finite(destination[length - 1])
+        return MATH_CALCULUS_NON_FINITE
+
+    return MATH_CALCULUS_OK
+
+proc math_calculus_samples_second_derivative(values: f64[], step: f64, destination: f64[]) -> i32
+    const length = core_slice_length(values)
+
+    if length < 3 or step <= 0.0
+        return MATH_CALCULUS_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    const denominator = step * step
+
+    if denominator == 0.0 or not math_calculus_is_finite(denominator)
+        return MATH_CALCULUS_INVALID
+
+    mut index: size = 1
+
+    while index < length - 1
+        destination[index] = (values[index - 1] - 2.0 * values[index] + values[index + 1]) / denominator
+
+        if not math_calculus_is_finite(destination[index])
+            return MATH_CALCULUS_NON_FINITE
+
+        index += 1
+
+    destination[0] = destination[1]
+    destination[length - 1] = destination[length - 2]
+
+    return MATH_CALCULUS_OK
+
+proc math_calculus_samples_cumulative_integral(values: f64[], step: f64, destination: f64[]) -> i32
+    const length = core_slice_length(values)
+
+    if length == 0
+        return MATH_CALCULUS_EMPTY
+
+    if step <= 0.0 or not math_calculus_is_finite(step)
+        return MATH_CALCULUS_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    destination[0] = 0.0
+
+    mut index: size = 1
+    mut sum: f64 = 0.0
+
+    while index < length
+        sum += step * (values[index - 1] / 2.0 + values[index] / 2.0)
+
+        if not math_calculus_is_finite(sum)
+            return MATH_CALCULUS_NON_FINITE
+
+        destination[index] = sum
+
+        index += 1
+
+    return MATH_CALCULUS_OK
+
+proc math_calculus_sample_function(function: MathCalculusFunction, lower: f64, upper: f64, destination: f64[]) -> i32
+    const length = core_slice_length(destination)
+
+    if length < 2
+        return MATH_CALCULUS_BUFFER_SMALL
+
+    mut divisor: f64 = 0.0
+    mut index: size = 1
+
+    while index < length
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower
+
+    index = 0
+
+    while index < length
+        if index == length - 1
+            x = upper
+
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample.status
+
+        destination[index] = sample.value
+
+        x += step
+        index += 1
+
+    return MATH_CALCULUS_OK
+
+# ------------------------------------------------------------
+# Integral applications
+# ------------------------------------------------------------
+
+proc math_calculus_average_value(function: MathCalculusFunction, lower: f64, upper: f64) -> MathCalculusResult
+    if lower == upper
+        return math_calculus_error(MATH_CALCULUS_DIVISION_BY_ZERO)
+
+    const integral = math_calculus_integral(function, lower, upper)
+
+    if integral.status != MATH_CALCULUS_OK
+        return integral
+
+    const width = upper - lower
+
+    return math_calculus_result(integral.value / width, integral.error / math_calculus_abs(width), integral.iterations, MATH_CALCULUS_OK)
+
+proc math_calculus_volume_revolution(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if lower > upper
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower + step / 2.0
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        sum += sample.value * sample.value
+
+        x += step
+        index += 1
+
+    const volume = MATH_CALCULUS_PI * sum * step
+
+    if not math_calculus_is_finite(volume)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(volume, 0.0, count, MATH_CALCULUS_OK)
+
+proc math_calculus_area_absolute(function: MathCalculusFunction, lower: f64, upper: f64, count: u32) -> MathCalculusResult
+    if count == 0 or count > MATH_CALCULUS_MAX_ITERATIONS
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    if lower > upper
+        return math_calculus_error(MATH_CALCULUS_INVALID)
+
+    mut divisor: f64 = 0.0
+    mut index: u32 = 0
+
+    while index < count
+        divisor += 1.0
+        index += 1
+
+    const step = (upper - lower) / divisor
+
+    mut x = lower + step / 2.0
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const sample = math_calculus_evaluate(function, x)
+
+        if sample.status != MATH_CALCULUS_OK
+            return sample
+
+        sum += math_calculus_abs(sample.value)
+
+        x += step
+        index += 1
+
+    const value = sum * step
+
+    if not math_calculus_is_finite(value)
+        return math_calculus_error(MATH_CALCULUS_OVERFLOW)
+
+    return math_calculus_result(value, 0.0, count, MATH_CALCULUS_OK)
+
+# ------------------------------------------------------------
+# Status utilities
+# ------------------------------------------------------------
+
+proc math_calculus_status_name(status: i32) -> String
+    if status == MATH_CALCULUS_OK
+        return "ok"
+
+    if status == MATH_CALCULUS_INVALID
+        return "invalid_argument"
+
+    if status == MATH_CALCULUS_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_CALCULUS_NON_FINITE
+        return "non_finite"
+
+    if status == MATH_CALCULUS_NO_CONVERGENCE
+        return "no_convergence"
+
+    if status == MATH_CALCULUS_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_CALCULUS_BUFFER_SMALL
+        return "buffer_too_small"
+
+    if status == MATH_CALCULUS_SINGULAR
+        return "singular"
+
+    if status == MATH_CALCULUS_OVERFLOW
+        return "overflow"
+
+    if status == MATH_CALCULUS_NOT_BRACKETED
+        return "root_not_bracketed"
+
+    if status == MATH_CALCULUS_EMPTY
+        return "empty_input"
+
+    return "unknown"
+
+proc math_calculus_status_success(status: i32) -> Bool
+    return status == MATH_CALCULUS_OK
+
+proc math_calculus_status_error(status: i32) -> Bool
+    return status < 0
+
+proc math_calculus_status_converged(status: i32) -> Bool
+    return status == MATH_CALCULUS_OK
+
+# ------------------------------------------------------------
+# Self-tests: elementary functions
+# ------------------------------------------------------------
+
+proc math_calculus_self_test_elementary() -> i32
+    mut failures = 0
+
+    if not math_calculus_near(math_calculus_sqrt(144.0).value, 12.0, 0.000000001)
+        failures += 1
+
+    if math_calculus_sqrt(-1.0).status != MATH_CALCULUS_DOMAIN_ERROR
+        failures += 1
+
+    if not math_calculus_near(math_calculus_exp(0.0).value, 1.0, 0.000000001)
+        failures += 1
+
+    if not math_calculus_near(math_calculus_exp(1.0).value, MATH_CALCULUS_E, 0.000000001)
+        failures += 1
+
+    if not math_calculus_near(math_calculus_ln(MATH_CALCULUS_E).value, 1.0, 0.000000001)
+        failures += 1
+
+    if math_calculus_ln(0.0).status != MATH_CALCULUS_DOMAIN_ERROR
+        failures += 1
+
+    if not math_calculus_near(math_calculus_sin(MATH_CALCULUS_PI / 2.0).value, 1.0, 0.000000001)
+        failures += 1
+
+    if not math_calculus_near(math_calculus_cos(MATH_CALCULUS_PI).value, -1.0, 0.000000001)
+        failures += 1
+
+    if math_calculus_power_integer(2.0, 10) != 1024.0
+        failures += 1
+
+    return failures
+
+# Self-tests: differentiation
+
+proc math_calculus_self_test_derivatives() -> i32
+    mut failures = 0
+
+    const square = math_calculus_function_square()
+    const cube = math_calculus_function_cube()
+
+    const first = math_calculus_derivative_central(square, 3.0, 0.00001)
+
+    if first.status != MATH_CALCULUS_OK or not math_calculus_near(first.value, 6.0, 0.000001)
+        failures += 1
+
+    const second = math_calculus_derivative_second(square, 3.0, 0.001)
+
+    if second.status != MATH_CALCULUS_OK or not math_calculus_near(second.value, 2.0, 0.00001)
+        failures += 1
+
+    const third = math_calculus_derivative_third(cube, 2.0, 0.01)
+
+    if third.status != MATH_CALCULUS_OK or not math_calculus_near(third.value, 6.0, 0.00001)
+        failures += 1
+
+    const quartic = math_calculus_function(MATH_CALCULUS_FUNCTION_QUARTIC, 0.0, 0.0, 0.0, 0.0)
+
+    const fourth = math_calculus_derivative_fourth(quartic, 1.0, 0.01)
+
+    if fourth.status != MATH_CALCULUS_OK or not math_calculus_near(fourth.value, 24.0, 0.0001)
+        failures += 1
+
+    const richardson = math_calculus_derivative_richardson(cube, 2.0, 0.01)
+
+    if not math_calculus_near(richardson.value, 12.0, 0.000001)
+        failures += 1
+
+    if math_calculus_derivative_central(square, 1.0, 0.0).status != MATH_CALCULUS_INVALID
+        failures += 1
+
+    return failures
+
+# Self-tests: integration
+
+proc math_calculus_self_test_integrals() -> i32
+    mut failures = 0
+
+    const square = math_calculus_function_square()
+    const identity = math_calculus_function_identity()
+
+    const simpson = math_calculus_integral_simpson(square, 0.0, 1.0, 100)
+
+    if simpson.status != MATH_CALCULUS_OK or not math_calculus_near(simpson.value, 1.0 / 3.0, 0.000000001)
+        failures += 1
+
+    const trapezoid = math_calculus_integral_trapezoid(identity, 0.0, 10.0, 100)
+
+    if not math_calculus_near(trapezoid.value, 50.0, 0.000000001)
+        failures += 1
+
+    const adaptive = math_calculus_integral(square, 0.0, 3.0)
+
+    if adaptive.status != MATH_CALCULUS_OK or not math_calculus_near(adaptive.value, 9.0, 0.000000001)
+        failures += 1
+
+    const gaussian = math_calculus_integral_gauss3(square, 0.0, 3.0)
+
+    if not math_calculus_near(gaussian.value, 9.0, 0.000000001)
+        failures += 1
+
+    const romberg = math_calculus_integral_romberg(square, 0.0, 3.0, 0.000000001, 10)
+
+    if romberg.status != MATH_CALCULUS_OK or not math_calculus_near(romberg.value, 9.0, 0.000000001)
+        failures += 1
+
+    const reverse = math_calculus_integral(square, 3.0, 0.0)
+
+    if not math_calculus_near(reverse.value, -9.0, 0.000000001)
+        failures += 1
+
+    const sine = math_calculus_function_sine(1.0, 1.0, 0.0, 0.0)
+
+    const sine_integral = math_calculus_integral(sine, 0.0, MATH_CALCULUS_PI)
+
+    if sine_integral.status != MATH_CALCULUS_OK or not math_calculus_near(sine_integral.value, 2.0, 0.00000001)
+        failures += 1
+
+    if math_calculus_integral_simpson(square, 0.0, 1.0, 3).status != MATH_CALCULUS_INVALID
+        failures += 1
+
+    return failures
+
+# Self-tests: root finding
+
+proc math_calculus_self_test_roots() -> i32
+    mut failures = 0
+
+    const function = math_calculus_function_quadratic(1.0, 0.0, -2.0)
+    const options = math_calculus_options_default()
+
+    const expected: f64 = 1.41421356237309504880
+
+    const bisection = math_calculus_root_bisection(function, 0.0, 2.0, options)
+
+    if bisection.status != MATH_CALCULUS_OK or not math_calculus_near(bisection.value, expected, 0.00000001)
+        failures += 1
+
+    const newton = math_calculus_root_newton(function, 1.0, options)
+
+    if newton.status != MATH_CALCULUS_OK or not math_calculus_near(newton.value, expected, 0.00000001)
+        failures += 1
+
+    const secant = math_calculus_root_secant(function, 1.0, 2.0, options)
+
+    if secant.status != MATH_CALCULUS_OK or not math_calculus_near(secant.value, expected, 0.00000001)
+        failures += 1
+
+    const false_position = math_calculus_root_false_position(function, 0.0, 2.0, options)
+
+    if false_position.status != MATH_CALCULUS_OK or not math_calculus_near(false_position.value, expected, 0.00000001)
+        failures += 1
+
+    if math_calculus_root_bisection(function, 2.0, 3.0, options).status != MATH_CALCULUS_NOT_BRACKETED
+        failures += 1
+
+    return failures
+
+# Self-tests: optimization
+
+proc math_calculus_self_test_optimization() -> i32
+    mut failures = 0
+
+    const function = math_calculus_function_quadratic(1.0, -6.0, 9.0)
+
+    const minimum = math_calculus_minimize(function, -10.0, 10.0)
+
+    if minimum.status != MATH_CALCULUS_OK or not math_calculus_near(minimum.position, 3.0, 0.000001)
+        failures += 1
+
+    const negative = math_calculus_function_quadratic(-1.0, 6.0, -9.0)
+
+    const maximum = math_calculus_maximize(negative, -10.0, 10.0)
+
+    if maximum.status != MATH_CALCULUS_OK or not math_calculus_near(maximum.position, 3.0, 0.000001)
+        failures += 1
+
+    const descent = math_calculus_gradient_descent(function, 10.0, 0.1, math_calculus_options_default())
+
+    if not math_calculus_near(descent.position, 3.0, 0.00001)
+        failures += 1
+
+    return failures
+
+# Self-tests: multivariable calculus
+
+proc math_calculus_self_test_multivariable() -> i32
+    mut failures = 0
+
+    const field = math_calculus_field2(1.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+
+    const gradient = math_calculus_field2_gradient(field, 3.0, 4.0)
+
+    if gradient.x != 6.0 or gradient.y != 8.0
+        failures += 1
+
+    const hessian = math_calculus_field2_hessian(field)
+
+    if hessian.xx != 2.0 or hessian.yy != 2.0
+        failures += 1
+
+    if math_calculus_field2_laplacian(field) != 4.0
+        failures += 1
+
+    if math_calculus_matrix2_determinant(hessian) != 4.0
+        failures += 1
+
+    const norm = math_calculus_vector2_norm(math_calculus_vector2(3.0, 4.0))
+
+    if not math_calculus_near(norm.value, 5.0, 0.000000001)
+        failures += 1
+
+    const direction = math_calculus_field2_directional_derivative(field, 3.0, 4.0, math_calculus_vector2(1.0, 0.0))
+
+    if direction.value != 6.0
+        failures += 1
+
+    const cross = math_calculus_vector3_cross(math_calculus_vector3(1.0, 0.0, 0.0), math_calculus_vector3(0.0, 1.0, 0.0))
+
+    if cross.x != 0.0 or cross.y != 0.0 or cross.z != 1.0
+        failures += 1
+
+    const integral = math_calculus_integral_double_midpoint(field, 0.0, 1.0, 0.0, 1.0, 100, 100)
+
+    if not math_calculus_near(integral.value, 2.0 / 3.0, 0.0001)
+        failures += 1
+
+    return failures
+
+# Self-tests: differential equations
+
+proc math_calculus_self_test_ode() -> i32
+    mut failures = 0
+
+    const exponential = math_calculus_ode_exponential(1.0)
+
+    const rk4 = math_calculus_ode_solve_rk4(exponential, 0.0, 1.0, 1.0, 100)
+
+    if rk4.status != MATH_CALCULUS_OK or not math_calculus_near(rk4.value, MATH_CALCULUS_E, 0.00000001)
+        failures += 1
+
+    const decay = math_calculus_ode_decay(1.0)
+
+    const decay_result = math_calculus_ode_solve_rk4(decay, 0.0, 1.0, 1.0, 100)
+
+    if not math_calculus_near(decay_result.value, 1.0 / MATH_CALCULUS_E, 0.00000001)
+        failures += 1
+
+    const constant = math_calculus_ode(MATH_CALCULUS_ODE_CONSTANT, 2.0, 0.0, 0.0)
+
+    const euler = math_calculus_ode_solve(constant, MATH_CALCULUS_ODE_EULER, 0.0, 1.0, 5.0, 100)
+
+    if not math_calculus_near(euler.value, 11.0, 0.000000001)
+        failures += 1
+
+    mut options = math_calculus_options_default()
+
+    options.step = 0.1
+
+    const adaptive = math_calculus_ode_adaptive(exponential, 0.0, 1.0, 1.0, options)
+
+    if adaptive.status != MATH_CALCULUS_OK or not math_calculus_near(adaptive.value, MATH_CALCULUS_E, 0.0000001)
+        failures += 1
+
+    const logistic = math_calculus_ode_logistic(1.0, 10.0)
+
+    const equilibrium = math_calculus_ode_solve_rk4(logistic, 0.0, 10.0, 5.0, 100)
+
+    if not math_calculus_near(equilibrium.value, 10.0, 0.000000001)
+        failures += 1
+
+    return failures
+
+# Self-tests: series and geometry
+
+proc math_calculus_self_test_series() -> i32
+    mut failures = 0
+
+    const geometric = math_calculus_geometric_series(1.0, 2.0, 5)
+
+    if geometric.value != 31.0
+        failures += 1
+
+    const infinite = math_calculus_geometric_infinite(1.0, 0.5)
+
+    if infinite.value != 2.0
+        failures += 1
+
+    if math_calculus_geometric_infinite(1.0, 2.0).status != MATH_CALCULUS_NO_CONVERGENCE
+        failures += 1
+
+    const harmonic = math_calculus_harmonic_series(2)
+
+    if harmonic.value != 1.5
+        failures += 1
+
+    const square = math_calculus_function_square()
+
+    const taylor = math_calculus_taylor_second(square, 1.0, 2.0, 0.001)
+
+    if not math_calculus_near(taylor.value, 4.0, 0.00001)
+        failures += 1
+
+    const curvature = math_calculus_curvature(square, 0.0, 0.001)
+
+    if not math_calculus_near(curvature.value, 2.0, 0.000001)
+        failures += 1
+
+    const line = math_calculus_function_linear(0.0, 1.0)
+
+    const length = math_calculus_arc_length(line, 0.0, 5.0, 100)
+
+    if not math_calculus_near(length.value, 5.0, 0.000000001)
+        failures += 1
+
+    const volume = math_calculus_volume_revolution(line, 0.0, 2.0, 100)
+
+    if not math_calculus_near(volume.value, 2.0 * MATH_CALCULUS_PI, 0.000000001)
+        failures += 1
+
+    return failures
+
+# ------------------------------------------------------------
+# Complete test suite
+# ------------------------------------------------------------
+
+proc math_calculus_self_test() -> i32
+    mut failures = 0
+
+    failures += math_calculus_self_test_elementary()
+    failures += math_calculus_self_test_derivatives()
+    failures += math_calculus_self_test_integrals()
+    failures += math_calculus_self_test_roots()
+    failures += math_calculus_self_test_optimization()
+    failures += math_calculus_self_test_multivariable()
+    failures += math_calculus_self_test_ode()
+    failures += math_calculus_self_test_series()
+
+    return failures
+
+proc math_calculus_self_test_passed() -> Bool
+    return math_calculus_self_test() == 0
+
+proc math_calculus_self_test_count() -> u32
+    return 52
+
+# ------------------------------------------------------------
+# Module metadata
+# ------------------------------------------------------------
+
+proc math_calculus_version_major() -> u32
+    return 1
+
+proc math_calculus_version_minor() -> u32
+    return 0
+
+proc math_calculus_version_patch() -> u32
+    return 0
+
+proc math_calculus_module_name() -> String
+    return "math/calculus"
+
+proc math_calculus_backend() -> String
+    return "native-vitte"
+
+proc math_calculus_supports_differentiation() -> Bool
+    return true
+
+proc math_calculus_supports_integration() -> Bool
+    return true
+
+proc math_calculus_supports_multivariable() -> Bool
+    return true
+
+proc math_calculus_supports_ode() -> Bool
+    return true
+
+proc math_calculus_supports_symbolic() -> Bool
+    return false
+
+proc math_calculus_supports_arbitrary_precision() -> Bool
+    return false

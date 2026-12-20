@@ -62,14 +62,14 @@ architecture annoncée. Ces travaux touchent le compilateur et sont donc hors
 de la portée des seuls installateurs.
 
 En conséquence, les étapes de déploiement restent à implémenter après ce port:
-construction et copie de `vittec.exe`, du runtime et des modules `.vitl`,
+construction et copie de `vittec.exe` et du runtime,
 installation de QBE/outils avec versions et noms de paquets validés, génération
 du manifeste d'installation Windows, ajout/suppression de PATH et de l'entrée
 Applications installées, mise à jour/réparation avec rollback, et essais de
 compilation/imports/mémoire/appels externes/linker sur de vrais exécutables.
 Les sources du packager n'ajoutent aucune cible au compilateur. Elles refusent
 de générer des paquets tant qu'un payload Windows x64, son exécutable PE/COFF,
-QBE, tous les `.vitl`, les licences et un rapport d'essais natifs complets ne
+QBE, les licences et un rapport d'essais natifs complets ne
 sont pas fournis. Le JSON d'essais est une entrée de build, pas une attestation
 cryptographique: le workflow qui le produit doit réellement compiler et
 exécuter les essais déclarés.
@@ -162,7 +162,7 @@ préfixe temporaire.
 Les sources de packaging ne créent des artefacts qu'après la création d'un
 payload natif réellement testé. Les scripts ne téléchargent pas le compilateur,
 QBE, un toolchain ou l'outillage de packaging. Ils vérifient le PE x64, les
-sommes du manifeste, les modules `.vitl`, QBE `amd64_win` et un rapport
+sommes du manifeste, l'absence de modules `.vitl` intégrés, QBE `amd64_win` et un rapport
 `windows-validation.json` couvrant l'assembleur PE/COFF, le linker, l'exécution,
 les imports, la mémoire et les appels externes.
 
@@ -173,13 +173,12 @@ Créer le payload depuis les sorties d'un build natif Windows x64 :
 ```
 
 `BuildRoot` doit fournir `bin\vittec.exe`, `bin\vitte.ps1`, `bin\qbe.exe`,
-`windows-validation.json` et `licenses\QBE-LICENSE`. Le script ajoute les
-modules, le runtime, les documents, les exemples, les licences Vitte et les
-scripts PowerShell depuis le dépôt, découvre tous les `.vitl`, puis vérifie
-les fichiers avant de publier le staging dans `dist\windows\payload`. Il
-ajoute aussi une archive ZIP des sources suivies exactement au commit déclaré
-par le build natif; le dépôt doit être propre et l'archive correspondante est
-incluse dans chaque format.
+`windows-validation.json` et `licenses\QBE-LICENSE`. Le script ajoute le
+runtime, les documents, les exemples, les licences Vitte et les scripts
+PowerShell depuis le dépôt. Il n'intègre pas les sources de package; celles-ci
+sont distribuées séparément. Le staging vérifie les fichiers avant de le
+publier dans `dist\windows\payload`. Le dépôt doit être propre pour lier le
+payload au commit qui a été testé.
 Le staging vérifie seulement la présence de `QBE-LICENSE`; l'équipe de release
 doit confirmer qu'il s'agit bien de la licence du QBE exact redistribué.
 
@@ -201,7 +200,7 @@ d'essais exécutés, pas de cases cochées manuellement) :
     "assembler_generates_pe_coff_objects": true,
     "linker_generates_pe": true,
     "generated_executable_runs": true,
-    "module_imports": true,
+    "compiler_only_smoke": true,
     "memory_runtime": true,
     "external_calls": true
   }
@@ -257,13 +256,13 @@ un certificat code-signing valide; aucun certificat fictif n'est créé. Les
 scripts refusent d'écraser les sorties existantes. MSIX reste désactivé tant
 que l'identité de publication et la signature requise ne sont pas établies.
 
-Le workflow `.github/workflows/installer-windows.yml` exécute les tests de
-scripts sous Windows Server 2022/2025 avec Windows PowerShell et PowerShell 7.
-Son exécution manuelle peut récupérer un artefact de payload fourni par un run
-ID de build natif, puis créer les paquets. Le dépôt n'a pas encore ce job de
-compilation Windows du backend, donc le job de packaging échouera sans un
-artefact externe conforme. Les sources NSIS/WiX et les manifestes ne valident
-pas à eux seuls que Windows est compatible.
+Le workflow `.github/workflows/installer-windows.yml` exécute les tests des
+scripts et du précontrôle de packaging sous Windows Server 2022 et 2025, avec
+Windows PowerShell 5.1 et PowerShell 7. Il vérifie notamment que le packager
+refuse un payload natif manquant sans créer de sortie. Il ne récupère pas de
+payload externe et ne construit aucun paquet. Le dépôt n'a pas encore de build
+Windows natif validé; les sources NSIS/WiX et les manifestes ne démontrent pas
+à eux seuls la compatibilité de Vitte.
 
 WiX est un outil externe de build, jamais intégré au produit. Le build attend
 WiX 5.0.2 et son extension UI exactement à cette version; l'équipe qui s'en

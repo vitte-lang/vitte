@@ -1,0 +1,3897 @@
+#import <math/approximation>
+
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: geometry
+# ============================================================================
+
+const MATH_GEOMETRY_PI: f64 = 3.14159265358979323846
+const MATH_GEOMETRY_TAU: f64 = 6.28318530717958647692
+const MATH_GEOMETRY_EPSILON: f64 = 1.0e-12
+const MATH_GEOMETRY_MAX: f64 = 1.7976931348623157e308
+
+const MATH_GEOMETRY_OK: i32 = 0
+const MATH_GEOMETRY_INVALID: i32 = -1
+const MATH_GEOMETRY_DEGENERATE: i32 = -2
+const MATH_GEOMETRY_PARALLEL: i32 = -3
+const MATH_GEOMETRY_NO_INTERSECTION: i32 = -4
+const MATH_GEOMETRY_NON_FINITE: i32 = -5
+const MATH_GEOMETRY_OVERFLOW: i32 = -6
+const MATH_GEOMETRY_COINCIDENT: i32 = -7
+
+const MATH_GEOMETRY_CLOCKWISE: i32 = -1
+const MATH_GEOMETRY_COLLINEAR: i32 = 0
+const MATH_GEOMETRY_COUNTERCLOCKWISE: i32 = 1
+
+const MATH_GEOMETRY_OUTSIDE: i32 = -1
+const MATH_GEOMETRY_BOUNDARY: i32 = 0
+const MATH_GEOMETRY_INSIDE: i32 = 1
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct GeometryPoint2
+    x: f64
+    y: f64
+
+struct GeometryPoint3
+    x: f64
+    y: f64
+    z: f64
+
+struct GeometryVector2
+    x: f64
+    y: f64
+
+struct GeometryVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct GeometryVector4
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+
+struct GeometryLine2
+    origin: GeometryPoint2
+    direction: GeometryVector2
+
+struct GeometryLine3
+    origin: GeometryPoint3
+    direction: GeometryVector3
+
+struct GeometrySegment2
+    start: GeometryPoint2
+    end: GeometryPoint2
+
+struct GeometrySegment3
+    start: GeometryPoint3
+    end: GeometryPoint3
+
+struct GeometryRay2
+    origin: GeometryPoint2
+    direction: GeometryVector2
+
+struct GeometryRay3
+    origin: GeometryPoint3
+    direction: GeometryVector3
+
+struct GeometryTriangle2
+    a: GeometryPoint2
+    b: GeometryPoint2
+    c: GeometryPoint2
+
+struct GeometryTriangle3
+    a: GeometryPoint3
+    b: GeometryPoint3
+    c: GeometryPoint3
+
+struct GeometryRectangle
+    minimum: GeometryPoint2
+    maximum: GeometryPoint2
+
+struct GeometryBox
+    minimum: GeometryPoint3
+    maximum: GeometryPoint3
+
+struct GeometryCircle
+    center: GeometryPoint2
+    radius: f64
+
+struct GeometryEllipse
+    center: GeometryPoint2
+    radius_x: f64
+    radius_y: f64
+
+struct GeometrySphere
+    center: GeometryPoint3
+    radius: f64
+
+struct GeometryPlane
+    normal: GeometryVector3
+    offset: f64
+
+struct GeometryCylinder
+    radius: f64
+    height: f64
+
+struct GeometryCone
+    radius: f64
+    height: f64
+
+struct GeometryCapsule2
+    axis: GeometrySegment2
+    radius: f64
+
+struct GeometryCapsule3
+    axis: GeometrySegment3
+    radius: f64
+
+struct GeometryPolar
+    radius: f64
+    angle: f64
+
+struct GeometrySpherical
+    radius: f64
+    azimuth: f64
+    inclination: f64
+
+struct GeometryCylindrical
+    radius: f64
+    angle: f64
+    height: f64
+
+struct GeometryBarycentric
+    u: f64
+    v: f64
+    w: f64
+    status: i32
+
+struct GeometryScalarResult
+    value: f64
+    status: i32
+
+struct GeometryPoint2Result
+    value: GeometryPoint2
+    status: i32
+
+struct GeometryPoint3Result
+    value: GeometryPoint3
+    status: i32
+
+struct GeometryVector2Result
+    value: GeometryVector2
+    status: i32
+
+struct GeometryVector3Result
+    value: GeometryVector3
+    status: i32
+
+struct GeometryPlaneResult
+    value: GeometryPlane
+    status: i32
+
+struct GeometryIntersection2
+    point: GeometryPoint2
+    first_parameter: f64
+    second_parameter: f64
+    status: i32
+
+struct GeometryIntersection3
+    point: GeometryPoint3
+    parameter: f64
+    status: i32
+
+struct GeometryCircleIntersection
+    first: GeometryPoint2
+    second: GeometryPoint2
+    count: i32
+    status: i32
+
+struct GeometryRayIntersection
+    near: f64
+    far: f64
+    status: i32
+
+struct GeometryMatrix2
+    m00: f64
+    m01: f64
+    m10: f64
+    m11: f64
+
+struct GeometryMatrix3
+    m00: f64
+    m01: f64
+    m02: f64
+    m10: f64
+    m11: f64
+    m12: f64
+    m20: f64
+    m21: f64
+    m22: f64
+
+struct GeometryTransform2
+    matrix: GeometryMatrix2
+    translation: GeometryVector2
+
+struct GeometryTransform3
+    matrix: GeometryMatrix3
+    translation: GeometryVector3
+
+struct GeometryQuaternion
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+
+struct GeometryQuaternionResult
+    value: GeometryQuaternion
+    status: i32
+
+# ============================================================================
+# Scalar helpers
+# ============================================================================
+
+proc math_geometry_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_geometry_min(first: f64, second: f64) -> f64
+    if first < second
+        return first
+
+    return second
+
+proc math_geometry_max(first: f64, second: f64) -> f64
+    if first > second
+        return first
+
+    return second
+
+proc math_geometry_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_geometry_saturate(value: f64) -> f64
+    return math_geometry_clamp(value, 0.0, 1.0)
+
+proc math_geometry_is_finite(value: f64) -> Bool
+    return value >= -MATH_GEOMETRY_MAX and value <= MATH_GEOMETRY_MAX
+
+proc math_geometry_near_zero(value: f64) -> Bool
+    return math_geometry_abs(value) <= MATH_GEOMETRY_EPSILON
+
+proc math_geometry_equal(first: f64, second: f64) -> Bool
+    if first == second
+        return true
+
+    if not math_geometry_is_finite(first)
+        return false
+
+    if not math_geometry_is_finite(second)
+        return false
+
+    const scale = math_geometry_max(math_geometry_abs(first), math_geometry_abs(second))
+    const tolerance = MATH_GEOMETRY_EPSILON * math_geometry_max(1.0, scale)
+
+    return math_geometry_abs(first - second) <= tolerance
+
+proc math_geometry_scalar_result(value: f64, status: i32) -> GeometryScalarResult
+    mut result: GeometryScalarResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_square(value: f64) -> f64
+    return value * value
+
+proc math_geometry_cube(value: f64) -> f64
+    return value * value * value
+
+# ============================================================================
+# Angles
+# ============================================================================
+
+proc math_geometry_degrees_to_radians(value: f64) -> f64
+    return value * (MATH_GEOMETRY_PI / 180.0)
+
+proc math_geometry_radians_to_degrees(value: f64) -> f64
+    return value * (180.0 / MATH_GEOMETRY_PI)
+
+proc math_geometry_turns_to_radians(value: f64) -> f64
+    return value * MATH_GEOMETRY_TAU
+
+proc math_geometry_radians_to_turns(value: f64) -> f64
+    return value / MATH_GEOMETRY_TAU
+
+proc math_geometry_complementary_angle(value: f64) -> f64
+    return MATH_GEOMETRY_PI / 2.0 - value
+
+proc math_geometry_supplementary_angle(value: f64) -> f64
+    return MATH_GEOMETRY_PI - value
+
+proc math_geometry_angle_normalize(value: f64) -> GeometryScalarResult
+    if not math_geometry_is_finite(value)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_NON_FINITE)
+
+    const reduced = math_approx_reduce_angle(value)
+
+    if reduced.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    mut angle = reduced.value
+
+    if angle < 0.0
+        angle += MATH_GEOMETRY_TAU
+
+    if angle >= MATH_GEOMETRY_TAU
+        angle -= MATH_GEOMETRY_TAU
+
+    return math_geometry_scalar_result(angle, MATH_GEOMETRY_OK)
+
+proc math_geometry_angle_difference(first: f64, second: f64) -> GeometryScalarResult
+    const result = math_geometry_angle_normalize(second - first)
+
+    if result.status != MATH_GEOMETRY_OK
+        return result
+
+    mut difference = result.value
+
+    if difference > MATH_GEOMETRY_PI
+        difference -= MATH_GEOMETRY_TAU
+
+    return math_geometry_scalar_result(difference, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Point constructors
+# ============================================================================
+
+proc math_geometry_point2(x: f64, y: f64) -> GeometryPoint2
+    mut result: GeometryPoint2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_geometry_point3(x: f64, y: f64, z: f64) -> GeometryPoint3
+    mut result: GeometryPoint3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_geometry_point2_origin() -> GeometryPoint2
+    return math_geometry_point2(0.0, 0.0)
+
+proc math_geometry_point3_origin() -> GeometryPoint3
+    return math_geometry_point3(0.0, 0.0, 0.0)
+
+proc math_geometry_point2_result(value: GeometryPoint2, status: i32) -> GeometryPoint2Result
+    mut result: GeometryPoint2Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_point3_result(value: GeometryPoint3, status: i32) -> GeometryPoint3Result
+    mut result: GeometryPoint3Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_point2_valid(value: GeometryPoint2) -> Bool
+    return math_geometry_is_finite(value.x) and math_geometry_is_finite(value.y)
+
+proc math_geometry_point3_valid(value: GeometryPoint3) -> Bool
+    return math_geometry_is_finite(value.x) and math_geometry_is_finite(value.y) and math_geometry_is_finite(value.z)
+
+proc math_geometry_point2_equal(first: GeometryPoint2, second: GeometryPoint2) -> Bool
+    return first.x == second.x and first.y == second.y
+
+proc math_geometry_point3_equal(first: GeometryPoint3, second: GeometryPoint3) -> Bool
+    return first.x == second.x and first.y == second.y and first.z == second.z
+
+proc math_geometry_point2_almost_equal(first: GeometryPoint2, second: GeometryPoint2) -> Bool
+    return math_geometry_equal(first.x, second.x) and math_geometry_equal(first.y, second.y)
+
+proc math_geometry_point3_almost_equal(first: GeometryPoint3, second: GeometryPoint3) -> Bool
+    return math_geometry_equal(first.x, second.x) and math_geometry_equal(first.y, second.y) and math_geometry_equal(first.z, second.z)
+
+# ============================================================================
+# Vector constructors
+# ============================================================================
+
+proc math_geometry_vector2(x: f64, y: f64) -> GeometryVector2
+    mut result: GeometryVector2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_geometry_vector3(x: f64, y: f64, z: f64) -> GeometryVector3
+    mut result: GeometryVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_geometry_vector4(x: f64, y: f64, z: f64, w: f64) -> GeometryVector4
+    mut result: GeometryVector4
+
+    result.x = x
+    result.y = y
+    result.z = z
+    result.w = w
+
+    return result
+
+proc math_geometry_vector2_zero() -> GeometryVector2
+    return math_geometry_vector2(0.0, 0.0)
+
+proc math_geometry_vector3_zero() -> GeometryVector3
+    return math_geometry_vector3(0.0, 0.0, 0.0)
+
+proc math_geometry_vector2_unit_x() -> GeometryVector2
+    return math_geometry_vector2(1.0, 0.0)
+
+proc math_geometry_vector2_unit_y() -> GeometryVector2
+    return math_geometry_vector2(0.0, 1.0)
+
+proc math_geometry_vector3_unit_x() -> GeometryVector3
+    return math_geometry_vector3(1.0, 0.0, 0.0)
+
+proc math_geometry_vector3_unit_y() -> GeometryVector3
+    return math_geometry_vector3(0.0, 1.0, 0.0)
+
+proc math_geometry_vector3_unit_z() -> GeometryVector3
+    return math_geometry_vector3(0.0, 0.0, 1.0)
+
+proc math_geometry_vector2_result(value: GeometryVector2, status: i32) -> GeometryVector2Result
+    mut result: GeometryVector2Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_vector3_result(value: GeometryVector3, status: i32) -> GeometryVector3Result
+    mut result: GeometryVector3Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_vector2_valid(value: GeometryVector2) -> Bool
+    return math_geometry_is_finite(value.x) and math_geometry_is_finite(value.y)
+
+proc math_geometry_vector3_valid(value: GeometryVector3) -> Bool
+    return math_geometry_is_finite(value.x) and math_geometry_is_finite(value.y) and math_geometry_is_finite(value.z)
+
+proc math_geometry_vector2_from_points(first: GeometryPoint2, second: GeometryPoint2) -> GeometryVector2
+    return math_geometry_vector2(second.x - first.x, second.y - first.y)
+
+proc math_geometry_vector3_from_points(first: GeometryPoint3, second: GeometryPoint3) -> GeometryVector3
+    return math_geometry_vector3(second.x - first.x, second.y - first.y, second.z - first.z)
+
+# ============================================================================
+# Vector arithmetic
+# ============================================================================
+
+proc math_geometry_vector2_add(first: GeometryVector2, second: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(first.x + second.x, first.y + second.y)
+
+proc math_geometry_vector2_subtract(first: GeometryVector2, second: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(first.x - second.x, first.y - second.y)
+
+proc math_geometry_vector2_scale(value: GeometryVector2, factor: f64) -> GeometryVector2
+    return math_geometry_vector2(value.x * factor, value.y * factor)
+
+proc math_geometry_vector2_negate(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(-value.x, -value.y)
+
+proc math_geometry_vector2_multiply(first: GeometryVector2, second: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(first.x * second.x, first.y * second.y)
+
+proc math_geometry_vector2_divide(value: GeometryVector2, divisor: f64) -> GeometryVector2Result
+    if divisor == 0.0
+        return math_geometry_vector2_result(math_geometry_vector2_zero(), MATH_GEOMETRY_DEGENERATE)
+
+    const result = math_geometry_vector2(value.x / divisor, value.y / divisor)
+
+    if not math_geometry_vector2_valid(result)
+        return math_geometry_vector2_result(result, MATH_GEOMETRY_NON_FINITE)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_add(first: GeometryVector3, second: GeometryVector3) -> GeometryVector3
+    return math_geometry_vector3(first.x + second.x, first.y + second.y, first.z + second.z)
+
+proc math_geometry_vector3_subtract(first: GeometryVector3, second: GeometryVector3) -> GeometryVector3
+    return math_geometry_vector3(first.x - second.x, first.y - second.y, first.z - second.z)
+
+proc math_geometry_vector3_scale(value: GeometryVector3, factor: f64) -> GeometryVector3
+    return math_geometry_vector3(value.x * factor, value.y * factor, value.z * factor)
+
+proc math_geometry_vector3_negate(value: GeometryVector3) -> GeometryVector3
+    return math_geometry_vector3(-value.x, -value.y, -value.z)
+
+proc math_geometry_vector3_multiply(first: GeometryVector3, second: GeometryVector3) -> GeometryVector3
+    return math_geometry_vector3(first.x * second.x, first.y * second.y, first.z * second.z)
+
+proc math_geometry_vector3_divide(value: GeometryVector3, divisor: f64) -> GeometryVector3Result
+    if divisor == 0.0
+        return math_geometry_vector3_result(math_geometry_vector3_zero(), MATH_GEOMETRY_DEGENERATE)
+
+    const result = math_geometry_vector3(value.x / divisor, value.y / divisor, value.z / divisor)
+
+    if not math_geometry_vector3_valid(result)
+        return math_geometry_vector3_result(result, MATH_GEOMETRY_NON_FINITE)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector4_add(first: GeometryVector4, second: GeometryVector4) -> GeometryVector4
+    return math_geometry_vector4(first.x + second.x, first.y + second.y, first.z + second.z, first.w + second.w)
+
+proc math_geometry_vector4_subtract(first: GeometryVector4, second: GeometryVector4) -> GeometryVector4
+    return math_geometry_vector4(first.x - second.x, first.y - second.y, first.z - second.z, first.w - second.w)
+
+proc math_geometry_vector4_scale(value: GeometryVector4, factor: f64) -> GeometryVector4
+    return math_geometry_vector4(value.x * factor, value.y * factor, value.z * factor, value.w * factor)
+
+# ============================================================================
+# Dot and cross products
+# ============================================================================
+
+proc math_geometry_vector2_dot(first: GeometryVector2, second: GeometryVector2) -> f64
+    return first.x * second.x + first.y * second.y
+
+proc math_geometry_vector2_cross(first: GeometryVector2, second: GeometryVector2) -> f64
+    return first.x * second.y - first.y * second.x
+
+proc math_geometry_vector3_dot(first: GeometryVector3, second: GeometryVector3) -> f64
+    return first.x * second.x + first.y * second.y + first.z * second.z
+
+proc math_geometry_vector3_cross(first: GeometryVector3, second: GeometryVector3) -> GeometryVector3
+    const x = first.y * second.z - first.z * second.y
+    const y = first.z * second.x - first.x * second.z
+    const z = first.x * second.y - first.y * second.x
+
+    return math_geometry_vector3(x, y, z)
+
+proc math_geometry_vector4_dot(first: GeometryVector4, second: GeometryVector4) -> f64
+    return first.x * second.x + first.y * second.y + first.z * second.z + first.w * second.w
+
+proc math_geometry_vector3_scalar_triple(first: GeometryVector3, second: GeometryVector3, third: GeometryVector3) -> f64
+    const cross = math_geometry_vector3_cross(second, third)
+
+    return math_geometry_vector3_dot(first, cross)
+
+proc math_geometry_vector3_vector_triple(first: GeometryVector3, second: GeometryVector3, third: GeometryVector3) -> GeometryVector3
+    return math_geometry_vector3_cross(first, math_geometry_vector3_cross(second, third))
+
+# ============================================================================
+# Vector norms
+# ============================================================================
+
+proc math_geometry_vector2_length_squared(value: GeometryVector2) -> f64
+    return math_geometry_vector2_dot(value, value)
+
+proc math_geometry_vector3_length_squared(value: GeometryVector3) -> f64
+    return math_geometry_vector3_dot(value, value)
+
+proc math_geometry_vector4_length_squared(value: GeometryVector4) -> f64
+    return math_geometry_vector4_dot(value, value)
+
+proc math_geometry_vector2_length(value: GeometryVector2) -> f64
+    const scale = math_geometry_max(math_geometry_abs(value.x), math_geometry_abs(value.y))
+
+    if scale == 0.0
+        return 0.0
+
+    const x = value.x / scale
+    const y = value.y / scale
+
+    const root = math_approx_sqrt(x * x + y * y)
+
+    return scale * root.value
+
+proc math_geometry_vector3_length(value: GeometryVector3) -> f64
+    const xy = math_geometry_max(math_geometry_abs(value.x), math_geometry_abs(value.y))
+    const scale = math_geometry_max(xy, math_geometry_abs(value.z))
+
+    if scale == 0.0
+        return 0.0
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    const root = math_approx_sqrt(x * x + y * y + z * z)
+
+    return scale * root.value
+
+proc math_geometry_vector2_norm_l1(value: GeometryVector2) -> f64
+    return math_geometry_abs(value.x) + math_geometry_abs(value.y)
+
+proc math_geometry_vector3_norm_l1(value: GeometryVector3) -> f64
+    return math_geometry_abs(value.x) + math_geometry_abs(value.y) + math_geometry_abs(value.z)
+
+proc math_geometry_vector2_norm_linf(value: GeometryVector2) -> f64
+    return math_geometry_max(math_geometry_abs(value.x), math_geometry_abs(value.y))
+
+proc math_geometry_vector3_norm_linf(value: GeometryVector3) -> f64
+    const xy = math_geometry_max(math_geometry_abs(value.x), math_geometry_abs(value.y))
+
+    return math_geometry_max(xy, math_geometry_abs(value.z))
+
+# ============================================================================
+# Normalization
+# ============================================================================
+
+proc math_geometry_vector2_normalize(value: GeometryVector2) -> GeometryVector2Result
+    if not math_geometry_vector2_valid(value)
+        return math_geometry_vector2_result(math_geometry_vector2_zero(), MATH_GEOMETRY_NON_FINITE)
+
+    const scale = math_geometry_vector2_norm_linf(value)
+
+    if scale == 0.0
+        return math_geometry_vector2_result(math_geometry_vector2_zero(), MATH_GEOMETRY_DEGENERATE)
+
+    const x = value.x / scale
+    const y = value.y / scale
+
+    const root = math_approx_sqrt(x * x + y * y)
+
+    if root.status != 0 or root.value == 0.0
+        return math_geometry_vector2_result(math_geometry_vector2_zero(), MATH_GEOMETRY_INVALID)
+
+    const result = math_geometry_vector2(x / root.value, y / root.value)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_normalize(value: GeometryVector3) -> GeometryVector3Result
+    if not math_geometry_vector3_valid(value)
+        return math_geometry_vector3_result(math_geometry_vector3_zero(), MATH_GEOMETRY_NON_FINITE)
+
+    const scale = math_geometry_vector3_norm_linf(value)
+
+    if scale == 0.0
+        return math_geometry_vector3_result(math_geometry_vector3_zero(), MATH_GEOMETRY_DEGENERATE)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    const root = math_approx_sqrt(x * x + y * y + z * z)
+
+    if root.status != 0 or root.value == 0.0
+        return math_geometry_vector3_result(math_geometry_vector3_zero(), MATH_GEOMETRY_INVALID)
+
+    const result = math_geometry_vector3(x / root.value, y / root.value, z / root.value)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector2_is_unit(value: GeometryVector2) -> Bool
+    return math_geometry_equal(math_geometry_vector2_length(value), 1.0)
+
+proc math_geometry_vector3_is_unit(value: GeometryVector3) -> Bool
+    return math_geometry_equal(math_geometry_vector3_length(value), 1.0)
+
+# ============================================================================
+# Perpendicular vectors
+# ============================================================================
+
+proc math_geometry_vector2_perpendicular(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(-value.y, value.x)
+
+proc math_geometry_vector2_perpendicular_clockwise(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(value.y, -value.x)
+
+proc math_geometry_vector3_perpendicular(value: GeometryVector3) -> GeometryVector3Result
+    const normalized = math_geometry_vector3_normalize(value)
+
+    if normalized.status != MATH_GEOMETRY_OK
+        return normalized
+
+    const x = math_geometry_abs(normalized.value.x)
+    const y = math_geometry_abs(normalized.value.y)
+    const z = math_geometry_abs(normalized.value.z)
+
+    mut axis = math_geometry_vector3_unit_x()
+
+    if y <= x and y <= z
+        axis = math_geometry_vector3_unit_y()
+    elif z <= x and z <= y
+        axis = math_geometry_vector3_unit_z()
+
+    const perpendicular = math_geometry_vector3_cross(normalized.value, axis)
+
+    return math_geometry_vector3_normalize(perpendicular)
+
+# ============================================================================
+# Orthogonality and parallelism
+# ============================================================================
+
+proc math_geometry_vector2_orthogonal(first: GeometryVector2, second: GeometryVector2) -> Bool
+    const a = math_geometry_vector2_normalize(first)
+    const b = math_geometry_vector2_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_near_zero(math_geometry_vector2_dot(a.value, b.value))
+
+proc math_geometry_vector3_orthogonal(first: GeometryVector3, second: GeometryVector3) -> Bool
+    const a = math_geometry_vector3_normalize(first)
+    const b = math_geometry_vector3_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_near_zero(math_geometry_vector3_dot(a.value, b.value))
+
+proc math_geometry_vector2_parallel(first: GeometryVector2, second: GeometryVector2) -> Bool
+    const a = math_geometry_vector2_normalize(first)
+    const b = math_geometry_vector2_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_near_zero(math_geometry_vector2_cross(a.value, b.value))
+
+proc math_geometry_vector3_parallel(first: GeometryVector3, second: GeometryVector3) -> Bool
+    const a = math_geometry_vector3_normalize(first)
+    const b = math_geometry_vector3_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return false
+
+    const cross = math_geometry_vector3_cross(a.value, b.value)
+
+    return math_geometry_vector3_length(cross) <= MATH_GEOMETRY_EPSILON
+
+# ============================================================================
+# Vector angles
+# ============================================================================
+
+proc math_geometry_vector2_angle(first: GeometryVector2, second: GeometryVector2) -> GeometryScalarResult
+    const a = math_geometry_vector2_normalize(first)
+    const b = math_geometry_vector2_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const dot = math_geometry_vector2_dot(a.value, b.value)
+    const cross = math_geometry_abs(math_geometry_vector2_cross(a.value, b.value))
+
+    const angle = math_approx_atan2(cross, dot)
+
+    if angle.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(angle.value, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector2_signed_angle(first: GeometryVector2, second: GeometryVector2) -> GeometryScalarResult
+    const a = math_geometry_vector2_normalize(first)
+    const b = math_geometry_vector2_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const dot = math_geometry_vector2_dot(a.value, b.value)
+    const cross = math_geometry_vector2_cross(a.value, b.value)
+
+    const angle = math_approx_atan2(cross, dot)
+
+    if angle.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(angle.value, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_angle(first: GeometryVector3, second: GeometryVector3) -> GeometryScalarResult
+    const a = math_geometry_vector3_normalize(first)
+    const b = math_geometry_vector3_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK or b.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const dot = math_geometry_vector3_dot(a.value, b.value)
+    const cross = math_geometry_vector3_cross(a.value, b.value)
+    const magnitude = math_geometry_vector3_length(cross)
+
+    const angle = math_approx_atan2(magnitude, dot)
+
+    if angle.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(angle.value, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Vector projection
+# ============================================================================
+
+proc math_geometry_vector2_project(value: GeometryVector2, axis: GeometryVector2) -> GeometryVector2Result
+    const normal = math_geometry_vector2_normalize(axis)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return normal
+
+    const factor = math_geometry_vector2_dot(value, normal.value)
+    const result = math_geometry_vector2_scale(normal.value, factor)
+
+    if not math_geometry_vector2_valid(result)
+        return math_geometry_vector2_result(result, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_project(value: GeometryVector3, axis: GeometryVector3) -> GeometryVector3Result
+    const normal = math_geometry_vector3_normalize(axis)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return normal
+
+    const factor = math_geometry_vector3_dot(value, normal.value)
+    const result = math_geometry_vector3_scale(normal.value, factor)
+
+    if not math_geometry_vector3_valid(result)
+        return math_geometry_vector3_result(result, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector2_reject(value: GeometryVector2, axis: GeometryVector2) -> GeometryVector2Result
+    const projection = math_geometry_vector2_project(value, axis)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return projection
+
+    const result = math_geometry_vector2_subtract(value, projection.value)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_reject(value: GeometryVector3, axis: GeometryVector3) -> GeometryVector3Result
+    const projection = math_geometry_vector3_project(value, axis)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return projection
+
+    const result = math_geometry_vector3_subtract(value, projection.value)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Reflection
+# ============================================================================
+
+proc math_geometry_vector2_reflect(value: GeometryVector2, normal: GeometryVector2) -> GeometryVector2Result
+    const projection = math_geometry_vector2_project(value, normal)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return projection
+
+    const doubled = math_geometry_vector2_scale(projection.value, 2.0)
+    const result = math_geometry_vector2_subtract(value, doubled)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_reflect(value: GeometryVector3, normal: GeometryVector3) -> GeometryVector3Result
+    const projection = math_geometry_vector3_project(value, normal)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return projection
+
+    const doubled = math_geometry_vector3_scale(projection.value, 2.0)
+    const result = math_geometry_vector3_subtract(value, doubled)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Point translation
+# ============================================================================
+
+proc math_geometry_point2_translate(point: GeometryPoint2, vector: GeometryVector2) -> GeometryPoint2
+    return math_geometry_point2(point.x + vector.x, point.y + vector.y)
+
+proc math_geometry_point3_translate(point: GeometryPoint3, vector: GeometryVector3) -> GeometryPoint3
+    return math_geometry_point3(point.x + vector.x, point.y + vector.y, point.z + vector.z)
+
+proc math_geometry_point2_scale(point: GeometryPoint2, factor: f64) -> GeometryPoint2
+    return math_geometry_point2(point.x * factor, point.y * factor)
+
+proc math_geometry_point3_scale(point: GeometryPoint3, factor: f64) -> GeometryPoint3
+    return math_geometry_point3(point.x * factor, point.y * factor, point.z * factor)
+
+# ============================================================================
+# Euclidean distances
+# ============================================================================
+
+proc math_geometry_distance2_squared(first: GeometryPoint2, second: GeometryPoint2) -> f64
+    const difference = math_geometry_vector2_from_points(first, second)
+
+    return math_geometry_vector2_length_squared(difference)
+
+proc math_geometry_distance3_squared(first: GeometryPoint3, second: GeometryPoint3) -> f64
+    const difference = math_geometry_vector3_from_points(first, second)
+
+    return math_geometry_vector3_length_squared(difference)
+
+proc math_geometry_distance2(first: GeometryPoint2, second: GeometryPoint2) -> f64
+    const difference = math_geometry_vector2_from_points(first, second)
+
+    return math_geometry_vector2_length(difference)
+
+proc math_geometry_distance3(first: GeometryPoint3, second: GeometryPoint3) -> f64
+    const difference = math_geometry_vector3_from_points(first, second)
+
+    return math_geometry_vector3_length(difference)
+
+proc math_geometry_manhattan2(first: GeometryPoint2, second: GeometryPoint2) -> f64
+    return math_geometry_abs(second.x - first.x) + math_geometry_abs(second.y - first.y)
+
+proc math_geometry_manhattan3(first: GeometryPoint3, second: GeometryPoint3) -> f64
+    return math_geometry_abs(second.x - first.x) + math_geometry_abs(second.y - first.y) + math_geometry_abs(second.z - first.z)
+
+proc math_geometry_chebyshev2(first: GeometryPoint2, second: GeometryPoint2) -> f64
+    const difference = math_geometry_vector2_from_points(first, second)
+
+    return math_geometry_vector2_norm_linf(difference)
+
+proc math_geometry_chebyshev3(first: GeometryPoint3, second: GeometryPoint3) -> f64
+    const difference = math_geometry_vector3_from_points(first, second)
+
+    return math_geometry_vector3_norm_linf(difference)
+
+# ============================================================================
+# Midpoints and interpolation
+# ============================================================================
+
+proc math_geometry_midpoint2(first: GeometryPoint2, second: GeometryPoint2) -> GeometryPoint2
+    return math_geometry_point2(first.x * 0.5 + second.x * 0.5, first.y * 0.5 + second.y * 0.5)
+
+proc math_geometry_midpoint3(first: GeometryPoint3, second: GeometryPoint3) -> GeometryPoint3
+    const x = first.x * 0.5 + second.x * 0.5
+    const y = first.y * 0.5 + second.y * 0.5
+    const z = first.z * 0.5 + second.z * 0.5
+
+    return math_geometry_point3(x, y, z)
+
+proc math_geometry_lerp2(first: GeometryPoint2, second: GeometryPoint2, factor: f64) -> GeometryPoint2
+    const inverse = 1.0 - factor
+
+    return math_geometry_point2(first.x * inverse + second.x * factor, first.y * inverse + second.y * factor)
+
+proc math_geometry_lerp3(first: GeometryPoint3, second: GeometryPoint3, factor: f64) -> GeometryPoint3
+    const inverse = 1.0 - factor
+
+    const x = first.x * inverse + second.x * factor
+    const y = first.y * inverse + second.y * factor
+    const z = first.z * inverse + second.z * factor
+
+    return math_geometry_point3(x, y, z)
+
+proc math_geometry_lerp2_clamped(first: GeometryPoint2, second: GeometryPoint2, factor: f64) -> GeometryPoint2
+    return math_geometry_lerp2(first, second, math_geometry_saturate(factor))
+
+proc math_geometry_lerp3_clamped(first: GeometryPoint3, second: GeometryPoint3, factor: f64) -> GeometryPoint3
+    return math_geometry_lerp3(first, second, math_geometry_saturate(factor))
+
+# ============================================================================
+# Rotation
+# ============================================================================
+
+proc math_geometry_vector2_rotate(value: GeometryVector2, angle: f64) -> GeometryVector2Result
+    const trigonometry = math_approx_sincos(angle)
+
+    if trigonometry.status != 0
+        return math_geometry_vector2_result(math_geometry_vector2_zero(), MATH_GEOMETRY_INVALID)
+
+    const x = value.x * trigonometry.cosine - value.y * trigonometry.sine
+    const y = value.x * trigonometry.sine + value.y * trigonometry.cosine
+
+    const result = math_geometry_vector2(x, y)
+
+    if not math_geometry_vector2_valid(result)
+        return math_geometry_vector2_result(result, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_vector2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector2_rotate90(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(-value.y, value.x)
+
+proc math_geometry_vector2_rotate180(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(-value.x, -value.y)
+
+proc math_geometry_vector2_rotate270(value: GeometryVector2) -> GeometryVector2
+    return math_geometry_vector2(value.y, -value.x)
+
+proc math_geometry_point2_rotate(point: GeometryPoint2, center: GeometryPoint2, angle: f64) -> GeometryPoint2Result
+    const difference = math_geometry_vector2_from_points(center, point)
+    const rotated = math_geometry_vector2_rotate(difference, angle)
+
+    if rotated.status != MATH_GEOMETRY_OK
+        return math_geometry_point2_result(point, rotated.status)
+
+    const result = math_geometry_point2_translate(center, rotated.value)
+
+    return math_geometry_point2_result(result, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Rodrigues rotation formula
+# ============================================================================
+
+proc math_geometry_vector3_rotate(value: GeometryVector3, axis: GeometryVector3, angle: f64) -> GeometryVector3Result
+    const normal = math_geometry_vector3_normalize(axis)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return normal
+
+    const trigonometry = math_approx_sincos(angle)
+
+    if trigonometry.status != 0
+        return math_geometry_vector3_result(math_geometry_vector3_zero(), MATH_GEOMETRY_INVALID)
+
+    const first = math_geometry_vector3_scale(value, trigonometry.cosine)
+
+    const cross = math_geometry_vector3_cross(normal.value, value)
+    const second = math_geometry_vector3_scale(cross, trigonometry.sine)
+
+    const dot = math_geometry_vector3_dot(normal.value, value)
+    const third = math_geometry_vector3_scale(normal.value, dot * (1.0 - trigonometry.cosine))
+
+    const partial = math_geometry_vector3_add(first, second)
+    const result = math_geometry_vector3_add(partial, third)
+
+    if not math_geometry_vector3_valid(result)
+        return math_geometry_vector3_result(result, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_vector3_rotate_x(value: GeometryVector3, angle: f64) -> GeometryVector3Result
+    return math_geometry_vector3_rotate(value, math_geometry_vector3_unit_x(), angle)
+
+proc math_geometry_vector3_rotate_y(value: GeometryVector3, angle: f64) -> GeometryVector3Result
+    return math_geometry_vector3_rotate(value, math_geometry_vector3_unit_y(), angle)
+
+proc math_geometry_vector3_rotate_z(value: GeometryVector3, angle: f64) -> GeometryVector3Result
+    return math_geometry_vector3_rotate(value, math_geometry_vector3_unit_z(), angle)
+
+# ============================================================================
+# Orientation
+# ============================================================================
+
+proc math_geometry_orientation_value(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2) -> f64
+    const first = math_geometry_vector2_from_points(a, b)
+    const second = math_geometry_vector2_from_points(a, c)
+
+    return math_geometry_vector2_cross(first, second)
+
+proc math_geometry_orientation(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2) -> i32
+    const value = math_geometry_orientation_value(a, b, c)
+
+    if value > 0.0
+        return MATH_GEOMETRY_COUNTERCLOCKWISE
+
+    if value < 0.0
+        return MATH_GEOMETRY_CLOCKWISE
+
+    return MATH_GEOMETRY_COLLINEAR
+
+proc math_geometry_collinear2(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2) -> Bool
+    return math_geometry_orientation(a, b, c) == MATH_GEOMETRY_COLLINEAR
+
+proc math_geometry_collinear3(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3) -> Bool
+    const first = math_geometry_vector3_from_points(a, b)
+    const second = math_geometry_vector3_from_points(a, c)
+
+    const cross = math_geometry_vector3_cross(first, second)
+
+    return cross.x == 0.0 and cross.y == 0.0 and cross.z == 0.0
+
+# ============================================================================
+# Lines
+# ============================================================================
+
+proc math_geometry_line2(origin: GeometryPoint2, direction: GeometryVector2) -> GeometryLine2
+    mut result: GeometryLine2
+
+    result.origin = origin
+    result.direction = direction
+
+    return result
+
+proc math_geometry_line3(origin: GeometryPoint3, direction: GeometryVector3) -> GeometryLine3
+    mut result: GeometryLine3
+
+    result.origin = origin
+    result.direction = direction
+
+    return result
+
+proc math_geometry_line2_from_points(first: GeometryPoint2, second: GeometryPoint2) -> GeometryLine2
+    return math_geometry_line2(first, math_geometry_vector2_from_points(first, second))
+
+proc math_geometry_line3_from_points(first: GeometryPoint3, second: GeometryPoint3) -> GeometryLine3
+    return math_geometry_line3(first, math_geometry_vector3_from_points(first, second))
+
+proc math_geometry_line2_valid(line: GeometryLine2) -> Bool
+    if not math_geometry_point2_valid(line.origin)
+        return false
+
+    if not math_geometry_vector2_valid(line.direction)
+        return false
+
+    return line.direction.x != 0.0 or line.direction.y != 0.0
+
+proc math_geometry_line3_valid(line: GeometryLine3) -> Bool
+    if not math_geometry_point3_valid(line.origin)
+        return false
+
+    if not math_geometry_vector3_valid(line.direction)
+        return false
+
+    return line.direction.x != 0.0 or line.direction.y != 0.0 or line.direction.z != 0.0
+
+proc math_geometry_line2_evaluate(line: GeometryLine2, parameter: f64) -> GeometryPoint2
+    const displacement = math_geometry_vector2_scale(line.direction, parameter)
+
+    return math_geometry_point2_translate(line.origin, displacement)
+
+proc math_geometry_line3_evaluate(line: GeometryLine3, parameter: f64) -> GeometryPoint3
+    const displacement = math_geometry_vector3_scale(line.direction, parameter)
+
+    return math_geometry_point3_translate(line.origin, displacement)
+
+proc math_geometry_line2_project(line: GeometryLine2, point: GeometryPoint2) -> GeometryPoint2Result
+    if not math_geometry_line2_valid(line)
+        return math_geometry_point2_result(point, MATH_GEOMETRY_DEGENERATE)
+
+    const difference = math_geometry_vector2_from_points(line.origin, point)
+    const projection = math_geometry_vector2_project(difference, line.direction)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return math_geometry_point2_result(point, projection.status)
+
+    const result = math_geometry_point2_translate(line.origin, projection.value)
+
+    return math_geometry_point2_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_line3_project(line: GeometryLine3, point: GeometryPoint3) -> GeometryPoint3Result
+    if not math_geometry_line3_valid(line)
+        return math_geometry_point3_result(point, MATH_GEOMETRY_DEGENERATE)
+
+    const difference = math_geometry_vector3_from_points(line.origin, point)
+    const projection = math_geometry_vector3_project(difference, line.direction)
+
+    if projection.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(point, projection.status)
+
+    const result = math_geometry_point3_translate(line.origin, projection.value)
+
+    return math_geometry_point3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_line2_distance(line: GeometryLine2, point: GeometryPoint2) -> GeometryScalarResult
+    const projected = math_geometry_line2_project(line, point)
+
+    if projected.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, projected.status)
+
+    return math_geometry_scalar_result(math_geometry_distance2(point, projected.value), MATH_GEOMETRY_OK)
+
+proc math_geometry_line3_distance(line: GeometryLine3, point: GeometryPoint3) -> GeometryScalarResult
+    const projected = math_geometry_line3_project(line, point)
+
+    if projected.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, projected.status)
+
+    return math_geometry_scalar_result(math_geometry_distance3(point, projected.value), MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Line intersection
+# ============================================================================
+
+proc math_geometry_intersection2_result(point: GeometryPoint2, first: f64, second: f64, status: i32) -> GeometryIntersection2
+    mut result: GeometryIntersection2
+
+    result.point = point
+    result.first_parameter = first
+    result.second_parameter = second
+    result.status = status
+
+    return result
+
+proc math_geometry_intersection2_failure(status: i32) -> GeometryIntersection2
+    return math_geometry_intersection2_result(math_geometry_point2_origin(), 0.0, 0.0, status)
+
+proc math_geometry_line2_intersection(first: GeometryLine2, second: GeometryLine2) -> GeometryIntersection2
+    if not math_geometry_line2_valid(first) or not math_geometry_line2_valid(second)
+        return math_geometry_intersection2_failure(MATH_GEOMETRY_DEGENERATE)
+
+    const denominator = math_geometry_vector2_cross(first.direction, second.direction)
+    const difference = math_geometry_vector2_from_points(first.origin, second.origin)
+
+    if denominator == 0.0
+        const cross = math_geometry_vector2_cross(difference, first.direction)
+
+        if cross == 0.0
+            return math_geometry_intersection2_failure(MATH_GEOMETRY_COINCIDENT)
+
+        return math_geometry_intersection2_failure(MATH_GEOMETRY_PARALLEL)
+
+    const t = math_geometry_vector2_cross(difference, second.direction) / denominator
+    const u = math_geometry_vector2_cross(difference, first.direction) / denominator
+
+    const point = math_geometry_line2_evaluate(first, t)
+
+    if not math_geometry_point2_valid(point)
+        return math_geometry_intersection2_failure(MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_intersection2_result(point, t, u, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Segments
+# ============================================================================
+
+proc math_geometry_segment2(start: GeometryPoint2, end: GeometryPoint2) -> GeometrySegment2
+    mut result: GeometrySegment2
+
+    result.start = start
+    result.end = end
+
+    return result
+
+proc math_geometry_segment3(start: GeometryPoint3, end: GeometryPoint3) -> GeometrySegment3
+    mut result: GeometrySegment3
+
+    result.start = start
+    result.end = end
+
+    return result
+
+proc math_geometry_segment2_length(segment: GeometrySegment2) -> f64
+    return math_geometry_distance2(segment.start, segment.end)
+
+proc math_geometry_segment3_length(segment: GeometrySegment3) -> f64
+    return math_geometry_distance3(segment.start, segment.end)
+
+proc math_geometry_segment2_midpoint(segment: GeometrySegment2) -> GeometryPoint2
+    return math_geometry_midpoint2(segment.start, segment.end)
+
+proc math_geometry_segment3_midpoint(segment: GeometrySegment3) -> GeometryPoint3
+    return math_geometry_midpoint3(segment.start, segment.end)
+
+proc math_geometry_segment2_evaluate(segment: GeometrySegment2, parameter: f64) -> GeometryPoint2
+    return math_geometry_lerp2(segment.start, segment.end, parameter)
+
+proc math_geometry_segment3_evaluate(segment: GeometrySegment3, parameter: f64) -> GeometryPoint3
+    return math_geometry_lerp3(segment.start, segment.end, parameter)
+
+proc math_geometry_segment2_contains(segment: GeometrySegment2, point: GeometryPoint2) -> Bool
+    if not math_geometry_collinear2(segment.start, segment.end, point)
+        return false
+
+    const min_x = math_geometry_min(segment.start.x, segment.end.x)
+    const max_x = math_geometry_max(segment.start.x, segment.end.x)
+
+    const min_y = math_geometry_min(segment.start.y, segment.end.y)
+    const max_y = math_geometry_max(segment.start.y, segment.end.y)
+
+    return point.x >= min_x and point.x <= max_x and point.y >= min_y and point.y <= max_y
+
+proc math_geometry_segment2_closest(segment: GeometrySegment2, point: GeometryPoint2) -> GeometryPoint2
+    const direction = math_geometry_vector2_from_points(segment.start, segment.end)
+    const length_squared = math_geometry_vector2_length_squared(direction)
+
+    if length_squared == 0.0
+        return segment.start
+
+    const difference = math_geometry_vector2_from_points(segment.start, point)
+    const parameter = math_geometry_vector2_dot(difference, direction) / length_squared
+
+    return math_geometry_segment2_evaluate(segment, math_geometry_saturate(parameter))
+
+proc math_geometry_segment3_closest(segment: GeometrySegment3, point: GeometryPoint3) -> GeometryPoint3
+    const direction = math_geometry_vector3_from_points(segment.start, segment.end)
+    const length_squared = math_geometry_vector3_length_squared(direction)
+
+    if length_squared == 0.0
+        return segment.start
+
+    const difference = math_geometry_vector3_from_points(segment.start, point)
+    const parameter = math_geometry_vector3_dot(difference, direction) / length_squared
+
+    return math_geometry_segment3_evaluate(segment, math_geometry_saturate(parameter))
+
+proc math_geometry_segment2_distance(segment: GeometrySegment2, point: GeometryPoint2) -> f64
+    const closest = math_geometry_segment2_closest(segment, point)
+
+    return math_geometry_distance2(closest, point)
+
+proc math_geometry_segment3_distance(segment: GeometrySegment3, point: GeometryPoint3) -> f64
+    const closest = math_geometry_segment3_closest(segment, point)
+
+    return math_geometry_distance3(closest, point)
+
+# ============================================================================
+# Segment collision
+# ============================================================================
+
+proc math_geometry_segment2_intersects(first: GeometrySegment2, second: GeometrySegment2) -> Bool
+    const o1 = math_geometry_orientation(first.start, first.end, second.start)
+    const o2 = math_geometry_orientation(first.start, first.end, second.end)
+
+    const o3 = math_geometry_orientation(second.start, second.end, first.start)
+    const o4 = math_geometry_orientation(second.start, second.end, first.end)
+
+    if o1 * o2 < 0 and o3 * o4 < 0
+        return true
+
+    if o1 == 0
+        if math_geometry_segment2_contains(first, second.start)
+            return true
+
+    if o2 == 0
+        if math_geometry_segment2_contains(first, second.end)
+            return true
+
+    if o3 == 0
+        if math_geometry_segment2_contains(second, first.start)
+            return true
+
+    if o4 == 0
+        if math_geometry_segment2_contains(second, first.end)
+            return true
+
+    return false
+
+proc math_geometry_segment2_intersection(first: GeometrySegment2, second: GeometrySegment2) -> GeometryIntersection2
+    if not math_geometry_segment2_intersects(first, second)
+        return math_geometry_intersection2_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const first_line = math_geometry_line2_from_points(first.start, first.end)
+    const second_line = math_geometry_line2_from_points(second.start, second.end)
+
+    return math_geometry_line2_intersection(first_line, second_line)
+
+# ============================================================================
+# Rays
+# ============================================================================
+
+proc math_geometry_ray2(origin: GeometryPoint2, direction: GeometryVector2) -> GeometryRay2
+    mut result: GeometryRay2
+
+    result.origin = origin
+    result.direction = direction
+
+    return result
+
+proc math_geometry_ray3(origin: GeometryPoint3, direction: GeometryVector3) -> GeometryRay3
+    mut result: GeometryRay3
+
+    result.origin = origin
+    result.direction = direction
+
+    return result
+
+proc math_geometry_ray2_evaluate(ray: GeometryRay2, parameter: f64) -> GeometryPoint2
+    const displacement = math_geometry_vector2_scale(ray.direction, parameter)
+
+    return math_geometry_point2_translate(ray.origin, displacement)
+
+proc math_geometry_ray3_evaluate(ray: GeometryRay3, parameter: f64) -> GeometryPoint3
+    const displacement = math_geometry_vector3_scale(ray.direction, parameter)
+
+    return math_geometry_point3_translate(ray.origin, displacement)
+
+proc math_geometry_ray2_intersection(first: GeometryRay2, second: GeometryRay2) -> GeometryIntersection2
+    const first_line = math_geometry_line2(first.origin, first.direction)
+    const second_line = math_geometry_line2(second.origin, second.direction)
+
+    const result = math_geometry_line2_intersection(first_line, second_line)
+
+    if result.status != MATH_GEOMETRY_OK
+        return result
+
+    if result.first_parameter < 0.0 or result.second_parameter < 0.0
+        return math_geometry_intersection2_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    return result
+
+# ============================================================================
+# Triangles
+# ============================================================================
+
+proc math_geometry_triangle2(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2) -> GeometryTriangle2
+    mut result: GeometryTriangle2
+
+    result.a = a
+    result.b = b
+    result.c = c
+
+    return result
+
+proc math_geometry_triangle3(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3) -> GeometryTriangle3
+    mut result: GeometryTriangle3
+
+    result.a = a
+    result.b = b
+    result.c = c
+
+    return result
+
+proc math_geometry_triangle2_signed_area(triangle: GeometryTriangle2) -> f64
+    return math_geometry_orientation_value(triangle.a, triangle.b, triangle.c) * 0.5
+
+proc math_geometry_triangle2_area(triangle: GeometryTriangle2) -> f64
+    return math_geometry_abs(math_geometry_triangle2_signed_area(triangle))
+
+proc math_geometry_triangle3_area(triangle: GeometryTriangle3) -> f64
+    const first = math_geometry_vector3_from_points(triangle.a, triangle.b)
+    const second = math_geometry_vector3_from_points(triangle.a, triangle.c)
+
+    const cross = math_geometry_vector3_cross(first, second)
+
+    return math_geometry_vector3_length(cross) * 0.5
+
+proc math_geometry_triangle2_perimeter(triangle: GeometryTriangle2) -> f64
+    const a = math_geometry_distance2(triangle.a, triangle.b)
+    const b = math_geometry_distance2(triangle.b, triangle.c)
+    const c = math_geometry_distance2(triangle.c, triangle.a)
+
+    return a + b + c
+
+proc math_geometry_triangle3_perimeter(triangle: GeometryTriangle3) -> f64
+    const a = math_geometry_distance3(triangle.a, triangle.b)
+    const b = math_geometry_distance3(triangle.b, triangle.c)
+    const c = math_geometry_distance3(triangle.c, triangle.a)
+
+    return a + b + c
+
+proc math_geometry_triangle2_centroid(triangle: GeometryTriangle2) -> GeometryPoint2
+    const x = triangle.a.x / 3.0 + triangle.b.x / 3.0 + triangle.c.x / 3.0
+    const y = triangle.a.y / 3.0 + triangle.b.y / 3.0 + triangle.c.y / 3.0
+
+    return math_geometry_point2(x, y)
+
+proc math_geometry_triangle3_centroid(triangle: GeometryTriangle3) -> GeometryPoint3
+    const x = triangle.a.x / 3.0 + triangle.b.x / 3.0 + triangle.c.x / 3.0
+    const y = triangle.a.y / 3.0 + triangle.b.y / 3.0 + triangle.c.y / 3.0
+    const z = triangle.a.z / 3.0 + triangle.b.z / 3.0 + triangle.c.z / 3.0
+
+    return math_geometry_point3(x, y, z)
+
+proc math_geometry_triangle3_normal(triangle: GeometryTriangle3) -> GeometryVector3Result
+    const first = math_geometry_vector3_from_points(triangle.a, triangle.b)
+    const second = math_geometry_vector3_from_points(triangle.a, triangle.c)
+
+    const cross = math_geometry_vector3_cross(first, second)
+
+    return math_geometry_vector3_normalize(cross)
+
+proc math_geometry_triangle_sides_valid(a: f64, b: f64, c: f64) -> Bool
+    if not math_geometry_is_finite(a) or not math_geometry_is_finite(b) or not math_geometry_is_finite(c)
+        return false
+
+    if a <= 0.0 or b <= 0.0 or c <= 0.0
+        return false
+
+    const maximum = math_geometry_max(a, math_geometry_max(b, c))
+
+    const x = a / maximum
+    const y = b / maximum
+    const z = c / maximum
+
+    return x + y > z and y + z > x and z + x > y
+
+# ============================================================================
+# Heron area
+# ============================================================================
+
+proc math_geometry_triangle_heron(a: f64, b: f64, c: f64) -> GeometryScalarResult
+    if not math_geometry_triangle_sides_valid(a, b, c)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    mut x = a
+    mut y = b
+    mut z = c
+
+    if x < y
+        const temporary = x
+        x = y
+        y = temporary
+
+    if y < z
+        const temporary = y
+        y = z
+        z = temporary
+
+    if x < y
+        const temporary = x
+        x = y
+        y = temporary
+
+    const scale = x
+
+    x /= scale
+    y /= scale
+    z /= scale
+
+    const first = x + (y + z)
+    const second = z - (x - y)
+    const third = z + (x - y)
+    const fourth = x + (y - z)
+
+    const product = first * second * third * fourth
+
+    if product < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const root = math_approx_sqrt(product)
+
+    if root.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const area = (root.value * 0.25 * scale) * scale
+
+    if not math_geometry_is_finite(area)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_scalar_result(area, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Barycentric coordinates
+# ============================================================================
+
+proc math_geometry_barycentric(u: f64, v: f64, w: f64, status: i32) -> GeometryBarycentric
+    mut result: GeometryBarycentric
+
+    result.u = u
+    result.v = v
+    result.w = w
+    result.status = status
+
+    return result
+
+proc math_geometry_triangle2_barycentric(triangle: GeometryTriangle2, point: GeometryPoint2) -> GeometryBarycentric
+    const first = math_geometry_vector2_from_points(triangle.a, triangle.b)
+    const second = math_geometry_vector2_from_points(triangle.a, triangle.c)
+    const relative = math_geometry_vector2_from_points(triangle.a, point)
+
+    const denominator = math_geometry_vector2_cross(first, second)
+
+    if denominator == 0.0
+        return math_geometry_barycentric(0.0, 0.0, 0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const v = math_geometry_vector2_cross(relative, second) / denominator
+    const w = math_geometry_vector2_cross(first, relative) / denominator
+    const u = 1.0 - v - w
+
+    if not math_geometry_is_finite(u) or not math_geometry_is_finite(v) or not math_geometry_is_finite(w)
+        return math_geometry_barycentric(0.0, 0.0, 0.0, MATH_GEOMETRY_NON_FINITE)
+
+    return math_geometry_barycentric(u, v, w, MATH_GEOMETRY_OK)
+
+proc math_geometry_triangle3_barycentric(triangle: GeometryTriangle3, point: GeometryPoint3) -> GeometryBarycentric
+    const first = math_geometry_vector3_from_points(triangle.a, triangle.b)
+    const second = math_geometry_vector3_from_points(triangle.a, triangle.c)
+    const relative = math_geometry_vector3_from_points(triangle.a, point)
+
+    const d00 = math_geometry_vector3_dot(first, first)
+    const d01 = math_geometry_vector3_dot(first, second)
+    const d11 = math_geometry_vector3_dot(second, second)
+    const d20 = math_geometry_vector3_dot(relative, first)
+    const d21 = math_geometry_vector3_dot(relative, second)
+
+    const denominator = d00 * d11 - d01 * d01
+
+    if denominator <= 0.0
+        return math_geometry_barycentric(0.0, 0.0, 0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const v = (d11 * d20 - d01 * d21) / denominator
+    const w = (d00 * d21 - d01 * d20) / denominator
+    const u = 1.0 - v - w
+
+    if not math_geometry_is_finite(u) or not math_geometry_is_finite(v) or not math_geometry_is_finite(w)
+        return math_geometry_barycentric(0.0, 0.0, 0.0, MATH_GEOMETRY_NON_FINITE)
+
+    return math_geometry_barycentric(u, v, w, MATH_GEOMETRY_OK)
+
+proc math_geometry_barycentric_inside(value: GeometryBarycentric) -> Bool
+    if value.status != MATH_GEOMETRY_OK
+        return false
+
+    return value.u >= 0.0 and value.v >= 0.0 and value.w >= 0.0
+
+proc math_geometry_triangle2_contains(triangle: GeometryTriangle2, point: GeometryPoint2) -> Bool
+    const coordinates = math_geometry_triangle2_barycentric(triangle, point)
+
+    return math_geometry_barycentric_inside(coordinates)
+
+proc math_geometry_triangle2_from_barycentric(triangle: GeometryTriangle2, coordinates: GeometryBarycentric) -> GeometryPoint2
+    const x = triangle.a.x * coordinates.u + triangle.b.x * coordinates.v + triangle.c.x * coordinates.w
+    const y = triangle.a.y * coordinates.u + triangle.b.y * coordinates.v + triangle.c.y * coordinates.w
+
+    return math_geometry_point2(x, y)
+
+proc math_geometry_triangle3_from_barycentric(triangle: GeometryTriangle3, coordinates: GeometryBarycentric) -> GeometryPoint3
+    const x = triangle.a.x * coordinates.u + triangle.b.x * coordinates.v + triangle.c.x * coordinates.w
+    const y = triangle.a.y * coordinates.u + triangle.b.y * coordinates.v + triangle.c.y * coordinates.w
+    const z = triangle.a.z * coordinates.u + triangle.b.z * coordinates.v + triangle.c.z * coordinates.w
+
+    return math_geometry_point3(x, y, z)
+
+# ============================================================================
+# Triangle circumcenter
+# ============================================================================
+
+proc math_geometry_triangle2_circumcenter(triangle: GeometryTriangle2) -> GeometryPoint2Result
+    const b = math_geometry_vector2_from_points(triangle.a, triangle.b)
+    const c = math_geometry_vector2_from_points(triangle.a, triangle.c)
+
+    const denominator = 2.0 * math_geometry_vector2_cross(b, c)
+
+    if denominator == 0.0
+        return math_geometry_point2_result(math_geometry_point2_origin(), MATH_GEOMETRY_DEGENERATE)
+
+    const bb = math_geometry_vector2_length_squared(b)
+    const cc = math_geometry_vector2_length_squared(c)
+
+    const x = (bb * c.y - cc * b.y) / denominator
+    const y = (cc * b.x - bb * c.x) / denominator
+
+    const center = math_geometry_point2(triangle.a.x + x, triangle.a.y + y)
+
+    if not math_geometry_point2_valid(center)
+        return math_geometry_point2_result(center, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_point2_result(center, MATH_GEOMETRY_OK)
+
+proc math_geometry_triangle2_circumradius(triangle: GeometryTriangle2) -> GeometryScalarResult
+    const center = math_geometry_triangle2_circumcenter(triangle)
+
+    if center.status != MATH_GEOMETRY_OK
+        return math_geometry_scalar_result(0.0, center.status)
+
+    const radius = math_geometry_distance2(center.value, triangle.a)
+
+    return math_geometry_scalar_result(radius, MATH_GEOMETRY_OK)
+
+proc math_geometry_triangle2_inradius(triangle: GeometryTriangle2) -> GeometryScalarResult
+    const perimeter = math_geometry_triangle2_perimeter(triangle)
+    const area = math_geometry_triangle2_area(triangle)
+
+    if perimeter == 0.0 or area == 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    return math_geometry_scalar_result(2.0 * area / perimeter, MATH_GEOMETRY_OK)
+
+proc math_geometry_triangle2_incenter(triangle: GeometryTriangle2) -> GeometryPoint2Result
+    const a = math_geometry_distance2(triangle.b, triangle.c)
+    const b = math_geometry_distance2(triangle.c, triangle.a)
+    const c = math_geometry_distance2(triangle.a, triangle.b)
+
+    const perimeter = a + b + c
+
+    if perimeter == 0.0 or math_geometry_triangle2_area(triangle) == 0.0
+        return math_geometry_point2_result(math_geometry_point2_origin(), MATH_GEOMETRY_DEGENERATE)
+
+    const x = triangle.a.x * (a / perimeter) + triangle.b.x * (b / perimeter) + triangle.c.x * (c / perimeter)
+    const y = triangle.a.y * (a / perimeter) + triangle.b.y * (b / perimeter) + triangle.c.y * (c / perimeter)
+
+    return math_geometry_point2_result(math_geometry_point2(x, y), MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Axis-aligned rectangles
+# ============================================================================
+
+proc math_geometry_rectangle(first: GeometryPoint2, second: GeometryPoint2) -> GeometryRectangle
+    mut result: GeometryRectangle
+
+    result.minimum = math_geometry_point2(math_geometry_min(first.x, second.x), math_geometry_min(first.y, second.y))
+    result.maximum = math_geometry_point2(math_geometry_max(first.x, second.x), math_geometry_max(first.y, second.y))
+
+    return result
+
+proc math_geometry_rectangle_valid(rectangle: GeometryRectangle) -> Bool
+    if not math_geometry_point2_valid(rectangle.minimum) or not math_geometry_point2_valid(rectangle.maximum)
+        return false
+
+    return rectangle.minimum.x <= rectangle.maximum.x and rectangle.minimum.y <= rectangle.maximum.y
+
+proc math_geometry_rectangle_width(rectangle: GeometryRectangle) -> f64
+    return rectangle.maximum.x - rectangle.minimum.x
+
+proc math_geometry_rectangle_height(rectangle: GeometryRectangle) -> f64
+    return rectangle.maximum.y - rectangle.minimum.y
+
+proc math_geometry_rectangle_area(rectangle: GeometryRectangle) -> f64
+    return math_geometry_rectangle_width(rectangle) * math_geometry_rectangle_height(rectangle)
+
+proc math_geometry_rectangle_perimeter(rectangle: GeometryRectangle) -> f64
+    return 2.0 * (math_geometry_rectangle_width(rectangle) + math_geometry_rectangle_height(rectangle))
+
+proc math_geometry_rectangle_center(rectangle: GeometryRectangle) -> GeometryPoint2
+    return math_geometry_midpoint2(rectangle.minimum, rectangle.maximum)
+
+proc math_geometry_rectangle_diagonal(rectangle: GeometryRectangle) -> f64
+    return math_geometry_distance2(rectangle.minimum, rectangle.maximum)
+
+proc math_geometry_rectangle_contains(rectangle: GeometryRectangle, point: GeometryPoint2) -> Bool
+    if not math_geometry_rectangle_valid(rectangle)
+        return false
+
+    return point.x >= rectangle.minimum.x and point.x <= rectangle.maximum.x and point.y >= rectangle.minimum.y and point.y <= rectangle.maximum.y
+
+proc math_geometry_rectangle_intersects(first: GeometryRectangle, second: GeometryRectangle) -> Bool
+    if not math_geometry_rectangle_valid(first) or not math_geometry_rectangle_valid(second)
+        return false
+
+    if first.maximum.x < second.minimum.x
+        return false
+
+    if second.maximum.x < first.minimum.x
+        return false
+
+    if first.maximum.y < second.minimum.y
+        return false
+
+    if second.maximum.y < first.minimum.y
+        return false
+
+    return true
+
+proc math_geometry_rectangle_closest(rectangle: GeometryRectangle, point: GeometryPoint2) -> GeometryPoint2
+    const x = math_geometry_clamp(point.x, rectangle.minimum.x, rectangle.maximum.x)
+    const y = math_geometry_clamp(point.y, rectangle.minimum.y, rectangle.maximum.y)
+
+    return math_geometry_point2(x, y)
+
+proc math_geometry_rectangle_union(first: GeometryRectangle, second: GeometryRectangle) -> GeometryRectangle
+    const min_x = math_geometry_min(first.minimum.x, second.minimum.x)
+    const min_y = math_geometry_min(first.minimum.y, second.minimum.y)
+
+    const max_x = math_geometry_max(first.maximum.x, second.maximum.x)
+    const max_y = math_geometry_max(first.maximum.y, second.maximum.y)
+
+    return math_geometry_rectangle(math_geometry_point2(min_x, min_y), math_geometry_point2(max_x, max_y))
+
+proc math_geometry_rectangle_overlap_area(first: GeometryRectangle, second: GeometryRectangle) -> f64
+    if not math_geometry_rectangle_intersects(first, second)
+        return 0.0
+
+    const min_x = math_geometry_max(first.minimum.x, second.minimum.x)
+    const min_y = math_geometry_max(first.minimum.y, second.minimum.y)
+
+    const max_x = math_geometry_min(first.maximum.x, second.maximum.x)
+    const max_y = math_geometry_min(first.maximum.y, second.maximum.y)
+
+    return (max_x - min_x) * (max_y - min_y)
+
+# ============================================================================
+# Axis-aligned bounding boxes
+# ============================================================================
+
+proc math_geometry_box(first: GeometryPoint3, second: GeometryPoint3) -> GeometryBox
+    mut result: GeometryBox
+
+    const min_x = math_geometry_min(first.x, second.x)
+    const min_y = math_geometry_min(first.y, second.y)
+    const min_z = math_geometry_min(first.z, second.z)
+
+    const max_x = math_geometry_max(first.x, second.x)
+    const max_y = math_geometry_max(first.y, second.y)
+    const max_z = math_geometry_max(first.z, second.z)
+
+    result.minimum = math_geometry_point3(min_x, min_y, min_z)
+    result.maximum = math_geometry_point3(max_x, max_y, max_z)
+
+    return result
+
+proc math_geometry_box_valid(box: GeometryBox) -> Bool
+    if not math_geometry_point3_valid(box.minimum) or not math_geometry_point3_valid(box.maximum)
+        return false
+
+    return box.minimum.x <= box.maximum.x and box.minimum.y <= box.maximum.y and box.minimum.z <= box.maximum.z
+
+proc math_geometry_box_width(box: GeometryBox) -> f64
+    return box.maximum.x - box.minimum.x
+
+proc math_geometry_box_height(box: GeometryBox) -> f64
+    return box.maximum.y - box.minimum.y
+
+proc math_geometry_box_depth(box: GeometryBox) -> f64
+    return box.maximum.z - box.minimum.z
+
+proc math_geometry_box_volume(box: GeometryBox) -> f64
+    const width = math_geometry_box_width(box)
+    const height = math_geometry_box_height(box)
+    const depth = math_geometry_box_depth(box)
+
+    return width * height * depth
+
+proc math_geometry_box_surface(box: GeometryBox) -> f64
+    const width = math_geometry_box_width(box)
+    const height = math_geometry_box_height(box)
+    const depth = math_geometry_box_depth(box)
+
+    return 2.0 * (width * height + width * depth + height * depth)
+
+proc math_geometry_box_center(box: GeometryBox) -> GeometryPoint3
+    return math_geometry_midpoint3(box.minimum, box.maximum)
+
+proc math_geometry_box_contains(box: GeometryBox, point: GeometryPoint3) -> Bool
+    if not math_geometry_box_valid(box)
+        return false
+
+    if point.x < box.minimum.x or point.x > box.maximum.x
+        return false
+
+    if point.y < box.minimum.y or point.y > box.maximum.y
+        return false
+
+    if point.z < box.minimum.z or point.z > box.maximum.z
+        return false
+
+    return math_geometry_point3_valid(point)
+
+proc math_geometry_box_intersects(first: GeometryBox, second: GeometryBox) -> Bool
+    if not math_geometry_box_valid(first) or not math_geometry_box_valid(second)
+        return false
+
+    if first.maximum.x < second.minimum.x or second.maximum.x < first.minimum.x
+        return false
+
+    if first.maximum.y < second.minimum.y or second.maximum.y < first.minimum.y
+        return false
+
+    if first.maximum.z < second.minimum.z or second.maximum.z < first.minimum.z
+        return false
+
+    return true
+
+proc math_geometry_box_closest(box: GeometryBox, point: GeometryPoint3) -> GeometryPoint3
+    const x = math_geometry_clamp(point.x, box.minimum.x, box.maximum.x)
+    const y = math_geometry_clamp(point.y, box.minimum.y, box.maximum.y)
+    const z = math_geometry_clamp(point.z, box.minimum.z, box.maximum.z)
+
+    return math_geometry_point3(x, y, z)
+
+# ============================================================================
+# Circles
+# ============================================================================
+
+proc math_geometry_circle(center: GeometryPoint2, radius: f64) -> GeometryCircle
+    mut result: GeometryCircle
+
+    result.center = center
+    result.radius = radius
+
+    return result
+
+proc math_geometry_circle_valid(circle: GeometryCircle) -> Bool
+    return math_geometry_point2_valid(circle.center) and math_geometry_is_finite(circle.radius) and circle.radius >= 0.0
+
+proc math_geometry_circle_diameter(circle: GeometryCircle) -> f64
+    return 2.0 * circle.radius
+
+proc math_geometry_circle_area(circle: GeometryCircle) -> f64
+    return MATH_GEOMETRY_PI * circle.radius * circle.radius
+
+proc math_geometry_circle_circumference(circle: GeometryCircle) -> f64
+    return MATH_GEOMETRY_TAU * circle.radius
+
+proc math_geometry_circle_contains(circle: GeometryCircle, point: GeometryPoint2) -> Bool
+    if not math_geometry_circle_valid(circle)
+        return false
+
+    return math_geometry_distance2(circle.center, point) <= circle.radius
+
+proc math_geometry_circle_signed_distance(circle: GeometryCircle, point: GeometryPoint2) -> f64
+    return math_geometry_distance2(circle.center, point) - circle.radius
+
+proc math_geometry_circle_intersects(first: GeometryCircle, second: GeometryCircle) -> Bool
+    if not math_geometry_circle_valid(first) or not math_geometry_circle_valid(second)
+        return false
+
+    const distance = math_geometry_distance2(first.center, second.center)
+
+    return distance <= first.radius + second.radius
+
+proc math_geometry_circle_contains_circle(first: GeometryCircle, second: GeometryCircle) -> Bool
+    if not math_geometry_circle_valid(first) or not math_geometry_circle_valid(second)
+        return false
+
+    if first.radius < second.radius
+        return false
+
+    const distance = math_geometry_distance2(first.center, second.center)
+
+    return distance <= first.radius - second.radius
+
+proc math_geometry_circle_intersects_rectangle(circle: GeometryCircle, rectangle: GeometryRectangle) -> Bool
+    if not math_geometry_circle_valid(circle) or not math_geometry_rectangle_valid(rectangle)
+        return false
+
+    const closest = math_geometry_rectangle_closest(rectangle, circle.center)
+
+    return math_geometry_circle_contains(circle, closest)
+
+proc math_geometry_circle_intersects_segment(circle: GeometryCircle, segment: GeometrySegment2) -> Bool
+    if not math_geometry_circle_valid(circle)
+        return false
+
+    const distance = math_geometry_segment2_distance(segment, circle.center)
+
+    return distance <= circle.radius
+
+proc math_geometry_circle_evaluate(circle: GeometryCircle, angle: f64) -> GeometryPoint2Result
+    if not math_geometry_circle_valid(circle)
+        return math_geometry_point2_result(circle.center, MATH_GEOMETRY_INVALID)
+
+    const trigonometry = math_approx_sincos(angle)
+
+    if trigonometry.status != 0
+        return math_geometry_point2_result(circle.center, MATH_GEOMETRY_INVALID)
+
+    const x = circle.center.x + circle.radius * trigonometry.cosine
+    const y = circle.center.y + circle.radius * trigonometry.sine
+
+    return math_geometry_point2_result(math_geometry_point2(x, y), MATH_GEOMETRY_OK)
+
+proc math_geometry_circle_bounds(circle: GeometryCircle) -> GeometryRectangle
+    const minimum = math_geometry_point2(circle.center.x - circle.radius, circle.center.y - circle.radius)
+    const maximum = math_geometry_point2(circle.center.x + circle.radius, circle.center.y + circle.radius)
+
+    return math_geometry_rectangle(minimum, maximum)
+
+# ============================================================================
+# Circle intersections
+# ============================================================================
+
+proc math_geometry_circle_intersection_result(first: GeometryPoint2, second: GeometryPoint2, count: i32, status: i32) -> GeometryCircleIntersection
+    mut result: GeometryCircleIntersection
+
+    result.first = first
+    result.second = second
+    result.count = count
+    result.status = status
+
+    return result
+
+proc math_geometry_circle_intersection_failure(status: i32) -> GeometryCircleIntersection
+    const origin = math_geometry_point2_origin()
+
+    return math_geometry_circle_intersection_result(origin, origin, 0, status)
+
+proc math_geometry_circle_intersection(first: GeometryCircle, second: GeometryCircle) -> GeometryCircleIntersection
+    if not math_geometry_circle_valid(first) or not math_geometry_circle_valid(second)
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_INVALID)
+
+    const distance = math_geometry_distance2(first.center, second.center)
+
+    if distance == 0.0
+        if first.radius == second.radius
+            if first.radius == 0.0
+                return math_geometry_circle_intersection_result(first.center, first.center, 1, MATH_GEOMETRY_OK)
+
+            return math_geometry_circle_intersection_failure(MATH_GEOMETRY_COINCIDENT)
+
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    if distance > first.radius + second.radius
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    if distance < math_geometry_abs(first.radius - second.radius)
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const r1 = first.radius
+    const r2 = second.radius
+
+    const a = (r1 * r1 - r2 * r2 + distance * distance) / (2.0 * distance)
+
+    mut height_squared = r1 * r1 - a * a
+
+    if height_squared < 0.0
+        if not math_geometry_equal(r1 * r1, a * a)
+            return math_geometry_circle_intersection_failure(MATH_GEOMETRY_INVALID)
+
+        height_squared = 0.0
+
+    const height = math_approx_sqrt(height_squared)
+
+    if height.status != 0
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_INVALID)
+
+    const direction = math_geometry_vector2_from_points(first.center, second.center)
+    const unit = math_geometry_vector2_normalize(direction)
+
+    if unit.status != MATH_GEOMETRY_OK
+        return math_geometry_circle_intersection_failure(unit.status)
+
+    const displacement = math_geometry_vector2_scale(unit.value, a)
+    const center = math_geometry_point2_translate(first.center, displacement)
+
+    if height.value == 0.0
+        return math_geometry_circle_intersection_result(center, center, 1, MATH_GEOMETRY_OK)
+
+    const perpendicular = math_geometry_vector2_perpendicular(unit.value)
+    const offset = math_geometry_vector2_scale(perpendicular, height.value)
+
+    const p1 = math_geometry_point2_translate(center, offset)
+    const p2 = math_geometry_point2_translate(center, math_geometry_vector2_negate(offset))
+
+    if not math_geometry_point2_valid(p1) or not math_geometry_point2_valid(p2)
+        return math_geometry_circle_intersection_failure(MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_circle_intersection_result(p1, p2, 2, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Circular sectors and arcs
+# ============================================================================
+
+proc math_geometry_arc_length(radius: f64, angle: f64) -> f64
+    return radius * math_geometry_abs(angle)
+
+proc math_geometry_sector_area(radius: f64, angle: f64) -> f64
+    return radius * radius * math_geometry_abs(angle) * 0.5
+
+proc math_geometry_chord_length(radius: f64, angle: f64) -> GeometryScalarResult
+    if radius < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const sine = math_approx_sin(angle * 0.5)
+
+    if sine.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(2.0 * radius * math_geometry_abs(sine.value), MATH_GEOMETRY_OK)
+
+proc math_geometry_circular_segment_area(radius: f64, angle: f64) -> GeometryScalarResult
+    if radius < 0.0 or angle < 0.0 or angle > MATH_GEOMETRY_TAU
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const sine = math_approx_sin(angle)
+
+    if sine.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const area = radius * radius * (angle - sine.value) * 0.5
+
+    return math_geometry_scalar_result(area, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Ellipses
+# ============================================================================
+
+proc math_geometry_ellipse(center: GeometryPoint2, radius_x: f64, radius_y: f64) -> GeometryEllipse
+    mut result: GeometryEllipse
+
+    result.center = center
+    result.radius_x = radius_x
+    result.radius_y = radius_y
+
+    return result
+
+proc math_geometry_ellipse_valid(ellipse: GeometryEllipse) -> Bool
+    if not math_geometry_point2_valid(ellipse.center)
+        return false
+
+    if not math_geometry_is_finite(ellipse.radius_x) or not math_geometry_is_finite(ellipse.radius_y)
+        return false
+
+    return ellipse.radius_x > 0.0 and ellipse.radius_y > 0.0
+
+proc math_geometry_ellipse_area(ellipse: GeometryEllipse) -> f64
+    return MATH_GEOMETRY_PI * ellipse.radius_x * ellipse.radius_y
+
+proc math_geometry_ellipse_contains(ellipse: GeometryEllipse, point: GeometryPoint2) -> Bool
+    if not math_geometry_ellipse_valid(ellipse)
+        return false
+
+    const x = (point.x - ellipse.center.x) / ellipse.radius_x
+    const y = (point.y - ellipse.center.y) / ellipse.radius_y
+
+    return x * x + y * y <= 1.0
+
+proc math_geometry_ellipse_eccentricity(ellipse: GeometryEllipse) -> GeometryScalarResult
+    if not math_geometry_ellipse_valid(ellipse)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const major = math_geometry_max(ellipse.radius_x, ellipse.radius_y)
+    const minor = math_geometry_min(ellipse.radius_x, ellipse.radius_y)
+
+    const ratio = minor / major
+    const result = math_approx_sqrt((1.0 - ratio) * (1.0 + ratio))
+
+    if result.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(result.value, MATH_GEOMETRY_OK)
+
+proc math_geometry_ellipse_perimeter(ellipse: GeometryEllipse) -> GeometryScalarResult
+    if not math_geometry_ellipse_valid(ellipse)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const scale = math_geometry_max(ellipse.radius_x, ellipse.radius_y)
+
+    const a = ellipse.radius_x / scale
+    const b = ellipse.radius_y / scale
+
+    const ratio = (a - b) / (a + b)
+    const h = ratio * ratio
+
+    const root = math_approx_sqrt(4.0 - 3.0 * h)
+
+    if root.status != 0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const perimeter = MATH_GEOMETRY_PI * (a + b) * (1.0 + 3.0 * h / (10.0 + root.value)) * scale
+
+    return math_geometry_scalar_result(perimeter, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Spheres
+# ============================================================================
+
+proc math_geometry_sphere(center: GeometryPoint3, radius: f64) -> GeometrySphere
+    mut result: GeometrySphere
+
+    result.center = center
+    result.radius = radius
+
+    return result
+
+proc math_geometry_sphere_valid(sphere: GeometrySphere) -> Bool
+    return math_geometry_point3_valid(sphere.center) and math_geometry_is_finite(sphere.radius) and sphere.radius >= 0.0
+
+proc math_geometry_sphere_diameter(sphere: GeometrySphere) -> f64
+    return sphere.radius * 2.0
+
+proc math_geometry_sphere_surface(sphere: GeometrySphere) -> f64
+    return 4.0 * MATH_GEOMETRY_PI * sphere.radius * sphere.radius
+
+proc math_geometry_sphere_volume(sphere: GeometrySphere) -> f64
+    return (4.0 / 3.0) * MATH_GEOMETRY_PI * sphere.radius * sphere.radius * sphere.radius
+
+proc math_geometry_sphere_contains(sphere: GeometrySphere, point: GeometryPoint3) -> Bool
+    if not math_geometry_sphere_valid(sphere)
+        return false
+
+    return math_geometry_distance3(sphere.center, point) <= sphere.radius
+
+proc math_geometry_sphere_signed_distance(sphere: GeometrySphere, point: GeometryPoint3) -> f64
+    return math_geometry_distance3(sphere.center, point) - sphere.radius
+
+proc math_geometry_sphere_intersects(first: GeometrySphere, second: GeometrySphere) -> Bool
+    if not math_geometry_sphere_valid(first) or not math_geometry_sphere_valid(second)
+        return false
+
+    const distance = math_geometry_distance3(first.center, second.center)
+
+    return distance <= first.radius + second.radius
+
+proc math_geometry_sphere_contains_sphere(first: GeometrySphere, second: GeometrySphere) -> Bool
+    if not math_geometry_sphere_valid(first) or not math_geometry_sphere_valid(second)
+        return false
+
+    if first.radius < second.radius
+        return false
+
+    return math_geometry_distance3(first.center, second.center) <= first.radius - second.radius
+
+proc math_geometry_sphere_intersects_box(sphere: GeometrySphere, box: GeometryBox) -> Bool
+    if not math_geometry_sphere_valid(sphere) or not math_geometry_box_valid(box)
+        return false
+
+    const closest = math_geometry_box_closest(box, sphere.center)
+
+    return math_geometry_sphere_contains(sphere, closest)
+
+proc math_geometry_sphere_intersects_segment(sphere: GeometrySphere, segment: GeometrySegment3) -> Bool
+    if not math_geometry_sphere_valid(sphere)
+        return false
+
+    return math_geometry_segment3_distance(segment, sphere.center) <= sphere.radius
+
+proc math_geometry_sphere_bounds(sphere: GeometrySphere) -> GeometryBox
+    const r = sphere.radius
+
+    const minimum = math_geometry_point3(sphere.center.x - r, sphere.center.y - r, sphere.center.z - r)
+    const maximum = math_geometry_point3(sphere.center.x + r, sphere.center.y + r, sphere.center.z + r)
+
+    return math_geometry_box(minimum, maximum)
+
+# ============================================================================
+# Planes
+#
+# Equation: dot(normal, point) + offset = 0
+# ============================================================================
+
+proc math_geometry_plane(normal: GeometryVector3, offset: f64) -> GeometryPlane
+    mut result: GeometryPlane
+
+    result.normal = normal
+    result.offset = offset
+
+    return result
+
+proc math_geometry_plane_result(value: GeometryPlane, status: i32) -> GeometryPlaneResult
+    mut result: GeometryPlaneResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_plane_failure(status: i32) -> GeometryPlaneResult
+    const plane = math_geometry_plane(math_geometry_vector3_zero(), 0.0)
+
+    return math_geometry_plane_result(plane, status)
+
+proc math_geometry_plane_from_point(point: GeometryPoint3, normal: GeometryVector3) -> GeometryPlaneResult
+    if not math_geometry_point3_valid(point)
+        return math_geometry_plane_failure(MATH_GEOMETRY_NON_FINITE)
+
+    const normalized = math_geometry_vector3_normalize(normal)
+
+    if normalized.status != MATH_GEOMETRY_OK
+        return math_geometry_plane_failure(normalized.status)
+
+    const vector = math_geometry_vector3(point.x, point.y, point.z)
+    const offset = -math_geometry_vector3_dot(normalized.value, vector)
+
+    if not math_geometry_is_finite(offset)
+        return math_geometry_plane_failure(MATH_GEOMETRY_OVERFLOW)
+
+    const plane = math_geometry_plane(normalized.value, offset)
+
+    return math_geometry_plane_result(plane, MATH_GEOMETRY_OK)
+
+proc math_geometry_plane_from_points(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3) -> GeometryPlaneResult
+    const first = math_geometry_vector3_from_points(a, b)
+    const second = math_geometry_vector3_from_points(a, c)
+
+    const normal = math_geometry_vector3_cross(first, second)
+
+    return math_geometry_plane_from_point(a, normal)
+
+proc math_geometry_plane_valid(plane: GeometryPlane) -> Bool
+    if not math_geometry_vector3_valid(plane.normal)
+        return false
+
+    if not math_geometry_is_finite(plane.offset)
+        return false
+
+    return math_geometry_vector3_norm_linf(plane.normal) > 0.0
+
+proc math_geometry_plane_evaluate(plane: GeometryPlane, point: GeometryPoint3) -> f64
+    return plane.normal.x * point.x + plane.normal.y * point.y + plane.normal.z * point.z + plane.offset
+
+proc math_geometry_plane_signed_distance(plane: GeometryPlane, point: GeometryPoint3) -> GeometryScalarResult
+    if not math_geometry_plane_valid(plane)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_DEGENERATE)
+
+    const length = math_geometry_vector3_length(plane.normal)
+
+    if length == 0.0 or not math_geometry_is_finite(length)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const distance = math_geometry_plane_evaluate(plane, point) / length
+
+    if not math_geometry_is_finite(distance)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_scalar_result(distance, MATH_GEOMETRY_OK)
+
+proc math_geometry_plane_distance(plane: GeometryPlane, point: GeometryPoint3) -> GeometryScalarResult
+    const distance = math_geometry_plane_signed_distance(plane, point)
+
+    if distance.status != MATH_GEOMETRY_OK
+        return distance
+
+    return math_geometry_scalar_result(math_geometry_abs(distance.value), MATH_GEOMETRY_OK)
+
+proc math_geometry_plane_project(plane: GeometryPlane, point: GeometryPoint3) -> GeometryPoint3Result
+    const distance = math_geometry_plane_signed_distance(plane, point)
+
+    if distance.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(point, distance.status)
+
+    const normal = math_geometry_vector3_normalize(plane.normal)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(point, normal.status)
+
+    const displacement = math_geometry_vector3_scale(normal.value, -distance.value)
+    const projected = math_geometry_point3_translate(point, displacement)
+
+    return math_geometry_point3_result(projected, MATH_GEOMETRY_OK)
+
+proc math_geometry_plane_reflect(plane: GeometryPlane, point: GeometryPoint3) -> GeometryPoint3Result
+    const distance = math_geometry_plane_signed_distance(plane, point)
+
+    if distance.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(point, distance.status)
+
+    const normal = math_geometry_vector3_normalize(plane.normal)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(point, normal.status)
+
+    const displacement = math_geometry_vector3_scale(normal.value, -2.0 * distance.value)
+    const reflected = math_geometry_point3_translate(point, displacement)
+
+    return math_geometry_point3_result(reflected, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Plane intersections
+# ============================================================================
+
+proc math_geometry_intersection3_result(point: GeometryPoint3, parameter: f64, status: i32) -> GeometryIntersection3
+    mut result: GeometryIntersection3
+
+    result.point = point
+    result.parameter = parameter
+    result.status = status
+
+    return result
+
+proc math_geometry_intersection3_failure(status: i32) -> GeometryIntersection3
+    return math_geometry_intersection3_result(math_geometry_point3_origin(), 0.0, status)
+
+proc math_geometry_plane_line_intersection(plane: GeometryPlane, line: GeometryLine3) -> GeometryIntersection3
+    if not math_geometry_plane_valid(plane) or not math_geometry_line3_valid(line)
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_DEGENERATE)
+
+    const denominator = math_geometry_vector3_dot(plane.normal, line.direction)
+    const numerator = -math_geometry_plane_evaluate(plane, line.origin)
+
+    if denominator == 0.0
+        if numerator == 0.0
+            return math_geometry_intersection3_failure(MATH_GEOMETRY_COINCIDENT)
+
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_PARALLEL)
+
+    const parameter = numerator / denominator
+    const point = math_geometry_line3_evaluate(line, parameter)
+
+    if not math_geometry_point3_valid(point)
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_intersection3_result(point, parameter, MATH_GEOMETRY_OK)
+
+proc math_geometry_plane_ray_intersection(plane: GeometryPlane, ray: GeometryRay3) -> GeometryIntersection3
+    const line = math_geometry_line3(ray.origin, ray.direction)
+    const result = math_geometry_plane_line_intersection(plane, line)
+
+    if result.status != MATH_GEOMETRY_OK
+        return result
+
+    if result.parameter < 0.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    return result
+
+proc math_geometry_plane_segment_intersection(plane: GeometryPlane, segment: GeometrySegment3) -> GeometryIntersection3
+    const line = math_geometry_line3_from_points(segment.start, segment.end)
+    const result = math_geometry_plane_line_intersection(plane, line)
+
+    if result.status != MATH_GEOMETRY_OK
+        return result
+
+    if result.parameter < 0.0 or result.parameter > 1.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    return result
+
+proc math_geometry_plane_intersects_sphere(plane: GeometryPlane, sphere: GeometrySphere) -> Bool
+    if not math_geometry_sphere_valid(sphere)
+        return false
+
+    const distance = math_geometry_plane_distance(plane, sphere.center)
+
+    if distance.status != MATH_GEOMETRY_OK
+        return false
+
+    return distance.value <= sphere.radius
+
+# ============================================================================
+# Ray-sphere intersection
+# ============================================================================
+
+proc math_geometry_ray_intersection_result(near: f64, far: f64, status: i32) -> GeometryRayIntersection
+    mut result: GeometryRayIntersection
+
+    result.near = near
+    result.far = far
+    result.status = status
+
+    return result
+
+proc math_geometry_ray_intersection_failure(status: i32) -> GeometryRayIntersection
+    return math_geometry_ray_intersection_result(0.0, 0.0, status)
+
+proc math_geometry_ray_sphere_intersection(ray: GeometryRay3, sphere: GeometrySphere) -> GeometryRayIntersection
+    if not math_geometry_sphere_valid(sphere)
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_INVALID)
+
+    const relative = math_geometry_vector3_from_points(sphere.center, ray.origin)
+
+    const a = math_geometry_vector3_dot(ray.direction, ray.direction)
+    const b = math_geometry_vector3_dot(relative, ray.direction)
+    const c = math_geometry_vector3_dot(relative, relative) - sphere.radius * sphere.radius
+
+    if a == 0.0
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_DEGENERATE)
+
+    const discriminant = b * b - a * c
+
+    if not math_geometry_is_finite(discriminant)
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_OVERFLOW)
+
+    if discriminant < 0.0
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const root = math_approx_sqrt(discriminant)
+
+    if root.status != 0
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_INVALID)
+
+    mut near = (-b - root.value) / a
+    const far = (-b + root.value) / a
+
+    if far < 0.0
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    if near < 0.0
+        near = 0.0
+
+    return math_geometry_ray_intersection_result(near, far, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Ray-box intersection
+# Slab method
+# ============================================================================
+
+proc math_geometry_ray_slab(origin: f64, direction: f64, minimum: f64, maximum: f64, interval: GeometryRayIntersection) -> GeometryRayIntersection
+    if interval.status != MATH_GEOMETRY_OK
+        return interval
+
+    if direction == 0.0
+        if origin < minimum or origin > maximum
+            return math_geometry_ray_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+        return interval
+
+    mut first = (minimum - origin) / direction
+    mut second = (maximum - origin) / direction
+
+    if first > second
+        const temporary = first
+        first = second
+        second = temporary
+
+    const near = math_geometry_max(interval.near, first)
+    const far = math_geometry_min(interval.far, second)
+
+    if near > far
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    return math_geometry_ray_intersection_result(near, far, MATH_GEOMETRY_OK)
+
+proc math_geometry_ray_box_intersection(ray: GeometryRay3, box: GeometryBox) -> GeometryRayIntersection
+    if not math_geometry_box_valid(box)
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_INVALID)
+
+    if not math_geometry_line3_valid(math_geometry_line3(ray.origin, ray.direction))
+        return math_geometry_ray_intersection_failure(MATH_GEOMETRY_DEGENERATE)
+
+    mut interval = math_geometry_ray_intersection_result(0.0, MATH_GEOMETRY_MAX, MATH_GEOMETRY_OK)
+
+    interval = math_geometry_ray_slab(ray.origin.x, ray.direction.x, box.minimum.x, box.maximum.x, interval)
+
+    interval = math_geometry_ray_slab(ray.origin.y, ray.direction.y, box.minimum.y, box.maximum.y, interval)
+
+    interval = math_geometry_ray_slab(ray.origin.z, ray.direction.z, box.minimum.z, box.maximum.z, interval)
+
+    return interval
+
+# ============================================================================
+# Ray-triangle intersection
+# Moller-Trumbore algorithm
+# ============================================================================
+
+proc math_geometry_ray_triangle_intersection(ray: GeometryRay3, triangle: GeometryTriangle3) -> GeometryIntersection3
+    const edge1 = math_geometry_vector3_from_points(triangle.a, triangle.b)
+    const edge2 = math_geometry_vector3_from_points(triangle.a, triangle.c)
+
+    const h = math_geometry_vector3_cross(ray.direction, edge2)
+    const determinant = math_geometry_vector3_dot(edge1, h)
+
+    if determinant == 0.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_PARALLEL)
+
+    const inverse = 1.0 / determinant
+
+    const s = math_geometry_vector3_from_points(triangle.a, ray.origin)
+    const u = inverse * math_geometry_vector3_dot(s, h)
+
+    if u < 0.0 or u > 1.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const q = math_geometry_vector3_cross(s, edge1)
+    const v = inverse * math_geometry_vector3_dot(ray.direction, q)
+
+    if v < 0.0 or u + v > 1.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const parameter = inverse * math_geometry_vector3_dot(edge2, q)
+
+    if parameter < 0.0
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_NO_INTERSECTION)
+
+    const point = math_geometry_ray3_evaluate(ray, parameter)
+
+    if not math_geometry_point3_valid(point)
+        return math_geometry_intersection3_failure(MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_intersection3_result(point, parameter, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Cylinders
+# ============================================================================
+
+proc math_geometry_cylinder(radius: f64, height: f64) -> GeometryCylinder
+    mut result: GeometryCylinder
+
+    result.radius = radius
+    result.height = height
+
+    return result
+
+proc math_geometry_cylinder_valid(cylinder: GeometryCylinder) -> Bool
+    return math_geometry_is_finite(cylinder.radius) and math_geometry_is_finite(cylinder.height) and cylinder.radius >= 0.0 and cylinder.height >= 0.0
+
+proc math_geometry_cylinder_base_area(cylinder: GeometryCylinder) -> f64
+    return MATH_GEOMETRY_PI * cylinder.radius * cylinder.radius
+
+proc math_geometry_cylinder_lateral_area(cylinder: GeometryCylinder) -> f64
+    return MATH_GEOMETRY_TAU * cylinder.radius * cylinder.height
+
+proc math_geometry_cylinder_surface(cylinder: GeometryCylinder) -> f64
+    return MATH_GEOMETRY_TAU * cylinder.radius * (cylinder.radius + cylinder.height)
+
+proc math_geometry_cylinder_volume(cylinder: GeometryCylinder) -> f64
+    return math_geometry_cylinder_base_area(cylinder) * cylinder.height
+
+# ============================================================================
+# Cones
+# ============================================================================
+
+proc math_geometry_cone(radius: f64, height: f64) -> GeometryCone
+    mut result: GeometryCone
+
+    result.radius = radius
+    result.height = height
+
+    return result
+
+proc math_geometry_cone_valid(cone: GeometryCone) -> Bool
+    return math_geometry_is_finite(cone.radius) and math_geometry_is_finite(cone.height) and cone.radius >= 0.0 and cone.height >= 0.0
+
+proc math_geometry_cone_slant_height(cone: GeometryCone) -> f64
+    const vector = math_geometry_vector2(cone.radius, cone.height)
+
+    return math_geometry_vector2_length(vector)
+
+proc math_geometry_cone_base_area(cone: GeometryCone) -> f64
+    return MATH_GEOMETRY_PI * cone.radius * cone.radius
+
+proc math_geometry_cone_lateral_area(cone: GeometryCone) -> f64
+    return MATH_GEOMETRY_PI * cone.radius * math_geometry_cone_slant_height(cone)
+
+proc math_geometry_cone_surface(cone: GeometryCone) -> f64
+    return math_geometry_cone_base_area(cone) + math_geometry_cone_lateral_area(cone)
+
+proc math_geometry_cone_volume(cone: GeometryCone) -> f64
+    return math_geometry_cone_base_area(cone) * cone.height / 3.0
+
+# ============================================================================
+# Capsules
+# ============================================================================
+
+proc math_geometry_capsule2(axis: GeometrySegment2, radius: f64) -> GeometryCapsule2
+    mut result: GeometryCapsule2
+
+    result.axis = axis
+    result.radius = radius
+
+    return result
+
+proc math_geometry_capsule3(axis: GeometrySegment3, radius: f64) -> GeometryCapsule3
+    mut result: GeometryCapsule3
+
+    result.axis = axis
+    result.radius = radius
+
+    return result
+
+proc math_geometry_capsule2_contains(capsule: GeometryCapsule2, point: GeometryPoint2) -> Bool
+    if not math_geometry_is_finite(capsule.radius) or capsule.radius < 0.0
+        return false
+
+    return math_geometry_segment2_distance(capsule.axis, point) <= capsule.radius
+
+proc math_geometry_capsule3_contains(capsule: GeometryCapsule3, point: GeometryPoint3) -> Bool
+    if not math_geometry_is_finite(capsule.radius) or capsule.radius < 0.0
+        return false
+
+    return math_geometry_segment3_distance(capsule.axis, point) <= capsule.radius
+
+proc math_geometry_capsule2_area(capsule: GeometryCapsule2) -> f64
+    const length = math_geometry_segment2_length(capsule.axis)
+    const radius = capsule.radius
+
+    return 2.0 * radius * length + MATH_GEOMETRY_PI * radius * radius
+
+proc math_geometry_capsule2_perimeter(capsule: GeometryCapsule2) -> f64
+    const length = math_geometry_segment2_length(capsule.axis)
+
+    return 2.0 * length + MATH_GEOMETRY_TAU * capsule.radius
+
+proc math_geometry_capsule3_volume(capsule: GeometryCapsule3) -> f64
+    const radius = capsule.radius
+    const length = math_geometry_segment3_length(capsule.axis)
+
+    const cylinder = MATH_GEOMETRY_PI * radius * radius * length
+    const sphere = (4.0 / 3.0) * MATH_GEOMETRY_PI * radius * radius * radius
+
+    return cylinder + sphere
+
+proc math_geometry_capsule3_surface(capsule: GeometryCapsule3) -> f64
+    const radius = capsule.radius
+    const length = math_geometry_segment3_length(capsule.axis)
+
+    return MATH_GEOMETRY_TAU * radius * length + 4.0 * MATH_GEOMETRY_PI * radius * radius
+
+# ============================================================================
+# Elementary surfaces
+# ============================================================================
+
+proc math_geometry_square_area(side: f64) -> f64
+    return side * side
+
+proc math_geometry_square_perimeter(side: f64) -> f64
+    return 4.0 * side
+
+proc math_geometry_parallelogram_area(base: f64, height: f64) -> f64
+    return base * height
+
+proc math_geometry_parallelogram_perimeter(first: f64, second: f64) -> f64
+    return 2.0 * (first + second)
+
+proc math_geometry_rhombus_area(first_diagonal: f64, second_diagonal: f64) -> f64
+    return first_diagonal * second_diagonal * 0.5
+
+proc math_geometry_trapezoid_area(first_base: f64, second_base: f64, height: f64) -> f64
+    return (first_base * 0.5 + second_base * 0.5) * height
+
+proc math_geometry_annulus_area(outer_radius: f64, inner_radius: f64) -> GeometryScalarResult
+    if inner_radius < 0.0 or outer_radius < inner_radius
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const area = MATH_GEOMETRY_PI * (outer_radius - inner_radius) * (outer_radius + inner_radius)
+
+    if not math_geometry_is_finite(area)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_scalar_result(area, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Elementary volumes
+# ============================================================================
+
+proc math_geometry_cube_volume(side: f64) -> f64
+    return side * side * side
+
+proc math_geometry_cube_surface(side: f64) -> f64
+    return 6.0 * side * side
+
+proc math_geometry_prism_volume(base_area: f64, height: f64) -> f64
+    return base_area * height
+
+proc math_geometry_pyramid_volume(base_area: f64, height: f64) -> f64
+    return base_area * height / 3.0
+
+proc math_geometry_ellipsoid_volume(a: f64, b: f64, c: f64) -> f64
+    return (4.0 / 3.0) * MATH_GEOMETRY_PI * a * b * c
+
+proc math_geometry_torus_volume(major_radius: f64, minor_radius: f64) -> f64
+    return 2.0 * MATH_GEOMETRY_PI * MATH_GEOMETRY_PI * major_radius * minor_radius * minor_radius
+
+proc math_geometry_torus_surface(major_radius: f64, minor_radius: f64) -> f64
+    return 4.0 * MATH_GEOMETRY_PI * MATH_GEOMETRY_PI * major_radius * minor_radius
+
+proc math_geometry_conical_frustum_volume(first_radius: f64, second_radius: f64, height: f64) -> f64
+    const sum = first_radius * first_radius + first_radius * second_radius + second_radius * second_radius
+
+    return MATH_GEOMETRY_PI * height * sum / 3.0
+
+proc math_geometry_spherical_cap_volume(radius: f64, height: f64) -> GeometryScalarResult
+    if radius < 0.0 or height < 0.0 or height > 2.0 * radius
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const volume = MATH_GEOMETRY_PI * height * height * (radius - height / 3.0)
+
+    return math_geometry_scalar_result(volume, MATH_GEOMETRY_OK)
+
+proc math_geometry_spherical_cap_surface(radius: f64, height: f64) -> GeometryScalarResult
+    if radius < 0.0 or height < 0.0 or height > 2.0 * radius
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(MATH_GEOMETRY_TAU * radius * height, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Tetrahedra
+# ============================================================================
+
+proc math_geometry_tetrahedron_signed_volume(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, d: GeometryPoint3) -> f64
+    const first = math_geometry_vector3_from_points(a, b)
+    const second = math_geometry_vector3_from_points(a, c)
+    const third = math_geometry_vector3_from_points(a, d)
+
+    return math_geometry_vector3_scalar_triple(first, second, third) / 6.0
+
+proc math_geometry_tetrahedron_volume(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, d: GeometryPoint3) -> f64
+    return math_geometry_abs(math_geometry_tetrahedron_signed_volume(a, b, c, d))
+
+proc math_geometry_tetrahedron_surface(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, d: GeometryPoint3) -> f64
+    const first = math_geometry_triangle3_area(math_geometry_triangle3(a, b, c))
+    const second = math_geometry_triangle3_area(math_geometry_triangle3(a, b, d))
+    const third = math_geometry_triangle3_area(math_geometry_triangle3(a, c, d))
+    const fourth = math_geometry_triangle3_area(math_geometry_triangle3(b, c, d))
+
+    return first + second + third + fourth
+
+proc math_geometry_tetrahedron_centroid(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, d: GeometryPoint3) -> GeometryPoint3
+    const x = a.x * 0.25 + b.x * 0.25 + c.x * 0.25 + d.x * 0.25
+    const y = a.y * 0.25 + b.y * 0.25 + c.y * 0.25 + d.y * 0.25
+    const z = a.z * 0.25 + b.z * 0.25 + c.z * 0.25 + d.z * 0.25
+
+    return math_geometry_point3(x, y, z)
+
+# ============================================================================
+# Regular polygons
+# ============================================================================
+
+proc math_geometry_regular_polygon_perimeter(sides: i32, length: f64) -> GeometryScalarResult
+    if sides < 3 or length < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+
+    return math_geometry_scalar_result(count * length, MATH_GEOMETRY_OK)
+
+proc math_geometry_regular_polygon_interior_angle(sides: i32) -> GeometryScalarResult
+    if sides < 3
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+
+    return math_geometry_scalar_result(MATH_GEOMETRY_PI * (count - 2.0) / count, MATH_GEOMETRY_OK)
+
+proc math_geometry_regular_polygon_exterior_angle(sides: i32) -> GeometryScalarResult
+    if sides < 3
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+
+    return math_geometry_scalar_result(MATH_GEOMETRY_TAU / count, MATH_GEOMETRY_OK)
+
+proc math_geometry_regular_polygon_area(sides: i32, length: f64) -> GeometryScalarResult
+    if sides < 3 or length < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+    const tangent = math_approx_tan(MATH_GEOMETRY_PI / count)
+
+    if tangent.status != 0 or tangent.value == 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const area = count * length * length / (4.0 * tangent.value)
+
+    return math_geometry_scalar_result(area, MATH_GEOMETRY_OK)
+
+proc math_geometry_regular_polygon_circumradius(sides: i32, length: f64) -> GeometryScalarResult
+    if sides < 3 or length < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+    const sine = math_approx_sin(MATH_GEOMETRY_PI / count)
+
+    if sine.status != 0 or sine.value == 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(length / (2.0 * sine.value), MATH_GEOMETRY_OK)
+
+proc math_geometry_regular_polygon_apothem(sides: i32, length: f64) -> GeometryScalarResult
+    if sides < 3 or length < 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const count: f64 = (sides) as f64
+    const tangent = math_approx_tan(MATH_GEOMETRY_PI / count)
+
+    if tangent.status != 0 or tangent.value == 0.0
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    return math_geometry_scalar_result(length / (2.0 * tangent.value), MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Arbitrary polygons
+# ============================================================================
+
+proc math_geometry_polygon_valid(points: *const GeometryPoint2, count: u64) -> Bool
+    if points == null or count < 3
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_geometry_point2_valid(points[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_geometry_polygon_signed_area(points: *const GeometryPoint2, count: u64) -> GeometryScalarResult
+    if not math_geometry_polygon_valid(points, count)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    const origin = points[0]
+
+    mut area: f64 = 0.0
+    mut index: u64 = 1
+
+    while index < count - 1
+        const first = math_geometry_vector2_from_points(origin, points[index])
+        const second = math_geometry_vector2_from_points(origin, points[index + 1])
+
+        area += math_geometry_vector2_cross(first, second)
+
+        index += 1
+
+    area *= 0.5
+
+    if not math_geometry_is_finite(area)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_scalar_result(area, MATH_GEOMETRY_OK)
+
+proc math_geometry_polygon_area(points: *const GeometryPoint2, count: u64) -> GeometryScalarResult
+    const result = math_geometry_polygon_signed_area(points, count)
+
+    if result.status != MATH_GEOMETRY_OK
+        return result
+
+    return math_geometry_scalar_result(math_geometry_abs(result.value), MATH_GEOMETRY_OK)
+
+proc math_geometry_polygon_perimeter(points: *const GeometryPoint2, count: u64) -> GeometryScalarResult
+    if not math_geometry_polygon_valid(points, count)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_INVALID)
+
+    mut perimeter: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const next = (index + 1) % count
+
+        perimeter += math_geometry_distance2(points[index], points[next])
+
+        index += 1
+
+    if not math_geometry_is_finite(perimeter)
+        return math_geometry_scalar_result(0.0, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_scalar_result(perimeter, MATH_GEOMETRY_OK)
+
+proc math_geometry_polygon_centroid(points: *const GeometryPoint2, count: u64) -> GeometryPoint2Result
+    if not math_geometry_polygon_valid(points, count)
+        return math_geometry_point2_result(math_geometry_point2_origin(), MATH_GEOMETRY_INVALID)
+
+    const origin = points[0]
+
+    mut area: f64 = 0.0
+    mut x: f64 = 0.0
+    mut y: f64 = 0.0
+
+    mut index: u64 = 1
+
+    while index < count - 1
+        const a = math_geometry_vector2_from_points(origin, points[index])
+        const b = math_geometry_vector2_from_points(origin, points[index + 1])
+
+        const cross = math_geometry_vector2_cross(a, b)
+
+        area += cross
+        x += (a.x + b.x) * cross
+        y += (a.y + b.y) * cross
+
+        index += 1
+
+    if area == 0.0
+        return math_geometry_point2_result(origin, MATH_GEOMETRY_DEGENERATE)
+
+    const center = math_geometry_point2(origin.x + x / (3.0 * area), origin.y + y / (3.0 * area))
+
+    if not math_geometry_point2_valid(center)
+        return math_geometry_point2_result(center, MATH_GEOMETRY_OVERFLOW)
+
+    return math_geometry_point2_result(center, MATH_GEOMETRY_OK)
+
+# ============================================================================
+# Point in polygon
+# Even-odd rule
+# ============================================================================
+
+proc math_geometry_polygon_classify(points: *const GeometryPoint2, count: u64, point: GeometryPoint2) -> i32
+    if not math_geometry_polygon_valid(points, count)
+        return MATH_GEOMETRY_OUTSIDE
+
+    if not math_geometry_point2_valid(point)
+        return MATH_GEOMETRY_OUTSIDE
+
+    mut inside: Bool = false
+    mut index: u64 = 0
+
+    while index < count
+        const next = (index + 1) % count
+
+        const a = points[index]
+        const b = points[next]
+
+        const segment = math_geometry_segment2(a, b)
+
+        if math_geometry_segment2_contains(segment, point)
+            return MATH_GEOMETRY_BOUNDARY
+
+        if (a.y > point.y) != (b.y > point.y)
+            const x = a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y)
+
+            if point.x < x
+                inside = not inside
+
+        index += 1
+
+    if inside
+        return MATH_GEOMETRY_INSIDE
+
+    return MATH_GEOMETRY_OUTSIDE
+
+proc math_geometry_polygon_contains(points: *const GeometryPoint2, count: u64, point: GeometryPoint2) -> Bool
+    return math_geometry_polygon_classify(points, count, point) != MATH_GEOMETRY_OUTSIDE
+
+proc math_geometry_polygon_is_convex(points: *const GeometryPoint2, count: u64) -> Bool
+    if not math_geometry_polygon_valid(points, count)
+        return false
+
+    mut orientation: i32 = 0
+    mut index: u64 = 0
+
+    while index < count
+        const first = points[index]
+        const second = points[(index + 1) % count]
+        const third = points[(index + 2) % count]
+
+        const current = math_geometry_orientation(first, second, third)
+
+        if current != 0
+            if orientation == 0
+                orientation = current
+            elif current != orientation
+                return false
+
+        index += 1
+
+    return orientation != 0
+
+proc math_geometry_polygon_is_simple(points: *const GeometryPoint2, count: u64) -> Bool
+    if not math_geometry_polygon_valid(points, count)
+        return false
+
+    mut first: u64 = 0
+
+    while first < count
+        const first_next = (first + 1) % count
+
+        if math_geometry_point2_equal(points[first], points[first_next])
+            return false
+
+        const a = math_geometry_segment2(points[first], points[first_next])
+
+        mut second = first + 1
+
+        while second < count
+            const second_next = (second + 1) % count
+
+            if first_next != second and second_next != first
+                const b = math_geometry_segment2(points[second], points[second_next])
+
+                if math_geometry_segment2_intersects(a, b)
+                    return false
+
+            second += 1
+
+        first += 1
+
+    return true
+
+# ============================================================================
+# Coordinate systems
+# ============================================================================
+
+proc math_geometry_polar(radius: f64, angle: f64) -> GeometryPolar
+    mut result: GeometryPolar
+
+    result.radius = radius
+    result.angle = angle
+
+    return result
+
+proc math_geometry_polar_to_cartesian(value: GeometryPolar) -> GeometryPoint2Result
+    if value.radius < 0.0 or not math_geometry_is_finite(value.radius)
+        return math_geometry_point2_result(math_geometry_point2_origin(), MATH_GEOMETRY_INVALID)
+
+    const trigonometry = math_approx_sincos(value.angle)
+
+    if trigonometry.status != 0
+        return math_geometry_point2_result(math_geometry_point2_origin(), MATH_GEOMETRY_INVALID)
+
+    const x = value.radius * trigonometry.cosine
+    const y = value.radius * trigonometry.sine
+
+    return math_geometry_point2_result(math_geometry_point2(x, y), MATH_GEOMETRY_OK)
+
+proc math_geometry_cartesian_to_polar(point: GeometryPoint2) -> GeometryPolar
+    const vector = math_geometry_vector2(point.x, point.y)
+    const radius = math_geometry_vector2_length(vector)
+
+    if radius == 0.0
+        return math_geometry_polar(0.0, 0.0)
+
+    const angle = math_approx_atan2(point.y, point.x)
+
+    return math_geometry_polar(radius, angle.value)
+
+proc math_geometry_spherical(radius: f64, azimuth: f64, inclination: f64) -> GeometrySpherical
+    mut result: GeometrySpherical
+
+    result.radius = radius
+    result.azimuth = azimuth
+    result.inclination = inclination
+
+    return result
+
+proc math_geometry_spherical_to_cartesian(value: GeometrySpherical) -> GeometryPoint3Result
+    if value.radius < 0.0 or not math_geometry_is_finite(value.radius)
+        return math_geometry_point3_result(math_geometry_point3_origin(), MATH_GEOMETRY_INVALID)
+
+    const azimuth = math_approx_sincos(value.azimuth)
+    const inclination = math_approx_sincos(value.inclination)
+
+    if azimuth.status != 0 or inclination.status != 0
+        return math_geometry_point3_result(math_geometry_point3_origin(), MATH_GEOMETRY_INVALID)
+
+    const radial = value.radius * inclination.sine
+
+    const x = radial * azimuth.cosine
+    const y = radial * azimuth.sine
+    const z = value.radius * inclination.cosine
+
+    return math_geometry_point3_result(math_geometry_point3(x, y, z), MATH_GEOMETRY_OK)
+
+proc math_geometry_cartesian_to_spherical(point: GeometryPoint3) -> GeometrySpherical
+    const vector = math_geometry_vector3(point.x, point.y, point.z)
+    const radius = math_geometry_vector3_length(vector)
+
+    if radius == 0.0
+        return math_geometry_spherical(0.0, 0.0, 0.0)
+
+    const horizontal = math_geometry_vector2_length(math_geometry_vector2(point.x, point.y))
+
+    const azimuth = math_approx_atan2(point.y, point.x)
+    const inclination = math_approx_atan2(horizontal, point.z)
+
+    return math_geometry_spherical(radius, azimuth.value, inclination.value)
+
+proc math_geometry_cylindrical(radius: f64, angle: f64, height: f64) -> GeometryCylindrical
+    mut result: GeometryCylindrical
+
+    result.radius = radius
+    result.angle = angle
+    result.height = height
+
+    return result
+
+proc math_geometry_cylindrical_to_cartesian(value: GeometryCylindrical) -> GeometryPoint3Result
+    const polar = math_geometry_polar(value.radius, value.angle)
+    const converted = math_geometry_polar_to_cartesian(polar)
+
+    if converted.status != MATH_GEOMETRY_OK
+        return math_geometry_point3_result(math_geometry_point3_origin(), converted.status)
+
+    const point = math_geometry_point3(converted.value.x, converted.value.y, value.height)
+
+    return math_geometry_point3_result(point, MATH_GEOMETRY_OK)
+
+proc math_geometry_cartesian_to_cylindrical(point: GeometryPoint3) -> GeometryCylindrical
+    const polar = math_geometry_cartesian_to_polar(math_geometry_point2(point.x, point.y))
+
+    return math_geometry_cylindrical(polar.radius, polar.angle, point.z)
+
+# ============================================================================
+# Matrix 2x2
+# ============================================================================
+
+proc math_geometry_matrix2(a: f64, b: f64, c: f64, d: f64) -> GeometryMatrix2
+    mut result: GeometryMatrix2
+
+    result.m00 = a
+    result.m01 = b
+    result.m10 = c
+    result.m11 = d
+
+    return result
+
+proc math_geometry_matrix2_identity() -> GeometryMatrix2
+    return math_geometry_matrix2(1.0, 0.0, 0.0, 1.0)
+
+proc math_geometry_matrix2_zero() -> GeometryMatrix2
+    return math_geometry_matrix2(0.0, 0.0, 0.0, 0.0)
+
+proc math_geometry_matrix2_scaling(x: f64, y: f64) -> GeometryMatrix2
+    return math_geometry_matrix2(x, 0.0, 0.0, y)
+
+proc math_geometry_matrix2_determinant(matrix: GeometryMatrix2) -> f64
+    return matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10
+
+proc math_geometry_matrix2_transpose(matrix: GeometryMatrix2) -> GeometryMatrix2
+    return math_geometry_matrix2(matrix.m00, matrix.m10, matrix.m01, matrix.m11)
+
+proc math_geometry_matrix2_apply(matrix: GeometryMatrix2, vector: GeometryVector2) -> GeometryVector2
+    const x = matrix.m00 * vector.x + matrix.m01 * vector.y
+    const y = matrix.m10 * vector.x + matrix.m11 * vector.y
+
+    return math_geometry_vector2(x, y)
+
+proc math_geometry_matrix2_multiply(first: GeometryMatrix2, second: GeometryMatrix2) -> GeometryMatrix2
+    const a = first.m00 * second.m00 + first.m01 * second.m10
+    const b = first.m00 * second.m01 + first.m01 * second.m11
+    const c = first.m10 * second.m00 + first.m11 * second.m10
+    const d = first.m10 * second.m01 + first.m11 * second.m11
+
+    return math_geometry_matrix2(a, b, c, d)
+
+# ============================================================================
+# Matrix 3x3
+# ============================================================================
+
+proc math_geometry_matrix3(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64) -> GeometryMatrix3
+    mut result: GeometryMatrix3
+
+    result.m00 = a
+    result.m01 = b
+    result.m02 = c
+
+    result.m10 = d
+    result.m11 = e
+    result.m12 = f
+
+    result.m20 = g
+    result.m21 = h
+    result.m22 = i
+
+    return result
+
+proc math_geometry_matrix3_identity() -> GeometryMatrix3
+    return math_geometry_matrix3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+proc math_geometry_matrix3_zero() -> GeometryMatrix3
+    return math_geometry_matrix3(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+proc math_geometry_matrix3_scaling(x: f64, y: f64, z: f64) -> GeometryMatrix3
+    return math_geometry_matrix3(x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, z)
+
+proc math_geometry_matrix3_determinant(matrix: GeometryMatrix3) -> f64
+    const a = matrix.m00 * (matrix.m11 * matrix.m22 - matrix.m12 * matrix.m21)
+    const b = matrix.m01 * (matrix.m10 * matrix.m22 - matrix.m12 * matrix.m20)
+    const c = matrix.m02 * (matrix.m10 * matrix.m21 - matrix.m11 * matrix.m20)
+
+    return a - b + c
+
+proc math_geometry_matrix3_transpose(matrix: GeometryMatrix3) -> GeometryMatrix3
+    return math_geometry_matrix3(matrix.m00, matrix.m10, matrix.m20, matrix.m01, matrix.m11, matrix.m21, matrix.m02, matrix.m12, matrix.m22)
+
+proc math_geometry_matrix3_apply(matrix: GeometryMatrix3, vector: GeometryVector3) -> GeometryVector3
+    const x = matrix.m00 * vector.x + matrix.m01 * vector.y + matrix.m02 * vector.z
+    const y = matrix.m10 * vector.x + matrix.m11 * vector.y + matrix.m12 * vector.z
+    const z = matrix.m20 * vector.x + matrix.m21 * vector.y + matrix.m22 * vector.z
+
+    return math_geometry_vector3(x, y, z)
+
+proc math_geometry_matrix3_multiply(a: GeometryMatrix3, b: GeometryMatrix3) -> GeometryMatrix3
+    mut result: GeometryMatrix3
+
+    result.m00 = a.m00 * b.m00 + a.m01 * b.m10 + a.m02 * b.m20
+    result.m01 = a.m00 * b.m01 + a.m01 * b.m11 + a.m02 * b.m21
+    result.m02 = a.m00 * b.m02 + a.m01 * b.m12 + a.m02 * b.m22
+
+    result.m10 = a.m10 * b.m00 + a.m11 * b.m10 + a.m12 * b.m20
+    result.m11 = a.m10 * b.m01 + a.m11 * b.m11 + a.m12 * b.m21
+    result.m12 = a.m10 * b.m02 + a.m11 * b.m12 + a.m12 * b.m22
+
+    result.m20 = a.m20 * b.m00 + a.m21 * b.m10 + a.m22 * b.m20
+    result.m21 = a.m20 * b.m01 + a.m21 * b.m11 + a.m22 * b.m21
+    result.m22 = a.m20 * b.m02 + a.m21 * b.m12 + a.m22 * b.m22
+
+    return result
+
+# ============================================================================
+# Affine transformations
+# ============================================================================
+
+proc math_geometry_transform2(matrix: GeometryMatrix2, translation: GeometryVector2) -> GeometryTransform2
+    mut result: GeometryTransform2
+
+    result.matrix = matrix
+    result.translation = translation
+
+    return result
+
+proc math_geometry_transform3(matrix: GeometryMatrix3, translation: GeometryVector3) -> GeometryTransform3
+    mut result: GeometryTransform3
+
+    result.matrix = matrix
+    result.translation = translation
+
+    return result
+
+proc math_geometry_transform2_identity() -> GeometryTransform2
+    return math_geometry_transform2(math_geometry_matrix2_identity(), math_geometry_vector2_zero())
+
+proc math_geometry_transform3_identity() -> GeometryTransform3
+    return math_geometry_transform3(math_geometry_matrix3_identity(), math_geometry_vector3_zero())
+
+proc math_geometry_transform2_apply_point(transform: GeometryTransform2, point: GeometryPoint2) -> GeometryPoint2
+    const vector = math_geometry_vector2(point.x, point.y)
+    const transformed = math_geometry_matrix2_apply(transform.matrix, vector)
+
+    const x = transformed.x + transform.translation.x
+    const y = transformed.y + transform.translation.y
+
+    return math_geometry_point2(x, y)
+
+proc math_geometry_transform3_apply_point(transform: GeometryTransform3, point: GeometryPoint3) -> GeometryPoint3
+    const vector = math_geometry_vector3(point.x, point.y, point.z)
+    const transformed = math_geometry_matrix3_apply(transform.matrix, vector)
+
+    const x = transformed.x + transform.translation.x
+    const y = transformed.y + transform.translation.y
+    const z = transformed.z + transform.translation.z
+
+    return math_geometry_point3(x, y, z)
+
+proc math_geometry_transform2_apply_vector(transform: GeometryTransform2, vector: GeometryVector2) -> GeometryVector2
+    return math_geometry_matrix2_apply(transform.matrix, vector)
+
+proc math_geometry_transform3_apply_vector(transform: GeometryTransform3, vector: GeometryVector3) -> GeometryVector3
+    return math_geometry_matrix3_apply(transform.matrix, vector)
+
+proc math_geometry_transform2_compose(first: GeometryTransform2, second: GeometryTransform2) -> GeometryTransform2
+    const matrix = math_geometry_matrix2_multiply(first.matrix, second.matrix)
+
+    const displacement = math_geometry_matrix2_apply(first.matrix, second.translation)
+    const translation = math_geometry_vector2_add(displacement, first.translation)
+
+    return math_geometry_transform2(matrix, translation)
+
+proc math_geometry_transform3_compose(first: GeometryTransform3, second: GeometryTransform3) -> GeometryTransform3
+    const matrix = math_geometry_matrix3_multiply(first.matrix, second.matrix)
+
+    const displacement = math_geometry_matrix3_apply(first.matrix, second.translation)
+    const translation = math_geometry_vector3_add(displacement, first.translation)
+
+    return math_geometry_transform3(matrix, translation)
+
+# ============================================================================
+# Quaternions
+# ============================================================================
+
+proc math_geometry_quaternion(x: f64, y: f64, z: f64, w: f64) -> GeometryQuaternion
+    mut result: GeometryQuaternion
+
+    result.x = x
+    result.y = y
+    result.z = z
+    result.w = w
+
+    return result
+
+proc math_geometry_quaternion_identity() -> GeometryQuaternion
+    return math_geometry_quaternion(0.0, 0.0, 0.0, 1.0)
+
+proc math_geometry_quaternion_result(value: GeometryQuaternion, status: i32) -> GeometryQuaternionResult
+    mut result: GeometryQuaternionResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_geometry_quaternion_conjugate(value: GeometryQuaternion) -> GeometryQuaternion
+    return math_geometry_quaternion(-value.x, -value.y, -value.z, value.w)
+
+proc math_geometry_quaternion_dot(first: GeometryQuaternion, second: GeometryQuaternion) -> f64
+    return first.x * second.x + first.y * second.y + first.z * second.z + first.w * second.w
+
+proc math_geometry_quaternion_norm_squared(value: GeometryQuaternion) -> f64
+    return math_geometry_quaternion_dot(value, value)
+
+proc math_geometry_quaternion_scale(value: GeometryQuaternion, factor: f64) -> GeometryQuaternion
+    return math_geometry_quaternion(value.x * factor, value.y * factor, value.z * factor, value.w * factor)
+
+proc math_geometry_quaternion_multiply(a: GeometryQuaternion, b: GeometryQuaternion) -> GeometryQuaternion
+    const x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+    const y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+    const z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    const w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+
+    return math_geometry_quaternion(x, y, z, w)
+
+proc math_geometry_quaternion_normalize(value: GeometryQuaternion) -> GeometryQuaternionResult
+    const first = math_geometry_max(math_geometry_abs(value.x), math_geometry_abs(value.y))
+    const second = math_geometry_max(math_geometry_abs(value.z), math_geometry_abs(value.w))
+
+    const scale = math_geometry_max(first, second)
+
+    if scale == 0.0 or not math_geometry_is_finite(scale)
+        return math_geometry_quaternion_result(math_geometry_quaternion_identity(), MATH_GEOMETRY_DEGENERATE)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+    const w = value.w / scale
+
+    const root = math_approx_sqrt(x * x + y * y + z * z + w * w)
+
+    if root.status != 0 or root.value == 0.0
+        return math_geometry_quaternion_result(math_geometry_quaternion_identity(), MATH_GEOMETRY_INVALID)
+
+    const result = math_geometry_quaternion(x / root.value, y / root.value, z / root.value, w / root.value)
+
+    return math_geometry_quaternion_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_quaternion_from_axis_angle(axis: GeometryVector3, angle: f64) -> GeometryQuaternionResult
+    const normal = math_geometry_vector3_normalize(axis)
+
+    if normal.status != MATH_GEOMETRY_OK
+        return math_geometry_quaternion_result(math_geometry_quaternion_identity(), normal.status)
+
+    const trigonometry = math_approx_sincos(angle * 0.5)
+
+    if trigonometry.status != 0
+        return math_geometry_quaternion_result(math_geometry_quaternion_identity(), MATH_GEOMETRY_INVALID)
+
+    const x = normal.value.x * trigonometry.sine
+    const y = normal.value.y * trigonometry.sine
+    const z = normal.value.z * trigonometry.sine
+
+    const result = math_geometry_quaternion(x, y, z, trigonometry.cosine)
+
+    return math_geometry_quaternion_normalize(result)
+
+proc math_geometry_quaternion_rotate(value: GeometryQuaternion, vector: GeometryVector3) -> GeometryVector3Result
+    const normalized = math_geometry_quaternion_normalize(value)
+
+    if normalized.status != MATH_GEOMETRY_OK
+        return math_geometry_vector3_result(vector, normalized.status)
+
+    const q = normalized.value
+    const p = math_geometry_quaternion(vector.x, vector.y, vector.z, 0.0)
+
+    const first = math_geometry_quaternion_multiply(q, p)
+    const conjugate = math_geometry_quaternion_conjugate(q)
+    const rotated = math_geometry_quaternion_multiply(first, conjugate)
+
+    const result = math_geometry_vector3(rotated.x, rotated.y, rotated.z)
+
+    return math_geometry_vector3_result(result, MATH_GEOMETRY_OK)
+
+proc math_geometry_quaternion_nlerp(first: GeometryQuaternion, second: GeometryQuaternion, factor: f64) -> GeometryQuaternionResult
+    const a = math_geometry_quaternion_normalize(first)
+    const b = math_geometry_quaternion_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK
+        return a
+
+    if b.status != MATH_GEOMETRY_OK
+        return b
+
+    mut target = b.value
+
+    if math_geometry_quaternion_dot(a.value, target) < 0.0
+        target = math_geometry_quaternion_scale(target, -1.0)
+
+    const inverse = 1.0 - factor
+
+    const x = a.value.x * inverse + target.x * factor
+    const y = a.value.y * inverse + target.y * factor
+    const z = a.value.z * inverse + target.z * factor
+    const w = a.value.w * inverse + target.w * factor
+
+    return math_geometry_quaternion_normalize(math_geometry_quaternion(x, y, z, w))
+
+proc math_geometry_quaternion_slerp(first: GeometryQuaternion, second: GeometryQuaternion, factor: f64) -> GeometryQuaternionResult
+    const a = math_geometry_quaternion_normalize(first)
+    const b = math_geometry_quaternion_normalize(second)
+
+    if a.status != MATH_GEOMETRY_OK
+        return a
+
+    if b.status != MATH_GEOMETRY_OK
+        return b
+
+    mut target = b.value
+    mut dot = math_geometry_quaternion_dot(a.value, target)
+
+    if dot < 0.0
+        target = math_geometry_quaternion_scale(target, -1.0)
+        dot = -dot
+
+    dot = math_geometry_clamp(dot, -1.0, 1.0)
+
+    if dot > 0.9995
+        return math_geometry_quaternion_nlerp(a.value, target, factor)
+
+    const angle = math_approx_acos(dot)
+
+    if angle.status != 0
+        return math_geometry_quaternion_result(a.value, MATH_GEOMETRY_INVALID)
+
+    const denominator = math_approx_sin(angle.value)
+    const left = math_approx_sin((1.0 - factor) * angle.value)
+    const right = math_approx_sin(factor * angle.value)
+
+    if denominator.status != 0 or left.status != 0 or right.status != 0
+        return math_geometry_quaternion_result(a.value, MATH_GEOMETRY_INVALID)
+
+    if denominator.value == 0.0
+        return math_geometry_quaternion_nlerp(a.value, target, factor)
+
+    const wa = left.value / denominator.value
+    const wb = right.value / denominator.value
+
+    const x = a.value.x * wa + target.x * wb
+    const y = a.value.y * wa + target.y * wb
+    const z = a.value.z * wa + target.z * wb
+    const w = a.value.w * wa + target.w * wb
+
+    return math_geometry_quaternion_normalize(math_geometry_quaternion(x, y, z, w))
+
+# ============================================================================
+# Bezier curves
+# De Casteljau algorithm
+# ============================================================================
+
+proc math_geometry_bezier2_quadratic(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2, factor: f64) -> GeometryPoint2
+    const first = math_geometry_lerp2(a, b, factor)
+    const second = math_geometry_lerp2(b, c, factor)
+
+    return math_geometry_lerp2(first, second, factor)
+
+proc math_geometry_bezier2_cubic(a: GeometryPoint2, b: GeometryPoint2, c: GeometryPoint2, d: GeometryPoint2, factor: f64) -> GeometryPoint2
+    const first = math_geometry_lerp2(a, b, factor)
+    const second = math_geometry_lerp2(b, c, factor)
+    const third = math_geometry_lerp2(c, d, factor)
+
+    const left = math_geometry_lerp2(first, second, factor)
+    const right = math_geometry_lerp2(second, third, factor)
+
+    return math_geometry_lerp2(left, right, factor)
+
+proc math_geometry_bezier3_quadratic(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, factor: f64) -> GeometryPoint3
+    const first = math_geometry_lerp3(a, b, factor)
+    const second = math_geometry_lerp3(b, c, factor)
+
+    return math_geometry_lerp3(first, second, factor)
+
+proc math_geometry_bezier3_cubic(a: GeometryPoint3, b: GeometryPoint3, c: GeometryPoint3, d: GeometryPoint3, factor: f64) -> GeometryPoint3
+    const first = math_geometry_lerp3(a, b, factor)
+    const second = math_geometry_lerp3(b, c, factor)
+    const third = math_geometry_lerp3(c, d, factor)
+
+    const left = math_geometry_lerp3(first, second, factor)
+    const right = math_geometry_lerp3(second, third, factor)
+
+    return math_geometry_lerp3(left, right, factor)
+
+# ============================================================================
+# Status utilities
+# ============================================================================
+
+proc math_geometry_status_name(status: i32) -> String
+    if status == MATH_GEOMETRY_OK
+        return "success"
+
+    if status == MATH_GEOMETRY_INVALID
+        return "invalid geometry"
+
+    if status == MATH_GEOMETRY_DEGENERATE
+        return "degenerate geometry"
+
+    if status == MATH_GEOMETRY_PARALLEL
+        return "parallel geometry"
+
+    if status == MATH_GEOMETRY_NO_INTERSECTION
+        return "no intersection"
+
+    if status == MATH_GEOMETRY_NON_FINITE
+        return "non-finite coordinate"
+
+    if status == MATH_GEOMETRY_OVERFLOW
+        return "geometry overflow"
+
+    if status == MATH_GEOMETRY_COINCIDENT
+        return "coincident geometry"
+
+    return "unknown geometry error"
+
+proc math_geometry_status_success(status: i32) -> Bool
+    return status == MATH_GEOMETRY_OK
+
+proc math_geometry_status_error(status: i32) -> Bool
+    return status != MATH_GEOMETRY_OK
+
+# ============================================================================
+# Self-tests
+# ============================================================================
+
+proc math_geometry_test_distance2() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(3.0, 4.0)
+
+    return math_geometry_equal(math_geometry_distance2(a, b), 5.0)
+
+proc math_geometry_test_distance3() -> Bool
+    const a = math_geometry_point3(0.0, 0.0, 0.0)
+    const b = math_geometry_point3(2.0, 3.0, 6.0)
+
+    return math_geometry_equal(math_geometry_distance3(a, b), 7.0)
+
+proc math_geometry_test_dot() -> Bool
+    const a = math_geometry_vector3(1.0, 2.0, 3.0)
+    const b = math_geometry_vector3(4.0, 5.0, 6.0)
+
+    return math_geometry_vector3_dot(a, b) == 32.0
+
+proc math_geometry_test_cross() -> Bool
+    const a = math_geometry_vector3_unit_x()
+    const b = math_geometry_vector3_unit_y()
+
+    const result = math_geometry_vector3_cross(a, b)
+
+    return result.x == 0.0 and result.y == 0.0 and result.z == 1.0
+
+proc math_geometry_test_normalize() -> Bool
+    const vector = math_geometry_vector2(3.0, 4.0)
+    const result = math_geometry_vector2_normalize(vector)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.value.x, 0.6) and math_geometry_equal(result.value.y, 0.8)
+
+proc math_geometry_test_zero_normalize() -> Bool
+    const result = math_geometry_vector3_normalize(math_geometry_vector3_zero())
+
+    return result.status == MATH_GEOMETRY_DEGENERATE
+
+proc math_geometry_test_orientation() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(1.0, 0.0)
+    const c = math_geometry_point2(0.0, 1.0)
+
+    return math_geometry_orientation(a, b, c) == MATH_GEOMETRY_COUNTERCLOCKWISE
+
+proc math_geometry_test_triangle() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(4.0, 0.0)
+    const c = math_geometry_point2(0.0, 3.0)
+
+    const triangle = math_geometry_triangle2(a, b, c)
+
+    return math_geometry_equal(math_geometry_triangle2_area(triangle), 6.0)
+
+proc math_geometry_test_heron() -> Bool
+    const result = math_geometry_triangle_heron(3.0, 4.0, 5.0)
+
+    return result.status == MATH_GEOMETRY_OK and math_geometry_equal(result.value, 6.0)
+
+proc math_geometry_test_barycentric() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(1.0, 0.0)
+    const c = math_geometry_point2(0.0, 1.0)
+
+    const triangle = math_geometry_triangle2(a, b, c)
+    const point = math_geometry_point2(0.25, 0.25)
+
+    const result = math_geometry_triangle2_barycentric(triangle, point)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.u, 0.5) and math_geometry_equal(result.v, 0.25) and math_geometry_equal(result.w, 0.25)
+
+proc math_geometry_test_rectangle() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(4.0, 3.0)
+
+    const rectangle = math_geometry_rectangle(a, b)
+
+    return math_geometry_rectangle_area(rectangle) == 12.0
+
+proc math_geometry_test_box() -> Bool
+    const a = math_geometry_point3(0.0, 0.0, 0.0)
+    const b = math_geometry_point3(2.0, 3.0, 4.0)
+
+    const box = math_geometry_box(a, b)
+
+    return math_geometry_box_volume(box) == 24.0
+
+proc math_geometry_test_circle() -> Bool
+    const circle = math_geometry_circle(math_geometry_point2_origin(), 2.0)
+
+    return math_geometry_equal(math_geometry_circle_area(circle), 4.0 * MATH_GEOMETRY_PI)
+
+proc math_geometry_test_sphere() -> Bool
+    const sphere = math_geometry_sphere(math_geometry_point3_origin(), 3.0)
+
+    return math_geometry_equal(math_geometry_sphere_volume(sphere), 36.0 * MATH_GEOMETRY_PI)
+
+proc math_geometry_test_segment_intersection() -> Bool
+    const first = math_geometry_segment2(math_geometry_point2(0.0, 0.0), math_geometry_point2(2.0, 2.0))
+
+    const second = math_geometry_segment2(math_geometry_point2(0.0, 2.0), math_geometry_point2(2.0, 0.0))
+
+    const result = math_geometry_segment2_intersection(first, second)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.point.x, 1.0) and math_geometry_equal(result.point.y, 1.0)
+
+proc math_geometry_test_segment_overlap() -> Bool
+    const first = math_geometry_segment2(math_geometry_point2(0.0, 0.0), math_geometry_point2(4.0, 0.0))
+
+    const second = math_geometry_segment2(math_geometry_point2(2.0, 0.0), math_geometry_point2(6.0, 0.0))
+
+    return math_geometry_segment2_intersects(first, second)
+
+proc math_geometry_test_circle_collision() -> Bool
+    const first = math_geometry_circle(math_geometry_point2(0.0, 0.0), 2.0)
+    const second = math_geometry_circle(math_geometry_point2(3.0, 0.0), 2.0)
+
+    return math_geometry_circle_intersects(first, second)
+
+proc math_geometry_test_circle_intersection() -> Bool
+    const first = math_geometry_circle(math_geometry_point2(0.0, 0.0), 1.0)
+    const second = math_geometry_circle(math_geometry_point2(2.0, 0.0), 1.0)
+
+    const result = math_geometry_circle_intersection(first, second)
+
+    return result.status == MATH_GEOMETRY_OK and result.count == 1
+
+proc math_geometry_test_plane() -> Bool
+    const plane = math_geometry_plane_from_point(math_geometry_point3_origin(), math_geometry_vector3_unit_z())
+
+    if plane.status != MATH_GEOMETRY_OK
+        return false
+
+    const point = math_geometry_point3(1.0, 2.0, 3.0)
+    const distance = math_geometry_plane_distance(plane.value, point)
+
+    return distance.status == MATH_GEOMETRY_OK and math_geometry_equal(distance.value, 3.0)
+
+proc math_geometry_test_ray_sphere() -> Bool
+    const origin = math_geometry_point3(-5.0, 0.0, 0.0)
+    const ray = math_geometry_ray3(origin, math_geometry_vector3_unit_x())
+
+    const sphere = math_geometry_sphere(math_geometry_point3_origin(), 1.0)
+
+    const result = math_geometry_ray_sphere_intersection(ray, sphere)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.near, 4.0) and math_geometry_equal(result.far, 6.0)
+
+proc math_geometry_test_ray_box() -> Bool
+    const minimum = math_geometry_point3(-1.0, -1.0, -1.0)
+    const maximum = math_geometry_point3(1.0, 1.0, 1.0)
+
+    const box = math_geometry_box(minimum, maximum)
+    const ray = math_geometry_ray3(math_geometry_point3(-5.0, 0.0, 0.0), math_geometry_vector3_unit_x())
+
+    const result = math_geometry_ray_box_intersection(ray, box)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.near, 4.0) and math_geometry_equal(result.far, 6.0)
+
+proc math_geometry_test_rotation() -> Bool
+    const vector = math_geometry_vector2_unit_x()
+
+    const result = math_geometry_vector2_rotate(vector, MATH_GEOMETRY_PI / 2.0)
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.value.x, 0.0) and math_geometry_equal(result.value.y, 1.0)
+
+proc math_geometry_test_quaternion() -> Bool
+    const rotation = math_geometry_quaternion_from_axis_angle(math_geometry_vector3_unit_z(), MATH_GEOMETRY_PI / 2.0)
+
+    if rotation.status != MATH_GEOMETRY_OK
+        return false
+
+    const result = math_geometry_quaternion_rotate(rotation.value, math_geometry_vector3_unit_x())
+
+    if result.status != MATH_GEOMETRY_OK
+        return false
+
+    return math_geometry_equal(result.value.x, 0.0) and math_geometry_equal(result.value.y, 1.0)
+
+proc math_geometry_test_matrix2() -> Bool
+    const matrix = math_geometry_matrix2_scaling(2.0, 3.0)
+    const vector = math_geometry_vector2(4.0, 5.0)
+
+    const result = math_geometry_matrix2_apply(matrix, vector)
+
+    return result.x == 8.0 and result.y == 15.0
+
+proc math_geometry_test_matrix3() -> Bool
+    const matrix = math_geometry_matrix3_scaling(2.0, 3.0, 4.0)
+
+    return math_geometry_matrix3_determinant(matrix) == 24.0
+
+proc math_geometry_test_tetrahedron() -> Bool
+    const a = math_geometry_point3(0.0, 0.0, 0.0)
+    const b = math_geometry_point3(1.0, 0.0, 0.0)
+    const c = math_geometry_point3(0.0, 1.0, 0.0)
+    const d = math_geometry_point3(0.0, 0.0, 1.0)
+
+    const volume = math_geometry_tetrahedron_volume(a, b, c, d)
+
+    return math_geometry_equal(volume, 1.0 / 6.0)
+
+proc math_geometry_test_bezier() -> Bool
+    const a = math_geometry_point2(0.0, 0.0)
+    const b = math_geometry_point2(1.0, 2.0)
+    const c = math_geometry_point2(2.0, 0.0)
+
+    const result = math_geometry_bezier2_quadratic(a, b, c, 0.5)
+
+    return math_geometry_equal(result.x, 1.0) and math_geometry_equal(result.y, 1.0)
+
+# ============================================================================
+# Global self-test
+# ============================================================================
+
+proc math_geometry_self_test_count() -> i32
+    return 27
+
+proc math_geometry_self_test() -> Bool
+    if not math_geometry_test_distance2()
+        return false
+
+    if not math_geometry_test_distance3()
+        return false
+
+    if not math_geometry_test_dot()
+        return false
+
+    if not math_geometry_test_cross()
+        return false
+
+    if not math_geometry_test_normalize()
+        return false
+
+    if not math_geometry_test_zero_normalize()
+        return false
+
+    if not math_geometry_test_orientation()
+        return false
+
+    if not math_geometry_test_triangle()
+        return false
+
+    if not math_geometry_test_heron()
+        return false
+
+    if not math_geometry_test_barycentric()
+        return false
+
+    if not math_geometry_test_rectangle()
+        return false
+
+    if not math_geometry_test_box()
+        return false
+
+    if not math_geometry_test_circle()
+        return false
+
+    if not math_geometry_test_sphere()
+        return false
+
+    if not math_geometry_test_segment_intersection()
+        return false
+
+    if not math_geometry_test_segment_overlap()
+        return false
+
+    if not math_geometry_test_circle_collision()
+        return false
+
+    if not math_geometry_test_circle_intersection()
+        return false
+
+    if not math_geometry_test_plane()
+        return false
+
+    if not math_geometry_test_ray_sphere()
+        return false
+
+    if not math_geometry_test_ray_box()
+        return false
+
+    if not math_geometry_test_rotation()
+        return false
+
+    if not math_geometry_test_quaternion()
+        return false
+
+    if not math_geometry_test_matrix2()
+        return false
+
+    if not math_geometry_test_matrix3()
+        return false
+
+    if not math_geometry_test_tetrahedron()
+        return false
+
+    return math_geometry_test_bezier()
+
+proc math_geometry_version() -> String
+    return "1.0.0"

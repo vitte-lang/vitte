@@ -160,9 +160,13 @@ registry, download, package, and metadata cache directories.
 Package installation validates and extracts into temporary storage before
 replacement. `.vitte/installed.json` records installed paths and file hashes.
 Removal deletes only unchanged managed files. Edits and untracked files are
-preserved in `.vitte/orphaned-packages/`. Core is installable only when the
-release signature chains to a key trusted by the client; manual Core archives
-are refused to prevent standard-library substitution.
+preserved in `.vitte/orphaned-packages/`. The `core`, `io`, and `math` names
+are reserved for their independently versioned package releases. Installation
+requires a compatible registry release; releases from the official registry
+must also have a valid Ed25519 signature from a trusted key. Manual Core
+archives are refused to prevent standard-library substitution. The current
+official registry publishes Core and JSON; IO and Math have no official release
+archives yet, so their install requests report that no registry release exists.
 
 ## Security and key management
 

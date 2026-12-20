@@ -36,7 +36,7 @@ Use the [memory reference]({{ '/language/memory/' | relative_url }}) for storage
 
 ## Structures and type parameters
 
-Structure declarations can have zero or one type parameter. The type checker substitutes that one parameter in structure fields. Generic procedures, multiple structure parameters, trait bounds, `where` constraints, and generic constant parameters are not implemented. The current expression grammar also has no general structure-construction or field-selection expression, so a structure declaration does not imply a complete ergonomic record API.
+Structure declarations can have zero or one type parameter. The type checker substitutes that one parameter in structure fields, and `value.field` reads or assigns a declared field. Structure literal construction is not implemented. Generic procedures, multiple structure parameters, trait bounds, `where` constraints, and generic constant parameters are not implemented, so this is not a complete generic record system.
 
 ## Foreign procedures
 

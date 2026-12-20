@@ -1,0 +1,3328 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: decimal
+#
+# Fixed-point decimal arithmetic.
+# Representation: signed 64-bit integer.
+# Precision: 9 decimal places.
+# Scale: 1,000,000,000.
+# ============================================================================
+
+# ============================================================================
+# Module metadata
+# ============================================================================
+
+const MATH_DECIMAL_VERSION_MAJOR: i32 = 1
+const MATH_DECIMAL_VERSION_MINOR: i32 = 0
+const MATH_DECIMAL_VERSION_PATCH: i32 = 0
+
+# ============================================================================
+# Decimal representation
+# ============================================================================
+
+const MATH_DECIMAL_SCALE: i64 = 1000000000
+const MATH_DECIMAL_PRECISION: i32 = 9
+
+const MATH_DECIMAL_MAX_RAW: i64 = 9223372036854775807
+const MATH_DECIMAL_MIN_RAW: i64 = -9223372036854775807 - 1
+
+const MATH_DECIMAL_MAX_INTEGER: i64 = 9223372036
+const MATH_DECIMAL_MIN_INTEGER: i64 = -9223372036
+
+const MATH_DECIMAL_ZERO: i64 = 0
+const MATH_DECIMAL_ONE: i64 = 1000000000
+const MATH_DECIMAL_TWO: i64 = 2000000000
+const MATH_DECIMAL_THREE: i64 = 3000000000
+const MATH_DECIMAL_FOUR: i64 = 4000000000
+const MATH_DECIMAL_FIVE: i64 = 5000000000
+const MATH_DECIMAL_TEN: i64 = 10000000000
+const MATH_DECIMAL_HUNDRED: i64 = 100000000000
+const MATH_DECIMAL_THOUSAND: i64 = 1000000000000
+
+const MATH_DECIMAL_HALF: i64 = 500000000
+const MATH_DECIMAL_QUARTER: i64 = 250000000
+const MATH_DECIMAL_TENTH: i64 = 100000000
+const MATH_DECIMAL_HUNDREDTH: i64 = 10000000
+const MATH_DECIMAL_THOUSANDTH: i64 = 1000000
+const MATH_DECIMAL_EPSILON: i64 = 1
+
+# ============================================================================
+# Mathematical constants
+# Rounded to nine decimal places.
+# ============================================================================
+
+const MATH_DECIMAL_PI: i64 = 3141592654
+const MATH_DECIMAL_TAU: i64 = 6283185307
+const MATH_DECIMAL_E: i64 = 2718281828
+const MATH_DECIMAL_SQRT2: i64 = 1414213562
+const MATH_DECIMAL_SQRT3: i64 = 1732050808
+const MATH_DECIMAL_LN2: i64 = 693147181
+const MATH_DECIMAL_LN10: i64 = 2302585093
+const MATH_DECIMAL_PHI: i64 = 1618033989
+const MATH_DECIMAL_EULER_GAMMA: i64 = 577215665
+
+# ============================================================================
+# Status codes
+# ============================================================================
+
+const MATH_DECIMAL_OK: i32 = 0
+const MATH_DECIMAL_INVALID: i32 = -1
+const MATH_DECIMAL_OVERFLOW: i32 = -2
+const MATH_DECIMAL_UNDERFLOW: i32 = -3
+const MATH_DECIMAL_DIVISION_BY_ZERO: i32 = -4
+const MATH_DECIMAL_DOMAIN_ERROR: i32 = -5
+const MATH_DECIMAL_INEXACT: i32 = -6
+const MATH_DECIMAL_INVALID_PRECISION: i32 = -7
+const MATH_DECIMAL_INVALID_ROUNDING: i32 = -8
+const MATH_DECIMAL_EMPTY: i32 = -9
+const MATH_DECIMAL_BUFFER_TOO_SMALL: i32 = -10
+const MATH_DECIMAL_NOT_CONVERGED: i32 = -11
+
+# ============================================================================
+# Rounding modes
+# ============================================================================
+
+const MATH_DECIMAL_ROUND_TRUNCATE: i32 = 0
+const MATH_DECIMAL_ROUND_FLOOR: i32 = 1
+const MATH_DECIMAL_ROUND_CEIL: i32 = 2
+const MATH_DECIMAL_ROUND_AWAY: i32 = 3
+const MATH_DECIMAL_ROUND_HALF_UP: i32 = 4
+const MATH_DECIMAL_ROUND_HALF_DOWN: i32 = 5
+const MATH_DECIMAL_ROUND_HALF_EVEN: i32 = 6
+
+# ============================================================================
+# Comparison constants
+# ============================================================================
+
+const MATH_DECIMAL_LESS: i32 = -1
+const MATH_DECIMAL_EQUAL: i32 = 0
+const MATH_DECIMAL_GREATER: i32 = 1
+
+# ============================================================================
+# Internal unsigned limits
+# ============================================================================
+
+const MATH_DECIMAL_U64_MAX: u64 = 18446744073709551615
+const MATH_DECIMAL_POSITIVE_LIMIT: u64 = 9223372036854775807
+const MATH_DECIMAL_NEGATIVE_LIMIT: u64 = 9223372036854775808
+const MATH_DECIMAL_UNSIGNED_SCALE: u64 = 1000000000
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct Decimal
+    raw: i64
+
+struct DecimalResult
+    value: Decimal
+    status: i32
+
+struct DecimalIntegerResult
+    value: i64
+    status: i32
+
+struct DecimalUnsignedResult
+    value: u64
+    status: i32
+
+struct DecimalContext
+    precision: i32
+    rounding: i32
+    trap_inexact: Bool
+
+struct DecimalParts
+    negative: Bool
+    integer: u64
+    fraction: u64
+
+struct DecimalRange
+    minimum: Decimal
+    maximum: Decimal
+
+struct DecimalDivision
+    quotient: u64
+    remainder: u64
+    status: i32
+
+struct DecimalRatio
+    numerator: Decimal
+    denominator: Decimal
+
+struct DecimalAccumulator
+    total: Decimal
+    count: u64
+    status: i32
+
+struct DecimalStatistics
+    count: u64
+    minimum: Decimal
+    maximum: Decimal
+    sum: Decimal
+    mean: Decimal
+    status: i32
+
+struct DecimalFinancialResult
+    principal: Decimal
+    interest: Decimal
+    total: Decimal
+    status: i32
+
+struct DecimalInterval
+    lower: Decimal
+    upper: Decimal
+    status: i32
+
+struct DecimalFormat
+    precision: i32
+    trailing_zeros: Bool
+    force_sign: Bool
+    decimal_separator: u8
+
+# ============================================================================
+# Constructors
+# ============================================================================
+
+proc math_decimal_from_raw(raw: i64) -> Decimal
+    mut result: Decimal
+    result.raw = raw
+    return result
+
+proc math_decimal_raw(value: Decimal) -> i64
+    return value.raw
+
+proc math_decimal_zero() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_ZERO)
+
+proc math_decimal_one() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_ONE)
+
+proc math_decimal_two() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_TWO)
+
+proc math_decimal_half() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_HALF)
+
+proc math_decimal_epsilon() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_EPSILON)
+
+proc math_decimal_maximum() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_MAX_RAW)
+
+proc math_decimal_minimum() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_MIN_RAW)
+
+proc math_decimal_pi() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_PI)
+
+proc math_decimal_tau() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_TAU)
+
+proc math_decimal_e() -> Decimal
+    return math_decimal_from_raw(MATH_DECIMAL_E)
+
+# ============================================================================
+# Result management
+# ============================================================================
+
+proc math_decimal_result(value: Decimal, status: i32) -> DecimalResult
+    mut result: DecimalResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_decimal_success(value: Decimal) -> DecimalResult
+    return math_decimal_result(value, MATH_DECIMAL_OK)
+
+proc math_decimal_success_raw(raw: i64) -> DecimalResult
+    return math_decimal_success(math_decimal_from_raw(raw))
+
+proc math_decimal_failure(status: i32) -> DecimalResult
+    return math_decimal_result(math_decimal_zero(), status)
+
+proc math_decimal_result_ok(result: DecimalResult) -> Bool
+    return result.status == MATH_DECIMAL_OK
+
+proc math_decimal_result_error(result: DecimalResult) -> Bool
+    return result.status != MATH_DECIMAL_OK
+
+proc math_decimal_value_or(result: DecimalResult, fallback: Decimal) -> Decimal
+    if result.status != MATH_DECIMAL_OK
+        return fallback
+
+    return result.value
+
+proc math_decimal_integer_result(value: i64, status: i32) -> DecimalIntegerResult
+    mut result: DecimalIntegerResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_decimal_unsigned_result(value: u64, status: i32) -> DecimalUnsignedResult
+    mut result: DecimalUnsignedResult
+    result.value = value
+    result.status = status
+    return result
+
+# ============================================================================
+# Context management
+# ============================================================================
+
+proc math_decimal_precision_valid(precision: i32) -> Bool
+    return precision >= 0 and precision <= MATH_DECIMAL_PRECISION
+
+proc math_decimal_rounding_valid(rounding: i32) -> Bool
+    return rounding >= MATH_DECIMAL_ROUND_TRUNCATE and rounding <= MATH_DECIMAL_ROUND_HALF_EVEN
+
+proc math_decimal_context_create(precision: i32, rounding: i32, trap_inexact: Bool) -> DecimalContext
+    mut result: DecimalContext
+    result.precision = precision
+    result.rounding = rounding
+    result.trap_inexact = trap_inexact
+    return result
+
+proc math_decimal_context_default() -> DecimalContext
+    return math_decimal_context_create(9, MATH_DECIMAL_ROUND_HALF_EVEN, false)
+
+proc math_decimal_context_financial() -> DecimalContext
+    return math_decimal_context_create(2, MATH_DECIMAL_ROUND_HALF_EVEN, false)
+
+proc math_decimal_context_accounting() -> DecimalContext
+    return math_decimal_context_create(4, MATH_DECIMAL_ROUND_HALF_EVEN, false)
+
+proc math_decimal_context_scientific() -> DecimalContext
+    return math_decimal_context_create(9, MATH_DECIMAL_ROUND_HALF_EVEN, false)
+
+proc math_decimal_context_exact() -> DecimalContext
+    return math_decimal_context_create(9, MATH_DECIMAL_ROUND_TRUNCATE, true)
+
+proc math_decimal_context_valid(context: DecimalContext) -> Bool
+    return math_decimal_precision_valid(context.precision) and math_decimal_rounding_valid(context.rounding)
+
+# ============================================================================
+# Internal unsigned arithmetic
+# ============================================================================
+
+proc math_decimal_unsigned_add(left: u64, right: u64) -> DecimalUnsignedResult
+    if left > MATH_DECIMAL_U64_MAX - right
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_unsigned_result(left + right, MATH_DECIMAL_OK)
+
+proc math_decimal_unsigned_multiply(left: u64, right: u64) -> DecimalUnsignedResult
+    if left == 0 or right == 0
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_OK)
+
+    if left > MATH_DECIMAL_U64_MAX / right
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_unsigned_result(left * right, MATH_DECIMAL_OK)
+
+proc math_decimal_unsigned_power10(exponent: i32) -> DecimalUnsignedResult
+    if exponent < 0 or exponent > 19
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_INVALID_PRECISION)
+
+    mut result: u64 = 1
+    mut index: i32 = 0
+
+    while index < exponent
+        result *= 10
+        index += 1
+
+    return math_decimal_unsigned_result(result, MATH_DECIMAL_OK)
+
+proc math_decimal_unsigned_magnitude(value: i64) -> u64
+    if value >= 0
+        const magnitude: u64 = (value) as u64
+        return magnitude
+
+    const adjusted = -(value + 1)
+    const magnitude: u64 = (adjusted) as u64
+
+    return magnitude + 1
+
+proc math_decimal_from_magnitude(magnitude: u64, negative: Bool) -> DecimalResult
+    if negative
+        if magnitude > MATH_DECIMAL_NEGATIVE_LIMIT
+            return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+        if magnitude == MATH_DECIMAL_NEGATIVE_LIMIT
+            return math_decimal_success_raw(MATH_DECIMAL_MIN_RAW)
+
+        const raw: i64 = (magnitude) as i64
+        return math_decimal_success_raw(-raw)
+
+    if magnitude > MATH_DECIMAL_POSITIVE_LIMIT
+        return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    const raw: i64 = (magnitude) as i64
+    return math_decimal_success_raw(raw)
+
+# ============================================================================
+# Integer conversion
+# ============================================================================
+
+proc math_decimal_from_i64(value: i64) -> DecimalResult
+    if value > MATH_DECIMAL_MAX_INTEGER
+        return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    if value < MATH_DECIMAL_MIN_INTEGER
+        return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_success_raw(value * MATH_DECIMAL_SCALE)
+
+proc math_decimal_from_i32(value: i32) -> DecimalResult
+    const wide: i64 = value
+    return math_decimal_from_i64(wide)
+
+proc math_decimal_from_u64(value: u64) -> DecimalResult
+    if value > 9223372036
+        return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    const signed: i64 = (value) as i64
+    return math_decimal_from_i64(signed)
+
+proc math_decimal_from_u32(value: u32) -> DecimalResult
+    const wide: u64 = value
+    return math_decimal_from_u64(wide)
+
+proc math_decimal_to_i64(value: Decimal) -> i64
+    return value.raw / MATH_DECIMAL_SCALE
+
+proc math_decimal_to_i64_exact(value: Decimal) -> DecimalIntegerResult
+    if value.raw % MATH_DECIMAL_SCALE != 0
+        return math_decimal_integer_result(value.raw / MATH_DECIMAL_SCALE, MATH_DECIMAL_INEXACT)
+
+    return math_decimal_integer_result(value.raw / MATH_DECIMAL_SCALE, MATH_DECIMAL_OK)
+
+proc math_decimal_to_u64(value: Decimal) -> DecimalUnsignedResult
+    if value.raw < 0
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_DOMAIN_ERROR)
+
+    const integer: u64 = (value.raw / MATH_DECIMAL_SCALE) as u64
+
+    return math_decimal_unsigned_result(integer, MATH_DECIMAL_OK)
+
+proc math_decimal_to_f64(value: Decimal) -> f64
+    const raw: f64 = (value.raw) as f64
+    return raw / 1000000000.0
+
+proc math_decimal_from_bool(value: Bool) -> Decimal
+    if value
+        return math_decimal_one()
+
+    return math_decimal_zero()
+
+proc math_decimal_to_bool(value: Decimal) -> Bool
+    return value.raw != 0
+
+# ============================================================================
+# Decimal decomposition
+# ============================================================================
+
+proc math_decimal_parts(value: Decimal) -> DecimalParts
+    mut result: DecimalParts
+
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+
+    result.negative = value.raw < 0
+    result.integer = magnitude / MATH_DECIMAL_UNSIGNED_SCALE
+    result.fraction = magnitude % MATH_DECIMAL_UNSIGNED_SCALE
+
+    return result
+
+proc math_decimal_from_parts(negative: Bool, integer: u64, fraction: u64) -> DecimalResult
+    if fraction >= MATH_DECIMAL_UNSIGNED_SCALE
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    const scaled = math_decimal_unsigned_multiply(integer, MATH_DECIMAL_UNSIGNED_SCALE)
+
+    if scaled.status != MATH_DECIMAL_OK
+        return math_decimal_failure(scaled.status)
+
+    const combined = math_decimal_unsigned_add(scaled.value, fraction)
+
+    if combined.status != MATH_DECIMAL_OK
+        return math_decimal_failure(combined.status)
+
+    return math_decimal_from_magnitude(combined.value, negative)
+
+proc math_decimal_from_fraction_parts(negative: Bool, integer: u64, fraction: u64, digits: i32) -> DecimalResult
+    if not math_decimal_precision_valid(digits)
+        return math_decimal_failure(MATH_DECIMAL_INVALID_PRECISION)
+
+    const limit = math_decimal_unsigned_power10(digits)
+
+    if fraction >= limit.value
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    const factor = math_decimal_unsigned_power10(MATH_DECIMAL_PRECISION - digits)
+
+    return math_decimal_from_parts(negative, integer, fraction * factor.value)
+
+proc math_decimal_integer_part(value: Decimal) -> i64
+    return value.raw / MATH_DECIMAL_SCALE
+
+proc math_decimal_fractional_part(value: Decimal) -> Decimal
+    return math_decimal_from_raw(value.raw % MATH_DECIMAL_SCALE)
+
+proc math_decimal_fractional_magnitude(value: Decimal) -> u64
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+    return magnitude % MATH_DECIMAL_UNSIGNED_SCALE
+
+proc math_decimal_is_integer(value: Decimal) -> Bool
+    return value.raw % MATH_DECIMAL_SCALE == 0
+
+proc math_decimal_has_fraction(value: Decimal) -> Bool
+    return value.raw % MATH_DECIMAL_SCALE != 0
+
+proc math_decimal_significant_fraction_digits(value: Decimal) -> i32
+    mut fraction = math_decimal_fractional_magnitude(value)
+
+    if fraction == 0
+        return 0
+
+    mut digits = MATH_DECIMAL_PRECISION
+
+    while fraction % 10 == 0
+        fraction /= 10
+        digits -= 1
+
+    return digits
+
+# ============================================================================
+# Classification
+# ============================================================================
+
+proc math_decimal_is_zero(value: Decimal) -> Bool
+    return value.raw == 0
+
+proc math_decimal_is_one(value: Decimal) -> Bool
+    return value.raw == MATH_DECIMAL_ONE
+
+proc math_decimal_is_positive(value: Decimal) -> Bool
+    return value.raw > 0
+
+proc math_decimal_is_negative(value: Decimal) -> Bool
+    return value.raw < 0
+
+proc math_decimal_is_nonnegative(value: Decimal) -> Bool
+    return value.raw >= 0
+
+proc math_decimal_is_nonpositive(value: Decimal) -> Bool
+    return value.raw <= 0
+
+proc math_decimal_is_minimum(value: Decimal) -> Bool
+    return value.raw == MATH_DECIMAL_MIN_RAW
+
+proc math_decimal_is_maximum(value: Decimal) -> Bool
+    return value.raw == MATH_DECIMAL_MAX_RAW
+
+proc math_decimal_is_even(value: Decimal) -> Bool
+    if not math_decimal_is_integer(value)
+        return false
+
+    return math_decimal_integer_part(value) % 2 == 0
+
+proc math_decimal_is_odd(value: Decimal) -> Bool
+    if not math_decimal_is_integer(value)
+        return false
+
+    return math_decimal_integer_part(value) % 2 != 0
+
+proc math_decimal_sign(value: Decimal) -> i32
+    if value.raw < 0
+        return -1
+
+    if value.raw > 0
+        return 1
+
+    return 0
+
+# ============================================================================
+# Comparison
+# ============================================================================
+
+proc math_decimal_compare(left: Decimal, right: Decimal) -> i32
+    if left.raw < right.raw
+        return MATH_DECIMAL_LESS
+
+    if left.raw > right.raw
+        return MATH_DECIMAL_GREATER
+
+    return MATH_DECIMAL_EQUAL
+
+proc math_decimal_equal(left: Decimal, right: Decimal) -> Bool
+    return left.raw == right.raw
+
+proc math_decimal_not_equal(left: Decimal, right: Decimal) -> Bool
+    return left.raw != right.raw
+
+proc math_decimal_less(left: Decimal, right: Decimal) -> Bool
+    return left.raw < right.raw
+
+proc math_decimal_less_equal(left: Decimal, right: Decimal) -> Bool
+    return left.raw <= right.raw
+
+proc math_decimal_greater(left: Decimal, right: Decimal) -> Bool
+    return left.raw > right.raw
+
+proc math_decimal_greater_equal(left: Decimal, right: Decimal) -> Bool
+    return left.raw >= right.raw
+
+proc math_decimal_min(left: Decimal, right: Decimal) -> Decimal
+    if left.raw < right.raw
+        return left
+
+    return right
+
+proc math_decimal_max(left: Decimal, right: Decimal) -> Decimal
+    if left.raw > right.raw
+        return left
+
+    return right
+
+proc math_decimal_between(value: Decimal, minimum: Decimal, maximum: Decimal) -> Bool
+    return value.raw >= minimum.raw and value.raw <= maximum.raw
+
+proc math_decimal_clamp(value: Decimal, minimum: Decimal, maximum: Decimal) -> DecimalResult
+    if minimum.raw > maximum.raw
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    if value.raw < minimum.raw
+        return math_decimal_success(minimum)
+
+    if value.raw > maximum.raw
+        return math_decimal_success(maximum)
+
+    return math_decimal_success(value)
+
+# ============================================================================
+# Negation and absolute value
+# ============================================================================
+
+proc math_decimal_negate(value: Decimal) -> DecimalResult
+    if value.raw == MATH_DECIMAL_MIN_RAW
+        return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_success_raw(-value.raw)
+
+proc math_decimal_abs(value: Decimal) -> DecimalResult
+    if value.raw < 0
+        return math_decimal_negate(value)
+
+    return math_decimal_success(value)
+
+proc math_decimal_abs_unsigned(value: Decimal) -> u64
+    return math_decimal_unsigned_magnitude(value.raw)
+
+proc math_decimal_copy_sign(value: Decimal, sign: Decimal) -> DecimalResult
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+    return math_decimal_from_magnitude(magnitude, sign.raw < 0)
+
+# ============================================================================
+# Checked addition
+# ============================================================================
+
+proc math_decimal_add(left: Decimal, right: Decimal) -> DecimalResult
+    if right.raw > 0
+        if left.raw > MATH_DECIMAL_MAX_RAW - right.raw
+            return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    elif right.raw < 0
+        if left.raw < MATH_DECIMAL_MIN_RAW - right.raw
+            return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_success_raw(left.raw + right.raw)
+
+# ============================================================================
+# Checked subtraction
+# ============================================================================
+
+proc math_decimal_subtract(left: Decimal, right: Decimal) -> DecimalResult
+    if right.raw > 0
+        if left.raw < MATH_DECIMAL_MIN_RAW + right.raw
+            return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    elif right.raw < 0
+        if left.raw > MATH_DECIMAL_MAX_RAW + right.raw
+            return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+    return math_decimal_success_raw(left.raw - right.raw)
+
+proc math_decimal_increment(value: Decimal) -> DecimalResult
+    return math_decimal_add(value, math_decimal_one())
+
+proc math_decimal_decrement(value: Decimal) -> DecimalResult
+    return math_decimal_subtract(value, math_decimal_one())
+
+proc math_decimal_next(value: Decimal) -> DecimalResult
+    return math_decimal_add(value, math_decimal_epsilon())
+
+proc math_decimal_previous(value: Decimal) -> DecimalResult
+    return math_decimal_subtract(value, math_decimal_epsilon())
+
+# ============================================================================
+# Saturating arithmetic
+# ============================================================================
+
+proc math_decimal_add_saturating(left: Decimal, right: Decimal) -> Decimal
+    const result = math_decimal_add(left, right)
+
+    if result.status == MATH_DECIMAL_OK
+        return result.value
+
+    if right.raw > 0
+        return math_decimal_maximum()
+
+    return math_decimal_minimum()
+
+proc math_decimal_subtract_saturating(left: Decimal, right: Decimal) -> Decimal
+    const result = math_decimal_subtract(left, right)
+
+    if result.status == MATH_DECIMAL_OK
+        return result.value
+
+    if right.raw < 0
+        return math_decimal_maximum()
+
+    return math_decimal_minimum()
+
+proc math_decimal_negate_saturating(value: Decimal) -> Decimal
+    if value.raw == MATH_DECIMAL_MIN_RAW
+        return math_decimal_maximum()
+
+    return math_decimal_from_raw(-value.raw)
+
+proc math_decimal_abs_saturating(value: Decimal) -> Decimal
+    if value.raw < 0
+        return math_decimal_negate_saturating(value)
+
+    return value
+
+# ============================================================================
+# Rounding engine
+# ============================================================================
+
+proc math_decimal_should_round(quotient: u64, remainder: u64, divisor: u64, negative: Bool, mode: i32) -> Bool
+    if remainder == 0 or divisor == 0
+        return false
+
+    if mode == MATH_DECIMAL_ROUND_TRUNCATE
+        return false
+
+    if mode == MATH_DECIMAL_ROUND_FLOOR
+        return negative
+
+    if mode == MATH_DECIMAL_ROUND_CEIL
+        return not negative
+
+    if mode == MATH_DECIMAL_ROUND_AWAY
+        return true
+
+    const complement = divisor - remainder
+
+    if remainder > complement
+        return true
+
+    if remainder < complement
+        return false
+
+    if mode == MATH_DECIMAL_ROUND_HALF_UP
+        return true
+
+    if mode == MATH_DECIMAL_ROUND_HALF_DOWN
+        return false
+
+    if mode == MATH_DECIMAL_ROUND_HALF_EVEN
+        return quotient % 2 != 0
+
+    return false
+
+proc math_decimal_round_unsigned(quotient: u64, remainder: u64, divisor: u64, negative: Bool, mode: i32) -> DecimalUnsignedResult
+    if divisor == 0
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    if remainder >= divisor
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_INVALID)
+
+    if not math_decimal_rounding_valid(mode)
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_INVALID_ROUNDING)
+
+    if math_decimal_should_round(quotient, remainder, divisor, negative, mode)
+        return math_decimal_unsigned_add(quotient, 1)
+
+    return math_decimal_unsigned_result(quotient, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Decimal multiplication
+#
+# Decomposes operands into integer and fractional components.
+# Avoids direct multiplication of two full-width scaled integers.
+# ============================================================================
+
+proc math_decimal_multiply_round(left: Decimal, right: Decimal, rounding: i32) -> DecimalResult
+    if not math_decimal_rounding_valid(rounding)
+        return math_decimal_failure(MATH_DECIMAL_INVALID_ROUNDING)
+
+    if left.raw == 0 or right.raw == 0
+        return math_decimal_success_raw(0)
+
+    const negative = (left.raw < 0) != (right.raw < 0)
+
+    const a = math_decimal_unsigned_magnitude(left.raw)
+    const b = math_decimal_unsigned_magnitude(right.raw)
+
+    const a_integer = a / MATH_DECIMAL_UNSIGNED_SCALE
+    const a_fraction = a % MATH_DECIMAL_UNSIGNED_SCALE
+
+    const b_integer = b / MATH_DECIMAL_UNSIGNED_SCALE
+    const b_fraction = b % MATH_DECIMAL_UNSIGNED_SCALE
+
+    const integer_product = math_decimal_unsigned_multiply(a_integer, b_integer)
+
+    if integer_product.status != MATH_DECIMAL_OK
+        return math_decimal_failure(integer_product.status)
+
+    const scaled_integer = math_decimal_unsigned_multiply(integer_product.value, MATH_DECIMAL_UNSIGNED_SCALE)
+
+    if scaled_integer.status != MATH_DECIMAL_OK
+        return math_decimal_failure(scaled_integer.status)
+
+    const cross_left = math_decimal_unsigned_multiply(a_integer, b_fraction)
+
+    if cross_left.status != MATH_DECIMAL_OK
+        return math_decimal_failure(cross_left.status)
+
+    const cross_right = math_decimal_unsigned_multiply(b_integer, a_fraction)
+
+    if cross_right.status != MATH_DECIMAL_OK
+        return math_decimal_failure(cross_right.status)
+
+    const fraction_product = a_fraction * b_fraction
+
+    const fraction_quotient = fraction_product / MATH_DECIMAL_UNSIGNED_SCALE
+    const fraction_remainder = fraction_product % MATH_DECIMAL_UNSIGNED_SCALE
+
+    const first = math_decimal_unsigned_add(scaled_integer.value, cross_left.value)
+
+    if first.status != MATH_DECIMAL_OK
+        return math_decimal_failure(first.status)
+
+    const second = math_decimal_unsigned_add(first.value, cross_right.value)
+
+    if second.status != MATH_DECIMAL_OK
+        return math_decimal_failure(second.status)
+
+    const third = math_decimal_unsigned_add(second.value, fraction_quotient)
+
+    if third.status != MATH_DECIMAL_OK
+        return math_decimal_failure(third.status)
+
+    const rounded = math_decimal_round_unsigned(third.value, fraction_remainder, MATH_DECIMAL_UNSIGNED_SCALE, negative, rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, negative)
+
+proc math_decimal_multiply(left: Decimal, right: Decimal) -> DecimalResult
+    return math_decimal_multiply_round(left, right, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_multiply_truncate(left: Decimal, right: Decimal) -> DecimalResult
+    return math_decimal_multiply_round(left, right, MATH_DECIMAL_ROUND_TRUNCATE)
+
+proc math_decimal_multiply_exact(left: Decimal, right: Decimal) -> DecimalResult
+    const a = math_decimal_unsigned_magnitude(left.raw)
+    const b = math_decimal_unsigned_magnitude(right.raw)
+
+    const a_fraction = a % MATH_DECIMAL_UNSIGNED_SCALE
+    const b_fraction = b % MATH_DECIMAL_UNSIGNED_SCALE
+
+    const result = math_decimal_multiply_truncate(left, right)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    if (a_fraction * b_fraction) % MATH_DECIMAL_UNSIGNED_SCALE != 0
+        return math_decimal_result(result.value, MATH_DECIMAL_INEXACT)
+
+    return result
+
+proc math_decimal_multiply_saturating(left: Decimal, right: Decimal) -> Decimal
+    const result = math_decimal_multiply(left, right)
+
+    if result.status == MATH_DECIMAL_OK
+        return result.value
+
+    if (left.raw < 0) != (right.raw < 0)
+        return math_decimal_minimum()
+
+    return math_decimal_maximum()
+
+proc math_decimal_multiply_integer(value: Decimal, factor: i64) -> DecimalResult
+    const a = math_decimal_unsigned_magnitude(value.raw)
+    const b = math_decimal_unsigned_magnitude(factor)
+
+    const product = math_decimal_unsigned_multiply(a, b)
+
+    if product.status != MATH_DECIMAL_OK
+        return math_decimal_failure(product.status)
+
+    return math_decimal_from_magnitude(product.value, (value.raw < 0) != (factor < 0))
+
+# ============================================================================
+# Internal division structures
+# ============================================================================
+
+proc math_decimal_division_result(quotient: u64, remainder: u64, status: i32) -> DecimalDivision
+    mut result: DecimalDivision
+
+    result.quotient = quotient
+    result.remainder = remainder
+    result.status = status
+
+    return result
+
+# ============================================================================
+# Safe decimal digit extraction
+#
+# Computes (remainder * 10) / divisor without overflowing u64.
+# ============================================================================
+
+proc math_decimal_division_digit(remainder: u64, divisor: u64) -> DecimalDivision
+    if divisor == 0
+        return math_decimal_division_result(0, 0, MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    if remainder >= divisor
+        return math_decimal_division_result(0, 0, MATH_DECIMAL_INVALID)
+
+    mut accumulated: u64 = 0
+    mut digit: u64 = 0
+    mut index: i32 = 0
+
+    while index < 10
+        if accumulated >= divisor - remainder
+            accumulated -= divisor - remainder
+            digit += 1
+        else
+            accumulated += remainder
+
+        index += 1
+
+    return math_decimal_division_result(digit, accumulated, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Scaled unsigned division
+# ============================================================================
+
+proc math_decimal_divide_magnitude(numerator: u64, denominator: u64) -> DecimalDivision
+    if denominator == 0
+        return math_decimal_division_result(0, 0, MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const integer = numerator / denominator
+
+    mut remainder = numerator % denominator
+    mut quotient = integer
+    mut index: i32 = 0
+
+    while index < MATH_DECIMAL_PRECISION
+        const digit = math_decimal_division_digit(remainder, denominator)
+
+        if digit.status != MATH_DECIMAL_OK
+            return digit
+
+        if quotient > (MATH_DECIMAL_U64_MAX - digit.quotient) / 10
+            return math_decimal_division_result(0, 0, MATH_DECIMAL_OVERFLOW)
+
+        quotient = quotient * 10 + digit.quotient
+        remainder = digit.remainder
+
+        index += 1
+
+    return math_decimal_division_result(quotient, remainder, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Decimal division
+# ============================================================================
+
+proc math_decimal_divide_round(left: Decimal, right: Decimal, rounding: i32) -> DecimalResult
+    if right.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    if not math_decimal_rounding_valid(rounding)
+        return math_decimal_failure(MATH_DECIMAL_INVALID_ROUNDING)
+
+    const negative = (left.raw < 0) != (right.raw < 0)
+
+    const numerator = math_decimal_unsigned_magnitude(left.raw)
+    const denominator = math_decimal_unsigned_magnitude(right.raw)
+
+    const division = math_decimal_divide_magnitude(numerator, denominator)
+
+    if division.status != MATH_DECIMAL_OK
+        return math_decimal_failure(division.status)
+
+    const rounded = math_decimal_round_unsigned(division.quotient, division.remainder, denominator, negative, rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, negative)
+
+proc math_decimal_divide(left: Decimal, right: Decimal) -> DecimalResult
+    return math_decimal_divide_round(left, right, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_divide_truncate(left: Decimal, right: Decimal) -> DecimalResult
+    return math_decimal_divide_round(left, right, MATH_DECIMAL_ROUND_TRUNCATE)
+
+proc math_decimal_divide_exact(left: Decimal, right: Decimal) -> DecimalResult
+    if right.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const numerator = math_decimal_unsigned_magnitude(left.raw)
+    const denominator = math_decimal_unsigned_magnitude(right.raw)
+
+    const division = math_decimal_divide_magnitude(numerator, denominator)
+
+    if division.status != MATH_DECIMAL_OK
+        return math_decimal_failure(division.status)
+
+    const result = math_decimal_from_magnitude(division.quotient, (left.raw < 0) != (right.raw < 0))
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    if division.remainder != 0
+        return math_decimal_result(result.value, MATH_DECIMAL_INEXACT)
+
+    return result
+
+proc math_decimal_divide_integer_round(value: Decimal, divisor: i64, rounding: i32) -> DecimalResult
+    if divisor == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const numerator = math_decimal_unsigned_magnitude(value.raw)
+    const denominator = math_decimal_unsigned_magnitude(divisor)
+
+    const negative = (value.raw < 0) != (divisor < 0)
+
+    const quotient = numerator / denominator
+    const remainder = numerator % denominator
+
+    const rounded = math_decimal_round_unsigned(quotient, remainder, denominator, negative, rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, negative)
+
+proc math_decimal_divide_integer(value: Decimal, divisor: i64) -> DecimalResult
+    return math_decimal_divide_integer_round(value, divisor, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_reciprocal(value: Decimal) -> DecimalResult
+    return math_decimal_divide(math_decimal_one(), value)
+
+# ============================================================================
+# Remainder and modulo
+# ============================================================================
+
+proc math_decimal_remainder(left: Decimal, right: Decimal) -> DecimalResult
+    if right.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    if right.raw == -1
+        return math_decimal_success_raw(0)
+
+    return math_decimal_success_raw(left.raw % right.raw)
+
+proc math_decimal_modulo(left: Decimal, right: Decimal) -> DecimalResult
+    if right.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const divisor = math_decimal_unsigned_magnitude(right.raw)
+    const magnitude = math_decimal_unsigned_magnitude(left.raw)
+
+    mut remainder = magnitude % divisor
+
+    if left.raw < 0 and remainder != 0
+        remainder = divisor - remainder
+
+    return math_decimal_from_magnitude(remainder, false)
+
+proc math_decimal_is_multiple(value: Decimal, divisor: Decimal) -> Bool
+    if divisor.raw == 0
+        return false
+
+    const result = math_decimal_remainder(value, divisor)
+
+    return result.status == MATH_DECIMAL_OK and result.value.raw == 0
+
+# ============================================================================
+# Quantization
+# ============================================================================
+
+proc math_decimal_quantize(value: Decimal, precision: i32, rounding: i32) -> DecimalResult
+    if not math_decimal_precision_valid(precision)
+        return math_decimal_failure(MATH_DECIMAL_INVALID_PRECISION)
+
+    if not math_decimal_rounding_valid(rounding)
+        return math_decimal_failure(MATH_DECIMAL_INVALID_ROUNDING)
+
+    const factor = math_decimal_unsigned_power10(MATH_DECIMAL_PRECISION - precision)
+
+    if factor.status != MATH_DECIMAL_OK
+        return math_decimal_failure(factor.status)
+
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+
+    const quotient = magnitude / factor.value
+    const remainder = magnitude % factor.value
+
+    const rounded = math_decimal_round_unsigned(quotient, remainder, factor.value, value.raw < 0, rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    const scaled = math_decimal_unsigned_multiply(rounded.value, factor.value)
+
+    if scaled.status != MATH_DECIMAL_OK
+        return math_decimal_failure(scaled.status)
+
+    return math_decimal_from_magnitude(scaled.value, value.raw < 0)
+
+proc math_decimal_round(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_round_half_up(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_HALF_UP)
+
+proc math_decimal_round_half_down(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_HALF_DOWN)
+
+proc math_decimal_round_half_even(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_truncate(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_TRUNCATE)
+
+proc math_decimal_floor(value: Decimal) -> DecimalResult
+    return math_decimal_quantize(value, 0, MATH_DECIMAL_ROUND_FLOOR)
+
+proc math_decimal_ceil(value: Decimal) -> DecimalResult
+    return math_decimal_quantize(value, 0, MATH_DECIMAL_ROUND_CEIL)
+
+proc math_decimal_round_integer(value: Decimal) -> DecimalResult
+    return math_decimal_quantize(value, 0, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_round_away(value: Decimal, precision: i32) -> DecimalResult
+    return math_decimal_quantize(value, precision, MATH_DECIMAL_ROUND_AWAY)
+
+proc math_decimal_round_cents(value: Decimal) -> DecimalResult
+    return math_decimal_round(value, 2)
+
+proc math_decimal_round_mills(value: Decimal) -> DecimalResult
+    return math_decimal_round(value, 3)
+
+proc math_decimal_precision_exact(value: Decimal, precision: i32) -> Bool
+    if not math_decimal_precision_valid(precision)
+        return false
+
+    const factor = math_decimal_unsigned_power10(MATH_DECIMAL_PRECISION - precision)
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+
+    return magnitude % factor.value == 0
+
+# ============================================================================
+# Context-aware arithmetic
+#
+# Context precision is applied after the base-scale operation.
+# ============================================================================
+
+proc math_decimal_apply_context(value: Decimal, context: DecimalContext) -> DecimalResult
+    if not math_decimal_context_valid(context)
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    const rounded = math_decimal_quantize(value, context.precision, context.rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return rounded
+
+    if context.trap_inexact and rounded.value.raw != value.raw
+        return math_decimal_result(rounded.value, MATH_DECIMAL_INEXACT)
+
+    return rounded
+
+proc math_decimal_add_context(left: Decimal, right: Decimal, context: DecimalContext) -> DecimalResult
+    const result = math_decimal_add(left, right)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    return math_decimal_apply_context(result.value, context)
+
+proc math_decimal_subtract_context(left: Decimal, right: Decimal, context: DecimalContext) -> DecimalResult
+    const result = math_decimal_subtract(left, right)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    return math_decimal_apply_context(result.value, context)
+
+proc math_decimal_multiply_context(left: Decimal, right: Decimal, context: DecimalContext) -> DecimalResult
+    if not math_decimal_context_valid(context)
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    if context.trap_inexact
+        const exact = math_decimal_multiply_exact(left, right)
+
+        if exact.status != MATH_DECIMAL_OK
+            return exact
+
+        return math_decimal_apply_context(exact.value, context)
+
+    const result = math_decimal_multiply_round(left, right, context.rounding)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    return math_decimal_apply_context(result.value, context)
+
+proc math_decimal_divide_context(left: Decimal, right: Decimal, context: DecimalContext) -> DecimalResult
+    if not math_decimal_context_valid(context)
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    if context.trap_inexact
+        const exact = math_decimal_divide_exact(left, right)
+
+        if exact.status != MATH_DECIMAL_OK
+            return exact
+
+        return math_decimal_apply_context(exact.value, context)
+
+    const result = math_decimal_divide_round(left, right, context.rounding)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    return math_decimal_apply_context(result.value, context)
+
+# ============================================================================
+# Decimal scaling
+# ============================================================================
+
+proc math_decimal_shift_left(value: Decimal, places: i32) -> DecimalResult
+    if places < 0 or places > 19
+        return math_decimal_failure(MATH_DECIMAL_INVALID_PRECISION)
+
+    const factor = math_decimal_unsigned_power10(places)
+
+    if factor.status != MATH_DECIMAL_OK
+        return math_decimal_failure(factor.status)
+
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+
+    const result = math_decimal_unsigned_multiply(magnitude, factor.value)
+
+    if result.status != MATH_DECIMAL_OK
+        return math_decimal_failure(result.status)
+
+    return math_decimal_from_magnitude(result.value, value.raw < 0)
+
+proc math_decimal_shift_right_round(value: Decimal, places: i32, rounding: i32) -> DecimalResult
+    if places < 0 or places > 19
+        return math_decimal_failure(MATH_DECIMAL_INVALID_PRECISION)
+
+    const factor = math_decimal_unsigned_power10(places)
+
+    if factor.status != MATH_DECIMAL_OK
+        return math_decimal_failure(factor.status)
+
+    const magnitude = math_decimal_unsigned_magnitude(value.raw)
+
+    const quotient = magnitude / factor.value
+    const remainder = magnitude % factor.value
+
+    const rounded = math_decimal_round_unsigned(quotient, remainder, factor.value, value.raw < 0, rounding)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, value.raw < 0)
+
+proc math_decimal_shift_right(value: Decimal, places: i32) -> DecimalResult
+    return math_decimal_shift_right_round(value, places, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+proc math_decimal_scale10(value: Decimal, exponent: i32) -> DecimalResult
+    if exponent < -19 or exponent > 19
+        return math_decimal_failure(MATH_DECIMAL_INVALID_PRECISION)
+
+    if exponent >= 0
+        return math_decimal_shift_left(value, exponent)
+
+    return math_decimal_shift_right(value, -exponent)
+
+# ============================================================================
+# Powers
+# ============================================================================
+
+proc math_decimal_square(value: Decimal) -> DecimalResult
+    return math_decimal_multiply(value, value)
+
+proc math_decimal_cube(value: Decimal) -> DecimalResult
+    const square = math_decimal_square(value)
+
+    if square.status != MATH_DECIMAL_OK
+        return square
+
+    return math_decimal_multiply(square.value, value)
+
+proc math_decimal_power_unsigned(value: Decimal, exponent: u64) -> DecimalResult
+    mut result = math_decimal_one()
+    mut base = value
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            const product = math_decimal_multiply(result, base)
+
+            if product.status != MATH_DECIMAL_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_decimal_multiply(base, base)
+
+            if square.status != MATH_DECIMAL_OK
+                return square
+
+            base = square.value
+
+    return math_decimal_success(result)
+
+proc math_decimal_power(value: Decimal, exponent: i64) -> DecimalResult
+    if exponent >= 0
+        const unsigned_exponent: u64 = (exponent) as u64
+        return math_decimal_power_unsigned(value, unsigned_exponent)
+
+    if value.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const inverse = math_decimal_reciprocal(value)
+
+    if inverse.status != MATH_DECIMAL_OK
+        return inverse
+
+    const magnitude = math_decimal_unsigned_magnitude(exponent)
+
+    return math_decimal_power_unsigned(inverse.value, magnitude)
+
+# ============================================================================
+# Square root
+#
+# Binary search using exact integer comparisons.
+# Returns the greatest representable decimal not exceeding sqrt(value).
+# ============================================================================
+
+proc math_decimal_square_leq(candidate: u64, target: u64) -> Bool
+    const integer = candidate / MATH_DECIMAL_UNSIGNED_SCALE
+    const fraction = candidate % MATH_DECIMAL_UNSIGNED_SCALE
+
+    const integer_square = math_decimal_unsigned_multiply(integer, integer)
+
+    if integer_square.status != MATH_DECIMAL_OK
+        return false
+
+    const scaled = math_decimal_unsigned_multiply(integer_square.value, MATH_DECIMAL_UNSIGNED_SCALE)
+
+    if scaled.status != MATH_DECIMAL_OK
+        return false
+
+    if scaled.value > target
+        return false
+
+    mut remaining = target - scaled.value
+
+    const cross = math_decimal_unsigned_multiply(integer, fraction)
+
+    if cross.status != MATH_DECIMAL_OK
+        return false
+
+    if cross.value > remaining / 2
+        return false
+
+    remaining -= cross.value * 2
+
+    const fraction_square = fraction * fraction
+    const quotient = fraction_square / MATH_DECIMAL_UNSIGNED_SCALE
+    const remainder = fraction_square % MATH_DECIMAL_UNSIGNED_SCALE
+
+    if quotient > remaining
+        return false
+
+    if quotient == remaining and remainder != 0
+        return false
+
+    return true
+
+proc math_decimal_sqrt(value: Decimal) -> DecimalResult
+    if value.raw < 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    if value.raw == 0
+        return math_decimal_success_raw(0)
+
+    const target: u64 = (value.raw) as u64
+
+    mut lower: u64 = 0
+    mut upper: u64 = MATH_DECIMAL_POSITIVE_LIMIT
+
+    while lower < upper
+        const distance = upper - lower
+        const middle = lower + distance / 2 + distance % 2
+
+        if math_decimal_square_leq(middle, target)
+            lower = middle
+        else
+            upper = middle - 1
+
+    return math_decimal_from_magnitude(lower, false)
+
+proc math_decimal_inverse_sqrt(value: Decimal) -> DecimalResult
+    if value.raw <= 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const root = math_decimal_sqrt(value)
+
+    if root.status != MATH_DECIMAL_OK
+        return root
+
+    return math_decimal_reciprocal(root.value)
+
+# ============================================================================
+# Distance and tolerance
+# ============================================================================
+
+proc math_decimal_distance_unsigned(left: Decimal, right: Decimal) -> u64
+    const a = math_decimal_unsigned_magnitude(left.raw)
+    const b = math_decimal_unsigned_magnitude(right.raw)
+
+    if (left.raw < 0) != (right.raw < 0)
+        return a + b
+
+    if a >= b
+        return a - b
+
+    return b - a
+
+proc math_decimal_distance(left: Decimal, right: Decimal) -> DecimalResult
+    const distance = math_decimal_distance_unsigned(left, right)
+    return math_decimal_from_magnitude(distance, false)
+
+proc math_decimal_near(left: Decimal, right: Decimal, tolerance: Decimal) -> Bool
+    if tolerance.raw < 0
+        return false
+
+    const limit: u64 = (tolerance.raw) as u64
+
+    return math_decimal_distance_unsigned(left, right) <= limit
+
+proc math_decimal_near_zero(value: Decimal, tolerance: Decimal) -> Bool
+    return math_decimal_near(value, math_decimal_zero(), tolerance)
+
+# ============================================================================
+# Mean and interpolation
+# ============================================================================
+
+proc math_decimal_midpoint(left: Decimal, right: Decimal) -> Decimal
+    const a = left.raw / 2
+    const b = right.raw / 2
+
+    const remainder = left.raw % 2 + right.raw % 2
+
+    mut result = a + b + remainder / 2
+
+    if remainder == 1 and result % 2 != 0
+        result += 1
+
+    elif remainder == -1 and result % 2 != 0
+        result -= 1
+
+    return math_decimal_from_raw(result)
+
+proc math_decimal_mean(left: Decimal, right: Decimal) -> Decimal
+    return math_decimal_midpoint(left, right)
+
+proc math_decimal_lerp(left: Decimal, right: Decimal, position: Decimal) -> DecimalResult
+    if position.raw == 0
+        return math_decimal_success(left)
+
+    if position.raw == MATH_DECIMAL_ONE
+        return math_decimal_success(right)
+
+    const inverse = math_decimal_subtract(math_decimal_one(), position)
+
+    if inverse.status != MATH_DECIMAL_OK
+        return inverse
+
+    const first = math_decimal_multiply(left, inverse.value)
+
+    if first.status != MATH_DECIMAL_OK
+        return first
+
+    const second = math_decimal_multiply(right, position)
+
+    if second.status != MATH_DECIMAL_OK
+        return second
+
+    return math_decimal_add(first.value, second.value)
+
+proc math_decimal_lerp_clamped(left: Decimal, right: Decimal, position: Decimal) -> DecimalResult
+    if position.raw <= 0
+        return math_decimal_success(left)
+
+    if position.raw >= MATH_DECIMAL_ONE
+        return math_decimal_success(right)
+
+    return math_decimal_lerp(left, right, position)
+
+proc math_decimal_inverse_lerp(left: Decimal, right: Decimal, value: Decimal) -> DecimalResult
+    const width = math_decimal_subtract(right, left)
+
+    if width.status != MATH_DECIMAL_OK
+        return width
+
+    const offset = math_decimal_subtract(value, left)
+
+    if offset.status != MATH_DECIMAL_OK
+        return offset
+
+    return math_decimal_divide(offset.value, width.value)
+
+proc math_decimal_remap(value: Decimal, source_minimum: Decimal, source_maximum: Decimal, target_minimum: Decimal, target_maximum: Decimal) -> DecimalResult
+    const position = math_decimal_inverse_lerp(source_minimum, source_maximum, value)
+
+    if position.status != MATH_DECIMAL_OK
+        return position
+
+    return math_decimal_lerp(target_minimum, target_maximum, position.value)
+
+# ============================================================================
+# Range management
+# ============================================================================
+
+proc math_decimal_range_create(minimum: Decimal, maximum: Decimal) -> DecimalRange
+    mut result: DecimalRange
+
+    result.minimum = minimum
+    result.maximum = maximum
+
+    return result
+
+proc math_decimal_range_valid(range: DecimalRange) -> Bool
+    return range.minimum.raw <= range.maximum.raw
+
+proc math_decimal_range_contains(range: DecimalRange, value: Decimal) -> Bool
+    if not math_decimal_range_valid(range)
+        return false
+
+    return math_decimal_between(value, range.minimum, range.maximum)
+
+proc math_decimal_range_width(range: DecimalRange) -> DecimalResult
+    if not math_decimal_range_valid(range)
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    return math_decimal_subtract(range.maximum, range.minimum)
+
+proc math_decimal_range_center(range: DecimalRange) -> DecimalResult
+    if not math_decimal_range_valid(range)
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    return math_decimal_success(math_decimal_midpoint(range.minimum, range.maximum))
+
+proc math_decimal_range_clamp(range: DecimalRange, value: Decimal) -> DecimalResult
+    return math_decimal_clamp(value, range.minimum, range.maximum)
+
+# ============================================================================
+# Ratio arithmetic
+# ============================================================================
+
+proc math_decimal_ratio_create(numerator: Decimal, denominator: Decimal) -> DecimalRatio
+    mut result: DecimalRatio
+
+    result.numerator = numerator
+    result.denominator = denominator
+
+    return result
+
+proc math_decimal_ratio_valid(ratio: DecimalRatio) -> Bool
+    return ratio.denominator.raw != 0
+
+proc math_decimal_ratio_value(ratio: DecimalRatio) -> DecimalResult
+    return math_decimal_divide(ratio.numerator, ratio.denominator)
+
+proc math_decimal_ratio_inverse(ratio: DecimalRatio) -> DecimalRatio
+    return math_decimal_ratio_create(ratio.denominator, ratio.numerator)
+
+proc math_decimal_from_ratio(numerator: i64, denominator: i64) -> DecimalResult
+    if denominator == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const a = math_decimal_unsigned_magnitude(numerator)
+    const b = math_decimal_unsigned_magnitude(denominator)
+
+    const negative = (numerator < 0) != (denominator < 0)
+
+    const division = math_decimal_divide_magnitude(a, b)
+
+    if division.status != MATH_DECIMAL_OK
+        return math_decimal_failure(division.status)
+
+    const rounded = math_decimal_round_unsigned(division.quotient, division.remainder, b, negative, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, negative)
+
+# ============================================================================
+# Percentage arithmetic
+# ============================================================================
+
+proc math_decimal_percent_to_fraction(value: Decimal) -> DecimalResult
+    return math_decimal_divide_integer(value, 100)
+
+proc math_decimal_fraction_to_percent(value: Decimal) -> DecimalResult
+    return math_decimal_multiply_integer(value, 100)
+
+proc math_decimal_permille_to_fraction(value: Decimal) -> DecimalResult
+    return math_decimal_divide_integer(value, 1000)
+
+proc math_decimal_fraction_to_permille(value: Decimal) -> DecimalResult
+    return math_decimal_multiply_integer(value, 1000)
+
+proc math_decimal_basis_points_to_fraction(value: Decimal) -> DecimalResult
+    return math_decimal_divide_integer(value, 10000)
+
+proc math_decimal_fraction_to_basis_points(value: Decimal) -> DecimalResult
+    return math_decimal_multiply_integer(value, 10000)
+
+proc math_decimal_percentage_of(value: Decimal, percentage: Decimal) -> DecimalResult
+    const fraction = math_decimal_percent_to_fraction(percentage)
+
+    if fraction.status != MATH_DECIMAL_OK
+        return fraction
+
+    return math_decimal_multiply(value, fraction.value)
+
+proc math_decimal_percentage(part: Decimal, total: Decimal) -> DecimalResult
+    const ratio = math_decimal_divide(part, total)
+
+    if ratio.status != MATH_DECIMAL_OK
+        return ratio
+
+    return math_decimal_fraction_to_percent(ratio.value)
+
+proc math_decimal_percentage_change(previous: Decimal, current: Decimal) -> DecimalResult
+    if previous.raw == 0
+        return math_decimal_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const difference = math_decimal_subtract(current, previous)
+
+    if difference.status != MATH_DECIMAL_OK
+        return difference
+
+    return math_decimal_percentage(difference.value, previous)
+
+proc math_decimal_percentage_increase(value: Decimal, percentage: Decimal) -> DecimalResult
+    const amount = math_decimal_percentage_of(value, percentage)
+
+    if amount.status != MATH_DECIMAL_OK
+        return amount
+
+    return math_decimal_add(value, amount.value)
+
+proc math_decimal_percentage_decrease(value: Decimal, percentage: Decimal) -> DecimalResult
+    const amount = math_decimal_percentage_of(value, percentage)
+
+    if amount.status != MATH_DECIMAL_OK
+        return amount
+
+    return math_decimal_subtract(value, amount.value)
+
+# ============================================================================
+# Financial result management
+# ============================================================================
+
+proc math_decimal_financial_result(principal: Decimal, interest: Decimal, total: Decimal, status: i32) -> DecimalFinancialResult
+    mut result: DecimalFinancialResult
+
+    result.principal = principal
+    result.interest = interest
+    result.total = total
+    result.status = status
+
+    return result
+
+proc math_decimal_financial_failure(status: i32) -> DecimalFinancialResult
+    const zero = math_decimal_zero()
+
+    return math_decimal_financial_result(zero, zero, zero, status)
+
+# ============================================================================
+# Simple interest
+#
+# rate: fractional annual rate.
+# duration: number of years.
+# ============================================================================
+
+proc math_decimal_simple_interest(principal: Decimal, rate: Decimal, duration: Decimal) -> DecimalFinancialResult
+    if principal.raw < 0 or duration.raw < 0
+        return math_decimal_financial_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const annual = math_decimal_multiply(principal, rate)
+
+    if annual.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(annual.status)
+
+    const interest = math_decimal_multiply(annual.value, duration)
+
+    if interest.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(interest.status)
+
+    const total = math_decimal_add(principal, interest.value)
+
+    if total.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(total.status)
+
+    return math_decimal_financial_result(principal, interest.value, total.value, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Compound interest
+#
+# rate: fractional rate per period.
+# periods: number of compounding periods.
+# ============================================================================
+
+proc math_decimal_compound_interest(principal: Decimal, rate: Decimal, periods: u64) -> DecimalFinancialResult
+    if principal.raw < 0
+        return math_decimal_financial_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    if rate.raw < -MATH_DECIMAL_ONE
+        return math_decimal_financial_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const base = math_decimal_add(math_decimal_one(), rate)
+
+    if base.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(base.status)
+
+    const factor = math_decimal_power_unsigned(base.value, periods)
+
+    if factor.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(factor.status)
+
+    const total = math_decimal_multiply(principal, factor.value)
+
+    if total.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(total.status)
+
+    const interest = math_decimal_subtract(total.value, principal)
+
+    if interest.status != MATH_DECIMAL_OK
+        return math_decimal_financial_failure(interest.status)
+
+    return math_decimal_financial_result(principal, interest.value, total.value, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Tax and discount calculations
+# ============================================================================
+
+proc math_decimal_tax_amount(net: Decimal, tax_percentage: Decimal) -> DecimalResult
+    if net.raw < 0 or tax_percentage.raw < 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    return math_decimal_percentage_of(net, tax_percentage)
+
+proc math_decimal_tax_included(net: Decimal, tax_percentage: Decimal) -> DecimalResult
+    const tax = math_decimal_tax_amount(net, tax_percentage)
+
+    if tax.status != MATH_DECIMAL_OK
+        return tax
+
+    return math_decimal_add(net, tax.value)
+
+proc math_decimal_tax_excluded(gross: Decimal, tax_percentage: Decimal) -> DecimalResult
+    if gross.raw < 0 or tax_percentage.raw < 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const rate = math_decimal_percent_to_fraction(tax_percentage)
+
+    if rate.status != MATH_DECIMAL_OK
+        return rate
+
+    const factor = math_decimal_add(math_decimal_one(), rate.value)
+
+    if factor.status != MATH_DECIMAL_OK
+        return factor
+
+    return math_decimal_divide(gross, factor.value)
+
+proc math_decimal_tax_from_gross(gross: Decimal, tax_percentage: Decimal) -> DecimalResult
+    const net = math_decimal_tax_excluded(gross, tax_percentage)
+
+    if net.status != MATH_DECIMAL_OK
+        return net
+
+    return math_decimal_subtract(gross, net.value)
+
+proc math_decimal_discount_amount(price: Decimal, percentage: Decimal) -> DecimalResult
+    if price.raw < 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    if percentage.raw < 0 or percentage.raw > MATH_DECIMAL_HUNDRED
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    return math_decimal_percentage_of(price, percentage)
+
+proc math_decimal_discount_price(price: Decimal, percentage: Decimal) -> DecimalResult
+    const discount = math_decimal_discount_amount(price, percentage)
+
+    if discount.status != MATH_DECIMAL_OK
+        return discount
+
+    return math_decimal_subtract(price, discount.value)
+
+proc math_decimal_markup_price(cost: Decimal, percentage: Decimal) -> DecimalResult
+    if cost.raw < 0 or percentage.raw < 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    return math_decimal_percentage_increase(cost, percentage)
+
+proc math_decimal_profit(revenue: Decimal, cost: Decimal) -> DecimalResult
+    return math_decimal_subtract(revenue, cost)
+
+proc math_decimal_profit_margin(revenue: Decimal, cost: Decimal) -> DecimalResult
+    if revenue.raw <= 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const profit = math_decimal_profit(revenue, cost)
+
+    if profit.status != MATH_DECIMAL_OK
+        return profit
+
+    return math_decimal_percentage(profit.value, revenue)
+
+proc math_decimal_markup_percentage(revenue: Decimal, cost: Decimal) -> DecimalResult
+    if cost.raw <= 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const profit = math_decimal_profit(revenue, cost)
+
+    if profit.status != MATH_DECIMAL_OK
+        return profit
+
+    return math_decimal_percentage(profit.value, cost)
+
+# ============================================================================
+# Present and future value
+# ============================================================================
+
+proc math_decimal_future_value(principal: Decimal, rate: Decimal, periods: u64) -> DecimalResult
+    const result = math_decimal_compound_interest(principal, rate, periods)
+
+    if result.status != MATH_DECIMAL_OK
+        return math_decimal_failure(result.status)
+
+    return math_decimal_success(result.total)
+
+proc math_decimal_present_value(future: Decimal, rate: Decimal, periods: u64) -> DecimalResult
+    if rate.raw <= -MATH_DECIMAL_ONE
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    const base = math_decimal_add(math_decimal_one(), rate)
+
+    if base.status != MATH_DECIMAL_OK
+        return base
+
+    const factor = math_decimal_power_unsigned(base.value, periods)
+
+    if factor.status != MATH_DECIMAL_OK
+        return factor
+
+    return math_decimal_divide(future, factor.value)
+
+# ============================================================================
+# Loan payment
+#
+# Payment = principal * rate / (1 - (1 + rate)^(-periods))
+# ============================================================================
+
+proc math_decimal_loan_payment(principal: Decimal, rate: Decimal, periods: i64) -> DecimalResult
+    if principal.raw < 0 or rate.raw < 0 or periods <= 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    if rate.raw == 0
+        return math_decimal_divide_integer(principal, periods)
+
+    const base = math_decimal_add(math_decimal_one(), rate)
+
+    if base.status != MATH_DECIMAL_OK
+        return base
+
+    const discount = math_decimal_power(base.value, -periods)
+
+    if discount.status != MATH_DECIMAL_OK
+        return discount
+
+    const denominator = math_decimal_subtract(math_decimal_one(), discount.value)
+
+    if denominator.status != MATH_DECIMAL_OK
+        return denominator
+
+    const numerator = math_decimal_multiply(principal, rate)
+
+    if numerator.status != MATH_DECIMAL_OK
+        return numerator
+
+    return math_decimal_divide(numerator.value, denominator.value)
+
+# ============================================================================
+# Currency helpers
+# ============================================================================
+
+proc math_decimal_from_cents(cents: i64) -> DecimalResult
+    const magnitude = math_decimal_unsigned_magnitude(cents)
+
+    const scaled = math_decimal_unsigned_multiply(magnitude, 10000000)
+
+    if scaled.status != MATH_DECIMAL_OK
+        return math_decimal_failure(scaled.status)
+
+    return math_decimal_from_magnitude(scaled.value, cents < 0)
+
+proc math_decimal_to_cents(value: Decimal) -> DecimalIntegerResult
+    const rounded = math_decimal_round_cents(value)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_integer_result(0, rounded.status)
+
+    return math_decimal_integer_result(rounded.value.raw / 10000000, MATH_DECIMAL_OK)
+
+proc math_decimal_from_mills(mills: i64) -> DecimalResult
+    const magnitude = math_decimal_unsigned_magnitude(mills)
+
+    const scaled = math_decimal_unsigned_multiply(magnitude, 1000000)
+
+    if scaled.status != MATH_DECIMAL_OK
+        return math_decimal_failure(scaled.status)
+
+    return math_decimal_from_magnitude(scaled.value, mills < 0)
+
+proc math_decimal_to_mills(value: Decimal) -> DecimalIntegerResult
+    const rounded = math_decimal_round_mills(value)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_integer_result(0, rounded.status)
+
+    return math_decimal_integer_result(rounded.value.raw / 1000000, MATH_DECIMAL_OK)
+
+proc math_decimal_currency_convert(amount: Decimal, exchange_rate: Decimal) -> DecimalResult
+    if exchange_rate.raw <= 0
+        return math_decimal_failure(MATH_DECIMAL_DOMAIN_ERROR)
+
+    return math_decimal_multiply(amount, exchange_rate)
+
+proc math_decimal_currency_convert_rounded(amount: Decimal, exchange_rate: Decimal, precision: i32) -> DecimalResult
+    const converted = math_decimal_currency_convert(amount, exchange_rate)
+
+    if converted.status != MATH_DECIMAL_OK
+        return converted
+
+    return math_decimal_round(converted.value, precision)
+
+# ============================================================================
+# Accumulator
+# ============================================================================
+
+proc math_decimal_accumulator_create() -> DecimalAccumulator
+    mut result: DecimalAccumulator
+
+    result.total = math_decimal_zero()
+    result.count = 0
+    result.status = MATH_DECIMAL_OK
+
+    return result
+
+proc math_decimal_accumulator_add(accumulator: DecimalAccumulator, value: Decimal) -> DecimalAccumulator
+    mut result = accumulator
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    if result.count == MATH_DECIMAL_U64_MAX
+        result.status = MATH_DECIMAL_OVERFLOW
+        return result
+
+    const total = math_decimal_add(result.total, value)
+
+    if total.status != MATH_DECIMAL_OK
+        result.status = total.status
+        return result
+
+    result.total = total.value
+    result.count += 1
+
+    return result
+
+proc math_decimal_accumulator_total(accumulator: DecimalAccumulator) -> DecimalResult
+    return math_decimal_result(accumulator.total, accumulator.status)
+
+proc math_decimal_accumulator_mean(accumulator: DecimalAccumulator) -> DecimalResult
+    if accumulator.status != MATH_DECIMAL_OK
+        return math_decimal_failure(accumulator.status)
+
+    if accumulator.count == 0
+        return math_decimal_failure(MATH_DECIMAL_EMPTY)
+
+    const magnitude = math_decimal_unsigned_magnitude(accumulator.total.raw)
+
+    const quotient = magnitude / accumulator.count
+    const remainder = magnitude % accumulator.count
+
+    const rounded = math_decimal_round_unsigned(quotient, remainder, accumulator.count, accumulator.total.raw < 0, MATH_DECIMAL_ROUND_HALF_EVEN)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_failure(rounded.status)
+
+    return math_decimal_from_magnitude(rounded.value, accumulator.total.raw < 0)
+
+proc math_decimal_accumulator_reset() -> DecimalAccumulator
+    return math_decimal_accumulator_create()
+
+# ============================================================================
+# Streaming statistics
+# ============================================================================
+
+proc math_decimal_statistics_create() -> DecimalStatistics
+    mut result: DecimalStatistics
+
+    result.count = 0
+    result.minimum = math_decimal_zero()
+    result.maximum = math_decimal_zero()
+    result.sum = math_decimal_zero()
+    result.mean = math_decimal_zero()
+    result.status = MATH_DECIMAL_OK
+
+    return result
+
+proc math_decimal_statistics_update(statistics: DecimalStatistics, value: Decimal) -> DecimalStatistics
+    mut result = statistics
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    if result.count == MATH_DECIMAL_U64_MAX
+        result.status = MATH_DECIMAL_OVERFLOW
+        return result
+
+    const sum = math_decimal_add(result.sum, value)
+
+    if sum.status != MATH_DECIMAL_OK
+        result.status = sum.status
+        return result
+
+    result.count += 1
+    result.sum = sum.value
+
+    if result.count == 1
+        result.minimum = value
+        result.maximum = value
+    else
+        result.minimum = math_decimal_min(result.minimum, value)
+        result.maximum = math_decimal_max(result.maximum, value)
+
+    mut accumulator: DecimalAccumulator
+
+    accumulator.total = result.sum
+    accumulator.count = result.count
+    accumulator.status = MATH_DECIMAL_OK
+
+    const mean = math_decimal_accumulator_mean(accumulator)
+
+    if mean.status != MATH_DECIMAL_OK
+        result.status = mean.status
+        return result
+
+    result.mean = mean.value
+
+    return result
+
+proc math_decimal_statistics_range(statistics: DecimalStatistics) -> DecimalResult
+    if statistics.status != MATH_DECIMAL_OK
+        return math_decimal_failure(statistics.status)
+
+    if statistics.count == 0
+        return math_decimal_failure(MATH_DECIMAL_EMPTY)
+
+    return math_decimal_subtract(statistics.maximum, statistics.minimum)
+
+# ============================================================================
+# Interval arithmetic
+# ============================================================================
+
+proc math_decimal_interval_create(lower: Decimal, upper: Decimal) -> DecimalInterval
+    mut result: DecimalInterval
+
+    result.lower = lower
+    result.upper = upper
+    result.status = MATH_DECIMAL_OK
+
+    if lower.raw > upper.raw
+        result.status = MATH_DECIMAL_INVALID
+
+    return result
+
+proc math_decimal_interval_failure(status: i32) -> DecimalInterval
+    mut result: DecimalInterval
+
+    result.lower = math_decimal_zero()
+    result.upper = math_decimal_zero()
+    result.status = status
+
+    return result
+
+proc math_decimal_interval_valid(interval: DecimalInterval) -> Bool
+    return interval.status == MATH_DECIMAL_OK and interval.lower.raw <= interval.upper.raw
+
+proc math_decimal_interval_contains(interval: DecimalInterval, value: Decimal) -> Bool
+    if not math_decimal_interval_valid(interval)
+        return false
+
+    return value.raw >= interval.lower.raw and value.raw <= interval.upper.raw
+
+proc math_decimal_interval_contains_zero(interval: DecimalInterval) -> Bool
+    return math_decimal_interval_contains(interval, math_decimal_zero())
+
+proc math_decimal_interval_add(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(left) or not math_decimal_interval_valid(right)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    const lower = math_decimal_add(left.lower, right.lower)
+
+    if lower.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(lower.status)
+
+    const upper = math_decimal_add(left.upper, right.upper)
+
+    if upper.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(upper.status)
+
+    return math_decimal_interval_create(lower.value, upper.value)
+
+proc math_decimal_interval_subtract(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(left) or not math_decimal_interval_valid(right)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    const lower = math_decimal_subtract(left.lower, right.upper)
+
+    if lower.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(lower.status)
+
+    const upper = math_decimal_subtract(left.upper, right.lower)
+
+    if upper.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(upper.status)
+
+    return math_decimal_interval_create(lower.value, upper.value)
+
+proc math_decimal_interval_multiply(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(left) or not math_decimal_interval_valid(right)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    const a = math_decimal_multiply_round(left.lower, right.lower, MATH_DECIMAL_ROUND_FLOOR)
+    const b = math_decimal_multiply_round(left.lower, right.upper, MATH_DECIMAL_ROUND_FLOOR)
+    const c = math_decimal_multiply_round(left.upper, right.lower, MATH_DECIMAL_ROUND_FLOOR)
+    const d = math_decimal_multiply_round(left.upper, right.upper, MATH_DECIMAL_ROUND_FLOOR)
+
+    if a.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(a.status)
+
+    if b.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(b.status)
+
+    if c.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(c.status)
+
+    if d.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(d.status)
+
+    const e = math_decimal_multiply_round(left.lower, right.lower, MATH_DECIMAL_ROUND_CEIL)
+    const f = math_decimal_multiply_round(left.lower, right.upper, MATH_DECIMAL_ROUND_CEIL)
+    const g = math_decimal_multiply_round(left.upper, right.lower, MATH_DECIMAL_ROUND_CEIL)
+    const h = math_decimal_multiply_round(left.upper, right.upper, MATH_DECIMAL_ROUND_CEIL)
+
+    if e.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(e.status)
+
+    if f.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(f.status)
+
+    if g.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(g.status)
+
+    if h.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(h.status)
+
+    const lower = math_decimal_min(math_decimal_min(a.value, b.value), math_decimal_min(c.value, d.value))
+    const upper = math_decimal_max(math_decimal_max(e.value, f.value), math_decimal_max(g.value, h.value))
+
+    return math_decimal_interval_create(lower, upper)
+
+proc math_decimal_interval_reciprocal(interval: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(interval)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    if math_decimal_interval_contains_zero(interval)
+        return math_decimal_interval_failure(MATH_DECIMAL_DIVISION_BY_ZERO)
+
+    const lower = math_decimal_divide_round(math_decimal_one(), interval.upper, MATH_DECIMAL_ROUND_FLOOR)
+
+    if lower.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(lower.status)
+
+    const upper = math_decimal_divide_round(math_decimal_one(), interval.lower, MATH_DECIMAL_ROUND_CEIL)
+
+    if upper.status != MATH_DECIMAL_OK
+        return math_decimal_interval_failure(upper.status)
+
+    return math_decimal_interval_create(lower.value, upper.value)
+
+proc math_decimal_interval_divide(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    const inverse = math_decimal_interval_reciprocal(right)
+
+    if inverse.status != MATH_DECIMAL_OK
+        return inverse
+
+    return math_decimal_interval_multiply(left, inverse)
+
+proc math_decimal_interval_intersection(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(left) or not math_decimal_interval_valid(right)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    const lower = math_decimal_max(left.lower, right.lower)
+    const upper = math_decimal_min(left.upper, right.upper)
+
+    if lower.raw > upper.raw
+        return math_decimal_interval_failure(MATH_DECIMAL_EMPTY)
+
+    return math_decimal_interval_create(lower, upper)
+
+proc math_decimal_interval_hull(left: DecimalInterval, right: DecimalInterval) -> DecimalInterval
+    if not math_decimal_interval_valid(left) or not math_decimal_interval_valid(right)
+        return math_decimal_interval_failure(MATH_DECIMAL_INVALID)
+
+    return math_decimal_interval_create(math_decimal_min(left.lower, right.lower), math_decimal_max(left.upper, right.upper))
+
+# ============================================================================
+# ASCII parsing helpers
+# ============================================================================
+
+proc math_decimal_ascii_is_digit(character: u8) -> Bool
+    return character >= 48 and character <= 57
+
+proc math_decimal_ascii_is_space(character: u8) -> Bool
+    return character == 32 or character == 9 or character == 10 or character == 13
+
+proc math_decimal_ascii_digit(character: u8) -> u64
+    if not math_decimal_ascii_is_digit(character)
+        return 0
+
+    const value: u64 = character
+
+    return value - 48
+
+# ============================================================================
+# Decimal parsing
+#
+# Accepted syntax:
+#   123
+#   -123.456
+#   +123.456
+#   .125
+#   123.
+#   1_000.25
+#
+# Leading and trailing ASCII whitespace is accepted.
+# No dynamic allocation.
+# ============================================================================
+
+proc math_decimal_parse_bytes(text: u8[], length: u64) -> DecimalResult
+    if length == 0
+        return math_decimal_failure(MATH_DECIMAL_EMPTY)
+
+    mut start: u64 = 0
+    mut end = length
+
+    while start < end
+        if not math_decimal_ascii_is_space(text[start])
+            break
+
+        start += 1
+
+    while end > start
+        if not math_decimal_ascii_is_space(text[end - 1])
+            break
+
+        end -= 1
+
+    if start == end
+        return math_decimal_failure(MATH_DECIMAL_EMPTY)
+
+    mut negative = false
+
+    if text[start] == 45
+        negative = true
+        start += 1
+
+    elif text[start] == 43
+        start += 1
+
+    if start == end
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    mut integer: u64 = 0
+    mut fraction: u64 = 0
+
+    mut fraction_digits: i32 = 0
+    mut digit_count: u64 = 0
+
+    mut decimal_seen = false
+    mut previous_digit = false
+    mut inexact = false
+
+    mut index = start
+
+    while index < end
+        const character = text[index]
+
+        if character == 46
+            if decimal_seen
+                return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+            decimal_seen = true
+            previous_digit = false
+
+        elif character == 95
+            if not previous_digit
+                return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+            if index + 1 >= end
+                return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+            if not math_decimal_ascii_is_digit(text[index + 1])
+                return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+            previous_digit = false
+
+        elif math_decimal_ascii_is_digit(character)
+            const digit = math_decimal_ascii_digit(character)
+
+            digit_count += 1
+            previous_digit = true
+
+            if decimal_seen
+                if fraction_digits < MATH_DECIMAL_PRECISION
+                    fraction = fraction * 10 + digit
+                    fraction_digits += 1
+                else
+                    if digit != 0
+                        inexact = true
+
+            else
+                if integer > (MATH_DECIMAL_U64_MAX - digit) / 10
+                    return math_decimal_failure(MATH_DECIMAL_OVERFLOW)
+
+                integer = integer * 10 + digit
+
+        else
+            return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+        index += 1
+
+    if digit_count == 0
+        return math_decimal_failure(MATH_DECIMAL_INVALID)
+
+    while fraction_digits < MATH_DECIMAL_PRECISION
+        fraction *= 10
+        fraction_digits += 1
+
+    const result = math_decimal_from_parts(negative, integer, fraction)
+
+    if result.status != MATH_DECIMAL_OK
+        return result
+
+    if inexact
+        return math_decimal_result(result.value, MATH_DECIMAL_INEXACT)
+
+    return result
+
+# ============================================================================
+# Formatting configuration
+# ============================================================================
+
+proc math_decimal_format_create(precision: i32, trailing_zeros: Bool, force_sign: Bool, decimal_separator: u8) -> DecimalFormat
+    mut result: DecimalFormat
+
+    result.precision = precision
+    result.trailing_zeros = trailing_zeros
+    result.force_sign = force_sign
+    result.decimal_separator = decimal_separator
+
+    return result
+
+proc math_decimal_format_default() -> DecimalFormat
+    return math_decimal_format_create(9, false, false, 46)
+
+proc math_decimal_format_financial() -> DecimalFormat
+    return math_decimal_format_create(2, true, false, 46)
+
+proc math_decimal_format_french() -> DecimalFormat
+    return math_decimal_format_create(2, true, false, 44)
+
+proc math_decimal_format_valid(format: DecimalFormat) -> Bool
+    if not math_decimal_precision_valid(format.precision)
+        return false
+
+    return format.decimal_separator == 46 or format.decimal_separator == 44
+
+# ============================================================================
+# Formatting helpers
+# ============================================================================
+
+proc math_decimal_unsigned_digit_count(value: u64) -> u64
+    mut remaining = value
+    mut count: u64 = 1
+
+    while remaining >= 10
+        remaining /= 10
+        count += 1
+
+    return count
+
+proc math_decimal_format_length(value: Decimal, format: DecimalFormat) -> DecimalUnsignedResult
+    if not math_decimal_format_valid(format)
+        return math_decimal_unsigned_result(0, MATH_DECIMAL_INVALID)
+
+    const rounded = math_decimal_round(value, format.precision)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_unsigned_result(0, rounded.status)
+
+    const parts = math_decimal_parts(rounded.value)
+
+    mut length = math_decimal_unsigned_digit_count(parts.integer)
+    mut digits = format.precision
+
+    if not format.trailing_zeros
+        digits = math_decimal_significant_fraction_digits(rounded.value)
+
+    if parts.negative or format.force_sign
+        length += 1
+
+    if digits > 0
+        const fraction_length: u64 = (digits) as u64
+        length += 1 + fraction_length
+
+    return math_decimal_unsigned_result(length, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Decimal formatting into caller-owned byte buffer.
+#
+# Returns the number of bytes written.
+# Does not append a NUL terminator.
+# ============================================================================
+
+proc math_decimal_format_bytes(value: Decimal, format: DecimalFormat, destination: u8[], capacity: u64) -> DecimalUnsignedResult
+    const required = math_decimal_format_length(value, format)
+
+    if required.status != MATH_DECIMAL_OK
+        return required
+
+    if capacity < required.value
+        return math_decimal_unsigned_result(required.value, MATH_DECIMAL_BUFFER_TOO_SMALL)
+
+    const rounded = math_decimal_round(value, format.precision)
+
+    if rounded.status != MATH_DECIMAL_OK
+        return math_decimal_unsigned_result(0, rounded.status)
+
+    const parts = math_decimal_parts(rounded.value)
+
+    mut position: u64 = 0
+
+    if parts.negative
+        destination[position] = 45
+        position += 1
+
+    elif format.force_sign
+        destination[position] = 43
+        position += 1
+
+    const integer_digits = math_decimal_unsigned_digit_count(parts.integer)
+
+    mut remaining = parts.integer
+    mut index = position + integer_digits
+
+    while index > position
+        index -= 1
+
+        const digit: u8 = (remaining % 10) as u8
+
+        destination[index] = digit + 48
+
+        remaining /= 10
+
+    position += integer_digits
+
+    mut fraction_digits = format.precision
+
+    if not format.trailing_zeros
+        fraction_digits = math_decimal_significant_fraction_digits(rounded.value)
+
+    if fraction_digits > 0
+        destination[position] = format.decimal_separator
+        position += 1
+
+        mut fraction = parts.fraction
+        mut divisor: u64 = 100000000
+        mut written: i32 = 0
+
+        while written < fraction_digits
+            const digit: u8 = (fraction / divisor) as u8
+
+            destination[position] = digit + 48
+
+            fraction %= divisor
+            divisor /= 10
+
+            position += 1
+            written += 1
+
+    return math_decimal_unsigned_result(position, MATH_DECIMAL_OK)
+
+# ============================================================================
+# Status metadata
+# ============================================================================
+
+proc math_decimal_status_name(status: i32) -> String
+    if status == MATH_DECIMAL_OK
+        return "ok"
+
+    if status == MATH_DECIMAL_INVALID
+        return "invalid"
+
+    if status == MATH_DECIMAL_OVERFLOW
+        return "overflow"
+
+    if status == MATH_DECIMAL_UNDERFLOW
+        return "underflow"
+
+    if status == MATH_DECIMAL_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_DECIMAL_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_DECIMAL_INEXACT
+        return "inexact"
+
+    if status == MATH_DECIMAL_INVALID_PRECISION
+        return "invalid_precision"
+
+    if status == MATH_DECIMAL_INVALID_ROUNDING
+        return "invalid_rounding"
+
+    if status == MATH_DECIMAL_EMPTY
+        return "empty"
+
+    if status == MATH_DECIMAL_BUFFER_TOO_SMALL
+        return "buffer_too_small"
+
+    if status == MATH_DECIMAL_NOT_CONVERGED
+        return "not_converged"
+
+    return "unknown"
+
+proc math_decimal_rounding_name(mode: i32) -> String
+    if mode == MATH_DECIMAL_ROUND_TRUNCATE
+        return "truncate"
+
+    if mode == MATH_DECIMAL_ROUND_FLOOR
+        return "floor"
+
+    if mode == MATH_DECIMAL_ROUND_CEIL
+        return "ceil"
+
+    if mode == MATH_DECIMAL_ROUND_AWAY
+        return "away"
+
+    if mode == MATH_DECIMAL_ROUND_HALF_UP
+        return "half_up"
+
+    if mode == MATH_DECIMAL_ROUND_HALF_DOWN
+        return "half_down"
+
+    if mode == MATH_DECIMAL_ROUND_HALF_EVEN
+        return "half_even"
+
+    return "unknown"
+
+proc math_decimal_status_valid(status: i32) -> Bool
+    return status <= MATH_DECIMAL_OK and status >= MATH_DECIMAL_NOT_CONVERGED
+
+# ============================================================================
+# Self-test helpers
+# ============================================================================
+
+proc math_decimal_test_raw(result: DecimalResult, expected: i64) -> Bool
+    return result.status == MATH_DECIMAL_OK and result.value.raw == expected
+
+# ============================================================================
+# Self-test: constructors
+# ============================================================================
+
+proc math_decimal_test_constructors() -> Bool
+    if not math_decimal_test_raw(math_decimal_from_i64(12), 12000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_from_i64(-12), -12000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_from_parts(false, 12, 500000000), 12500000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_from_fraction_parts(true, 12, 25, 2), -12250000000)
+        return false
+
+    return math_decimal_zero().raw == 0
+
+# ============================================================================
+# Self-test: exact decimal addition
+# ============================================================================
+
+proc math_decimal_test_addition() -> Bool
+    const a = math_decimal_from_raw(100000000)
+    const b = math_decimal_from_raw(200000000)
+
+    if not math_decimal_test_raw(math_decimal_add(a, b), 300000000)
+        return false
+
+    const c = math_decimal_from_raw(-500000000)
+
+    return math_decimal_test_raw(math_decimal_add(a, c), -400000000)
+
+proc math_decimal_test_subtraction() -> Bool
+    const a = math_decimal_from_raw(1500000000)
+    const b = math_decimal_from_raw(2000000000)
+
+    return math_decimal_test_raw(math_decimal_subtract(a, b), -500000000)
+
+# ============================================================================
+# Self-test: multiplication
+# ============================================================================
+
+proc math_decimal_test_multiplication() -> Bool
+    const a = math_decimal_from_raw(1500000000)
+    const b = math_decimal_from_raw(2500000000)
+
+    if not math_decimal_test_raw(math_decimal_multiply(a, b), 3750000000)
+        return false
+
+    const negative = math_decimal_from_raw(-2000000000)
+
+    if not math_decimal_test_raw(math_decimal_multiply(a, negative), -3000000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_multiply(a, math_decimal_zero()), 0)
+
+proc math_decimal_test_multiplication_limits() -> Bool
+    const maximum = math_decimal_maximum()
+    const minimum = math_decimal_minimum()
+
+    if not math_decimal_test_raw(math_decimal_multiply(maximum, math_decimal_one()), MATH_DECIMAL_MAX_RAW)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_multiply(minimum, math_decimal_one()), MATH_DECIMAL_MIN_RAW)
+        return false
+
+    const overflow = math_decimal_multiply(maximum, math_decimal_two())
+
+    return overflow.status == MATH_DECIMAL_OVERFLOW
+
+# ============================================================================
+# Self-test: division
+# ============================================================================
+
+proc math_decimal_test_division() -> Bool
+    const a = math_decimal_from_raw(10000000000)
+    const b = math_decimal_from_raw(4000000000)
+
+    if not math_decimal_test_raw(math_decimal_divide(a, b), 2500000000)
+        return false
+
+    const three = math_decimal_from_raw(3000000000)
+
+    if not math_decimal_test_raw(math_decimal_divide(math_decimal_one(), three), 333333333)
+        return false
+
+    const negative = math_decimal_from_raw(-4000000000)
+
+    return math_decimal_test_raw(math_decimal_divide(a, negative), -2500000000)
+
+proc math_decimal_test_division_limits() -> Bool
+    if not math_decimal_test_raw(math_decimal_divide(math_decimal_maximum(), math_decimal_one()), MATH_DECIMAL_MAX_RAW)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_divide(math_decimal_minimum(), math_decimal_one()), MATH_DECIMAL_MIN_RAW)
+        return false
+
+    const zero = math_decimal_divide(math_decimal_one(), math_decimal_zero())
+
+    return zero.status == MATH_DECIMAL_DIVISION_BY_ZERO
+
+# ============================================================================
+# Self-test: rounding
+# ============================================================================
+
+proc math_decimal_test_rounding() -> Bool
+    const a = math_decimal_from_raw(1250000000)
+    const b = math_decimal_from_raw(1350000000)
+
+    if not math_decimal_test_raw(math_decimal_round(a, 1), 1200000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_round(b, 1), 1400000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_round_half_up(a, 1), 1300000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_round_half_down(a, 1), 1200000000)
+        return false
+
+    const negative = math_decimal_from_raw(-1250000000)
+
+    return math_decimal_test_raw(math_decimal_round_half_even(negative, 1), -1200000000)
+
+proc math_decimal_test_floor_ceil() -> Bool
+    const positive = math_decimal_from_raw(1250000000)
+    const negative = math_decimal_from_raw(-1250000000)
+
+    if not math_decimal_test_raw(math_decimal_floor(positive), 1000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_ceil(positive), 2000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_floor(negative), -2000000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_ceil(negative), -1000000000)
+
+# ============================================================================
+# Self-test: exact arithmetic
+# ============================================================================
+
+proc math_decimal_test_exact() -> Bool
+    const three = math_decimal_from_raw(3000000000)
+
+    const inexact = math_decimal_divide_exact(math_decimal_one(), three)
+
+    if inexact.status != MATH_DECIMAL_INEXACT
+        return false
+
+    const exact = math_decimal_divide_exact(math_decimal_one(), math_decimal_two())
+
+    if not math_decimal_test_raw(exact, 500000000)
+        return false
+
+    const product = math_decimal_multiply_exact(math_decimal_epsilon(), math_decimal_epsilon())
+
+    return product.status == MATH_DECIMAL_INEXACT
+
+# ============================================================================
+# Self-test: overflow
+# ============================================================================
+
+proc math_decimal_test_overflow() -> Bool
+    const maximum = math_decimal_maximum()
+    const minimum = math_decimal_minimum()
+
+    const addition = math_decimal_add(maximum, math_decimal_epsilon())
+
+    if addition.status != MATH_DECIMAL_OVERFLOW
+        return false
+
+    const subtraction = math_decimal_subtract(minimum, math_decimal_epsilon())
+
+    if subtraction.status != MATH_DECIMAL_OVERFLOW
+        return false
+
+    const negation = math_decimal_negate(minimum)
+
+    return negation.status == MATH_DECIMAL_OVERFLOW
+
+# ============================================================================
+# Self-test: saturation
+# ============================================================================
+
+proc math_decimal_test_saturation() -> Bool
+    const maximum = math_decimal_maximum()
+    const minimum = math_decimal_minimum()
+
+    const addition = math_decimal_add_saturating(maximum, math_decimal_one())
+
+    if addition.raw != MATH_DECIMAL_MAX_RAW
+        return false
+
+    const subtraction = math_decimal_subtract_saturating(minimum, math_decimal_one())
+
+    if subtraction.raw != MATH_DECIMAL_MIN_RAW
+        return false
+
+    return math_decimal_abs_saturating(minimum).raw == MATH_DECIMAL_MAX_RAW
+
+# ============================================================================
+# Self-test: powers
+# ============================================================================
+
+proc math_decimal_test_powers() -> Bool
+    const two = math_decimal_two()
+
+    if not math_decimal_test_raw(math_decimal_power_unsigned(two, 10), 1024000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_power(two, -3), 125000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_power(two, 0), MATH_DECIMAL_ONE)
+
+# ============================================================================
+# Self-test: square roots
+# ============================================================================
+
+proc math_decimal_test_sqrt() -> Bool
+    const four = math_decimal_from_raw(4000000000)
+    const nine = math_decimal_from_raw(9000000000)
+
+    if not math_decimal_test_raw(math_decimal_sqrt(four), 2000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_sqrt(nine), 3000000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_sqrt(math_decimal_two()), 1414213562)
+        return false
+
+    const invalid = math_decimal_sqrt(math_decimal_from_raw(-1))
+
+    return invalid.status == MATH_DECIMAL_DOMAIN_ERROR
+
+# ============================================================================
+# Self-test: modulo
+# ============================================================================
+
+proc math_decimal_test_modulo() -> Bool
+    const a = math_decimal_from_raw(-5500000000)
+    const b = math_decimal_two()
+
+    if not math_decimal_test_raw(math_decimal_remainder(a, b), -1500000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_modulo(a, b), 500000000)
+
+# ============================================================================
+# Self-test: ratios
+# ============================================================================
+
+proc math_decimal_test_ratios() -> Bool
+    if not math_decimal_test_raw(math_decimal_from_ratio(1, 8), 125000000)
+        return false
+
+    if not math_decimal_test_raw(math_decimal_from_ratio(-1, 4), -250000000)
+        return false
+
+    const invalid = math_decimal_from_ratio(1, 0)
+
+    return invalid.status == MATH_DECIMAL_DIVISION_BY_ZERO
+
+# ============================================================================
+# Self-test: scaling
+# ============================================================================
+
+proc math_decimal_test_scaling() -> Bool
+    const value = math_decimal_from_raw(1250000000)
+
+    if not math_decimal_test_raw(math_decimal_shift_left(value, 2), 125000000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_shift_right(value, 2), 12500000)
+
+# ============================================================================
+# Self-test: decomposition
+# ============================================================================
+
+proc math_decimal_test_parts() -> Bool
+    const value = math_decimal_from_raw(-12345678901)
+    const parts = math_decimal_parts(value)
+
+    if not parts.negative
+        return false
+
+    if parts.integer != 12
+        return false
+
+    if parts.fraction != 345678901
+        return false
+
+    return math_decimal_test_raw(math_decimal_from_parts(parts.negative, parts.integer, parts.fraction), value.raw)
+
+# ============================================================================
+# Self-test: comparison
+# ============================================================================
+
+proc math_decimal_test_comparison() -> Bool
+    const one = math_decimal_one()
+    const two = math_decimal_two()
+
+    if math_decimal_compare(one, two) != MATH_DECIMAL_LESS
+        return false
+
+    if math_decimal_compare(two, one) != MATH_DECIMAL_GREATER
+        return false
+
+    if not math_decimal_equal(one, one)
+        return false
+
+    return math_decimal_near(one, math_decimal_from_raw(1000000001), math_decimal_epsilon())
+
+# ============================================================================
+# Self-test: distance
+# ============================================================================
+
+proc math_decimal_test_distance() -> Bool
+    const minimum = math_decimal_minimum()
+    const maximum = math_decimal_maximum()
+
+    if math_decimal_distance_unsigned(minimum, maximum) != MATH_DECIMAL_U64_MAX
+        return false
+
+    return math_decimal_test_raw(math_decimal_distance(math_decimal_one(), math_decimal_two()), MATH_DECIMAL_ONE)
+
+# ============================================================================
+# Self-test: midpoint
+# ============================================================================
+
+proc math_decimal_test_midpoint() -> Bool
+    const a = math_decimal_from_raw(1000000000)
+    const b = math_decimal_from_raw(3000000000)
+
+    if math_decimal_midpoint(a, b).raw != 2000000000
+        return false
+
+    if math_decimal_midpoint(math_decimal_minimum(), math_decimal_maximum()).raw != 0
+        return false
+
+    return math_decimal_midpoint(math_decimal_maximum(), math_decimal_maximum()).raw == MATH_DECIMAL_MAX_RAW
+
+# ============================================================================
+# Self-test: interpolation
+# ============================================================================
+
+proc math_decimal_test_interpolation() -> Bool
+    const a = math_decimal_from_raw(10000000000)
+    const b = math_decimal_from_raw(20000000000)
+
+    return math_decimal_test_raw(math_decimal_lerp(a, b, math_decimal_half()), 15000000000)
+
+# ============================================================================
+# Self-test: percentage
+# ============================================================================
+
+proc math_decimal_test_percentage() -> Bool
+    const amount = math_decimal_from_raw(200000000000)
+    const percentage = math_decimal_from_raw(15000000000)
+
+    if not math_decimal_test_raw(math_decimal_percentage_of(amount, percentage), 30000000000)
+        return false
+
+    return math_decimal_test_raw(math_decimal_percentage_increase(amount, percentage), 230000000000)
+
+# ============================================================================
+# Self-test: currency
+# ============================================================================
+
+proc math_decimal_test_currency() -> Bool
+    const amount = math_decimal_from_cents(1299)
+
+    if not math_decimal_test_raw(amount, 12990000000)
+        return false
+
+    const cents = math_decimal_to_cents(amount.value)
+
+    return cents.status == MATH_DECIMAL_OK and cents.value == 1299
+
+# ============================================================================
+# Self-test: tax
+# ============================================================================
+
+proc math_decimal_test_tax() -> Bool
+    const net = math_decimal_from_raw(100000000000)
+    const rate = math_decimal_from_raw(20000000000)
+
+    if not math_decimal_test_raw(math_decimal_tax_included(net, rate), 120000000000)
+        return false
+
+    const gross = math_decimal_from_raw(120000000000)
+
+    return math_decimal_test_raw(math_decimal_tax_excluded(gross, rate), 100000000000)
+
+# ============================================================================
+# Self-test: discount
+# ============================================================================
+
+proc math_decimal_test_discount() -> Bool
+    const price = math_decimal_from_raw(100000000000)
+    const rate = math_decimal_from_raw(25000000000)
+
+    return math_decimal_test_raw(math_decimal_discount_price(price, rate), 75000000000)
+
+# ============================================================================
+# Self-test: simple interest
+# ============================================================================
+
+proc math_decimal_test_simple_interest() -> Bool
+    const principal = math_decimal_from_raw(1000000000000)
+    const rate = math_decimal_from_raw(50000000)
+    const duration = math_decimal_two()
+
+    const result = math_decimal_simple_interest(principal, rate, duration)
+
+    if result.status != MATH_DECIMAL_OK
+        return false
+
+    if result.interest.raw != 100000000000
+        return false
+
+    return result.total.raw == 1100000000000
+
+# ============================================================================
+# Self-test: compound interest
+# ============================================================================
+
+proc math_decimal_test_compound_interest() -> Bool
+    const principal = math_decimal_from_raw(1000000000000)
+    const rate = math_decimal_from_raw(100000000)
+
+    const result = math_decimal_compound_interest(principal, rate, 2)
+
+    return result.status == MATH_DECIMAL_OK and result.total.raw == 1210000000000
+
+# ============================================================================
+# Self-test: accumulator
+# ============================================================================
+
+proc math_decimal_test_accumulator() -> Bool
+    mut accumulator = math_decimal_accumulator_create()
+
+    accumulator = math_decimal_accumulator_add(accumulator, math_decimal_one())
+    accumulator = math_decimal_accumulator_add(accumulator, math_decimal_two())
+
+    if accumulator.count != 2
+        return false
+
+    if accumulator.total.raw != 3000000000
+        return false
+
+    return math_decimal_test_raw(math_decimal_accumulator_mean(accumulator), 1500000000)
+
+# ============================================================================
+# Self-test: statistics
+# ============================================================================
+
+proc math_decimal_test_statistics() -> Bool
+    mut statistics = math_decimal_statistics_create()
+
+    statistics = math_decimal_statistics_update(statistics, math_decimal_from_raw(10000000000))
+    statistics = math_decimal_statistics_update(statistics, math_decimal_from_raw(20000000000))
+    statistics = math_decimal_statistics_update(statistics, math_decimal_from_raw(30000000000))
+
+    if statistics.status != MATH_DECIMAL_OK
+        return false
+
+    if statistics.count != 3
+        return false
+
+    if statistics.minimum.raw != 10000000000
+        return false
+
+    if statistics.maximum.raw != 30000000000
+        return false
+
+    return statistics.mean.raw == 20000000000
+
+# ============================================================================
+# Self-test: intervals
+# ============================================================================
+
+proc math_decimal_test_intervals() -> Bool
+    const a = math_decimal_interval_create(math_decimal_one(), math_decimal_two())
+
+    const b = math_decimal_interval_create(math_decimal_from_raw(3000000000), math_decimal_from_raw(4000000000))
+
+    const result = math_decimal_interval_multiply(a, b)
+
+    if result.status != MATH_DECIMAL_OK
+        return false
+
+    if result.lower.raw != 3000000000
+        return false
+
+    return result.upper.raw == 8000000000
+
+# ============================================================================
+# Self-test: context
+# ============================================================================
+
+proc math_decimal_test_context() -> Bool
+    const context = math_decimal_context_financial()
+    const value = math_decimal_from_raw(1234500000)
+
+    if not math_decimal_context_valid(context)
+        return false
+
+    return math_decimal_test_raw(math_decimal_apply_context(value, context), 1230000000)
+
+# ============================================================================
+# Self-test: precision
+# ============================================================================
+
+proc math_decimal_test_precision() -> Bool
+    const value = math_decimal_from_raw(1250000000)
+
+    if not math_decimal_precision_exact(value, 2)
+        return false
+
+    if math_decimal_precision_exact(value, 1)
+        return false
+
+    return math_decimal_significant_fraction_digits(value) == 2
+
+# ============================================================================
+# Self-test: parsing
+# ============================================================================
+
+proc math_decimal_test_parsing() -> Bool
+    mut text: u8[6] = [49, 50, 46, 51, 52, 53]
+
+    return math_decimal_test_raw(math_decimal_parse_bytes(text, 6), 12345000000)
+
+proc math_decimal_test_parsing_negative() -> Bool
+    mut text: u8[5] = [45, 48, 46, 50, 53]
+
+    return math_decimal_test_raw(math_decimal_parse_bytes(text, 5), -250000000)
+
+proc math_decimal_test_parsing_inexact() -> Bool
+    mut text: u8[12] = [48, 46, 49, 50, 51, 52, 53, 54, 55, 56, 57, 49]
+
+    const result = math_decimal_parse_bytes(text, 12)
+
+    return result.status == MATH_DECIMAL_INEXACT and result.value.raw == 123456789
+
+# ============================================================================
+# Self-test: formatting
+# ============================================================================
+
+proc math_decimal_test_formatting() -> Bool
+    mut destination: u8[32]
+
+    const value = math_decimal_from_raw(12500000000)
+    const format = math_decimal_format_financial()
+
+    const result = math_decimal_format_bytes(value, format, destination, 32)
+
+    if result.status != MATH_DECIMAL_OK
+        return false
+
+    if result.value != 5
+        return false
+
+    if destination[0] != 49
+        return false
+
+    if destination[1] != 50
+        return false
+
+    if destination[2] != 46
+        return false
+
+    if destination[3] != 53
+        return false
+
+    return destination[4] == 48
+
+# ============================================================================
+# Complete self-test suite
+# ============================================================================
+
+proc math_decimal_self_test_count() -> i32
+    return 36
+
+proc math_decimal_self_test() -> Bool
+    if not math_decimal_test_constructors()
+        return false
+
+    if not math_decimal_test_addition()
+        return false
+
+    if not math_decimal_test_subtraction()
+        return false
+
+    if not math_decimal_test_multiplication()
+        return false
+
+    if not math_decimal_test_multiplication_limits()
+        return false
+
+    if not math_decimal_test_division()
+        return false
+
+    if not math_decimal_test_division_limits()
+        return false
+
+    if not math_decimal_test_rounding()
+        return false
+
+    if not math_decimal_test_floor_ceil()
+        return false
+
+    if not math_decimal_test_exact()
+        return false
+
+    if not math_decimal_test_overflow()
+        return false
+
+    if not math_decimal_test_saturation()
+        return false
+
+    if not math_decimal_test_powers()
+        return false
+
+    if not math_decimal_test_sqrt()
+        return false
+
+    if not math_decimal_test_modulo()
+        return false
+
+    if not math_decimal_test_ratios()
+        return false
+
+    if not math_decimal_test_scaling()
+        return false
+
+    if not math_decimal_test_parts()
+        return false
+
+    if not math_decimal_test_comparison()
+        return false
+
+    if not math_decimal_test_distance()
+        return false
+
+    if not math_decimal_test_midpoint()
+        return false
+
+    if not math_decimal_test_interpolation()
+        return false
+
+    if not math_decimal_test_percentage()
+        return false
+
+    if not math_decimal_test_currency()
+        return false
+
+    if not math_decimal_test_tax()
+        return false
+
+    if not math_decimal_test_discount()
+        return false
+
+    if not math_decimal_test_simple_interest()
+        return false
+
+    if not math_decimal_test_compound_interest()
+        return false
+
+    if not math_decimal_test_accumulator()
+        return false
+
+    if not math_decimal_test_statistics()
+        return false
+
+    if not math_decimal_test_intervals()
+        return false
+
+    if not math_decimal_test_context()
+        return false
+
+    if not math_decimal_test_precision()
+        return false
+
+    if not math_decimal_test_parsing()
+        return false
+
+    if not math_decimal_test_parsing_negative()
+        return false
+
+    if not math_decimal_test_parsing_inexact()
+        return false
+
+    if not math_decimal_test_formatting()
+        return false
+
+    return true
+
+# ============================================================================
+# Module information
+# ============================================================================
+
+proc math_decimal_name() -> String
+    return "math/decimal"
+
+proc math_decimal_version() -> String
+    return "1.0.0"
+
+proc math_decimal_version_major() -> i32
+    return MATH_DECIMAL_VERSION_MAJOR
+
+proc math_decimal_version_minor() -> i32
+    return MATH_DECIMAL_VERSION_MINOR
+
+proc math_decimal_version_patch() -> i32
+    return MATH_DECIMAL_VERSION_PATCH
+
+proc math_decimal_storage_bits() -> i32
+    return 64
+
+proc math_decimal_storage_bytes() -> i32
+    return 8
+
+proc math_decimal_precision() -> i32
+    return MATH_DECIMAL_PRECISION
+
+proc math_decimal_scale() -> i64
+    return MATH_DECIMAL_SCALE

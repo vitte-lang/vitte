@@ -157,11 +157,12 @@ prefix is supported:
 
     installer/macos/install.sh --prefix "$HOME/Applications/Vitte"
 
-The installer compiles and runs the complete existing make check suite,
-stages the compiler/runtime/standard library, discovers every .vitl module,
-copies documentation, examples, syntax data and text editor integrations,
-generates SHA-256 ownership records, and verifies the staged compiler with QBE,
-the core and math modules, runtime and native linker before deploying.
+The installer compiles and runs the repository test suite, stages the compiler,
+runtime and package manager, and copies documentation, examples, syntax data
+and text editor integrations. It records SHA-256 ownership hashes and verifies
+a compiler-only native program with QBE, the runtime and native linker before
+deploying. The `core`, `io`, and `math` package sources are installed
+independently through `vitte install`.
 
 For a system install, privilege is limited to installing dependencies and
 copying files. --yes authorizes non-interactive actions; for sudo, it requires
@@ -195,69 +196,73 @@ shell must be selected correctly by the environment.
 
 ## macOS Installer package
 
-Build a standard macOS Installer package for the current Mac architecture:
+Build the single Universal 2 package on Apple Silicon:
 
-    installer/macos/pkg/build.sh
+    installer/macos/package.sh --adhoc
 
-Build the complete release kit (installer package, universal graphical
-uninstaller, command-line uninstaller, ZIP, compressed DMG, and checksums):
+The build requires Xcode Command Line Tools, Rosetta 2, and network access to
+the pinned QBE 1.3 source archive (or `QBE_ARCHIVE` pointing to a local archive
+with the pinned SHA-256). It builds QBE separately for arm64 and x86_64, merges
+the Mach-O slices with `lipo`, and includes the universal QBE backend and its
+license in the installed payload. It then builds and tests the arm64 compiler,
+independently builds the x86_64 compiler, and verifies both QBE targets and a
+native program under each slice. The default run executes the complete project
+test suite before packaging. `--skip-tests` is for local packaging diagnostics
+only; production mode rejects that option.
 
-    installer/macos/build-kit.sh
+The output is `dist/macos/vitte-macos-universal.pkg`. Its adjacent
+`.sha256`, `.metadata.json`, and `.verification.txt` files record the digest,
+version, macOS 11.0 minimum, architecture and test/signature results. The
+payload installs under `/usr/local` and contains `vittec`, the `vitte` CLI and
+package manager, the native runtime, package verification keys, license texts,
+and the command-line uninstaller. It excludes Core, IO, Math, JSON, all other
+`.vitl` modules, optional formatter/debugger tools, examples and build
+artifacts. It includes the Universal `vitte-lsp`, the editor support files in
+`/usr/local/share/vitte/editors`, and the graphical uninstaller. Editor files
+are provided for manual configuration; the installer does not alter editor
+preferences. QBE is installed in `/usr/local/bin/qbe`, so Vitte native builds
+do not depend on a separately installed QBE package. Apple Command Line Tools
+are still required to assemble and link native programs. The installer does
+not modify shell profiles or remove user data. It preserves
+separately managed package files under `/usr/local/lib/vitte/package` during
+an update.
 
-The kit is written to `dist/macos/Vitte-<version>-macOS-<arch>/` with sibling
-`.zip`, `.dmg`, and release `.SHA256SUMS` files. Use `--output-dir DIR` to
-select another destination. `--skip-tests` is an explicit packaging-only path:
-it still builds all tools, runs the Core and standard-library smoke suites,
-and verifies the staged installation, but does not claim the full repository
-suite passed. Empty `.vitl` placeholders are omitted from installed payloads.
-The current source test suite still has missing buffered IO facade procedures,
-so this option is required to build a kit from this checkout.
+On macOS 26, `pkgbuild` may encode the host's `com.apple.provenance` extended
+attributes as AppleDouble BOM records. The builder removes ordinary `._*`
+files before packaging and records the generated AppleDouble entries in the
+verification report; they are installer metadata rather than Vitte source or
+development files.
 
-`installer/macos/package.sh` remains available as the compatibility entry
-point; both commands call the same native package builder.
+Local builds sign each Mach-O with an ad-hoc signature. The `.pkg` is unsigned,
+not notarized, and must not be presented as an official release. For production,
+install valid Developer ID Application and Developer ID Installer identities
+in the macOS keychain and create a `notarytool` keychain profile using an Apple
+App Store Connect API key. Keep the `.p8`, certificate exports, and passwords
+outside the repository. Then run:
 
-The package is written to `pkg/Vitte-Core-<version>-macOS-<arch>.pkg` by
-default. It builds and verifies the compiler, then creates a guided Installer
-package with welcome, license, prerequisite, and completion pages. It installs
-under `/usr/local`, includes the compiler, standard library, examples,
-documentation, the `COPYING` and `LICENSE` texts, and a checksum-aware
-uninstaller, and does not change shell
-configuration. Before installing, it checks the existing manifest and refuses
-to overwrite modified or unowned files. QBE and Apple Command Line Tools remain
-external requirements.
+    VITTE_NOTARY_PROFILE=vitte-notary \
+      installer/macos/package.sh --production
 
-The package includes a native `Uninstall Vitte.app` under
-`/usr/local/share/vitte/`. Its postinstall script creates
-`/Applications/Uninstall Vitte.app` as a symlink only when the destination is
-free; an existing app or unrelated symlink is preserved. The app scans the
-current user's conventional Vitte prefixes, displays the selected version and
-manifest file count, confirms removal, and invokes the manifest-aware
-uninstaller. It can request administrator authorization for `/usr/local` and
-`/opt`. The bundle is compiled for arm64 and x86_64 with a macOS 11 minimum
-target. It was cross-compiled on Apple Silicon, but has not been launched on an
-Intel Mac or visually checked in both macOS appearances. It removes one
-manifest-tracked install at a time; it does not comprehensively inventory or
-clean legacy installs, editor extensions/preferences, package receipts,
-caches, logs, associations or external PATH changes. The package does not yet
-provide editor component selection or install integrations into editor-owned
-user directories. On this macOS 26 build host, `pkgbuild` includes AppleDouble
-payload records for the OS-added `com.apple.provenance` extended attribute even
-after ordinary `._*` sidecar files are removed from the staged tree; the
-records are native package metadata, not Vitte source files.
+Production mode signs the merged Mach-O with the Hardened Runtime and timestamp,
+signs the installer with Developer ID Installer, submits it using `xcrun
+notarytool`, requires an `Accepted` result, staples and validates the ticket,
+and requires successful `codesign`, `pkgutil`, and Gatekeeper checks before it
+places or replaces the package at the output path. Any failure leaves the
+existing output untouched. Missing or ambiguous identities and missing notary
+credentials produce explicit errors.
 
-To prepare a package for external distribution, provide a Developer ID
-Application identity to sign `vittec` and a Developer ID Installer identity to
-sign the package. A saved `notarytool` profile enables notarization and ticket
-stapling:
+The `installer-macos` GitHub Actions workflow tests Intel and Apple Silicon
+separately. A pushed version tag runs the production build and uploads the
+validated installer plus its sidecars to the GitHub release. The release job
+requires these repository Actions secrets: `APPLE_DEVELOPER_ID_APPLICATION_P12_BASE64`,
+`APPLE_DEVELOPER_ID_APPLICATION_PASSWORD`, `APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64`,
+`APPLE_DEVELOPER_ID_INSTALLER_PASSWORD`, `APPLE_NOTARY_API_KEY_P8_BASE64`,
+`APPLE_NOTARY_API_KEY_ID`, and `APPLE_NOTARY_ISSUER_ID`. The workflow imports
+them only into an ephemeral runner keychain and never writes credentials to
+the checkout. The website download link should point to this asset only after
+the signed release asset is present and validated.
 
-    installer/macos/package.sh \
-      --code-signing-identity "Developer ID Application: Example (TEAMID)" \
-      --signing-identity "Developer ID Installer: Example (TEAMID)" \
-      --notarize-profile vitte-notary
-
-Without signing options, the script still creates a usable local package and
-prints a warning that it is unsigned. The package targets the architecture of
-the Mac that builds it. To remove an installed package, run
+To remove the system installation, run
 `sudo /usr/local/share/vitte/installer/macos/uninstall.sh --system --yes`.
 
 ## Verify
@@ -267,9 +272,11 @@ Run the independent check after installation:
     installer/macos/verify.sh --user
     installer/linux/verify.sh --prefix "$HOME/.local"
 
-Verification checks manifest file hashes, compiler version, QBE target code
-generation, core/module imports, native compilation, execution, runtime and
-linking. A failure returns a nonzero status.
+Verification checks manifest file hashes, compiler and tool versions, QBE
+target code generation, and compilation and execution of a package-free native
+program using the installed runtime and linker. Package installation and
+integrity are verified by the package-manager tests. A failure returns a
+nonzero status.
 
 ## Update
 
@@ -317,8 +324,12 @@ The PowerShell installer and uninstaller default to
 checksum-matching manifest-owned files and their now-empty parent directories;
 unowned files and directories are preserved. `verify.ps1 -ManifestOnly` checks
 manifest integrity, while full compiler verification returns code 3 because
-this release has no native Windows compiler. The test matrix and pending GitHub
-Actions jobs are documented in [`windows/README.md`](windows/README.md).
+this release has no native Windows compiler. The test matrix and GitHub Actions
+validation workflow are documented in [`windows/README.md`](windows/README.md).
+The workflow runs installer and packaging preflight tests on Windows Server
+2022 and 2025 under Windows PowerShell 5.1 and PowerShell 7. A successful
+script test does not establish native compiler support or create a Windows
+package.
 
 ## Troubleshooting
 
@@ -358,7 +369,9 @@ Installers currently ship editor integration files inside the Vitte prefix;
 they do not automatically edit editor preferences or remove unrelated editor
 state. Maintained adapters are listed in [`../editors/README.md`](../editors/README.md).
 Other requested editors do not yet have maintained adapters. Windows
-PowerShell, NSIS and WiX tests require Windows and were not executed on this
-macOS host. Windows native compilation remains unsupported by the current
-POSIX compiler driver/backend.
+PowerShell, NSIS and WiX tests require Windows; their results are reported by
+the `installer-windows` GitHub Actions workflow and are not inferred from a
+macOS run. Linux installer integration runs on native Ubuntu 24.04 x86_64 and
+ARM64 runners in `installer-linux`. Windows native compilation remains
+unsupported by the current POSIX compiler driver/backend.
 

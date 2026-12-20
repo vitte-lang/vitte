@@ -1,0 +1,3246 @@
+const MATH_COMPLEX_PI: f64 = 3.14159265358979323846
+const MATH_COMPLEX_TAU: f64 = 6.28318530717958647692
+const MATH_COMPLEX_HALF_PI: f64 = 1.57079632679489661923
+const MATH_COMPLEX_QUARTER_PI: f64 = 0.78539816339744830962
+const MATH_COMPLEX_E: f64 = 2.71828182845904523536
+const MATH_COMPLEX_LN2: f64 = 0.69314718055994530942
+const MATH_COMPLEX_LN10: f64 = 2.30258509299404568402
+const MATH_COMPLEX_SQRT2: f64 = 1.41421356237309504880
+const MATH_COMPLEX_EPSILON: f64 = 0.000000000001
+const MATH_COMPLEX_MAX: f64 = 1.7976931348623157e308
+
+const MATH_COMPLEX_OK: i32 = 0
+const MATH_COMPLEX_INVALID: i32 = -1
+const MATH_COMPLEX_DIVISION_BY_ZERO: i32 = -2
+const MATH_COMPLEX_OVERFLOW: i32 = -3
+const MATH_COMPLEX_DOMAIN_ERROR: i32 = -4
+const MATH_COMPLEX_UNDERFLOW: i32 = -5
+
+struct Complex
+    real: f64
+    imaginary: f64
+
+struct Complex32
+    real: f32
+    imaginary: f32
+
+struct ComplexPolar
+    radius: f64
+    angle: f64
+
+struct ComplexResult
+    value: Complex
+    status: i32
+
+struct ComplexPair
+    first: Complex
+    second: Complex
+
+struct ComplexQuadraticResult
+    first: Complex
+    second: Complex
+    status: i32
+
+struct ComplexStatistics
+    count: u64
+    sum: Complex
+    mean: Complex
+    minimum_magnitude: f64
+    maximum_magnitude: f64
+    energy: f64
+
+# Scalar mathematical primitives
+
+proc math_complex_scalar_abs(value: f64) -> f64
+    if value == 0.0
+        return 0.0
+    if value < 0.0
+        return -value
+    return value
+
+proc math_complex_scalar_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+    return b
+
+proc math_complex_scalar_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+    return b
+
+proc math_complex_scalar_nan() -> f64
+    mut zero: f64 = 0.0
+    return zero / zero
+
+proc math_complex_scalar_infinity() -> f64
+    mut zero: f64 = 0.0
+    return 1.0 / zero
+
+proc math_complex_scalar_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_complex_scalar_is_infinite(value: f64) -> Bool
+    return value > MATH_COMPLEX_MAX or value < -MATH_COMPLEX_MAX
+
+proc math_complex_scalar_is_finite(value: f64) -> Bool
+    if math_complex_scalar_is_nan(value)
+        return false
+    return not math_complex_scalar_is_infinite(value)
+
+proc math_complex_scalar_copy_sign(value: f64, sign: f64) -> f64
+    const magnitude = math_complex_scalar_abs(value)
+
+    if sign < 0.0
+        return -magnitude
+
+    if sign == 0.0
+        if 1.0 / sign < 0.0
+            return -magnitude
+
+    return magnitude
+
+proc math_complex_scalar_almost_equal(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_complex_scalar_is_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    if a == b
+        return true
+
+    if not math_complex_scalar_is_finite(a)
+        return false
+
+    if not math_complex_scalar_is_finite(b)
+        return false
+
+    const scale = math_complex_scalar_max(
+        math_complex_scalar_abs(a),
+        math_complex_scalar_abs(b)
+    )
+
+    if scale <= 1.0
+        return math_complex_scalar_abs(a - b) <= tolerance
+
+    return math_complex_scalar_abs(a / scale - b / scale) <= tolerance
+
+# Square root
+
+proc math_complex_scalar_sqrt(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    if value < 0.0
+        return math_complex_scalar_nan()
+
+    if value == 0.0
+        return value
+
+    if math_complex_scalar_is_infinite(value)
+        return value
+
+    mut scaled = value
+    mut factor: f64 = 1.0
+
+    while scaled > 4.0
+        scaled *= 0.25
+        factor *= 2.0
+
+    while scaled < 1.0
+        scaled *= 4.0
+        factor *= 0.5
+
+    mut estimate = scaled
+    mut iteration: i32 = 0
+
+    while iteration < 16
+        const next = 0.5 * (estimate + scaled / estimate)
+
+        if next == estimate
+            return next * factor
+
+        estimate = next
+        iteration += 1
+
+    return estimate * factor
+
+# Stable Euclidean norm
+
+proc math_complex_scalar_hypot(a: f64, b: f64) -> f64
+    if math_complex_scalar_is_infinite(a)
+        return math_complex_scalar_infinity()
+
+    if math_complex_scalar_is_infinite(b)
+        return math_complex_scalar_infinity()
+
+    if math_complex_scalar_is_nan(a)
+        return a
+
+    if math_complex_scalar_is_nan(b)
+        return b
+
+    const x = math_complex_scalar_abs(a)
+    const y = math_complex_scalar_abs(b)
+
+    const maximum = math_complex_scalar_max(x, y)
+    const minimum = math_complex_scalar_min(x, y)
+
+    if maximum == 0.0
+        return 0.0
+
+    const ratio = minimum / maximum
+
+    return maximum * math_complex_scalar_sqrt(1.0 + ratio * ratio)
+
+# Exponential
+
+proc math_complex_scalar_exp(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    if value > 709.782712893384
+        return math_complex_scalar_infinity()
+
+    if value < -745.133219101941
+        return 0.0
+
+    mut reduced = value
+    mut exponent: i32 = 0
+
+    while reduced > MATH_COMPLEX_LN2 * 0.5
+        reduced -= MATH_COMPLEX_LN2
+        exponent += 1
+
+    while reduced < -MATH_COMPLEX_LN2 * 0.5
+        reduced += MATH_COMPLEX_LN2
+        exponent -= 1
+
+    mut result: f64 = 1.0
+    mut term: f64 = 1.0
+    mut divisor: f64 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 24
+        term *= reduced / divisor
+        result += term
+
+        divisor += 1.0
+        iteration += 1
+
+    while exponent > 0
+        result *= 2.0
+        exponent -= 1
+
+    while exponent < 0
+        result *= 0.5
+        exponent += 1
+
+    return result
+
+# Natural logarithm
+
+proc math_complex_scalar_ln(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    if value < 0.0
+        return math_complex_scalar_nan()
+
+    if value == 0.0
+        return -math_complex_scalar_infinity()
+
+    if math_complex_scalar_is_infinite(value)
+        return value
+
+    mut reduced = value
+    mut exponent: f64 = 0.0
+
+    while reduced >= 2.0
+        reduced *= 0.5
+        exponent += 1.0
+
+    while reduced < 1.0
+        reduced *= 2.0
+        exponent -= 1.0
+
+    const x = (reduced - 1.0) / (reduced + 1.0)
+    const squared = x * x
+
+    mut term = x
+    mut result = x
+    mut denominator: f64 = 3.0
+    mut iteration: i32 = 0
+
+    while iteration < 32
+        term *= squared
+        result += term / denominator
+
+        denominator += 2.0
+        iteration += 1
+
+    return 2.0 * result + exponent * MATH_COMPLEX_LN2
+
+# Angle normalization
+
+proc math_complex_scalar_normalize_angle(angle: f64) -> f64
+    if not math_complex_scalar_is_finite(angle)
+        return math_complex_scalar_nan()
+
+    # Avoid inaccurate reduction of extremely large arguments.
+    if math_complex_scalar_abs(angle) > 1000000000000.0
+        return math_complex_scalar_nan()
+
+    mut result = angle
+    mut period = MATH_COMPLEX_TAU
+
+    while period <= math_complex_scalar_abs(result) * 0.5
+        period *= 2.0
+
+    while period >= MATH_COMPLEX_TAU
+        if result >= period
+            result -= period
+        elif result <= -period
+            result += period
+
+        period *= 0.5
+
+    if result > MATH_COMPLEX_PI
+        result -= MATH_COMPLEX_TAU
+
+    if result < -MATH_COMPLEX_PI
+        result += MATH_COMPLEX_TAU
+
+    return result
+
+# Sine
+
+proc math_complex_scalar_sin(angle: f64) -> f64
+    mut x = math_complex_scalar_normalize_angle(angle)
+
+    if math_complex_scalar_is_nan(x)
+        return x
+
+    if x > MATH_COMPLEX_HALF_PI
+        x = MATH_COMPLEX_PI - x
+    elif x < -MATH_COMPLEX_HALF_PI
+        x = -MATH_COMPLEX_PI - x
+
+    const squared = x * x
+
+    mut term = x
+    mut result = x
+    mut denominator: f64 = 2.0
+    mut iteration: i32 = 0
+
+    while iteration < 16
+        term *= -squared / (denominator * (denominator + 1.0))
+        result += term
+
+        denominator += 2.0
+        iteration += 1
+
+    return result
+
+# Cosine
+
+proc math_complex_scalar_cos(angle: f64) -> f64
+    mut x = math_complex_scalar_normalize_angle(angle)
+
+    if math_complex_scalar_is_nan(x)
+        return x
+
+    mut sign: f64 = 1.0
+
+    if x > MATH_COMPLEX_HALF_PI
+        x = MATH_COMPLEX_PI - x
+        sign = -1.0
+    elif x < -MATH_COMPLEX_HALF_PI
+        x = -MATH_COMPLEX_PI - x
+        sign = -1.0
+
+    const squared = x * x
+
+    mut term: f64 = 1.0
+    mut result: f64 = 1.0
+    mut denominator: f64 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 16
+        term *= -squared / (denominator * (denominator + 1.0))
+        result += term
+
+        denominator += 2.0
+        iteration += 1
+
+    return sign * result
+
+proc math_complex_scalar_tan(angle: f64) -> f64
+    return math_complex_scalar_sin(angle) / math_complex_scalar_cos(angle)
+
+# Arctangent
+
+proc math_complex_scalar_atan_series(value: f64) -> f64
+    const squared = value * value
+
+    mut term = value
+    mut result = value
+    mut denominator: f64 = 3.0
+    mut iteration: i32 = 0
+
+    while iteration < 40
+        term *= -squared
+        result += term / denominator
+
+        denominator += 2.0
+        iteration += 1
+
+    return result
+
+proc math_complex_scalar_atan(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    if value == 0.0
+        return value
+
+    const x = math_complex_scalar_abs(value)
+
+    mut result: f64 = 0.0
+
+    if x > 2.414213562373095
+        result = MATH_COMPLEX_HALF_PI - math_complex_scalar_atan_series(1.0 / x)
+    elif x > 0.414213562373095
+        result = MATH_COMPLEX_QUARTER_PI + math_complex_scalar_atan_series((x - 1.0) / (x + 1.0))
+    else
+        result = math_complex_scalar_atan_series(x)
+
+    if value < 0.0
+        return -result
+
+    return result
+
+proc math_complex_scalar_atan2(y: f64, x: f64) -> f64
+    if math_complex_scalar_is_nan(x)
+        return x
+
+    if math_complex_scalar_is_nan(y)
+        return y
+
+    if math_complex_scalar_is_infinite(x) and math_complex_scalar_is_infinite(y)
+        mut angle = MATH_COMPLEX_QUARTER_PI
+
+        if x < 0.0
+            angle = 3.0 * MATH_COMPLEX_QUARTER_PI
+
+        return math_complex_scalar_copy_sign(angle, y)
+
+    if y == 0.0
+        if x < 0.0
+            return math_complex_scalar_copy_sign(MATH_COMPLEX_PI, y)
+
+        if x == 0.0
+            if 1.0 / x < 0.0
+                return math_complex_scalar_copy_sign(MATH_COMPLEX_PI, y)
+
+        return y
+
+    if x > 0.0
+        return math_complex_scalar_atan(y / x)
+
+    if x < 0.0
+        if y > 0.0
+            return math_complex_scalar_atan(y / x) + MATH_COMPLEX_PI
+
+        return math_complex_scalar_atan(y / x) - MATH_COMPLEX_PI
+
+    if y > 0.0
+        return MATH_COMPLEX_HALF_PI
+
+    return -MATH_COMPLEX_HALF_PI
+
+# Hyperbolic scalar functions
+
+proc math_complex_scalar_sinh(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    const x = math_complex_scalar_abs(value)
+
+    if x < 0.00001
+        return value + value * value * value / 6.0
+
+    mut result: f64 = 0.0
+
+    if x > 20.0
+        result = math_complex_scalar_exp(x - MATH_COMPLEX_LN2)
+    else
+        result = 0.5 * (
+            math_complex_scalar_exp(x) -
+            math_complex_scalar_exp(-x)
+        )
+
+    return math_complex_scalar_copy_sign(result, value)
+
+proc math_complex_scalar_cosh(value: f64) -> f64
+    const x = math_complex_scalar_abs(value)
+
+    if x > 20.0
+        return math_complex_scalar_exp(x - MATH_COMPLEX_LN2)
+
+    return 0.5 * (
+        math_complex_scalar_exp(x) +
+        math_complex_scalar_exp(-x)
+    )
+
+proc math_complex_scalar_tanh(value: f64) -> f64
+    if math_complex_scalar_is_nan(value)
+        return value
+
+    const x = math_complex_scalar_abs(value)
+
+    if x > 20.0
+        return math_complex_scalar_copy_sign(1.0, value)
+
+    if x < 0.00001
+        return value - value * value * value / 3.0
+
+    const exponent = math_complex_scalar_exp(-2.0 * x)
+    const result = (1.0 - exponent) / (1.0 + exponent)
+
+    return math_complex_scalar_copy_sign(result, value)
+
+# Constructors
+
+proc math_complex_create(real: f64, imaginary: f64) -> Complex
+    mut result: Complex
+    result.real = real
+    result.imaginary = imaginary
+    return result
+
+proc math_complex32_create(real: f32, imaginary: f32) -> Complex32
+    mut result: Complex32
+    result.real = real
+    result.imaginary = imaginary
+    return result
+
+proc math_complex_from_real(value: f64) -> Complex
+    return math_complex_create(value, 0.0)
+
+proc math_complex_from_imaginary(value: f64) -> Complex
+    return math_complex_create(0.0, value)
+
+proc math_complex_zero() -> Complex
+    return math_complex_create(0.0, 0.0)
+
+proc math_complex_one() -> Complex
+    return math_complex_create(1.0, 0.0)
+
+proc math_complex_i() -> Complex
+    return math_complex_create(0.0, 1.0)
+
+proc math_complex_negative_one() -> Complex
+    return math_complex_create(-1.0, 0.0)
+
+proc math_complex_negative_i() -> Complex
+    return math_complex_create(0.0, -1.0)
+
+proc math_complex_nan() -> Complex
+    const value = math_complex_scalar_nan()
+    return math_complex_create(value, value)
+
+proc math_complex_infinity() -> Complex
+    return math_complex_create(
+        math_complex_scalar_infinity(),
+        math_complex_scalar_infinity()
+    )
+
+proc math_complex_result(value: Complex, status: i32) -> ComplexResult
+    mut result: ComplexResult
+    result.value = value
+    result.status = status
+    return result
+
+# Accessors
+
+proc math_complex_real(value: Complex) -> f64
+    return value.real
+
+proc math_complex_imaginary(value: Complex) -> f64
+    return value.imaginary
+
+proc math_complex_with_real(value: Complex, real: f64) -> Complex
+    return math_complex_create(real, value.imaginary)
+
+proc math_complex_with_imaginary(value: Complex, imaginary: f64) -> Complex
+    return math_complex_create(value.real, imaginary)
+
+proc math_complex_swap(value: Complex) -> Complex
+    return math_complex_create(value.imaginary, value.real)
+
+# Classification
+
+proc math_complex_is_nan(value: Complex) -> Bool
+    return math_complex_scalar_is_nan(value.real) or math_complex_scalar_is_nan(value.imaginary)
+
+proc math_complex_is_infinite(value: Complex) -> Bool
+    return math_complex_scalar_is_infinite(value.real) or math_complex_scalar_is_infinite(value.imaginary)
+
+proc math_complex_is_finite(value: Complex) -> Bool
+    return math_complex_scalar_is_finite(value.real) and math_complex_scalar_is_finite(value.imaginary)
+
+proc math_complex_is_zero(value: Complex) -> Bool
+    return value.real == 0.0 and value.imaginary == 0.0
+
+proc math_complex_is_one(value: Complex) -> Bool
+    return value.real == 1.0 and value.imaginary == 0.0
+
+proc math_complex_is_real(value: Complex) -> Bool
+    return not math_complex_is_nan(value) and value.imaginary == 0.0
+
+proc math_complex_is_imaginary(value: Complex) -> Bool
+    return not math_complex_is_nan(value) and value.real == 0.0
+
+proc math_complex_is_pure_imaginary(value: Complex) -> Bool
+    return math_complex_is_imaginary(value) and value.imaginary != 0.0
+
+proc math_complex_is_positive_real(value: Complex) -> Bool
+    return value.real > 0.0 and value.imaginary == 0.0
+
+proc math_complex_is_negative_real(value: Complex) -> Bool
+    return value.real < 0.0 and value.imaginary == 0.0
+
+proc math_complex_is_positive_imaginary(value: Complex) -> Bool
+    return value.real == 0.0 and value.imaginary > 0.0
+
+proc math_complex_is_negative_imaginary(value: Complex) -> Bool
+    return value.real == 0.0 and value.imaginary < 0.0
+
+# Equality
+
+proc math_complex_equal(a: Complex, b: Complex) -> Bool
+    return a.real == b.real and a.imaginary == b.imaginary
+
+proc math_complex_not_equal(a: Complex, b: Complex) -> Bool
+    return not math_complex_equal(a, b)
+
+proc math_complex_almost_equal_ex(a: Complex, b: Complex, tolerance: f64) -> Bool
+    return math_complex_scalar_almost_equal(a.real, b.real, tolerance) and math_complex_scalar_almost_equal(a.imaginary, b.imaginary, tolerance)
+
+proc math_complex_almost_equal(a: Complex, b: Complex) -> Bool
+    return math_complex_almost_equal_ex(a, b, MATH_COMPLEX_EPSILON)
+
+proc math_complex_almost_zero(value: Complex) -> Bool
+    return math_complex_almost_equal(value, math_complex_zero())
+
+proc math_complex_almost_one(value: Complex) -> Bool
+    return math_complex_almost_equal(value, math_complex_one())
+
+# Basic arithmetic
+
+proc math_complex_add(a: Complex, b: Complex) -> Complex
+    return math_complex_create(
+        a.real + b.real,
+        a.imaginary + b.imaginary
+    )
+
+proc math_complex_subtract(a: Complex, b: Complex) -> Complex
+    return math_complex_create(
+        a.real - b.real,
+        a.imaginary - b.imaginary
+    )
+
+proc math_complex_negate(value: Complex) -> Complex
+    return math_complex_create(
+        -value.real,
+        -value.imaginary
+    )
+
+proc math_complex_multiply(a: Complex, b: Complex) -> Complex
+    return math_complex_create(
+        a.real * b.real - a.imaginary * b.imaginary,
+        a.real * b.imaginary + a.imaginary * b.real
+    )
+
+proc math_complex_add_real(value: Complex, scalar: f64) -> Complex
+    return math_complex_create(
+        value.real + scalar,
+        value.imaginary
+    )
+
+proc math_complex_subtract_real(value: Complex, scalar: f64) -> Complex
+    return math_complex_create(
+        value.real - scalar,
+        value.imaginary
+    )
+
+proc math_complex_real_subtract(scalar: f64, value: Complex) -> Complex
+    return math_complex_create(
+        scalar - value.real,
+        -value.imaginary
+    )
+
+proc math_complex_add_imaginary(value: Complex, scalar: f64) -> Complex
+    return math_complex_create(
+        value.real,
+        value.imaginary + scalar
+    )
+
+proc math_complex_subtract_imaginary(value: Complex, scalar: f64) -> Complex
+    return math_complex_create(
+        value.real,
+        value.imaginary - scalar
+    )
+
+proc math_complex_scale(value: Complex, scalar: f64) -> Complex
+    return math_complex_create(
+        value.real * scalar,
+        value.imaginary * scalar
+    )
+
+proc math_complex_divide_real(value: Complex, scalar: f64) -> Complex
+    if scalar == 0.0
+        return math_complex_nan()
+
+    return math_complex_create(
+        value.real / scalar,
+        value.imaginary / scalar
+    )
+
+# Complex division with scaled denominator
+
+proc math_complex_divide(a: Complex, b: Complex) -> Complex
+    if math_complex_is_zero(b)
+        return math_complex_nan()
+
+    if not math_complex_is_finite(a)
+        return math_complex_nan()
+
+    if not math_complex_is_finite(b)
+        return math_complex_nan()
+
+    const scale = math_complex_scalar_max(
+        math_complex_scalar_abs(b.real),
+        math_complex_scalar_abs(b.imaginary)
+    )
+
+    const c = b.real / scale
+    const d = b.imaginary / scale
+    const denominator = c * c + d * d
+
+    const x = a.real / scale
+    const y = a.imaginary / scale
+
+    return math_complex_create(
+        x * (c / denominator) + y * (d / denominator),
+        y * (c / denominator) - x * (d / denominator)
+    )
+
+proc math_complex_reciprocal(value: Complex) -> Complex
+    return math_complex_divide(math_complex_one(), value)
+
+proc math_complex_real_divide(scalar: f64, value: Complex) -> Complex
+    return math_complex_divide(math_complex_from_real(scalar), value)
+
+proc math_complex_square(value: Complex) -> Complex
+    return math_complex_create(
+        (value.real - value.imaginary) * (value.real + value.imaginary),
+        2.0 * value.real * value.imaginary
+    )
+
+proc math_complex_cube(value: Complex) -> Complex
+    return math_complex_multiply(math_complex_square(value), value)
+
+proc math_complex_multiply_add(a: Complex, b: Complex, c: Complex) -> Complex
+    return math_complex_add(math_complex_multiply(a, b), c)
+
+proc math_complex_multiply_subtract(a: Complex, b: Complex, c: Complex) -> Complex
+    return math_complex_subtract(math_complex_multiply(a, b), c)
+
+proc math_complex_double(value: Complex) -> Complex
+    return math_complex_scale(value, 2.0)
+
+proc math_complex_half(value: Complex) -> Complex
+    return math_complex_scale(value, 0.5)
+
+# Checked arithmetic
+
+proc math_complex_checked_add(a: Complex, b: Complex) -> ComplexResult
+    if not math_complex_is_finite(a) or not math_complex_is_finite(b)
+        return math_complex_result(math_complex_nan(), MATH_COMPLEX_INVALID)
+
+    const result = math_complex_add(a, b)
+
+    if not math_complex_is_finite(result)
+        return math_complex_result(result, MATH_COMPLEX_OVERFLOW)
+
+    return math_complex_result(result, MATH_COMPLEX_OK)
+
+proc math_complex_checked_subtract(a: Complex, b: Complex) -> ComplexResult
+    if not math_complex_is_finite(a) or not math_complex_is_finite(b)
+        return math_complex_result(math_complex_nan(), MATH_COMPLEX_INVALID)
+
+    const result = math_complex_subtract(a, b)
+
+    if not math_complex_is_finite(result)
+        return math_complex_result(result, MATH_COMPLEX_OVERFLOW)
+
+    return math_complex_result(result, MATH_COMPLEX_OK)
+
+proc math_complex_checked_multiply(a: Complex, b: Complex) -> ComplexResult
+    if not math_complex_is_finite(a) or not math_complex_is_finite(b)
+        return math_complex_result(math_complex_nan(), MATH_COMPLEX_INVALID)
+
+    const result = math_complex_multiply(a, b)
+
+    if not math_complex_is_finite(result)
+        return math_complex_result(result, MATH_COMPLEX_OVERFLOW)
+
+    if math_complex_is_zero(result)
+        if not math_complex_is_zero(a) and not math_complex_is_zero(b)
+            return math_complex_result(result, MATH_COMPLEX_UNDERFLOW)
+
+    return math_complex_result(result, MATH_COMPLEX_OK)
+
+proc math_complex_checked_divide(a: Complex, b: Complex) -> ComplexResult
+    if not math_complex_is_finite(a) or not math_complex_is_finite(b)
+        return math_complex_result(math_complex_nan(), MATH_COMPLEX_INVALID)
+
+    if math_complex_is_zero(b)
+        return math_complex_result(math_complex_nan(), MATH_COMPLEX_DIVISION_BY_ZERO)
+
+    const result = math_complex_divide(a, b)
+
+    if not math_complex_is_finite(result)
+        return math_complex_result(result, MATH_COMPLEX_OVERFLOW)
+
+    if math_complex_is_zero(result) and not math_complex_is_zero(a)
+        return math_complex_result(result, MATH_COMPLEX_UNDERFLOW)
+
+    return math_complex_result(result, MATH_COMPLEX_OK)
+
+proc math_complex_result_ok(result: ComplexResult) -> Bool
+    return result.status == MATH_COMPLEX_OK
+
+proc math_complex_result_error(result: ComplexResult) -> Bool
+    return result.status != MATH_COMPLEX_OK
+
+proc math_complex_result_value_or(result: ComplexResult, fallback: Complex) -> Complex
+    if result.status == MATH_COMPLEX_OK
+        return result.value
+    return fallback
+
+# Conjugation and reflection
+
+proc math_complex_conjugate(value: Complex) -> Complex
+    return math_complex_create(
+        value.real,
+        -value.imaginary
+    )
+
+proc math_complex_reflect_real_axis(value: Complex) -> Complex
+    return math_complex_conjugate(value)
+
+proc math_complex_reflect_imaginary_axis(value: Complex) -> Complex
+    return math_complex_create(
+        -value.real,
+        value.imaginary
+    )
+
+proc math_complex_reflect_origin(value: Complex) -> Complex
+    return math_complex_negate(value)
+
+proc math_complex_multiply_i(value: Complex) -> Complex
+    return math_complex_create(
+        -value.imaginary,
+        value.real
+    )
+
+proc math_complex_multiply_negative_i(value: Complex) -> Complex
+    return math_complex_create(
+        value.imaginary,
+        -value.real
+    )
+
+proc math_complex_divide_i(value: Complex) -> Complex
+    return math_complex_multiply_negative_i(value)
+
+# Magnitude and norms
+
+proc math_complex_abs(value: Complex) -> f64
+    return math_complex_scalar_hypot(value.real, value.imaginary)
+
+proc math_complex_magnitude(value: Complex) -> f64
+    return math_complex_abs(value)
+
+proc math_complex_modulus(value: Complex) -> f64
+    return math_complex_abs(value)
+
+proc math_complex_norm_squared(value: Complex) -> f64
+    return value.real * value.real + value.imaginary * value.imaginary
+
+proc math_complex_norm_l1(value: Complex) -> f64
+    return math_complex_scalar_abs(value.real) + math_complex_scalar_abs(value.imaginary)
+
+proc math_complex_norm_l2(value: Complex) -> f64
+    return math_complex_abs(value)
+
+proc math_complex_norm_linf(value: Complex) -> f64
+    return math_complex_scalar_max(
+        math_complex_scalar_abs(value.real),
+        math_complex_scalar_abs(value.imaginary)
+    )
+
+proc math_complex_distance(a: Complex, b: Complex) -> f64
+    return math_complex_abs(math_complex_subtract(a, b))
+
+proc math_complex_distance_squared(a: Complex, b: Complex) -> f64
+    return math_complex_norm_squared(math_complex_subtract(a, b))
+
+proc math_complex_manhattan_distance(a: Complex, b: Complex) -> f64
+    return math_complex_norm_l1(math_complex_subtract(a, b))
+
+proc math_complex_chebyshev_distance(a: Complex, b: Complex) -> f64
+    return math_complex_norm_linf(math_complex_subtract(a, b))
+
+# Argument and phase
+
+proc math_complex_argument(value: Complex) -> f64
+    return math_complex_scalar_atan2(
+        value.imaginary,
+        value.real
+    )
+
+proc math_complex_phase(value: Complex) -> f64
+    return math_complex_argument(value)
+
+proc math_complex_argument_positive(value: Complex) -> f64
+    const angle = math_complex_argument(value)
+
+    if angle < 0.0
+        return angle + MATH_COMPLEX_TAU
+
+    return angle
+
+proc math_complex_argument_degrees(value: Complex) -> f64
+    return math_complex_argument(value) * 180.0 / MATH_COMPLEX_PI
+
+proc math_complex_phase_difference(a: Complex, b: Complex) -> f64
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return math_complex_scalar_nan()
+
+    return math_complex_scalar_normalize_angle(
+        math_complex_argument(b) - math_complex_argument(a)
+    )
+
+proc math_complex_quadrant(value: Complex) -> i32
+    if math_complex_is_nan(value)
+        return -1
+
+    if value.real == 0.0 or value.imaginary == 0.0
+        return 0
+
+    if value.real > 0.0
+        if value.imaginary > 0.0
+            return 1
+        return 4
+
+    if value.imaginary > 0.0
+        return 2
+
+    return 3
+
+# Polar representation
+
+proc math_complex_polar_create(radius: f64, angle: f64) -> ComplexPolar
+    mut result: ComplexPolar
+
+    if radius < 0.0
+        result.radius = -radius
+        result.angle = math_complex_scalar_normalize_angle(angle + MATH_COMPLEX_PI)
+    else
+        result.radius = radius
+        result.angle = math_complex_scalar_normalize_angle(angle)
+
+    return result
+
+proc math_complex_from_polar(radius: f64, angle: f64) -> Complex
+    if not math_complex_scalar_is_finite(radius)
+        return math_complex_nan()
+
+    if not math_complex_scalar_is_finite(angle)
+        return math_complex_nan()
+
+    if radius == 0.0
+        return math_complex_zero()
+
+    return math_complex_create(
+        radius * math_complex_scalar_cos(angle),
+        radius * math_complex_scalar_sin(angle)
+    )
+
+proc math_complex_from_polar_degrees(radius: f64, angle: f64) -> Complex
+    return math_complex_from_polar(
+        radius,
+        angle * MATH_COMPLEX_PI / 180.0
+    )
+
+proc math_complex_to_polar(value: Complex) -> ComplexPolar
+    mut result: ComplexPolar
+    result.radius = math_complex_abs(value)
+    result.angle = math_complex_argument(value)
+    return result
+
+proc math_complex_polar_to_cartesian(value: ComplexPolar) -> Complex
+    return math_complex_from_polar(value.radius, value.angle)
+
+proc math_complex_polar_multiply(a: ComplexPolar, b: ComplexPolar) -> ComplexPolar
+    return math_complex_polar_create(
+        a.radius * b.radius,
+        a.angle + b.angle
+    )
+
+proc math_complex_polar_divide(a: ComplexPolar, b: ComplexPolar) -> ComplexPolar
+    if b.radius == 0.0
+        const invalid = math_complex_scalar_nan()
+        return math_complex_polar_create(invalid, invalid)
+
+    return math_complex_polar_create(
+        a.radius / b.radius,
+        a.angle - b.angle
+    )
+
+proc math_complex_cis(angle: f64) -> Complex
+    return math_complex_from_polar(1.0, angle)
+
+proc math_complex_cis_degrees(angle: f64) -> Complex
+    return math_complex_from_polar_degrees(1.0, angle)
+
+# Normalization
+
+proc math_complex_normalize(value: Complex) -> Complex
+    if not math_complex_is_finite(value)
+        return math_complex_nan()
+
+    const scale = math_complex_norm_linf(value)
+
+    if scale == 0.0
+        return math_complex_zero()
+
+    const scaled = math_complex_divide_real(value, scale)
+    const magnitude = math_complex_abs(scaled)
+
+    return math_complex_divide_real(scaled, magnitude)
+
+proc math_complex_unit(value: Complex) -> Complex
+    return math_complex_normalize(value)
+
+proc math_complex_sign(value: Complex) -> Complex
+    return math_complex_normalize(value)
+
+proc math_complex_is_unit(value: Complex) -> Bool
+    return math_complex_scalar_almost_equal(
+        math_complex_abs(value),
+        1.0,
+        MATH_COMPLEX_EPSILON
+    )
+
+proc math_complex_set_magnitude(value: Complex, magnitude: f64) -> Complex
+    if not math_complex_scalar_is_finite(magnitude)
+        return math_complex_nan()
+
+    if magnitude < 0.0
+        return math_complex_nan()
+
+    if math_complex_is_zero(value)
+        return math_complex_from_real(magnitude)
+
+    return math_complex_scale(
+        math_complex_normalize(value),
+        magnitude
+    )
+
+proc math_complex_set_argument(value: Complex, angle: f64) -> Complex
+    return math_complex_from_polar(
+        math_complex_abs(value),
+        angle
+    )
+
+# Integer exponentiation
+
+proc math_complex_power_integer(value: Complex, exponent: i64) -> Complex
+    if exponent == 0
+        return math_complex_one()
+
+    mut factor = value
+    mut remaining = exponent
+
+    if remaining < 0
+        if math_complex_is_zero(value)
+            return math_complex_nan()
+
+        factor = math_complex_reciprocal(value)
+    else
+        remaining = -remaining
+
+    mut result = math_complex_one()
+
+    # Negative representation also supports INT64_MIN.
+    while remaining < 0
+        if remaining % 2 != 0
+            result = math_complex_multiply(result, factor)
+
+        remaining /= 2
+
+        if remaining < 0
+            factor = math_complex_square(factor)
+
+    return result
+
+proc math_complex_power2(value: Complex) -> Complex
+    return math_complex_square(value)
+
+proc math_complex_power3(value: Complex) -> Complex
+    return math_complex_cube(value)
+
+proc math_complex_power4(value: Complex) -> Complex
+    return math_complex_square(math_complex_square(value))
+
+proc math_complex_power5(value: Complex) -> Complex
+    return math_complex_multiply(math_complex_power4(value), value)
+
+proc math_complex_power6(value: Complex) -> Complex
+    return math_complex_square(math_complex_cube(value))
+
+# Complex exponential
+
+proc math_complex_exp(value: Complex) -> Complex
+    const magnitude = math_complex_scalar_exp(value.real)
+
+    return math_complex_create(
+        magnitude * math_complex_scalar_cos(value.imaginary),
+        magnitude * math_complex_scalar_sin(value.imaginary)
+    )
+
+proc math_complex_exp_i(angle: f64) -> Complex
+    return math_complex_cis(angle)
+
+proc math_complex_exp2(value: Complex) -> Complex
+    return math_complex_exp(
+        math_complex_scale(value, MATH_COMPLEX_LN2)
+    )
+
+proc math_complex_exp10(value: Complex) -> Complex
+    return math_complex_exp(
+        math_complex_scale(value, MATH_COMPLEX_LN10)
+    )
+
+proc math_complex_expm1(value: Complex) -> Complex
+    if math_complex_abs(value) > 0.5
+        return math_complex_subtract(
+            math_complex_exp(value),
+            math_complex_one()
+        )
+
+    mut result = value
+    mut term = value
+    mut denominator: f64 = 2.0
+    mut iteration: i32 = 0
+
+    while iteration < 32
+        term = math_complex_divide_real(
+            math_complex_multiply(term, value),
+            denominator
+        )
+
+        result = math_complex_add(result, term)
+
+        denominator += 1.0
+        iteration += 1
+
+    return result
+
+# Complex logarithms
+
+proc math_complex_log(value: Complex) -> Complex
+    if math_complex_is_nan(value)
+        return math_complex_nan()
+
+    const scale = math_complex_norm_linf(value)
+
+    if scale == 0.0
+        return math_complex_create(
+            -math_complex_scalar_infinity(),
+            math_complex_argument(value)
+        )
+
+    if math_complex_scalar_is_infinite(scale)
+        return math_complex_create(
+            math_complex_scalar_infinity(),
+            math_complex_argument(value)
+        )
+
+    const scaled = math_complex_divide_real(value, scale)
+
+    const logarithm = (
+        math_complex_scalar_ln(scale) +
+        math_complex_scalar_ln(math_complex_abs(scaled))
+    )
+
+    return math_complex_create(
+        logarithm,
+        math_complex_argument(value)
+    )
+
+proc math_complex_ln(value: Complex) -> Complex
+    return math_complex_log(value)
+
+proc math_complex_log2(value: Complex) -> Complex
+    return math_complex_divide_real(
+        math_complex_log(value),
+        MATH_COMPLEX_LN2
+    )
+
+proc math_complex_log10(value: Complex) -> Complex
+    return math_complex_divide_real(
+        math_complex_log(value),
+        MATH_COMPLEX_LN10
+    )
+
+proc math_complex_log_base(value: Complex, base: Complex) -> Complex
+    if math_complex_is_zero(base) or math_complex_is_one(base)
+        return math_complex_nan()
+
+    return math_complex_divide(
+        math_complex_log(value),
+        math_complex_log(base)
+    )
+
+proc math_complex_log_branch(value: Complex, branch: i32) -> Complex
+    const principal = math_complex_log(value)
+
+    mut offset: f64 = (branch) as f64
+    offset *= MATH_COMPLEX_TAU
+
+    return math_complex_add_imaginary(principal, offset)
+
+proc math_complex_log1p(value: Complex) -> Complex
+    if math_complex_abs(value) > 0.25
+        return math_complex_log(
+            math_complex_add_real(value, 1.0)
+        )
+
+    mut result = value
+    mut term = value
+    mut denominator: f64 = 2.0
+    mut iteration: i32 = 0
+
+    while iteration < 40
+        term = math_complex_negate(
+            math_complex_multiply(term, value)
+        )
+
+        result = math_complex_add(
+            result,
+            math_complex_divide_real(term, denominator)
+        )
+
+        denominator += 1.0
+        iteration += 1
+
+    return result
+
+# General exponentiation
+
+proc math_complex_power(base: Complex, exponent: Complex) -> Complex
+    if math_complex_is_zero(exponent)
+        return math_complex_one()
+
+    if math_complex_is_zero(base)
+        if exponent.imaginary == 0.0 and exponent.real > 0.0
+            return math_complex_zero()
+
+        return math_complex_nan()
+
+    return math_complex_exp(
+        math_complex_multiply(
+            exponent,
+            math_complex_log(base)
+        )
+    )
+
+proc math_complex_power_real(base: Complex, exponent: f64) -> Complex
+    if exponent == 0.0
+        return math_complex_one()
+
+    if math_complex_is_zero(base)
+        if exponent > 0.0
+            return math_complex_zero()
+
+        return math_complex_nan()
+
+    return math_complex_exp(
+        math_complex_scale(
+            math_complex_log(base),
+            exponent
+        )
+    )
+
+proc math_complex_real_power(base: f64, exponent: Complex) -> Complex
+    return math_complex_power(
+        math_complex_from_real(base),
+        exponent
+    )
+
+proc math_complex_power_branch(base: Complex, exponent: Complex, branch: i32) -> Complex
+    if math_complex_is_zero(base)
+        return math_complex_power(base, exponent)
+
+    return math_complex_exp(
+        math_complex_multiply(
+            exponent,
+            math_complex_log_branch(base, branch)
+        )
+    )
+
+# Principal square root
+
+proc math_complex_sqrt(value: Complex) -> Complex
+    if not math_complex_is_finite(value)
+        return math_complex_nan()
+
+    if math_complex_is_zero(value)
+        return math_complex_create(0.0, value.imaginary)
+
+    const scale = math_complex_norm_linf(value)
+    const x = value.real / scale
+    const y = value.imaginary / scale
+
+    const magnitude = math_complex_scalar_hypot(x, y)
+    const factor = math_complex_scalar_sqrt(scale)
+
+    const t = factor * math_complex_scalar_sqrt(
+        (magnitude + math_complex_scalar_abs(x)) * 0.5
+    )
+
+    if value.real >= 0.0
+        return math_complex_create(
+            t,
+            (value.imaginary / t) * 0.5
+        )
+
+    return math_complex_create(
+        (math_complex_scalar_abs(value.imaginary) / t) * 0.5,
+        math_complex_scalar_copy_sign(t, value.imaginary)
+    )
+
+proc math_complex_sqrt_pair(value: Complex) -> ComplexPair
+    mut result: ComplexPair
+
+    result.first = math_complex_sqrt(value)
+    result.second = math_complex_negate(result.first)
+
+    return result
+
+# General roots
+
+proc math_complex_root(value: Complex, degree: i32) -> Complex
+    if degree <= 0
+        return math_complex_nan()
+
+    if degree == 1
+        return value
+
+    if degree == 2
+        return math_complex_sqrt(value)
+
+    if math_complex_is_zero(value)
+        return math_complex_zero()
+
+    const divisor: f64 = (degree) as f64
+
+    return math_complex_exp(
+        math_complex_divide_real(
+            math_complex_log(value),
+            divisor
+        )
+    )
+
+proc math_complex_cbrt(value: Complex) -> Complex
+    return math_complex_root(value, 3)
+
+proc math_complex_fourth_root(value: Complex) -> Complex
+    return math_complex_sqrt(math_complex_sqrt(value))
+
+proc math_complex_root_branch(value: Complex, degree: i32, branch: i32) -> Complex
+    if degree <= 0
+        return math_complex_nan()
+
+    if branch < 0 or branch >= degree
+        return math_complex_nan()
+
+    if math_complex_is_zero(value)
+        return math_complex_zero()
+
+    const divisor: f64 = (degree) as f64
+
+    return math_complex_exp(
+        math_complex_divide_real(
+            math_complex_log_branch(value, branch),
+            divisor
+        )
+    )
+
+proc math_complex_root_of_unity(degree: i32, index: i32) -> Complex
+    if degree <= 0
+        return math_complex_nan()
+
+    mut normalized = index % degree
+
+    if normalized < 0
+        normalized += degree
+
+    const numerator: f64 = (normalized) as f64
+    const denominator: f64 = (degree) as f64
+
+    return math_complex_cis(
+        MATH_COMPLEX_TAU * numerator / denominator
+    )
+
+proc math_complex_primitive_root_of_unity(degree: i32) -> Complex
+    return math_complex_root_of_unity(degree, 1)
+
+# Trigonometric functions
+
+proc math_complex_sin(value: Complex) -> Complex
+    const x = value.real
+    const y = value.imaginary
+
+    return math_complex_create(
+        math_complex_scalar_sin(x) * math_complex_scalar_cosh(y),
+        math_complex_scalar_cos(x) * math_complex_scalar_sinh(y)
+    )
+
+proc math_complex_cos(value: Complex) -> Complex
+    const x = value.real
+    const y = value.imaginary
+
+    return math_complex_create(
+        math_complex_scalar_cos(x) * math_complex_scalar_cosh(y),
+        -math_complex_scalar_sin(x) * math_complex_scalar_sinh(y)
+    )
+
+proc math_complex_tan(value: Complex) -> Complex
+    if not math_complex_is_finite(value)
+        return math_complex_nan()
+
+    const x = math_complex_scalar_normalize_angle(value.real)
+    const y = value.imaginary
+
+    if math_complex_scalar_is_nan(x)
+        return math_complex_nan()
+
+    if math_complex_scalar_abs(y) > 20.0
+        const factor = math_complex_scalar_exp(
+            -2.0 * math_complex_scalar_abs(y)
+        )
+
+        const denominator = (
+            1.0 +
+            2.0 * factor * math_complex_scalar_cos(2.0 * x) +
+            factor * factor
+        )
+
+        return math_complex_create(
+            2.0 * factor * math_complex_scalar_sin(2.0 * x) / denominator,
+            math_complex_scalar_copy_sign(
+                (1.0 - factor * factor) / denominator,
+                y
+            )
+        )
+
+    return math_complex_divide(
+        math_complex_sin(value),
+        math_complex_cos(value)
+    )
+
+proc math_complex_cot(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_tan(value)
+    )
+
+proc math_complex_sec(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_cos(value)
+    )
+
+proc math_complex_csc(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_sin(value)
+    )
+
+proc math_complex_sinc(value: Complex) -> Complex
+    if math_complex_is_zero(value)
+        return math_complex_one()
+
+    return math_complex_divide(
+        math_complex_sin(value),
+        value
+    )
+
+proc math_complex_sinc_normalized(value: Complex) -> Complex
+    return math_complex_sinc(
+        math_complex_scale(value, MATH_COMPLEX_PI)
+    )
+
+# Hyperbolic functions
+
+proc math_complex_sinh(value: Complex) -> Complex
+    const x = value.real
+    const y = value.imaginary
+
+    return math_complex_create(
+        math_complex_scalar_sinh(x) * math_complex_scalar_cos(y),
+        math_complex_scalar_cosh(x) * math_complex_scalar_sin(y)
+    )
+
+proc math_complex_cosh(value: Complex) -> Complex
+    const x = value.real
+    const y = value.imaginary
+
+    return math_complex_create(
+        math_complex_scalar_cosh(x) * math_complex_scalar_cos(y),
+        math_complex_scalar_sinh(x) * math_complex_scalar_sin(y)
+    )
+
+proc math_complex_tanh(value: Complex) -> Complex
+    const rotated = math_complex_multiply_i(value)
+
+    return math_complex_multiply_negative_i(
+        math_complex_tan(rotated)
+    )
+
+proc math_complex_coth(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_tanh(value)
+    )
+
+proc math_complex_sech(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_cosh(value)
+    )
+
+proc math_complex_csch(value: Complex) -> Complex
+    return math_complex_reciprocal(
+        math_complex_sinh(value)
+    )
+
+proc math_complex_sinhc(value: Complex) -> Complex
+    if math_complex_is_zero(value)
+        return math_complex_one()
+
+    return math_complex_divide(
+        math_complex_sinh(value),
+        value
+    )
+
+# Inverse trigonometric functions
+
+proc math_complex_asin(value: Complex) -> Complex
+    const squared = math_complex_square(value)
+
+    const root = math_complex_sqrt(
+        math_complex_subtract(
+            math_complex_one(),
+            squared
+        )
+    )
+
+    const inside = math_complex_add(
+        math_complex_multiply_i(value),
+        root
+    )
+
+    return math_complex_multiply_negative_i(
+        math_complex_log(inside)
+    )
+
+proc math_complex_acos(value: Complex) -> Complex
+    return math_complex_subtract(
+        math_complex_from_real(MATH_COMPLEX_HALF_PI),
+        math_complex_asin(value)
+    )
+
+proc math_complex_atan(value: Complex) -> Complex
+    const rotated = math_complex_multiply_i(value)
+
+    const first = math_complex_log(
+        math_complex_subtract(
+            math_complex_one(),
+            rotated
+        )
+    )
+
+    const second = math_complex_log(
+        math_complex_add(
+            math_complex_one(),
+            rotated
+        )
+    )
+
+    return math_complex_scale(
+        math_complex_multiply_i(
+            math_complex_subtract(first, second)
+        ),
+        0.5
+    )
+
+proc math_complex_acot(value: Complex) -> Complex
+    return math_complex_subtract(
+        math_complex_from_real(MATH_COMPLEX_HALF_PI),
+        math_complex_atan(value)
+    )
+
+proc math_complex_asec(value: Complex) -> Complex
+    return math_complex_acos(
+        math_complex_reciprocal(value)
+    )
+
+proc math_complex_acsc(value: Complex) -> Complex
+    return math_complex_asin(
+        math_complex_reciprocal(value)
+    )
+
+# Inverse hyperbolic functions
+
+proc math_complex_asinh(value: Complex) -> Complex
+    if value.real < 0.0
+        return math_complex_negate(
+            math_complex_asinh(
+                math_complex_negate(value)
+            )
+        )
+
+    const root = math_complex_sqrt(
+        math_complex_add_real(
+            math_complex_square(value),
+            1.0
+        )
+    )
+
+    return math_complex_log(
+        math_complex_add(value, root)
+    )
+
+proc math_complex_acosh(value: Complex) -> Complex
+    const first = math_complex_sqrt(
+        math_complex_add_real(value, 1.0)
+    )
+
+    const second = math_complex_sqrt(
+        math_complex_subtract_real(value, 1.0)
+    )
+
+    return math_complex_log(
+        math_complex_add(
+            value,
+            math_complex_multiply(first, second)
+        )
+    )
+
+proc math_complex_atanh(value: Complex) -> Complex
+    const first = math_complex_log1p(value)
+
+    const second = math_complex_log1p(
+        math_complex_negate(value)
+    )
+
+    return math_complex_scale(
+        math_complex_subtract(first, second),
+        0.5
+    )
+
+proc math_complex_acoth(value: Complex) -> Complex
+    return math_complex_atanh(
+        math_complex_reciprocal(value)
+    )
+
+proc math_complex_asech(value: Complex) -> Complex
+    return math_complex_acosh(
+        math_complex_reciprocal(value)
+    )
+
+proc math_complex_acsch(value: Complex) -> Complex
+    return math_complex_asinh(
+        math_complex_reciprocal(value)
+    )
+
+# Geometric transformations
+
+proc math_complex_rotate(value: Complex, angle: f64) -> Complex
+    return math_complex_multiply(
+        value,
+        math_complex_cis(angle)
+    )
+
+proc math_complex_rotate_degrees(value: Complex, angle: f64) -> Complex
+    return math_complex_rotate(
+        value,
+        angle * MATH_COMPLEX_PI / 180.0
+    )
+
+proc math_complex_rotate90(value: Complex) -> Complex
+    return math_complex_multiply_i(value)
+
+proc math_complex_rotate180(value: Complex) -> Complex
+    return math_complex_negate(value)
+
+proc math_complex_rotate270(value: Complex) -> Complex
+    return math_complex_multiply_negative_i(value)
+
+proc math_complex_rotate_around(value: Complex, center: Complex, angle: f64) -> Complex
+    return math_complex_add(
+        center,
+        math_complex_rotate(
+            math_complex_subtract(value, center),
+            angle
+        )
+    )
+
+proc math_complex_translate(value: Complex, offset: Complex) -> Complex
+    return math_complex_add(value, offset)
+
+proc math_complex_scale_around(value: Complex, center: Complex, scale: f64) -> Complex
+    return math_complex_add(
+        center,
+        math_complex_scale(
+            math_complex_subtract(value, center),
+            scale
+        )
+    )
+
+proc math_complex_reflect_axis(value: Complex, angle: f64) -> Complex
+    return math_complex_multiply(
+        math_complex_conjugate(value),
+        math_complex_cis(2.0 * angle)
+    )
+
+proc math_complex_reflect_line(value: Complex, origin: Complex, angle: f64) -> Complex
+    return math_complex_add(
+        origin,
+        math_complex_reflect_axis(
+            math_complex_subtract(value, origin),
+            angle
+        )
+    )
+
+proc math_complex_affine(value: Complex, multiplier: Complex, offset: Complex) -> Complex
+    return math_complex_add(
+        math_complex_multiply(multiplier, value),
+        offset
+    )
+
+proc math_complex_mobius(value: Complex, a: Complex, b: Complex, c: Complex, d: Complex) -> Complex
+    const numerator = math_complex_multiply_add(a, value, b)
+    const denominator = math_complex_multiply_add(c, value, d)
+
+    return math_complex_divide(numerator, denominator)
+
+# Vector operations
+
+proc math_complex_dot(a: Complex, b: Complex) -> f64
+    return a.real * b.real + a.imaginary * b.imaginary
+
+proc math_complex_cross(a: Complex, b: Complex) -> f64
+    return a.real * b.imaginary - a.imaginary * b.real
+
+proc math_complex_hermitian(a: Complex, b: Complex) -> Complex
+    return math_complex_multiply(
+        math_complex_conjugate(a),
+        b
+    )
+
+proc math_complex_perpendicular(value: Complex) -> Complex
+    return math_complex_multiply_i(value)
+
+proc math_complex_is_orthogonal(a: Complex, b: Complex) -> Bool
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return true
+
+    const x = math_complex_normalize(a)
+    const y = math_complex_normalize(b)
+
+    return math_complex_scalar_abs(
+        math_complex_dot(x, y)
+    ) <= MATH_COMPLEX_EPSILON
+
+proc math_complex_is_parallel(a: Complex, b: Complex) -> Bool
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return false
+
+    const x = math_complex_normalize(a)
+    const y = math_complex_normalize(b)
+
+    return math_complex_scalar_abs(
+        math_complex_cross(x, y)
+    ) <= MATH_COMPLEX_EPSILON
+
+proc math_complex_projection(value: Complex, axis: Complex) -> Complex
+    if math_complex_is_zero(axis)
+        return math_complex_zero()
+
+    const unit = math_complex_normalize(axis)
+    const scalar = math_complex_dot(value, unit)
+
+    return math_complex_scale(unit, scalar)
+
+proc math_complex_rejection(value: Complex, axis: Complex) -> Complex
+    return math_complex_subtract(
+        value,
+        math_complex_projection(value, axis)
+    )
+
+proc math_complex_angle_between(a: Complex, b: Complex) -> f64
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return math_complex_scalar_nan()
+
+    const x = math_complex_normalize(a)
+    const y = math_complex_normalize(b)
+
+    return math_complex_scalar_atan2(
+        math_complex_scalar_abs(math_complex_cross(x, y)),
+        math_complex_dot(x, y)
+    )
+
+proc math_complex_signed_angle_between(a: Complex, b: Complex) -> f64
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return math_complex_scalar_nan()
+
+    const x = math_complex_normalize(a)
+    const y = math_complex_normalize(b)
+
+    return math_complex_scalar_atan2(
+        math_complex_cross(x, y),
+        math_complex_dot(x, y)
+    )
+
+# Interpolation
+
+proc math_complex_lerp(a: Complex, b: Complex, factor: f64) -> Complex
+    if factor == 0.0
+        return a
+
+    if factor == 1.0
+        return b
+
+    return math_complex_add(
+        math_complex_scale(a, 1.0 - factor),
+        math_complex_scale(b, factor)
+    )
+
+proc math_complex_lerp_clamped(a: Complex, b: Complex, factor: f64) -> Complex
+    mut t = factor
+
+    if t < 0.0
+        t = 0.0
+    elif t > 1.0
+        t = 1.0
+
+    return math_complex_lerp(a, b, t)
+
+proc math_complex_midpoint(a: Complex, b: Complex) -> Complex
+    return math_complex_lerp(a, b, 0.5)
+
+proc math_complex_smoothstep(a: Complex, b: Complex, factor: f64) -> Complex
+    mut t = factor
+
+    if t < 0.0
+        t = 0.0
+    elif t > 1.0
+        t = 1.0
+
+    return math_complex_lerp(
+        a,
+        b,
+        t * t * (3.0 - 2.0 * t)
+    )
+
+proc math_complex_polar_lerp(a: Complex, b: Complex, factor: f64) -> Complex
+    if math_complex_is_zero(a) or math_complex_is_zero(b)
+        return math_complex_lerp(a, b, factor)
+
+    const first = math_complex_to_polar(a)
+    const second = math_complex_to_polar(b)
+
+    const radius = (
+        first.radius * (1.0 - factor) +
+        second.radius * factor
+    )
+
+    const difference = math_complex_scalar_normalize_angle(
+        second.angle - first.angle
+    )
+
+    return math_complex_from_polar(
+        radius,
+        first.angle + difference * factor
+    )
+
+proc math_complex_bezier_quadratic(a: Complex, b: Complex, c: Complex, factor: f64) -> Complex
+    const first = math_complex_lerp(a, b, factor)
+    const second = math_complex_lerp(b, c, factor)
+
+    return math_complex_lerp(first, second, factor)
+
+proc math_complex_bezier_cubic(a: Complex, b: Complex, c: Complex, d: Complex, factor: f64) -> Complex
+    const first = math_complex_bezier_quadratic(a, b, c, factor)
+    const second = math_complex_bezier_quadratic(b, c, d, factor)
+
+    return math_complex_lerp(first, second, factor)
+
+# Comparisons by magnitude
+# Complex numbers have no canonical algebraic ordering.
+
+proc math_complex_compare_magnitude(a: Complex, b: Complex) -> i32
+    const x = math_complex_abs(a)
+    const y = math_complex_abs(b)
+
+    if math_complex_scalar_is_nan(x) or math_complex_scalar_is_nan(y)
+        return 2
+
+    if x < y
+        return -1
+
+    if x > y
+        return 1
+
+    return 0
+
+proc math_complex_compare_lexicographic(a: Complex, b: Complex) -> i32
+    if math_complex_is_nan(a) or math_complex_is_nan(b)
+        return 2
+
+    if a.real < b.real
+        return -1
+
+    if a.real > b.real
+        return 1
+
+    if a.imaginary < b.imaginary
+        return -1
+
+    if a.imaginary > b.imaginary
+        return 1
+
+    return 0
+
+proc math_complex_min_magnitude(a: Complex, b: Complex) -> Complex
+    const ordering = math_complex_compare_magnitude(a, b)
+
+    if ordering == 2
+        return math_complex_nan()
+
+    if ordering <= 0
+        return a
+
+    return b
+
+proc math_complex_max_magnitude(a: Complex, b: Complex) -> Complex
+    const ordering = math_complex_compare_magnitude(a, b)
+
+    if ordering == 2
+        return math_complex_nan()
+
+    if ordering >= 0
+        return a
+
+    return b
+
+proc math_complex_clamp_magnitude(value: Complex, maximum: f64) -> Complex
+    if not math_complex_scalar_is_finite(maximum)
+        return math_complex_nan()
+
+    if maximum < 0.0
+        return math_complex_nan()
+
+    if math_complex_abs(value) <= maximum
+        return value
+
+    return math_complex_set_magnitude(value, maximum)
+
+# Complex polynomial evaluation
+
+proc math_complex_polynomial_linear(x: Complex, a: Complex, b: Complex) -> Complex
+    return math_complex_multiply_add(a, x, b)
+
+proc math_complex_polynomial_quadratic(x: Complex, a: Complex, b: Complex, c: Complex) -> Complex
+    const first = math_complex_multiply_add(a, x, b)
+
+    return math_complex_multiply_add(first, x, c)
+
+proc math_complex_polynomial_cubic(x: Complex, a: Complex, b: Complex, c: Complex, d: Complex) -> Complex
+    const first = math_complex_multiply_add(a, x, b)
+    const second = math_complex_multiply_add(first, x, c)
+
+    return math_complex_multiply_add(second, x, d)
+
+proc math_complex_polynomial_evaluate(x: Complex, coefficients: *const Complex, count: u64) -> Complex
+    if count == 0
+        return math_complex_zero()
+
+    if coefficients == null
+        return math_complex_nan()
+
+    mut result = coefficients[0]
+    mut index: u64 = 1
+
+    while index < count
+        result = math_complex_multiply_add(
+            result,
+            x,
+            coefficients[index]
+        )
+
+        index += 1
+
+    return result
+
+proc math_complex_polynomial_derivative(x: Complex, coefficients: *const Complex, count: u64) -> Complex
+    if count <= 1
+        return math_complex_zero()
+
+    if coefficients == null
+        return math_complex_nan()
+
+    const degree: f64 = (count - 1) as f64
+
+    mut result = math_complex_scale(coefficients[0], degree)
+    mut index: u64 = 1
+
+    while index < count - 1
+        const factor: f64 = (count - 1 - index) as f64
+
+        result = math_complex_multiply_add(
+            result,
+            x,
+            math_complex_scale(coefficients[index], factor)
+        )
+
+        index += 1
+
+    return result
+
+# Equation solving
+
+proc math_complex_solve_linear(a: Complex, b: Complex) -> ComplexResult
+    if math_complex_is_zero(a)
+        return math_complex_result(
+            math_complex_nan(),
+            MATH_COMPLEX_DOMAIN_ERROR
+        )
+
+    return math_complex_checked_divide(
+        math_complex_negate(b),
+        a
+    )
+
+proc math_complex_quadratic_discriminant(a: Complex, b: Complex, c: Complex) -> Complex
+    return math_complex_subtract(
+        math_complex_square(b),
+        math_complex_scale(
+            math_complex_multiply(a, c),
+            4.0
+        )
+    )
+
+proc math_complex_solve_quadratic(a: Complex, b: Complex, c: Complex) -> ComplexQuadraticResult
+    mut result: ComplexQuadraticResult
+
+    result.first = math_complex_nan()
+    result.second = math_complex_nan()
+    result.status = MATH_COMPLEX_INVALID
+
+    if not math_complex_is_finite(a)
+        return result
+
+    if not math_complex_is_finite(b)
+        return result
+
+    if not math_complex_is_finite(c)
+        return result
+
+    if math_complex_is_zero(a)
+        const linear = math_complex_solve_linear(b, c)
+
+        result.first = linear.value
+        result.second = linear.value
+        result.status = linear.status
+
+        return result
+
+    const scale = math_complex_scalar_max(
+        math_complex_norm_linf(a),
+        math_complex_scalar_max(
+            math_complex_norm_linf(b),
+            math_complex_norm_linf(c)
+        )
+    )
+
+    const aa = math_complex_divide_real(a, scale)
+    const bb = math_complex_divide_real(b, scale)
+    const cc = math_complex_divide_real(c, scale)
+
+    const discriminant = math_complex_quadratic_discriminant(aa, bb, cc)
+    const root = math_complex_sqrt(discriminant)
+
+    const plus = math_complex_add(bb, root)
+    const minus = math_complex_subtract(bb, root)
+
+    mut q = math_complex_scale(plus, -0.5)
+
+    if math_complex_abs(minus) > math_complex_abs(plus)
+        q = math_complex_scale(minus, -0.5)
+
+    if math_complex_is_zero(q)
+        result.first = math_complex_zero()
+        result.second = math_complex_zero()
+        result.status = MATH_COMPLEX_OK
+
+        return result
+
+    result.first = math_complex_divide(q, aa)
+    result.second = math_complex_divide(cc, q)
+
+    result.status = MATH_COMPLEX_OK
+
+    if not math_complex_is_finite(result.first)
+        result.status = MATH_COMPLEX_OVERFLOW
+
+    if not math_complex_is_finite(result.second)
+        result.status = MATH_COMPLEX_OVERFLOW
+
+    return result
+
+proc math_complex_solve_quadratic_real(a: f64, b: f64, c: f64) -> ComplexQuadraticResult
+    return math_complex_solve_quadratic(
+        math_complex_from_real(a),
+        math_complex_from_real(b),
+        math_complex_from_real(c)
+    )
+
+# Array operations
+
+proc math_complex_array_sum(values: *const Complex, count: u64) -> Complex
+    if count == 0
+        return math_complex_zero()
+
+    if values == null
+        return math_complex_nan()
+
+    mut result = math_complex_zero()
+    mut correction = math_complex_zero()
+    mut index: u64 = 0
+
+    # Compensated summation.
+    while index < count
+        const adjusted = math_complex_subtract(
+            values[index],
+            correction
+        )
+
+        const next = math_complex_add(result, adjusted)
+
+        correction = math_complex_subtract(
+            math_complex_subtract(next, result),
+            adjusted
+        )
+
+        result = next
+        index += 1
+
+    return result
+
+proc math_complex_array_product(values: *const Complex, count: u64) -> Complex
+    if count == 0
+        return math_complex_one()
+
+    if values == null
+        return math_complex_nan()
+
+    mut result = math_complex_one()
+    mut index: u64 = 0
+
+    while index < count
+        result = math_complex_multiply(result, values[index])
+        index += 1
+
+    return result
+
+proc math_complex_array_mean(values: *const Complex, count: u64) -> Complex
+    if count == 0 or values == null
+        return math_complex_nan()
+
+    const divisor: f64 = (count) as f64
+
+    mut result = math_complex_zero()
+    mut index: u64 = 0
+
+    while index < count
+        result = math_complex_add(
+            result,
+            math_complex_divide_real(values[index], divisor)
+        )
+
+        index += 1
+
+    return result
+
+proc math_complex_array_energy(values: *const Complex, count: u64) -> f64
+    if count == 0
+        return 0.0
+
+    if values == null
+        return math_complex_scalar_nan()
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        result += math_complex_norm_squared(values[index])
+        index += 1
+
+    return result
+
+proc math_complex_array_dot(a: *const Complex, b: *const Complex, count: u64) -> Complex
+    if count == 0
+        return math_complex_zero()
+
+    if a == null or b == null
+        return math_complex_nan()
+
+    mut result = math_complex_zero()
+    mut index: u64 = 0
+
+    while index < count
+        result = math_complex_add(
+            result,
+            math_complex_hermitian(a[index], b[index])
+        )
+
+        index += 1
+
+    return result
+
+proc math_complex_array_equal(a: *const Complex, b: *const Complex, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if a == null or b == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_complex_equal(a[index], b[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_complex_array_almost_equal(a: *const Complex, b: *const Complex, count: u64, tolerance: f64) -> Bool
+    if not math_complex_scalar_is_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    if count == 0
+        return true
+
+    if a == null or b == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_complex_almost_equal_ex(a[index], b[index], tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_complex_array_all_finite(values: *const Complex, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_complex_is_finite(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_complex_array_argmin(values: *const Complex, count: i64) -> i64
+    if count <= 0 or values == null
+        return -1
+
+    mut best: i64 = -1
+    mut index: i64 = 0
+
+    while index < count
+        if not math_complex_is_nan(values[index])
+            if best < 0
+                best = index
+            elif math_complex_compare_magnitude(values[index], values[best]) == -1
+                best = index
+
+        index += 1
+
+    return best
+
+proc math_complex_array_argmax(values: *const Complex, count: i64) -> i64
+    if count <= 0 or values == null
+        return -1
+
+    mut best: i64 = -1
+    mut index: i64 = 0
+
+    while index < count
+        if not math_complex_is_nan(values[index])
+            if best < 0
+                best = index
+            elif math_complex_compare_magnitude(values[index], values[best]) == 1
+                best = index
+
+        index += 1
+
+    return best
+
+proc math_complex_array_conjugate(values: *Complex, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] = math_complex_conjugate(values[index])
+        index += 1
+
+    return true
+
+proc math_complex_array_scale(values: *Complex, count: u64, scalar: f64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] = math_complex_scale(values[index], scalar)
+        index += 1
+
+    return true
+
+proc math_complex_array_normalize(values: *Complex, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] = math_complex_normalize(values[index])
+        index += 1
+
+    return true
+
+proc math_complex_array_statistics(values: *const Complex, count: u64) -> ComplexStatistics
+    mut result: ComplexStatistics
+
+    result.count = 0
+    result.sum = math_complex_zero()
+    result.mean = math_complex_nan()
+    result.minimum_magnitude = math_complex_scalar_nan()
+    result.maximum_magnitude = math_complex_scalar_nan()
+    result.energy = 0.0
+
+    if count == 0 or values == null
+        return result
+
+    if not math_complex_array_all_finite(values, count)
+        return result
+
+    result.count = count
+    result.sum = math_complex_array_sum(values, count)
+    result.mean = math_complex_array_mean(values, count)
+    result.energy = math_complex_array_energy(values, count)
+
+    result.minimum_magnitude = math_complex_abs(values[0])
+    result.maximum_magnitude = result.minimum_magnitude
+
+    mut index: u64 = 1
+
+    while index < count
+        const magnitude = math_complex_abs(values[index])
+
+        if magnitude < result.minimum_magnitude
+            result.minimum_magnitude = magnitude
+
+        if magnitude > result.maximum_magnitude
+            result.maximum_magnitude = magnitude
+
+        index += 1
+
+    return result
+
+# Discrete Fourier transform
+# Source and destination buffers must not overlap.
+
+proc math_complex_dft(source: *const Complex, destination: *Complex, count: i32) -> Bool
+    if count <= 0
+        return false
+
+    if source == null or destination == null
+        return false
+
+    const length: f64 = (count) as f64
+
+    mut k: i32 = 0
+
+    while k < count
+        mut result = math_complex_zero()
+        const frequency: f64 = (k) as f64
+
+        const step = math_complex_cis(
+            -MATH_COMPLEX_TAU * frequency / length
+        )
+
+        mut factor = math_complex_one()
+        mut n: i32 = 0
+
+        while n < count
+            result = math_complex_multiply_add(
+                source[n],
+                factor,
+                result
+            )
+
+            factor = math_complex_multiply(factor, step)
+            n += 1
+
+        destination[k] = result
+        k += 1
+
+    return true
+
+proc math_complex_idft(source: *const Complex, destination: *Complex, count: i32) -> Bool
+    if count <= 0
+        return false
+
+    if source == null or destination == null
+        return false
+
+    const length: f64 = (count) as f64
+
+    mut k: i32 = 0
+
+    while k < count
+        mut result = math_complex_zero()
+        const frequency: f64 = (k) as f64
+
+        const step = math_complex_cis(
+            MATH_COMPLEX_TAU * frequency / length
+        )
+
+        mut factor = math_complex_one()
+        mut n: i32 = 0
+
+        while n < count
+            result = math_complex_multiply_add(
+                source[n],
+                factor,
+                result
+            )
+
+            factor = math_complex_multiply(factor, step)
+            n += 1
+
+        destination[k] = math_complex_divide_real(result, length)
+        k += 1
+
+    return true
+
+# Radix-2 fast Fourier transform
+
+proc math_complex_fft_valid_size(count: i32) -> Bool
+    if count <= 0
+        return false
+
+    mut value = count
+
+    while value > 1
+        if value % 2 != 0
+            return false
+
+        value /= 2
+
+    return true
+
+proc math_complex_fft_transform(values: *Complex, count: i32, inverse: Bool) -> Bool
+    if values == null
+        return false
+
+    if not math_complex_fft_valid_size(count)
+        return false
+
+    mut j: i32 = 0
+    mut i: i32 = 1
+
+    # Bit-reversal permutation.
+    while i < count
+        mut bit = count / 2
+
+        while bit > 0 and j >= bit
+            j -= bit
+            bit /= 2
+
+        j += bit
+
+        if i < j
+            const temporary = values[i]
+            values[i] = values[j]
+            values[j] = temporary
+
+        i += 1
+
+    mut length: i32 = 2
+
+    while length <= count
+        const half = length / 2
+        const divisor: f64 = (length) as f64
+
+        mut angle = -MATH_COMPLEX_TAU / divisor
+
+        if inverse
+            angle = -angle
+
+        const step = math_complex_cis(angle)
+
+        mut start: i32 = 0
+
+        while start < count
+            mut factor = math_complex_one()
+            mut offset: i32 = 0
+
+            while offset < half
+                const first = start + offset
+                const second = first + half
+
+                const even = values[first]
+
+                const odd = math_complex_multiply(
+                    values[second],
+                    factor
+                )
+
+                values[first] = math_complex_add(even, odd)
+                values[second] = math_complex_subtract(even, odd)
+
+                factor = math_complex_multiply(factor, step)
+
+                offset += 1
+
+            start += length
+
+        if length == count
+            length = 0
+        else
+            length *= 2
+
+        if length == 0
+            if inverse
+                const size: f64 = (count) as f64
+                mut index: i32 = 0
+
+                while index < count
+                    values[index] = math_complex_divide_real(
+                        values[index],
+                        size
+                    )
+
+                    index += 1
+
+            return true
+
+    return true
+
+proc math_complex_fft(values: *Complex, count: i32) -> Bool
+    return math_complex_fft_transform(values, count, false)
+
+proc math_complex_ifft(values: *Complex, count: i32) -> Bool
+    return math_complex_fft_transform(values, count, true)
+
+# Complex32 arithmetic
+
+proc math_complex32_zero() -> Complex32
+    return math_complex32_create(0.0, 0.0)
+
+proc math_complex32_one() -> Complex32
+    return math_complex32_create(1.0, 0.0)
+
+proc math_complex32_i() -> Complex32
+    return math_complex32_create(0.0, 1.0)
+
+proc math_complex32_add(a: Complex32, b: Complex32) -> Complex32
+    return math_complex32_create(
+        a.real + b.real,
+        a.imaginary + b.imaginary
+    )
+
+proc math_complex32_subtract(a: Complex32, b: Complex32) -> Complex32
+    return math_complex32_create(
+        a.real - b.real,
+        a.imaginary - b.imaginary
+    )
+
+proc math_complex32_multiply(a: Complex32, b: Complex32) -> Complex32
+    return math_complex32_create(
+        a.real * b.real - a.imaginary * b.imaginary,
+        a.real * b.imaginary + a.imaginary * b.real
+    )
+
+proc math_complex32_negate(value: Complex32) -> Complex32
+    return math_complex32_create(
+        -value.real,
+        -value.imaginary
+    )
+
+proc math_complex32_conjugate(value: Complex32) -> Complex32
+    return math_complex32_create(
+        value.real,
+        -value.imaginary
+    )
+
+proc math_complex32_scale(value: Complex32, scalar: f32) -> Complex32
+    return math_complex32_create(
+        value.real * scalar,
+        value.imaginary * scalar
+    )
+
+proc math_complex32_equal(a: Complex32, b: Complex32) -> Bool
+    return a.real == b.real and a.imaginary == b.imaginary
+
+proc math_complex32_is_zero(value: Complex32) -> Bool
+    return value.real == 0.0 and value.imaginary == 0.0
+
+proc math_complex32_norm_squared(value: Complex32) -> f32
+    return value.real * value.real + value.imaginary * value.imaginary
+
+proc math_complex32_to_complex(value: Complex32) -> Complex
+    const real: f64 = value.real
+    const imaginary: f64 = value.imaginary
+
+    return math_complex_create(real, imaginary)
+
+# Status information
+
+proc math_complex_status_name(status: i32) -> String
+    if status == MATH_COMPLEX_OK
+        return "ok"
+
+    if status == MATH_COMPLEX_INVALID
+        return "invalid"
+
+    if status == MATH_COMPLEX_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_COMPLEX_OVERFLOW
+        return "overflow"
+
+    if status == MATH_COMPLEX_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_COMPLEX_UNDERFLOW
+        return "underflow"
+
+    return "unknown"
+
+proc math_complex_version() -> i32
+    return 1
+
+# Self-tests
+
+proc math_complex_test_constructors() -> Bool
+    if not math_complex_is_zero(math_complex_zero())
+        return false
+
+    if not math_complex_is_one(math_complex_one())
+        return false
+
+    if not math_complex_is_pure_imaginary(math_complex_i())
+        return false
+
+    if not math_complex_is_negative_real(math_complex_negative_one())
+        return false
+
+    return true
+
+proc math_complex_test_addition() -> Bool
+    const a = math_complex_create(2.0, 3.0)
+    const b = math_complex_create(4.0, 5.0)
+
+    return math_complex_equal(
+        math_complex_add(a, b),
+        math_complex_create(6.0, 8.0)
+    )
+
+proc math_complex_test_subtraction() -> Bool
+    const a = math_complex_create(5.0, 7.0)
+    const b = math_complex_create(2.0, 3.0)
+
+    return math_complex_equal(
+        math_complex_subtract(a, b),
+        math_complex_create(3.0, 4.0)
+    )
+
+proc math_complex_test_multiplication() -> Bool
+    const a = math_complex_create(2.0, 3.0)
+    const b = math_complex_create(4.0, 5.0)
+
+    if not math_complex_equal(
+        math_complex_multiply(a, b),
+        math_complex_create(-7.0, 22.0)
+    )
+        return false
+
+    return math_complex_equal(
+        math_complex_square(math_complex_i()),
+        math_complex_negative_one()
+    )
+
+proc math_complex_test_division() -> Bool
+    const a = math_complex_create(4.0, 2.0)
+    const b = math_complex_create(1.0, -1.0)
+
+    return math_complex_almost_equal(
+        math_complex_divide(a, b),
+        math_complex_create(1.0, 3.0)
+    )
+
+proc math_complex_test_reciprocal() -> Bool
+    const value = math_complex_create(1.0, 1.0)
+
+    return math_complex_almost_equal(
+        math_complex_reciprocal(value),
+        math_complex_create(0.5, -0.5)
+    )
+
+proc math_complex_test_conjugation() -> Bool
+    const value = math_complex_create(3.0, 4.0)
+
+    const conjugate = math_complex_conjugate(value)
+
+    if not math_complex_equal(
+        conjugate,
+        math_complex_create(3.0, -4.0)
+    )
+        return false
+
+    return math_complex_equal(
+        math_complex_multiply(value, conjugate),
+        math_complex_from_real(25.0)
+    )
+
+proc math_complex_test_magnitude() -> Bool
+    const value = math_complex_create(3.0, 4.0)
+
+    if not math_complex_scalar_almost_equal(
+        math_complex_abs(value),
+        5.0,
+        MATH_COMPLEX_EPSILON
+    )
+        return false
+
+    return math_complex_norm_squared(value) == 25.0
+
+proc math_complex_test_argument() -> Bool
+    if not math_complex_scalar_almost_equal(
+        math_complex_argument(math_complex_i()),
+        MATH_COMPLEX_HALF_PI,
+        MATH_COMPLEX_EPSILON
+    )
+        return false
+
+    return math_complex_scalar_almost_equal(
+        math_complex_argument(math_complex_create(1.0, 1.0)),
+        MATH_COMPLEX_QUARTER_PI,
+        MATH_COMPLEX_EPSILON
+    )
+
+proc math_complex_test_polar() -> Bool
+    const value = math_complex_create(3.0, 4.0)
+    const polar = math_complex_to_polar(value)
+
+    return math_complex_almost_equal(
+        math_complex_polar_to_cartesian(polar),
+        value
+    )
+
+proc math_complex_test_normalization() -> Bool
+    const value = math_complex_create(3.0, 4.0)
+
+    return math_complex_almost_equal(
+        math_complex_normalize(value),
+        math_complex_create(0.6, 0.8)
+    )
+
+proc math_complex_test_integer_power() -> Bool
+    if not math_complex_equal(
+        math_complex_power_integer(math_complex_i(), 4),
+        math_complex_one()
+    )
+        return false
+
+    if not math_complex_equal(
+        math_complex_power_integer(math_complex_i(), 3),
+        math_complex_negative_i()
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_power_integer(
+            math_complex_from_real(2.0),
+            -3
+        ),
+        math_complex_from_real(0.125)
+    )
+
+proc math_complex_test_exp() -> Bool
+    if not math_complex_almost_equal(
+        math_complex_exp(math_complex_zero()),
+        math_complex_one()
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_exp(
+            math_complex_from_real(1.0)
+        ),
+        math_complex_from_real(MATH_COMPLEX_E)
+    )
+
+proc math_complex_test_euler() -> Bool
+    const value = math_complex_create(
+        0.0,
+        MATH_COMPLEX_PI
+    )
+
+    return math_complex_almost_equal(
+        math_complex_exp(value),
+        math_complex_negative_one()
+    )
+
+proc math_complex_test_logarithm() -> Bool
+    if not math_complex_almost_equal(
+        math_complex_log(math_complex_one()),
+        math_complex_zero()
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_log(
+            math_complex_from_real(MATH_COMPLEX_E)
+        ),
+        math_complex_one()
+    )
+
+proc math_complex_test_exp_log() -> Bool
+    const value = math_complex_create(2.0, 3.0)
+
+    return math_complex_almost_equal(
+        math_complex_exp(math_complex_log(value)),
+        value
+    )
+
+proc math_complex_test_square_root() -> Bool
+    if not math_complex_almost_equal(
+        math_complex_sqrt(
+            math_complex_from_real(-4.0)
+        ),
+        math_complex_create(0.0, 2.0)
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_sqrt(
+            math_complex_create(3.0, 4.0)
+        ),
+        math_complex_create(2.0, 1.0)
+    )
+
+proc math_complex_test_general_root() -> Bool
+    const root = math_complex_cbrt(
+        math_complex_from_real(8.0)
+    )
+
+    return math_complex_almost_equal(
+        root,
+        math_complex_from_real(2.0)
+    )
+
+proc math_complex_test_roots_of_unity() -> Bool
+    const root = math_complex_root_of_unity(4, 1)
+
+    if not math_complex_almost_equal(root, math_complex_i())
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_power_integer(
+            math_complex_root_of_unity(7, 1),
+            7
+        ),
+        math_complex_one()
+    )
+
+proc math_complex_test_trigonometry() -> Bool
+    const value = math_complex_create(0.5, 0.25)
+
+    const sine = math_complex_sin(value)
+    const cosine = math_complex_cos(value)
+
+    return math_complex_almost_equal(
+        math_complex_add(
+            math_complex_square(sine),
+            math_complex_square(cosine)
+        ),
+        math_complex_one()
+    )
+
+proc math_complex_test_hyperbolic() -> Bool
+    const value = math_complex_create(0.5, 0.25)
+
+    const sine = math_complex_sinh(value)
+    const cosine = math_complex_cosh(value)
+
+    return math_complex_almost_equal(
+        math_complex_subtract(
+            math_complex_square(cosine),
+            math_complex_square(sine)
+        ),
+        math_complex_one()
+    )
+
+proc math_complex_test_inverse_trigonometry() -> Bool
+    const value = math_complex_create(0.25, 0.125)
+
+    if not math_complex_almost_equal(
+        math_complex_sin(math_complex_asin(value)),
+        value
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_tan(math_complex_atan(value)),
+        value
+    )
+
+proc math_complex_test_inverse_hyperbolic() -> Bool
+    const value = math_complex_create(0.25, 0.125)
+
+    if not math_complex_almost_equal(
+        math_complex_sinh(math_complex_asinh(value)),
+        value
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_tanh(math_complex_atanh(value)),
+        value
+    )
+
+proc math_complex_test_rotation() -> Bool
+    const value = math_complex_create(1.0, 0.0)
+
+    return math_complex_almost_equal(
+        math_complex_rotate(value, MATH_COMPLEX_HALF_PI),
+        math_complex_i()
+    )
+
+proc math_complex_test_reflection() -> Bool
+    const value = math_complex_create(2.0, 3.0)
+
+    return math_complex_equal(
+        math_complex_reflect_real_axis(value),
+        math_complex_create(2.0, -3.0)
+    )
+
+proc math_complex_test_vector_operations() -> Bool
+    const a = math_complex_create(1.0, 0.0)
+    const b = math_complex_create(0.0, 1.0)
+
+    if math_complex_dot(a, b) != 0.0
+        return false
+
+    if math_complex_cross(a, b) != 1.0
+        return false
+
+    return math_complex_is_orthogonal(a, b)
+
+proc math_complex_test_projection() -> Bool
+    const value = math_complex_create(3.0, 4.0)
+    const axis = math_complex_one()
+
+    return math_complex_almost_equal(
+        math_complex_projection(value, axis),
+        math_complex_from_real(3.0)
+    )
+
+proc math_complex_test_interpolation() -> Bool
+    const a = math_complex_create(0.0, 0.0)
+    const b = math_complex_create(10.0, 20.0)
+
+    return math_complex_equal(
+        math_complex_lerp(a, b, 0.5),
+        math_complex_create(5.0, 10.0)
+    )
+
+proc math_complex_test_quadratic() -> Bool
+    const result = math_complex_solve_quadratic_real(
+        1.0,
+        0.0,
+        1.0
+    )
+
+    if result.status != MATH_COMPLEX_OK
+        return false
+
+    if not math_complex_almost_equal(
+        math_complex_square(result.first),
+        math_complex_negative_one()
+    )
+        return false
+
+    return math_complex_almost_equal(
+        math_complex_square(result.second),
+        math_complex_negative_one()
+    )
+
+proc math_complex_test_polynomial() -> Bool
+    const result = math_complex_polynomial_quadratic(
+        math_complex_i(),
+        math_complex_one(),
+        math_complex_zero(),
+        math_complex_one()
+    )
+
+    return math_complex_almost_zero(result)
+
+proc math_complex_test_checked_arithmetic() -> Bool
+    const result = math_complex_checked_divide(
+        math_complex_one(),
+        math_complex_zero()
+    )
+
+    if result.status != MATH_COMPLEX_DIVISION_BY_ZERO
+        return false
+
+    const valid = math_complex_checked_add(
+        math_complex_one(),
+        math_complex_one()
+    )
+
+    return math_complex_result_ok(valid)
+
+proc math_complex_test_fft_sizes() -> Bool
+    if not math_complex_fft_valid_size(1)
+        return false
+
+    if not math_complex_fft_valid_size(2)
+        return false
+
+    if not math_complex_fft_valid_size(1024)
+        return false
+
+    if math_complex_fft_valid_size(1000)
+        return false
+
+    if math_complex_fft_valid_size(0)
+        return false
+
+    return true
+
+proc math_complex_test_float32() -> Bool
+    const value = math_complex32_i()
+
+    return math_complex32_equal(
+        math_complex32_multiply(value, value),
+        math_complex32_create(-1.0, 0.0)
+    )
+
+proc math_complex_test_scalar_functions() -> Bool
+    if not math_complex_scalar_almost_equal(
+        math_complex_scalar_sqrt(2.0),
+        MATH_COMPLEX_SQRT2,
+        MATH_COMPLEX_EPSILON
+    )
+        return false
+
+    if not math_complex_scalar_almost_equal(
+        math_complex_scalar_sin(MATH_COMPLEX_HALF_PI),
+        1.0,
+        MATH_COMPLEX_EPSILON
+    )
+        return false
+
+    if not math_complex_scalar_almost_equal(
+        math_complex_scalar_cos(MATH_COMPLEX_PI),
+        -1.0,
+        MATH_COMPLEX_EPSILON
+    )
+        return false
+
+    return math_complex_scalar_almost_equal(
+        math_complex_scalar_ln(2.0),
+        MATH_COMPLEX_LN2,
+        MATH_COMPLEX_EPSILON
+    )
+
+proc math_complex_test_special_values() -> Bool
+    const invalid = math_complex_nan()
+
+    if not math_complex_is_nan(invalid)
+        return false
+
+    if math_complex_is_finite(invalid)
+        return false
+
+    if not math_complex_is_infinite(math_complex_infinity())
+        return false
+
+    return true
+
+proc math_complex_self_test_count() -> i32
+    return 34
+
+proc math_complex_self_test() -> Bool
+    if not math_complex_test_constructors()
+        return false
+
+    if not math_complex_test_addition()
+        return false
+
+    if not math_complex_test_subtraction()
+        return false
+
+    if not math_complex_test_multiplication()
+        return false
+
+    if not math_complex_test_division()
+        return false
+
+    if not math_complex_test_reciprocal()
+        return false
+
+    if not math_complex_test_conjugation()
+        return false
+
+    if not math_complex_test_magnitude()
+        return false
+
+    if not math_complex_test_argument()
+        return false
+
+    if not math_complex_test_polar()
+        return false
+
+    if not math_complex_test_normalization()
+        return false
+
+    if not math_complex_test_integer_power()
+        return false
+
+    if not math_complex_test_exp()
+        return false
+
+    if not math_complex_test_euler()
+        return false
+
+    if not math_complex_test_logarithm()
+        return false
+
+    if not math_complex_test_exp_log()
+        return false
+
+    if not math_complex_test_square_root()
+        return false
+
+    if not math_complex_test_general_root()
+        return false
+
+    if not math_complex_test_roots_of_unity()
+        return false
+
+    if not math_complex_test_trigonometry()
+        return false
+
+    if not math_complex_test_hyperbolic()
+        return false
+
+    if not math_complex_test_inverse_trigonometry()
+        return false
+
+    if not math_complex_test_inverse_hyperbolic()
+        return false
+
+    if not math_complex_test_rotation()
+        return false
+
+    if not math_complex_test_reflection()
+        return false
+
+    if not math_complex_test_vector_operations()
+        return false
+
+    if not math_complex_test_projection()
+        return false
+
+    if not math_complex_test_interpolation()
+        return false
+
+    if not math_complex_test_quadratic()
+        return false
+
+    if not math_complex_test_polynomial()
+        return false
+
+    if not math_complex_test_checked_arithmetic()
+        return false
+
+    if not math_complex_test_fft_sizes()
+        return false
+
+    if not math_complex_test_float32()
+        return false
+
+    if not math_complex_test_scalar_functions()
+        return false
+
+    if not math_complex_test_special_values()
+        return false
+
+    return true

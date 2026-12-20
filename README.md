@@ -109,11 +109,14 @@ your home directory:
 make PREFIX="$HOME/.local" BINDIR="$HOME/.local/bin" install
 ```
 
-Ensure `$HOME/.local/bin` is on `PATH`. Installation places `vittec` and the
-`vitte` driver in `BINDIR`, and the hosted runtime sources and `.vitl` standard
-library modules in `PREFIX/lib/vitte` and `PREFIX/lib/vitte/package`. To remove
-this installation, run `make` with the same `PREFIX` and `BINDIR`, followed by
-`uninstall`. `make clean` removes build outputs from the source tree.
+Ensure `$HOME/.local/bin` is on `PATH`. Installation places the compiler,
+driver, language server, formatter and debugger frontend in `BINDIR`; it places
+the hosted runtime, package manager and editor resources under
+`PREFIX/lib/vitte` and `PREFIX/share/vitte`. Package source modules are not
+bundled. Install a package available from the registry with `vitte install
+<name>`. To remove the compiler installation, run `make` with the same
+`PREFIX` and `BINDIR`, followed by `uninstall`. `make clean` removes build
+outputs from the source tree.
 
 ## Compile a program
 
@@ -144,19 +147,21 @@ QBE mapping. Those mappings do not alone establish cross support; see
 Programs, examples, and tests use `.vit`; library modules use `.vitl`.
 Imports resolve to a direct `.vitl` file, a conventional `mod.vitl` or
 same-name file, or a directory package whose immediate `.vitl` modules are
-aggregated without an initialization file. For example, `#import <core>` loads
-the public declarations in `package/core/*.vitl`, while
+aggregated without an initialization file. In a source checkout,
+`#import <core>` loads the public declarations in `package/core/*.vitl`; after
+installation, install an available Core package with `vitte install core`.
 `#import <core/array>` loads that specific module. Search starts beside the
 importing source and continues through the colon-separated roots in
-`VITTE_PATH`. The `vitte` driver adds the bundled library automatically;
+`VITTE_PATH`. The `vitte` driver adds the checkout or installed package root;
 direct `vittec` invocations use `VITTE_PATH`. Imported declarations are
 available by their simple names, and module definitions are included in QBE.
 
-The standard library modules are `core`, `io`, `math`, `string`,
-`mem`, `array`, `fs`, `os`, and `time`. Their implemented procedures,
-standalone examples, native interfaces, and grammar-driven limitations are
-listed in [`STDLIB.md`](STDLIB.md). Run `make check` to compile and
-execute each example when QBE is installed.
+The repository contains source modules for `core`, `io`, `math`, `string`,
+`mem`, `array`, `fs`, `os`, and `time`. The compiler installer does not bundle
+these modules; packages with a published registry release can be added with
+`vitte install`. Implemented procedures, standalone examples, native
+interfaces, and grammar-driven limitations are listed in [`STDLIB.md`](STDLIB.md).
+Run `make check` to compile and execute each example when QBE is installed.
 
 ## Editor support
 

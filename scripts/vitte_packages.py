@@ -1130,9 +1130,10 @@ def reserved_packages(root: Path) -> set[str]:
 def check_package_name(name: str, root: Path) -> None:
     if not PACKAGE_NAME.fullmatch(name):
         raise PackageError(f"invalid package name {name!r}; use lowercase ASCII letters, digits, _ or -")
-    # Core is the one explicitly versioned standard package. Installation is
-    # further restricted to the official HTTPS registry and signed releases.
-    if name in (reserved_packages(root) - {"core"}):
+    # Core, IO, and Math are independently versioned package names even though
+    # the source tree also carries their development modules. Official release
+    # records still have to pass the registry signature checks before install.
+    if name in (reserved_packages(root) - {"core", "io", "math"}):
         raise PackageError(f"{name!r} is reserved by the installed Vitte standard library")
 
 
@@ -1784,24 +1785,31 @@ def command_add(root: Path, args: list[str]) -> int:
         if positional:
             raise PackageError("vitte add --archive accepts no package name")
         return install_manual_archive(root, Path(str(options["--archive"])), options.get("--sha256"), bool(options.get("--dev")))
-    if len(positional) != 1:
-        raise PackageError("usage: vitte add NAME[@VERSION] [--dev] | vitte add --archive FILE --sha256 HASH")
-    name, constraint = parse_cli_spec(positional[0])
+    if not positional:
+        raise PackageError("usage: vitte add NAME[@VERSION]... [--dev] | vitte add --archive FILE --sha256 HASH")
+    if options.get("--version") and len(positional) != 1:
+        raise PackageError("--version can be used with one package at a time")
+    parsed_specs = [parse_cli_spec(spec) for spec in positional]
+    if len({name for name, _ in parsed_specs}) != len(parsed_specs):
+        raise PackageError("a package may be specified only once per install command")
     if options.get("--version"):
+        name, _ = parsed_specs[0]
         if "@" in positional[0]:
             raise PackageError("choose either NAME@VERSION or --version")
-        constraint = parse_cli_spec(f"{name}@{options['--version']}")[1]
-    check_package_name(name, root)
+        parsed_specs[0] = (name, parse_cli_spec(f"{name}@{options['--version']}")[1])
+    for name, _ in parsed_specs:
+        check_package_name(name, root)
     manifest_path, regular, development = requirements_for(root)
     selected_table = development if dev else regular
     other_table = regular if dev else development
-    if name in other_table:
-        raise PackageError(f"{name!r} is already declared in the other dependency table")
-    previous_constraint = selected_table.get(name)
+    for name, _ in parsed_specs:
+        if name in other_table:
+            raise PackageError(f"{name!r} is already declared in the other dependency table")
     original_manifest = manifest_path.read_bytes()
     installed_before = set(read_installed(root)["packages"])
-    update_project_dependency(manifest_path, name, constraint, dev)
     try:
+        for name, constraint in parsed_specs:
+            update_project_dependency(manifest_path, name, constraint, dev)
         resolved = perform_resolution(root, options.get("--registry"), bool(options.get("--offline")), False)
     except (PackageError, OSError, ValueError, KeyError):
         atomic_write(manifest_path, original_manifest)
@@ -1811,7 +1819,8 @@ def command_add(root: Path, args: list[str]) -> int:
                 remove_owned_package(root, installed_name, current_installed["packages"].pop(installed_name))
         atomic_write(project_cache(root) / "installed.json", (json.dumps(current_installed, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
         raise
-    print(f"Added {name} {resolved[name]['version']} to this project")
+    for name, _ in parsed_specs:
+        print(f"Added {name} {resolved[name]['version']} to this project")
     return 0
 
 
@@ -1909,32 +1918,64 @@ def install_manual_archive(root: Path, archive: Path, expected_sha: str | None, 
 
 
 def command_remove(root: Path, args: list[str]) -> int:
-    positional, options = _parse_options(args, {"--dev"}, set())
+    positional, options = _parse_options(args, {"--dev", "--force"}, set())
     if len(positional) != 1:
-        raise PackageError("usage: vitte remove NAME")
+        raise PackageError("usage: vitte remove NAME [--force]")
     name = positional[0]
     if not PACKAGE_NAME.fullmatch(name):
         raise PackageError(f"invalid package name: {name!r}")
     manifest_path, regular, development = requirements_for(root)
     if name not in regular and name not in development:
         raise PackageError(f"{name!r} is not a project dependency")
-    dev = name in development
-    update_project_dependency(manifest_path, name, None, dev)
     lock = read_lock(root)
+    lock_records = {item.get("name"): item for item in (lock or {}).get("package", []) if isinstance(item, dict)}
+    graph: dict[str, set[str]] = {}
+    for package_name, item in lock_records.items():
+        dependencies = item.get("dependencies", [])
+        if isinstance(dependencies, dict):
+            graph[package_name] = set(dependencies)
+        elif isinstance(dependencies, list):
+            graph[package_name] = {dependency.split("@", 1)[0] for dependency in dependencies
+                                   if isinstance(dependency, str)}
+
+    def reaches(start: str, target: str) -> bool:
+        seen: set[str] = set()
+        pending = [start]
+        while pending:
+            current = pending.pop()
+            if current == target:
+                return True
+            if current in seen:
+                continue
+            seen.add(current)
+            pending.extend(graph.get(current, set()))
+        return False
+
+    direct_roots = set(regular) | set(development)
+    forced_roots = {candidate for candidate in direct_roots if candidate != name and reaches(candidate, name)}
+    if forced_roots and not options.get("--force"):
+        raise PackageError(f"cannot remove {name!r}; required by direct dependencies: {', '.join(sorted(forced_roots))}; use --force to remove them too")
+    remove_roots = {name} | forced_roots
+    original_manifest = manifest_path.read_bytes()
+    try:
+        for remove_name in sorted(remove_roots):
+            _, current_regular, current_development = requirements_for(root)
+            if remove_name in current_regular or remove_name in current_development:
+                update_project_dependency(manifest_path, remove_name, None, remove_name in current_development)
+    except (PackageError, OSError, ValueError):
+        atomic_write(manifest_path, original_manifest)
+        raise
     _, regular, development = requirements_for(root)
     remaining = set(regular) | set(development)
     installed = read_installed(root)
-    # Keep packages still reachable from a direct dependency; remove only files
-    # recorded by the installer and preserve anything edited or untracked.
-    lock_records = {item.get("name"): item for item in (lock or {}).get("package", []) if isinstance(item, dict)}
-    graph = {name_: item.get("dependencies", []) for name_, item in lock_records.items()}
+    # Keep packages still reachable from remaining direct dependencies; remove
+    # only installer-owned files and preserve edited or untracked content.
     keep = set(remaining)
     todo = list(remaining)
     while todo:
         parent = todo.pop()
-        for dependency in graph.get(parent, []):
-            dep_name = dependency.split("@", 1)[0] if isinstance(dependency, str) else None
-            if dep_name and dep_name in lock_records and dep_name not in keep:
+        for dep_name in graph.get(parent, set()):
+            if dep_name in lock_records and dep_name not in keep:
                 keep.add(dep_name)
                 todo.append(dep_name)
     for installed_name in list(installed["packages"]):
@@ -1966,7 +2007,7 @@ def command_remove(root: Path, args: list[str]) -> int:
         if lock_path.exists() and not lock_path.is_symlink():
             lock_path.unlink()
     atomic_write(project_cache(root) / "installed.json", (json.dumps(installed, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-    print(f"Removed {name} from this project")
+    print(f"Removed {', '.join(sorted(remove_roots))} from this project")
     return 0
 
 
@@ -2286,6 +2327,11 @@ def command_package_init(root: Path, args: list[str]) -> int:
             encoding="utf-8")
         (package_dir / "lib.vitl").write_text("proc package_version() -> i32\n    return 1\n", encoding="utf-8")
         (destination / "README.md").write_text(f"# {name}\n\nVitte library package.\n", encoding="utf-8")
+        (destination / "CHANGELOG.txt").write_text(
+            f"{name} package change history\n\n"
+            "Versions follow Semantic Versioning. Published releases are immutable.\n\n"
+            "0.1.0 - Unreleased\n  - Initial package scaffold.\n",
+            encoding="utf-8")
         print(f"Created package scaffold in {destination}")
         return 0
     if (root / "vitte.toml").exists():
@@ -2464,6 +2510,143 @@ def command_package_pack(root: Path, args: list[str], dry_run: bool = False) -> 
     return 0
 
 
+def _package_repository_root(root: Path) -> Path:
+    root = root.resolve()
+    if (root / "package").is_dir():
+        return root
+    if root.name in {"core", "io", "math"} and root.parent.name == "package":
+        return root.parent.parent
+    return root
+
+
+def _package_target_roots(root: Path, names: list[str], all_packages: bool = False) -> list[Path]:
+    repository = _package_repository_root(root)
+    current_manifest = root / "vitte.toml"
+    current_name = None
+    if current_manifest.is_file():
+        try:
+            parsed = parse_toml(current_manifest.read_text(encoding="utf-8"))
+            current_name = parsed.get("package", {}).get("name")
+        except (OSError, UnicodeError, ValueError, AttributeError):
+            current_name = None
+    if all_packages:
+        if names:
+            raise PackageError("--all cannot be combined with package names")
+        result = [repository / "package" / name for name in ("core", "io", "math")]
+    elif names:
+        result = []
+        for name in names:
+            if not PACKAGE_NAME.fullmatch(name):
+                raise PackageError(f"invalid package name: {name!r}")
+            if name == current_name:
+                candidate = root
+            else:
+                candidate = repository / "package" / name
+            if not (candidate / "vitte.toml").is_file():
+                raise PackageError(f"package manifest not found for {name}: {candidate / 'vitte.toml'}")
+            result.append(candidate)
+    elif current_name:
+        result = [root]
+    else:
+        raise PackageError("specify a package name or use --all from the Vitte repository")
+    for candidate in result:
+        if not (candidate / "vitte.toml").is_file():
+            raise PackageError(f"package manifest not found: {candidate / 'vitte.toml'}")
+    return result
+
+
+def command_package_check_targets(root: Path, names: list[str], all_packages: bool = False) -> int:
+    targets = _package_target_roots(root, names, all_packages)
+    for target in targets:
+        command_package_check(target)
+    return 0
+
+
+def command_package_test_targets(root: Path, names: list[str], all_packages: bool = False) -> int:
+    targets = _package_target_roots(root, names, all_packages)
+    for target in targets:
+        command_package_test(target)
+    return 0
+
+
+def command_package_build_targets(root: Path, args: list[str]) -> int:
+    positional, options = _parse_options(args, {"--all"}, {"--output"})
+    targets = _package_target_roots(root, positional, bool(options.get("--all")))
+    if len(targets) > 1 and "--output" in options:
+        raise PackageError("--output can be used only when building one package")
+    for target in targets:
+        command_package_check(target)
+        pack_args = ["--output", str(options["--output"])] if "--output" in options else []
+        command_package_pack(target, pack_args)
+    return 0
+
+
+def _write_package_version(package_root: Path, new_version: str) -> None:
+    manifest_path = package_root / "vitte.toml"
+    raw = manifest_path.read_text(encoding="utf-8")
+    if not parse_semver(new_version):
+        raise PackageError(f"invalid Semantic Version: {new_version!r}")
+    try:
+        manifest = parse_toml(raw)
+    except ValueError as error:
+        raise PackageError(f"invalid vitte.toml: {error}") from error
+    package = manifest.get("package")
+    if not isinstance(package, dict):
+        raise PackageError("vitte.toml has no [package] table")
+    old_version = package.get("version")
+    if not isinstance(old_version, str) or not parse_semver(old_version):
+        raise PackageError("current package version is not valid SemVer")
+    if old_version == new_version:
+        print(f"{package['name']} is already at {new_version}")
+        return
+    changelog = package_root / "CHANGELOG.txt"
+    if not changelog.is_file() or changelog.is_symlink():
+        raise PackageError("package version changes require a regular CHANGELOG.txt")
+    # A version can be prepared offline. The publisher is the authority that
+    # refuses a version already present in the registry with different bytes.
+    updated = re.sub(r'(?m)^(\s*version\s*=\s*)"[^"]+"\s*$',
+                     lambda match: match.group(1) + quote_toml(new_version), raw, count=1)
+    if updated == raw:
+        raise PackageError("could not find [package].version in vitte.toml")
+    atomic_write(manifest_path, updated.encode("utf-8"))
+    print(f"Updated {package['name']} from {old_version} to {new_version}; add release notes before publishing")
+
+
+def command_package_version(root: Path, args: list[str]) -> int:
+    positional, options = _parse_options(args, {"--patch", "--minor", "--major"}, {"--set", "--prerelease"})
+    targets = _package_target_roots(root, positional)
+    if len(targets) != 1:
+        raise PackageError("package version accepts one package")
+    selected = [flag for flag in ("--patch", "--minor", "--major") if options.get(flag)]
+    if len(selected) + int("--set" in options) + int("--prerelease" in options) > 1:
+        raise PackageError("choose exactly one of --patch, --minor, --major, --set, or --prerelease")
+    package_root = targets[0]
+    manifest, _ = validate_project_package(package_root)
+    current = manifest["package"]["version"]
+    if not selected and "--set" not in options and "--prerelease" not in options:
+        print(f"{manifest['package']['name']} {current}")
+        return 0
+    parsed = parse_semver(current)
+    major, minor, patch, prerelease, build = parsed
+    if selected:
+        if selected[0] == "--major":
+            next_version = f"{major + 1}.0.0"
+        elif selected[0] == "--minor":
+            next_version = f"{major}.{minor + 1}.0"
+        else:
+            next_version = f"{major}.{minor}.{patch + 1}"
+    elif "--set" in options:
+        next_version = str(options["--set"])
+    else:
+        label = str(options["--prerelease"])
+        if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*", label):
+            raise PackageError("--prerelease needs a SemVer prerelease identifier such as alpha.1 or rc.1")
+        base = f"{major}.{minor}.{patch}"
+        next_version = f"{base}-{label}"
+    _write_package_version(package_root, next_version)
+    return 0
+
+
 def command_package(root: Path, args: list[str]) -> int:
     if not args:
         raise PackageError("usage: vitte package init|check|build|test|download|publish|info|versions|dependencies|docs")
@@ -2478,25 +2661,21 @@ def command_package(root: Path, args: list[str]) -> int:
         print(f"Valid package {package['name']} {package['version']} ({len(modules)} .vitl module(s))")
         return 0
     if action == "check":
-        if rest:
-            raise PackageError("usage: vitte package check")
-        command_package_check(root)
-        return 0
+        positional, options = _parse_options(rest, {"--all"}, set())
+        return command_package_check_targets(root, positional, bool(options.get("--all")))
     if action == "test":
-        if rest:
-            raise PackageError("usage: vitte package test")
-        return command_package_test(root)
+        positional, options = _parse_options(rest, {"--all"}, set())
+        return command_package_test_targets(root, positional, bool(options.get("--all")))
     if action == "build":
-        if rest and not any(item == "--output" or item.startswith("--output=") for item in rest):
-            raise PackageError("usage: vitte package build [--output FILE]")
-        command_package_check(root)
-        return command_package_pack(root, rest)
+        return command_package_build_targets(root, rest)
     if action == "download":
         return command_download(root, rest)
     if action == "pack":
         return command_package_pack(root, rest)
     if action == "publish":
         return command_publish(root, rest)
+    if action == "version":
+        return command_package_version(root, rest)
     if action in ("info", "versions", "dependencies", "docs"):
         return command_info(root, action, rest)
     raise PackageError(f"unknown package action: {action}")
@@ -2504,8 +2683,15 @@ def command_package(root: Path, args: list[str]) -> int:
 
 def command_publish(root: Path, args: list[str]) -> int:
     positional, options = _parse_options(args, {"--dry-run"}, {"--registry"})
+    if len(positional) > 1:
+        raise PackageError("usage: vitte package publish [NAME] --registry STATIC_SITE_DIRECTORY [--dry-run]")
     if positional:
-        raise PackageError("usage: vitte publish --registry STATIC_SITE_DIRECTORY [--dry-run]")
+        package_root = _package_target_roots(root, positional)[0]
+    else:
+        package_root = root
+        if not (package_root / "vitte.toml").is_file():
+            raise PackageError("publish from a package directory or specify its name, for example `vitte package publish io`")
+    root = package_root
     manifest, modules = validate_project_package(root)
     package = manifest["package"]
     if options.get("--dry-run"):
@@ -2523,6 +2709,20 @@ def command_publish(root: Path, args: list[str]) -> int:
     command_package_check(root)
     artifact = root / "dist" / f"{package['name']}-{package['version']}.tar.gz"
     checksum = artifact.with_suffix(artifact.suffix + ".sha256")
+    changelog = root / "CHANGELOG.txt"
+    if not changelog.is_file() or changelog.is_symlink():
+        raise PackageError("publishing requires a regular CHANGELOG.txt")
+    changelog_text = changelog.read_text(encoding="utf-8")
+    release_heading = re.search(rf"(?m)^\s*{re.escape(package['version'])}([^\r\n]*)\s*$", changelog_text)
+    if not release_heading:
+        raise PackageError(f"CHANGELOG.txt needs a release entry beginning with {package['version']}")
+    if "unreleased" in release_heading.group(1).lower():
+        raise PackageError(f"CHANGELOG.txt still marks {package['version']} as unreleased")
+    remainder = changelog_text[release_heading.end():]
+    next_heading = re.search(r"(?m)^\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\s+[-–]", remainder)
+    release_notes = remainder[:next_heading.start()] if next_heading else remainder
+    if not any(line.strip() for line in release_notes.splitlines()):
+        raise PackageError(f"CHANGELOG.txt release entry for {package['version']} has no release notes")
     command_package_pack(root, ["--output", str(artifact)])
     data = artifact.read_bytes()
     digest = sha256(data)
@@ -2593,6 +2793,8 @@ def command_publish(root: Path, args: list[str]) -> int:
     else:
         documentation_route = f"/packages/{package['name']}/"
         documentation_url = ""
+    changelog_route = f"/packages/{package['name']}/CHANGELOG.txt"
+    atomic_write(registry_root / "packages" / package["name"] / "CHANGELOG.txt", changelog.read_bytes())
     license_id = package.get("license", "")
     license_url = "https://www.gnu.org/licenses/gpl-3.0.html" if license_id == "GPL-3.0-only" else ""
     manifest_value = {
@@ -2603,6 +2805,7 @@ def command_publish(root: Path, args: list[str]) -> int:
         "license": package.get("license", ""),
         "authors": authors,
         "documentation": documentation_route,
+        "changelog": changelog_route,
         "compatibility": {"vitte": compatibility},
         "platforms": package.get("platforms", []),
         "architectures": package.get("architectures", []),
@@ -2632,6 +2835,7 @@ def command_publish(root: Path, args: list[str]) -> int:
         "categories": ["system"],
         "authors": authors,
         "documentation": documentation_url,
+        "changelog": f"https://vitte-lang.org{changelog_route}",
         "platforms": package.get("platforms", []),
         "architectures": package.get("architectures", []),
     }
@@ -2659,6 +2863,14 @@ def command_publish(root: Path, args: list[str]) -> int:
     versions_file = registry_root / "api/v1/packages" / package["name"] / "versions.json"
     atomic_write(versions_file, (json.dumps({"schemaVersion": 1, "name": package["name"],
                                              "versions": [item["version"] for item in versions]}, indent=2) + "\n").encode("utf-8"))
+    stable_versions = [item for item in versions if "-" not in item["version"]]
+    latest = stable_versions[0] if stable_versions else None
+    latest_file = registry_root / "api/v1/packages" / package["name"] / "latest.json"
+    if latest:
+        latest_release_path = registry_root / "api/v1/packages" / package["name"] / latest["version"] / "manifest.json"
+        if not latest_release_path.is_file():
+            raise PackageError(f"latest stable release manifest is missing: {latest_release_path}")
+        atomic_write(latest_file, latest_release_path.read_bytes())
     catalogue_path = registry_root / "_data/package_registry.json"
     if catalogue_path.is_file() and not catalogue_path.is_symlink():
         catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
@@ -2671,26 +2883,42 @@ def command_publish(root: Path, args: list[str]) -> int:
             published_at = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         release_info = {"version": package["version"], "compatible_vitte_versions": [compatibility],
                         "download_url": manifest_value["archive"], "release_url": manifest_value["archive"],
-                        "release_tag": f"core-v{package['version']}", "sha256": digest,
+                        "release_tag": f"{package['name']}-v{package['version']}", "sha256": digest,
                         "published_at": published_at, "updated_at": published_at,
                         "archive_size_bytes": len(data), "signature_key_id": key_id}
+        previous_entry = next((item for item in catalogue_packages
+                               if isinstance(item, dict) and item.get("name") == package["name"]), None)
+        previous_versions = previous_entry.get("versions", []) if isinstance(previous_entry, dict) else []
+        if not isinstance(previous_versions, list):
+            previous_versions = []
+        historical_versions = [item for item in previous_versions
+                               if isinstance(item, dict) and item.get("version") != package["version"]]
+        all_catalogue_versions = historical_versions + [release_info]
+        all_catalogue_versions.sort(key=lambda item: Registry._sort_key(item.get("version", "")), reverse=True)
+        stable_catalogue_versions = [item for item in all_catalogue_versions
+                                     if isinstance(item.get("version"), str) and "-" not in item["version"]]
+        catalogue_latest = stable_catalogue_versions[0] if stable_catalogue_versions else release_info
         entry = {
             "name": package["name"], "description": description,
             "publisher": "Vitte Foundation", "repository_url": "https://github.com/vitte-lang/vitte",
             "documentation_url": documentation_url,
-            "readme_url": "https://github.com/vitte-lang/vitte/blob/main/package/core/README.md",
+            "readme_url": f"https://github.com/vitte-lang/vitte/blob/main/package/{package['name']}/README.md",
+            "changelog_url": f"https://vitte-lang.org{changelog_route}",
             "status": "official", "categories": ["system"],
-            "keywords": ["standard library", "core", "memory", "numeric", "algorithms"],
+            "keywords": ["standard library", package["name"], "vitte"],
             "native_dependencies": [], "license": package.get("license", ""),
             "license_url": license_url,
-            "version": package["version"], "compatible_vitte_versions": [compatibility],
+            "version": catalogue_latest["version"], "compatible_vitte_versions": catalogue_latest.get("compatible_vitte_versions", [compatibility]),
             "compatibility_verified": "vitte package check and package test on macOS AArch64",
-            "download_url": manifest_value["archive"], "release_url": manifest_value["archive"],
-            "release_tag": f"core-v{package['version']}", "sha256": digest,
+            "download_url": catalogue_latest.get("download_url", manifest_value["archive"]),
+            "release_url": catalogue_latest.get("release_url", manifest_value["archive"]),
+            "release_tag": catalogue_latest.get("release_tag", f"{package['name']}-v{package['version']}"),
+            "sha256": catalogue_latest.get("sha256", digest),
             "source_commit": os.environ.get("GITHUB_SHA", "local-working-tree"),
-            "dependencies": package_dependencies(manifest), "versions": [release_info],
-            "published_at": published_at, "updated_at": published_at,
-            "archive_size_bytes": len(data), "signature_key_id": key_id, "url": f"/packages/{package['name']}/",
+            "dependencies": package_dependencies(manifest), "versions": all_catalogue_versions,
+            "published_at": catalogue_latest.get("published_at", published_at), "updated_at": published_at,
+            "archive_size_bytes": catalogue_latest.get("archive_size_bytes", len(data)),
+            "signature_key_id": catalogue_latest.get("signature_key_id", key_id), "url": f"/packages/{package['name']}/",
             "authors": authors, "platforms": package.get("platforms", []),
             "architectures": package.get("architectures", []),
         }
@@ -2716,12 +2944,13 @@ def command_publish(root: Path, args: list[str]) -> int:
                     category["packages"] = sorted(item.get("name") for item in catalogue_packages
                                                    if isinstance(item, dict) and category["slug"] in item.get("categories", []))
             atomic_write(api_categories_path, (json.dumps(api_categories, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-    detail_page = registry_root / "packages/generated/package-core.html"
+    detail_page = registry_root / "packages/generated" / f"package-{package['name']}.html"
     if not detail_page.exists():
         atomic_write(detail_page, (
-            "---\nlayout: default\ntitle: \"core · Vitte standard package\"\n"
-            "description: \"The Vitte Core standard library package: module source, compatibility, integrity, documentation, and installation details.\"\n"
-            "permalink: \"/packages/core/\"\npackage_name: \"core\"\n---\n"
+            "---\nlayout: default\n"
+            f"title: \"{package['name']} · Vitte standard package\"\n"
+            f"description: \"The Vitte {package['name']} standard package: source, compatibility, integrity, documentation, and installation details.\"\n"
+            f"permalink: \"/packages/{package['name']}/\"\npackage_name: \"{package['name']}\"\n---\n"
             "{% include package-detail-page.html %}\n"
         ).encode("utf-8"))
     tsv = registry_root / "registry/packages.tsv"

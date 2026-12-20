@@ -8,7 +8,7 @@ function! vitte#complete#Complete(findstart, base) abort
     endwhile
     return l:start
   endif
-  let l:words = split('abort align alloc and append as assert bool break case const continue def defer delete done elif else enum export extern f32 f64 false fn for free i16 i32 i64 i8 if in insert int is len let match mut never nomem not null nullable offset opaque or println printn proc return rune size static str struct switch true type u16 u32 u64 u8 uint uintptr union use vaarg vaend valist vastart void while yield _ Bool String Unit i32 i64 u32 u64 f32 f64 true false null')
+  let l:words = split('abort align alloc and append as assert bool break case const continue def defer delete done elif else enum export extern f32 f64 false fn for free i16 i32 i64 i8 if in insert int is len let match mut never nomem not null nullable opaque or println printn proc return rune static str struct switch true type u16 u32 u64 u8 uint uintptr union use vaarg vaend valist vastart void while yield _ Bool String Unit size i32 i64 u32 u64 f32 f64 true false null')
   for l:line in getline(1, '$')
     call extend(l:words, split(substitute(l:line, '[^A-Za-z0-9_]', ' ', 'g')))
   endfor

@@ -1,0 +1,3211 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/random
+# ============================================================
+
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_RANDOM_OK: i32 = 0
+const MATH_RANDOM_INVALID: i32 = -1
+const MATH_RANDOM_DOMAIN: i32 = -2
+const MATH_RANDOM_OVERFLOW: i32 = -3
+const MATH_RANDOM_BUFFER_SMALL: i32 = -4
+const MATH_RANDOM_EMPTY: i32 = -5
+const MATH_RANDOM_NON_FINITE: i32 = -6
+const MATH_RANDOM_LIMIT_REACHED: i32 = -7
+
+const MATH_RANDOM_U64_MAX: u64 = 18446744073709551615
+const MATH_RANDOM_U32_MAX: u64 = 4294967295
+const MATH_RANDOM_I64_MAX: i64 = 9223372036854775807
+const MATH_RANDOM_I64_MIN: i64 = -9223372036854775807 - 1
+
+const MATH_RANDOM_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_RANDOM_F64_SCALE: f64 = 9007199254740992.0
+const MATH_RANDOM_F32_SCALE: f32 = 16777216.0
+
+const MATH_RANDOM_PI: f64 = 3.14159265358979323846
+const MATH_RANDOM_TAU: f64 = 6.28318530717958647692
+
+const MATH_RANDOM_DEFAULT_SEED: u64 = 88172645463325252
+const MATH_RANDOM_DEFAULT_STREAM: u64 = 54
+
+const MATH_RANDOM_PCG_MULTIPLIER: u64 = 6364136223846793005
+
+const MATH_RANDOM_SPLITMIX_INCREMENT: u64 = 11400714819323198485
+const MATH_RANDOM_SPLITMIX_FACTOR1: u64 = 13787848793156543929
+const MATH_RANDOM_SPLITMIX_FACTOR2: u64 = 10723151780598845931
+
+const MATH_RANDOM_PARK_MILLER_MODULUS: u64 = 2147483647
+const MATH_RANDOM_PARK_MILLER_MULTIPLIER: u64 = 48271
+
+const MATH_RANDOM_MAX_ATTEMPTS: u64 = 1000000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct RandomState
+    state: u64
+    increment: u64
+    normal_cached: Bool
+    normal_value: f64
+
+struct RandomSplitMix64
+    state: u64
+
+struct RandomXorShift64
+    state: u64
+
+struct RandomXoshiro256
+    s0: u64
+    s1: u64
+    s2: u64
+    s3: u64
+
+struct RandomParkMiller
+    state: u64
+
+struct RandomResultU64
+    value: u64
+    status: i32
+
+struct RandomResultI64
+    value: i64
+    status: i32
+
+struct RandomResultF64
+    value: f64
+    status: i32
+
+struct RandomResultBool
+    value: Bool
+    status: i32
+
+struct RandomPair
+    first: f64
+    second: f64
+    status: i32
+
+struct RandomVector2
+    x: f64
+    y: f64
+
+struct RandomVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct RandomVector2Result
+    value: RandomVector2
+    status: i32
+
+struct RandomVector3Result
+    value: RandomVector3
+    status: i32
+
+struct RandomColor
+    red: u8
+    green: u8
+    blue: u8
+    alpha: u8
+
+struct RandomStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    status: i32
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_random_result_u64(value: u64, status: i32) -> RandomResultU64
+    mut result: RandomResultU64
+    result.value = value
+    result.status = status
+    return result
+
+proc math_random_result_i64(value: i64, status: i32) -> RandomResultI64
+    mut result: RandomResultI64
+    result.value = value
+    result.status = status
+    return result
+
+proc math_random_result_f64(value: f64, status: i32) -> RandomResultF64
+    mut result: RandomResultF64
+    result.value = value
+    result.status = status
+    return result
+
+proc math_random_result_bool(value: Bool, status: i32) -> RandomResultBool
+    mut result: RandomResultBool
+    result.value = value
+    result.status = status
+    return result
+
+proc math_random_pair(first: f64, second: f64, status: i32) -> RandomPair
+    mut result: RandomPair
+    result.first = first
+    result.second = second
+    result.status = status
+    return result
+
+proc math_random_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_RANDOM_F64_MAX and value >= -MATH_RANDOM_F64_MAX
+
+proc math_random_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+# ============================================================
+# Portable unsigned arithmetic
+#
+# Explicit arithmetic modulo 2^64.
+# Does not require native integer overflow.
+# ============================================================
+
+proc math_random_wrap_add(a: u64, b: u64) -> u64
+    if a > MATH_RANDOM_U64_MAX - b
+        return a - (MATH_RANDOM_U64_MAX - b) - 1
+
+    return a + b
+
+proc math_random_wrap_subtract(a: u64, b: u64) -> u64
+    if a >= b
+        return a - b
+
+    return MATH_RANDOM_U64_MAX - (b - a) + 1
+
+proc math_random_wrap_multiply(a: u64, b: u64) -> u64
+    mut result: u64 = 0
+    mut factor = a
+    mut remaining = b
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_random_wrap_add(result, factor)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_random_wrap_add(factor, factor)
+
+    return result
+
+# ============================================================
+# Portable bitwise operations
+# ============================================================
+
+proc math_random_xor(a: u64, b: u64) -> u64
+    mut left = a
+    mut right = b
+    mut bit: u64 = 1
+    mut result: u64 = 0
+    mut index: u32 = 0
+
+    while index < 64
+        if left % 2 != right % 2
+            result += bit
+
+        left /= 2
+        right /= 2
+        index += 1
+
+        if index < 64
+            bit *= 2
+
+    return result
+
+proc math_random_and(a: u64, b: u64) -> u64
+    mut left = a
+    mut right = b
+    mut bit: u64 = 1
+    mut result: u64 = 0
+    mut index: u32 = 0
+
+    while index < 64
+        if left % 2 == 1 and right % 2 == 1
+            result += bit
+
+        left /= 2
+        right /= 2
+        index += 1
+
+        if index < 64
+            bit *= 2
+
+    return result
+
+proc math_random_or(a: u64, b: u64) -> u64
+    mut left = a
+    mut right = b
+    mut bit: u64 = 1
+    mut result: u64 = 0
+    mut index: u32 = 0
+
+    while index < 64
+        if left % 2 == 1 or right % 2 == 1
+            result += bit
+
+        left /= 2
+        right /= 2
+        index += 1
+
+        if index < 64
+            bit *= 2
+
+    return result
+
+proc math_random_not(value: u64) -> u64
+    return MATH_RANDOM_U64_MAX - value
+
+proc math_random_shift_right(value: u64, count: u32) -> u64
+    if count >= 64
+        return 0
+
+    mut result = value
+    mut index: u32 = 0
+
+    while index < count
+        result /= 2
+        index += 1
+
+    return result
+
+proc math_random_shift_left(value: u64, count: u32) -> u64
+    if count >= 64
+        return 0
+
+    mut result = value
+    mut index: u32 = 0
+
+    while index < count
+        result = math_random_wrap_add(result, result)
+        index += 1
+
+    return result
+
+proc math_random_rotate_left(value: u64, count: u32) -> u64
+    const shift = count % 64
+
+    if shift == 0
+        return value
+
+    return math_random_shift_left(value, shift) + math_random_shift_right(value, 64 - shift)
+
+proc math_random_rotate_right(value: u64, count: u32) -> u64
+    const shift = count % 64
+
+    if shift == 0
+        return value
+
+    return math_random_shift_right(value, shift) + math_random_shift_left(value, 64 - shift)
+
+proc math_random_rotate_right32(value: u64, count: u32) -> u32
+    const shift = count % 32
+    const input = value % 4294967296
+
+    if shift == 0
+        const result: u32 = (input) as u32
+        return result
+
+    const right = math_random_shift_right(input, shift)
+    const left = math_random_shift_left(input, 32 - shift) % 4294967296
+
+    const result: u32 = (right + left) as u32
+
+    return result
+
+# ============================================================
+# SplitMix64
+# ============================================================
+
+proc math_random_splitmix64_create(seed: u64) -> RandomSplitMix64
+    mut result: RandomSplitMix64
+    result.state = seed
+    return result
+
+proc math_random_splitmix64_mix(value: u64) -> u64
+    mut z = value
+
+    z = math_random_xor(z, math_random_shift_right(z, 30))
+    z = math_random_wrap_multiply(z, MATH_RANDOM_SPLITMIX_FACTOR1)
+
+    z = math_random_xor(z, math_random_shift_right(z, 27))
+    z = math_random_wrap_multiply(z, MATH_RANDOM_SPLITMIX_FACTOR2)
+
+    return math_random_xor(z, math_random_shift_right(z, 31))
+
+proc math_random_splitmix64_next(generator: *RandomSplitMix64) -> u64
+    if generator == null
+        return 0
+
+    generator[0].state = math_random_wrap_add(
+        generator[0].state,
+        MATH_RANDOM_SPLITMIX_INCREMENT
+    )
+
+    return math_random_splitmix64_mix(generator[0].state)
+
+proc math_random_splitmix64_seed(generator: *RandomSplitMix64, seed: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    generator[0].state = seed
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# XorShift64
+# ============================================================
+
+proc math_random_xorshift64_create(seed: u64) -> RandomXorShift64
+    mut result: RandomXorShift64
+
+    result.state = seed
+
+    if result.state == 0
+        result.state = MATH_RANDOM_DEFAULT_SEED
+
+    return result
+
+proc math_random_xorshift64_next(generator: *RandomXorShift64) -> u64
+    if generator == null
+        return 0
+
+    mut value = generator[0].state
+
+    if value == 0
+        value = MATH_RANDOM_DEFAULT_SEED
+
+    value = math_random_xor(value, math_random_shift_left(value, 13))
+    value = math_random_xor(value, math_random_shift_right(value, 7))
+    value = math_random_xor(value, math_random_shift_left(value, 17))
+
+    generator[0].state = value
+
+    return value
+
+proc math_random_xorshift64_star(generator: *RandomXorShift64) -> u64
+    if generator == null
+        return 0
+
+    mut value = generator[0].state
+
+    if value == 0
+        value = MATH_RANDOM_DEFAULT_SEED
+
+    value = math_random_xor(value, math_random_shift_right(value, 12))
+    value = math_random_xor(value, math_random_shift_left(value, 25))
+    value = math_random_xor(value, math_random_shift_right(value, 27))
+
+    generator[0].state = value
+
+    return math_random_wrap_multiply(value, 2685821657736338717)
+
+# ============================================================
+# Xoshiro256**
+# ============================================================
+
+proc math_random_xoshiro256_create(seed: u64) -> RandomXoshiro256
+    mut source = math_random_splitmix64_create(seed)
+    mut result: RandomXoshiro256
+
+    result.s0 = math_random_splitmix64_next(&mut source)
+    result.s1 = math_random_splitmix64_next(&mut source)
+    result.s2 = math_random_splitmix64_next(&mut source)
+    result.s3 = math_random_splitmix64_next(&mut source)
+
+    if result.s0 == 0 and result.s1 == 0 and result.s2 == 0 and result.s3 == 0
+        result.s0 = 1
+
+    return result
+
+proc math_random_xoshiro256_valid(generator: RandomXoshiro256) -> Bool
+    return generator.s0 != 0 or generator.s1 != 0 or generator.s2 != 0 or generator.s3 != 0
+
+proc math_random_xoshiro256_next(generator: *RandomXoshiro256) -> u64
+    if generator == null
+        return 0
+
+    if not math_random_xoshiro256_valid(generator[0])
+        generator[0].s0 = 1
+
+    const product = math_random_wrap_multiply(generator[0].s1, 5)
+    const rotated = math_random_rotate_left(product, 7)
+    const result = math_random_wrap_multiply(rotated, 9)
+
+    const temporary = math_random_shift_left(generator[0].s1, 17)
+
+    generator[0].s2 = math_random_xor(generator[0].s2, generator[0].s0)
+    generator[0].s3 = math_random_xor(generator[0].s3, generator[0].s1)
+    generator[0].s1 = math_random_xor(generator[0].s1, generator[0].s2)
+    generator[0].s0 = math_random_xor(generator[0].s0, generator[0].s3)
+
+    generator[0].s2 = math_random_xor(generator[0].s2, temporary)
+    generator[0].s3 = math_random_rotate_left(generator[0].s3, 45)
+
+    return result
+
+proc math_random_xoshiro256_jump(generator: *RandomXoshiro256) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    const jumps: u64[4] = [
+        1733541517147835066,
+        15395012609548302636,
+        12202545078643706284,
+        4155657270789760540
+    ]
+
+    mut s0: u64 = 0
+    mut s1: u64 = 0
+    mut s2: u64 = 0
+    mut s3: u64 = 0
+
+    mut index: u32 = 0
+
+    while index < 4
+        mut bit: u32 = 0
+
+        while bit < 64
+            if math_random_shift_right(jumps[index], bit) % 2 == 1
+                s0 = math_random_xor(s0, generator[0].s0)
+                s1 = math_random_xor(s1, generator[0].s1)
+                s2 = math_random_xor(s2, generator[0].s2)
+                s3 = math_random_xor(s3, generator[0].s3)
+
+            math_random_xoshiro256_next(generator)
+
+            bit += 1
+
+        index += 1
+
+    generator[0].s0 = s0
+    generator[0].s1 = s1
+    generator[0].s2 = s2
+    generator[0].s3 = s3
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Park-Miller minimal standard
+# ============================================================
+
+proc math_random_park_miller_create(seed: u64) -> RandomParkMiller
+    mut result: RandomParkMiller
+
+    result.state = seed % MATH_RANDOM_PARK_MILLER_MODULUS
+
+    if result.state == 0
+        result.state = 1
+
+    return result
+
+proc math_random_park_miller_next(generator: *RandomParkMiller) -> u32
+    if generator == null
+        return 0
+
+    if generator[0].state == 0 or generator[0].state >= MATH_RANDOM_PARK_MILLER_MODULUS
+        generator[0].state = 1
+
+    generator[0].state = (generator[0].state * MATH_RANDOM_PARK_MILLER_MULTIPLIER) % MATH_RANDOM_PARK_MILLER_MODULUS
+
+    const result: u32 = (generator[0].state) as u32
+
+    return result
+
+# ============================================================
+# PCG32
+#
+# Default generator used by the distribution API.
+# ============================================================
+
+proc math_random_next_u32(generator: *RandomState) -> u32
+    if generator == null
+        return 0
+
+    const previous = generator[0].state
+
+    generator[0].state = math_random_wrap_add(
+        math_random_wrap_multiply(previous, MATH_RANDOM_PCG_MULTIPLIER),
+        generator[0].increment
+    )
+
+    const shifted = math_random_shift_right(
+        math_random_xor(math_random_shift_right(previous, 18), previous),
+        27
+    ) % 4294967296
+
+    const rotation: u32 = (math_random_shift_right(previous, 59)) as u32
+
+    return math_random_rotate_right32(shifted, rotation)
+
+proc math_random_create(seed: u64, stream: u64) -> RandomState
+    mut result: RandomState
+
+    result.state = 0
+    result.increment = math_random_wrap_add(
+        math_random_shift_left(stream, 1),
+        1
+    )
+
+    result.normal_cached = false
+    result.normal_value = 0.0
+
+    math_random_next_u32(&mut result)
+
+    result.state = math_random_wrap_add(result.state, seed)
+
+    math_random_next_u32(&mut result)
+
+    return result
+
+proc math_random_seed(seed: u64) -> RandomState
+    return math_random_create(seed, MATH_RANDOM_DEFAULT_STREAM)
+
+proc math_random_default() -> RandomState
+    return math_random_seed(MATH_RANDOM_DEFAULT_SEED)
+
+proc math_random_reseed(generator: *RandomState, seed: u64, stream: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    generator[0] = math_random_create(seed, stream)
+
+    return MATH_RANDOM_OK
+
+proc math_random_state_valid(generator: RandomState) -> Bool
+    return generator.increment % 2 == 1
+
+proc math_random_clone(generator: RandomState) -> RandomState
+    return generator
+
+proc math_random_next_u64(generator: *RandomState) -> u64
+    if generator == null
+        return 0
+
+    const high: u64 = math_random_next_u32(generator)
+    const low: u64 = math_random_next_u32(generator)
+
+    return high * 4294967296 + low
+
+proc math_random_next_u16(generator: *RandomState) -> u16
+    const value: u16 = (math_random_next_u32(generator) % 65536) as u16
+    return value
+
+proc math_random_next_u8(generator: *RandomState) -> u8
+    const value: u8 = (math_random_next_u32(generator) % 256) as u8
+    return value
+
+proc math_random_next_bool(generator: *RandomState) -> Bool
+    return math_random_next_u32(generator) % 2 == 1
+
+proc math_random_next_i32(generator: *RandomState) -> i32
+    const value: u64 = math_random_next_u32(generator)
+
+    if value <= 2147483647
+        const result: i32 = (value) as i32
+        return result
+
+    const offset: i32 = (value - 2147483648) as i32
+
+    return -2147483647 - 1 + offset
+
+proc math_random_next_i64(generator: *RandomState) -> i64
+    const value = math_random_next_u64(generator)
+
+    if value <= 9223372036854775807
+        const result: i64 = (value) as i64
+        return result
+
+    const offset: i64 = (value - 9223372036854775808) as i64
+
+    return MATH_RANDOM_I64_MIN + offset
+
+# ============================================================
+# PCG state advancement
+#
+# Advances the underlying LCG in O(log(delta)).
+# Delta counts 32-bit generator steps.
+# ============================================================
+
+proc math_random_advance(generator: *RandomState, delta: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if not math_random_state_valid(generator[0])
+        return MATH_RANDOM_INVALID
+
+    mut multiplier = MATH_RANDOM_PCG_MULTIPLIER
+    mut increment = generator[0].increment
+
+    mut accumulated_multiplier: u64 = 1
+    mut accumulated_increment: u64 = 0
+
+    mut remaining = delta
+
+    while remaining > 0
+        if remaining % 2 == 1
+            accumulated_multiplier = math_random_wrap_multiply(
+                accumulated_multiplier,
+                multiplier
+            )
+
+            accumulated_increment = math_random_wrap_add(
+                math_random_wrap_multiply(accumulated_increment, multiplier),
+                increment
+            )
+
+        increment = math_random_wrap_multiply(
+            math_random_wrap_add(multiplier, 1),
+            increment
+        )
+
+        multiplier = math_random_wrap_multiply(multiplier, multiplier)
+
+        remaining /= 2
+
+    generator[0].state = math_random_wrap_add(
+        math_random_wrap_multiply(accumulated_multiplier, generator[0].state),
+        accumulated_increment
+    )
+
+    generator[0].normal_cached = false
+    generator[0].normal_value = 0.0
+
+    return MATH_RANDOM_OK
+
+proc math_random_discard(generator: *RandomState, count: u64) -> i32
+    return math_random_advance(generator, count)
+
+# ============================================================
+# Uniform floating-point generation
+# ============================================================
+
+proc math_random_next_f64(generator: *RandomState) -> f64
+    const bits = math_random_shift_right(
+        math_random_next_u64(generator),
+        11
+    )
+
+    const value: f64 = (bits) as f64
+
+    return value / MATH_RANDOM_F64_SCALE
+
+proc math_random_next_f32(generator: *RandomState) -> f32
+    const bits = math_random_next_u32(generator) / 256
+    const value: f32 = (bits) as f32
+
+    return value / MATH_RANDOM_F32_SCALE
+
+proc math_random_open_f64(generator: *RandomState) -> f64
+    const bits = math_random_shift_right(
+        math_random_next_u64(generator),
+        12
+    )
+
+    const value: f64 = (bits) as f64
+
+    return (value + 0.5) / 4503599627370496.0
+
+proc math_random_signed_f64(generator: *RandomState) -> f64
+    return 2.0 * math_random_next_f64(generator) - 1.0
+
+# ============================================================
+# Unbiased bounded integer generation
+# ============================================================
+
+proc math_random_bounded_u64(generator: *RandomState, bound: u64) -> RandomResultU64
+    if generator == null or bound == 0
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_state_valid(generator[0])
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if bound == 1
+        return math_random_result_u64(0, MATH_RANDOM_OK)
+
+    const threshold = math_random_wrap_subtract(0, bound) % bound
+
+    mut attempts: u64 = 0
+
+    while attempts < MATH_RANDOM_MAX_ATTEMPTS
+        const value = math_random_next_u64(generator)
+
+        if value >= threshold
+            return math_random_result_u64(value % bound, MATH_RANDOM_OK)
+
+        attempts += 1
+
+    return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+proc math_random_range_u64(generator: *RandomState, minimum: u64, maximum: u64) -> RandomResultU64
+    if generator == null or minimum > maximum
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_state_valid(generator[0])
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if minimum == 0 and maximum == MATH_RANDOM_U64_MAX
+        return math_random_result_u64(
+            math_random_next_u64(generator),
+            MATH_RANDOM_OK
+        )
+
+    const width = maximum - minimum + 1
+    const result = math_random_bounded_u64(generator, width)
+
+    if result.status != MATH_RANDOM_OK
+        return result
+
+    return math_random_result_u64(minimum + result.value, MATH_RANDOM_OK)
+
+proc math_random_signed_encode(value: i64) -> u64
+    if value < 0
+        const result: u64 = (value - MATH_RANDOM_I64_MIN) as u64
+        return result
+
+    const positive: u64 = (value) as u64
+
+    return 9223372036854775808 + positive
+
+proc math_random_signed_decode(value: u64) -> i64
+    if value < 9223372036854775808
+        const offset: i64 = (value) as i64
+        return MATH_RANDOM_I64_MIN + offset
+
+    const result: i64 = (value - 9223372036854775808) as i64
+
+    return result
+
+proc math_random_range_i64(generator: *RandomState, minimum: i64, maximum: i64) -> RandomResultI64
+    if generator == null or minimum > maximum
+        return math_random_result_i64(0, MATH_RANDOM_INVALID)
+
+    const lower = math_random_signed_encode(minimum)
+    const upper = math_random_signed_encode(maximum)
+
+    const result = math_random_range_u64(generator, lower, upper)
+
+    if result.status != MATH_RANDOM_OK
+        return math_random_result_i64(0, result.status)
+
+    return math_random_result_i64(
+        math_random_signed_decode(result.value),
+        MATH_RANDOM_OK
+    )
+
+# ============================================================
+# Uniform real distribution
+# ============================================================
+
+proc math_random_uniform(generator: *RandomState, minimum: f64, maximum: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(minimum) or not math_random_is_finite(maximum)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if minimum > maximum
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    if minimum == maximum
+        return math_random_result_f64(minimum, MATH_RANDOM_OK)
+
+    const t = math_random_next_f64(generator)
+    const value = (1.0 - t) * minimum + t * maximum
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Bernoulli distribution
+# ============================================================
+
+proc math_random_bernoulli(generator: *RandomState, probability: f64) -> RandomResultBool
+    if generator == null
+        return math_random_result_bool(false, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(probability)
+        return math_random_result_bool(false, MATH_RANDOM_NON_FINITE)
+
+    if probability < 0.0 or probability > 1.0
+        return math_random_result_bool(false, MATH_RANDOM_DOMAIN)
+
+    if probability == 0.0
+        return math_random_result_bool(false, MATH_RANDOM_OK)
+
+    if probability == 1.0
+        return math_random_result_bool(true, MATH_RANDOM_OK)
+
+    return math_random_result_bool(
+        math_random_next_f64(generator) < probability,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_chance(generator: *RandomState, probability: f64) -> Bool
+    const result = math_random_bernoulli(generator, probability)
+
+    return result.status == MATH_RANDOM_OK and result.value
+
+proc math_random_coin(generator: *RandomState) -> Bool
+    return math_random_next_bool(generator)
+
+proc math_random_sign(generator: *RandomState) -> i32
+    if math_random_next_bool(generator)
+        return 1
+
+    return -1
+
+# ============================================================
+# Normal distribution
+#
+# Marsaglia polar method.
+# ============================================================
+
+proc math_random_normal_pair(generator: *RandomState) -> RandomPair
+    if generator == null
+        return math_random_pair(0.0, 0.0, MATH_RANDOM_INVALID)
+
+    mut attempts: u64 = 0
+
+    while attempts < MATH_RANDOM_MAX_ATTEMPTS
+        const x = math_random_signed_f64(generator)
+        const y = math_random_signed_f64(generator)
+
+        const radius = x * x + y * y
+
+        if radius > 0.0 and radius < 1.0
+            const logarithm = math_approx_ln(radius)
+
+            if logarithm.status != 0
+                return math_random_pair(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+            const scale = math_approx_sqrt(
+                -2.0 * logarithm.value / radius
+            )
+
+            if scale.status != 0
+                return math_random_pair(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+            return math_random_pair(
+                x * scale.value,
+                y * scale.value,
+                MATH_RANDOM_OK
+            )
+
+        attempts += 1
+
+    return math_random_pair(0.0, 0.0, MATH_RANDOM_LIMIT_REACHED)
+
+proc math_random_standard_normal(generator: *RandomState) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if generator[0].normal_cached
+        const value = generator[0].normal_value
+
+        generator[0].normal_cached = false
+        generator[0].normal_value = 0.0
+
+        return math_random_result_f64(value, MATH_RANDOM_OK)
+
+    const pair = math_random_normal_pair(generator)
+
+    if pair.status != MATH_RANDOM_OK
+        return math_random_result_f64(0.0, pair.status)
+
+    generator[0].normal_cached = true
+    generator[0].normal_value = pair.second
+
+    return math_random_result_f64(pair.first, MATH_RANDOM_OK)
+
+proc math_random_normal(generator: *RandomState, mean: f64, deviation: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(mean) or not math_random_is_finite(deviation)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if deviation < 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    if deviation == 0.0
+        return math_random_result_f64(mean, MATH_RANDOM_OK)
+
+    const sample = math_random_standard_normal(generator)
+
+    if sample.status != MATH_RANDOM_OK
+        return sample
+
+    const value = mean + deviation * sample.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+proc math_random_gaussian(generator: *RandomState, mean: f64, deviation: f64) -> RandomResultF64
+    return math_random_normal(generator, mean, deviation)
+
+# ============================================================
+# Exponential distribution
+# ============================================================
+
+proc math_random_exponential(generator: *RandomState, rate: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(rate)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if rate <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const uniform = math_random_open_f64(generator)
+    const logarithm = math_approx_ln(uniform)
+
+    if logarithm.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = -logarithm.value / rate
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Log-normal distribution
+# ============================================================
+
+proc math_random_lognormal(generator: *RandomState, mean: f64, deviation: f64) -> RandomResultF64
+    const sample = math_random_normal(generator, mean, deviation)
+
+    if sample.status != MATH_RANDOM_OK
+        return sample
+
+    const result = math_approx_exp(sample.value)
+
+    if result.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_result_f64(result.value, MATH_RANDOM_OK)
+
+# ============================================================
+# Logistic distribution
+# ============================================================
+
+proc math_random_logistic(generator: *RandomState, location: f64, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(location) or not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const u = math_random_open_f64(generator)
+
+    const first = math_approx_ln(u)
+    const second = math_approx_ln(1.0 - u)
+
+    if first.status != 0 or second.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = location + scale * (first.value - second.value)
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Laplace distribution
+# ============================================================
+
+proc math_random_laplace(generator: *RandomState, location: f64, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(location) or not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const u = math_random_open_f64(generator)
+
+    mut argument = 2.0 * u
+    mut sign: f64 = 1.0
+
+    if u >= 0.5
+        argument = 2.0 * (1.0 - u)
+        sign = -1.0
+
+    const logarithm = math_approx_ln(argument)
+
+    if logarithm.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = location + sign * scale * logarithm.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Cauchy distribution
+# ============================================================
+
+proc math_random_cauchy(generator: *RandomState, location: f64, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(location) or not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const u = math_random_open_f64(generator)
+    const angle = MATH_RANDOM_PI * (u - 0.5)
+
+    const tangent = math_approx_tan(angle)
+
+    if tangent.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = location + scale * tangent.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Triangular distribution
+# ============================================================
+
+proc math_random_triangular(generator: *RandomState, minimum: f64, maximum: f64, mode: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(minimum) or not math_random_is_finite(maximum) or not math_random_is_finite(mode)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if minimum > maximum or mode < minimum or mode > maximum
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    if minimum == maximum
+        return math_random_result_f64(minimum, MATH_RANDOM_OK)
+
+    const width = maximum - minimum
+
+    if not math_random_is_finite(width)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    const fraction = (mode - minimum) / width
+    const u = math_random_next_f64(generator)
+
+    if u < fraction
+        const root = math_approx_sqrt(u * fraction)
+
+        if root.status != 0
+            return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+        return math_random_result_f64(
+            minimum + width * root.value,
+            MATH_RANDOM_OK
+        )
+
+    const root = math_approx_sqrt((1.0 - u) * (1.0 - fraction))
+
+    if root.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_result_f64(
+        maximum - width * root.value,
+        MATH_RANDOM_OK
+    )
+
+# ============================================================
+# Rayleigh distribution
+# ============================================================
+
+proc math_random_rayleigh(generator: *RandomState, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const logarithm = math_approx_ln(
+        math_random_open_f64(generator)
+    )
+
+    if logarithm.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const root = math_approx_sqrt(-2.0 * logarithm.value)
+
+    if root.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = scale * root.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Weibull distribution
+# ============================================================
+
+proc math_random_weibull(generator: *RandomState, shape: f64, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(shape) or not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if shape <= 0.0 or scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const logarithm = math_approx_ln(
+        math_random_open_f64(generator)
+    )
+
+    if logarithm.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const power = math_approx_pow(-logarithm.value, 1.0 / shape)
+
+    if power.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = scale * power.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Pareto distribution
+# ============================================================
+
+proc math_random_pareto(generator: *RandomState, minimum: f64, shape: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(minimum) or not math_random_is_finite(shape)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if minimum <= 0.0 or shape <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const logarithm = math_approx_ln(
+        math_random_open_f64(generator)
+    )
+
+    if logarithm.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const exponential = math_approx_exp(
+        -logarithm.value / shape
+    )
+
+    if exponential.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = minimum * exponential.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Gamma distribution
+#
+# Marsaglia-Tsang method.
+# ============================================================
+
+proc math_random_gamma_unit(generator: *RandomState, shape: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(shape)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if shape < 1.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const d = shape - 1.0 / 3.0
+    const root = math_approx_sqrt(d)
+
+    if root.status != 0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const c = 1.0 / (3.0 * root.value)
+
+    mut attempts: u64 = 0
+
+    while attempts < MATH_RANDOM_MAX_ATTEMPTS
+        const normal = math_random_standard_normal(generator)
+
+        if normal.status != MATH_RANDOM_OK
+            return normal
+
+        const x = normal.value
+        const base = 1.0 + c * x
+
+        if base > 0.0
+            const v = base * base * base
+            const u = math_random_open_f64(generator)
+            const x2 = x * x
+
+            if u < 1.0 - 0.0331 * x2 * x2
+                const value = d * v
+
+                if not math_random_is_finite(value)
+                    return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+                return math_random_result_f64(value, MATH_RANDOM_OK)
+
+            const log_u = math_approx_ln(u)
+            const log_v = math_approx_ln(v)
+
+            if log_u.status != 0 or log_v.status != 0
+                return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+            if log_u.value < 0.5 * x2 + d * (1.0 - v + log_v.value)
+                const value = d * v
+
+                if not math_random_is_finite(value)
+                    return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+                return math_random_result_f64(value, MATH_RANDOM_OK)
+
+        attempts += 1
+
+    return math_random_result_f64(0.0, MATH_RANDOM_LIMIT_REACHED)
+
+proc math_random_gamma(generator: *RandomState, shape: f64, scale: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(shape) or not math_random_is_finite(scale)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if shape <= 0.0 or scale <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    mut value: f64 = 0.0
+
+    if shape >= 1.0
+        const result = math_random_gamma_unit(generator, shape)
+
+        if result.status != MATH_RANDOM_OK
+            return result
+
+        value = result.value
+
+    else
+        const result = math_random_gamma_unit(generator, shape + 1.0)
+
+        if result.status != MATH_RANDOM_OK
+            return result
+
+        const power = math_approx_pow(
+            math_random_open_f64(generator),
+            1.0 / shape
+        )
+
+        if power.status != 0
+            return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+        value = result.value * power.value
+
+    value *= scale
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Beta distribution
+# ============================================================
+
+proc math_random_beta(generator: *RandomState, alpha: f64, beta: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(alpha) or not math_random_is_finite(beta)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if alpha <= 0.0 or beta <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const x = math_random_gamma(generator, alpha, 1.0)
+    const y = math_random_gamma(generator, beta, 1.0)
+
+    if x.status != MATH_RANDOM_OK
+        return x
+
+    if y.status != MATH_RANDOM_OK
+        return y
+
+    if x.value == 0.0 and y.value == 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    if x.value >= y.value
+        return math_random_result_f64(
+            1.0 / (1.0 + y.value / x.value),
+            MATH_RANDOM_OK
+        )
+
+    const ratio = x.value / y.value
+
+    return math_random_result_f64(
+        ratio / (1.0 + ratio),
+        MATH_RANDOM_OK
+    )
+
+# ============================================================
+# Chi-square distribution
+# ============================================================
+
+proc math_random_chi_square(generator: *RandomState, degrees: f64) -> RandomResultF64
+    return math_random_gamma(generator, degrees / 2.0, 2.0)
+
+# ============================================================
+# Student t distribution
+# ============================================================
+
+proc math_random_student_t(generator: *RandomState, degrees: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(degrees) or degrees <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const normal = math_random_standard_normal(generator)
+    const chi = math_random_chi_square(generator, degrees)
+
+    if normal.status != MATH_RANDOM_OK
+        return normal
+
+    if chi.status != MATH_RANDOM_OK
+        return chi
+
+    const root = math_approx_sqrt(chi.value / degrees)
+
+    if root.status != 0 or root.value == 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = normal.value / root.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Fisher F distribution
+# ============================================================
+
+proc math_random_fisher_f(generator: *RandomState, first: f64, second: f64) -> RandomResultF64
+    if generator == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(first) or not math_random_is_finite(second)
+        return math_random_result_f64(0.0, MATH_RANDOM_NON_FINITE)
+
+    if first <= 0.0 or second <= 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const x = math_random_chi_square(generator, first)
+    const y = math_random_chi_square(generator, second)
+
+    if x.status != MATH_RANDOM_OK
+        return x
+
+    if y.status != MATH_RANDOM_OK
+        return y
+
+    const denominator = y.value / second
+
+    if denominator == 0.0
+        return math_random_result_f64(0.0, MATH_RANDOM_DOMAIN)
+
+    const value = (x.value / first) / denominator
+
+    if not math_random_is_finite(value)
+        return math_random_result_f64(0.0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_f64(value, MATH_RANDOM_OK)
+
+# ============================================================
+# Binomial distribution
+# ============================================================
+
+proc math_random_binomial(generator: *RandomState, trials: u64, probability: f64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(probability)
+        return math_random_result_u64(0, MATH_RANDOM_NON_FINITE)
+
+    if probability < 0.0 or probability > 1.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if probability == 0.0 or trials == 0
+        return math_random_result_u64(0, MATH_RANDOM_OK)
+
+    if probability == 1.0
+        return math_random_result_u64(trials, MATH_RANDOM_OK)
+
+    if trials > MATH_RANDOM_MAX_ATTEMPTS
+        return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+    mut successes: u64 = 0
+    mut index: u64 = 0
+
+    while index < trials
+        if math_random_next_f64(generator) < probability
+            successes += 1
+
+        index += 1
+
+    return math_random_result_u64(successes, MATH_RANDOM_OK)
+
+# ============================================================
+# Geometric distribution
+#
+# Returns the number of failures before the first success.
+# ============================================================
+
+proc math_random_geometric(generator: *RandomState, probability: f64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(probability)
+        return math_random_result_u64(0, MATH_RANDOM_NON_FINITE)
+
+    if probability <= 0.0 or probability > 1.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if probability == 1.0
+        return math_random_result_u64(0, MATH_RANDOM_OK)
+
+    const numerator = math_approx_ln(
+        math_random_open_f64(generator)
+    )
+
+    const denominator = math_approx_log1p(-probability)
+
+    if numerator.status != 0 or denominator.status != 0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if denominator.value == 0.0
+        return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+    const value = numerator.value / denominator.value
+
+    if not math_random_is_finite(value)
+        return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+    if value < 0.0 or value >= 18446744073709551616.0
+        return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+    const result: u64 = (value) as u64
+
+    return math_random_result_u64(result, MATH_RANDOM_OK)
+
+# ============================================================
+# Negative binomial distribution
+# ============================================================
+
+proc math_random_negative_binomial(generator: *RandomState, successes: u64, probability: f64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(probability) or probability <= 0.0 or probability > 1.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if successes > MATH_RANDOM_MAX_ATTEMPTS
+        return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+    mut total: u64 = 0
+    mut index: u64 = 0
+
+    while index < successes
+        const sample = math_random_geometric(generator, probability)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample
+
+        if total > MATH_RANDOM_U64_MAX - sample.value
+            return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+        total += sample.value
+        index += 1
+
+    return math_random_result_u64(total, MATH_RANDOM_OK)
+
+# ============================================================
+# Poisson distribution
+#
+# Knuth method for small rates.
+# Additive decomposition for larger rates.
+# ============================================================
+
+proc math_random_poisson_small(generator: *RandomState, rate: f64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(rate) or rate < 0.0 or rate > 30.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if rate == 0.0
+        return math_random_result_u64(0, MATH_RANDOM_OK)
+
+    const threshold = math_approx_exp(-rate)
+
+    if threshold.status != 0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    mut product: f64 = 1.0
+    mut count: u64 = 0
+
+    while product > threshold.value
+        if count >= MATH_RANDOM_MAX_ATTEMPTS
+            return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+        product *= math_random_open_f64(generator)
+        count += 1
+
+    return math_random_result_u64(count - 1, MATH_RANDOM_OK)
+
+proc math_random_poisson(generator: *RandomState, rate: f64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(rate) or rate < 0.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if rate > 100000.0
+        return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+    mut remaining = rate
+    mut total: u64 = 0
+
+    while remaining > 30.0
+        const sample = math_random_poisson_small(generator, 30.0)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample
+
+        if total > MATH_RANDOM_U64_MAX - sample.value
+            return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+        total += sample.value
+        remaining -= 30.0
+
+    const last = math_random_poisson_small(generator, remaining)
+
+    if last.status != MATH_RANDOM_OK
+        return last
+
+    if total > MATH_RANDOM_U64_MAX - last.value
+        return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+    return math_random_result_u64(total + last.value, MATH_RANDOM_OK)
+
+# ============================================================
+# Hypergeometric distribution
+# ============================================================
+
+proc math_random_hypergeometric(generator: *RandomState, population: u64, successes: u64, draws: u64) -> RandomResultU64
+    if generator == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if successes > population or draws > population
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    if draws > MATH_RANDOM_MAX_ATTEMPTS
+        return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+    mut remaining = population
+    mut available = successes
+    mut selected: u64 = 0
+    mut index: u64 = 0
+
+    while index < draws
+        const sample = math_random_bounded_u64(generator, remaining)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample
+
+        if sample.value < available
+            selected += 1
+            available -= 1
+
+        remaining -= 1
+        index += 1
+
+    return math_random_result_u64(selected, MATH_RANDOM_OK)
+
+# ============================================================
+# Dice and discrete events
+# ============================================================
+
+proc math_random_dice(generator: *RandomState, sides: u64) -> RandomResultU64
+    return math_random_range_u64(generator, 1, sides)
+
+proc math_random_dice_sum(generator: *RandomState, count: u64, sides: u64) -> RandomResultU64
+    if generator == null or sides == 0
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if count > MATH_RANDOM_MAX_ATTEMPTS
+        return math_random_result_u64(0, MATH_RANDOM_LIMIT_REACHED)
+
+    if count > MATH_RANDOM_U64_MAX / sides
+        return math_random_result_u64(0, MATH_RANDOM_OVERFLOW)
+
+    mut total: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        const sample = math_random_dice(generator, sides)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample
+
+        total += sample.value
+        index += 1
+
+    return math_random_result_u64(total, MATH_RANDOM_OK)
+
+proc math_random_d4(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 4)
+
+proc math_random_d6(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 6)
+
+proc math_random_d8(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 8)
+
+proc math_random_d10(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 10)
+
+proc math_random_d12(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 12)
+
+proc math_random_d20(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 20)
+
+proc math_random_d100(generator: *RandomState) -> RandomResultU64
+    return math_random_dice(generator, 100)
+
+# ============================================================
+# Weighted selection
+# ============================================================
+
+proc math_random_weighted_index(generator: *RandomState, weights: *const f64, count: u64) -> RandomResultU64
+    if generator == null or weights == null
+        return math_random_result_u64(0, MATH_RANDOM_INVALID)
+
+    if count == 0
+        return math_random_result_u64(0, MATH_RANDOM_EMPTY)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const weight = weights[index]
+
+        if not math_random_is_finite(weight) or weight < 0.0
+            return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+        if weight > maximum
+            maximum = weight
+
+        index += 1
+
+    if maximum == 0.0
+        return math_random_result_u64(0, MATH_RANDOM_DOMAIN)
+
+    mut total: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        total += weights[index] / maximum
+        index += 1
+
+    const target = math_random_next_f64(generator) * total
+
+    mut cumulative: f64 = 0.0
+    mut last_positive: u64 = 0
+
+    index = 0
+
+    while index < count
+        if weights[index] > 0.0
+            last_positive = index
+            cumulative += weights[index] / maximum
+
+            if target < cumulative
+                return math_random_result_u64(index, MATH_RANDOM_OK)
+
+        index += 1
+
+    return math_random_result_u64(last_positive, MATH_RANDOM_OK)
+
+proc math_random_choice_index(generator: *RandomState, count: u64) -> RandomResultU64
+    if count == 0
+        return math_random_result_u64(0, MATH_RANDOM_EMPTY)
+
+    return math_random_bounded_u64(generator, count)
+
+proc math_random_choice_i64(generator: *RandomState, source: *const i64, count: u64) -> RandomResultI64
+    if source == null
+        return math_random_result_i64(0, MATH_RANDOM_INVALID)
+
+    const index = math_random_choice_index(generator, count)
+
+    if index.status != MATH_RANDOM_OK
+        return math_random_result_i64(0, index.status)
+
+    return math_random_result_i64(source[index.value], MATH_RANDOM_OK)
+
+proc math_random_choice_f64(generator: *RandomState, source: *const f64, count: u64) -> RandomResultF64
+    if source == null
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    const index = math_random_choice_index(generator, count)
+
+    if index.status != MATH_RANDOM_OK
+        return math_random_result_f64(0.0, index.status)
+
+    return math_random_result_f64(source[index.value], MATH_RANDOM_OK)
+
+# ============================================================
+# Fisher-Yates shuffle
+# ============================================================
+
+proc math_random_shuffle_u8(generator: *RandomState, data: *u8, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if data == null
+        return MATH_RANDOM_INVALID
+
+    mut remaining = count
+
+    while remaining > 1
+        const selected = math_random_bounded_u64(generator, remaining)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        const last = remaining - 1
+        const temporary = data[last]
+
+        data[last] = data[selected.value]
+        data[selected.value] = temporary
+
+        remaining -= 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_shuffle_i64(generator: *RandomState, data: *i64, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if data == null
+        return MATH_RANDOM_INVALID
+
+    mut remaining = count
+
+    while remaining > 1
+        const selected = math_random_bounded_u64(generator, remaining)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        const last = remaining - 1
+        const temporary = data[last]
+
+        data[last] = data[selected.value]
+        data[selected.value] = temporary
+
+        remaining -= 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_shuffle_u64(generator: *RandomState, data: *u64, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if data == null
+        return MATH_RANDOM_INVALID
+
+    mut remaining = count
+
+    while remaining > 1
+        const selected = math_random_bounded_u64(generator, remaining)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        const last = remaining - 1
+        const temporary = data[last]
+
+        data[last] = data[selected.value]
+        data[selected.value] = temporary
+
+        remaining -= 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_shuffle_f64(generator: *RandomState, data: *f64, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if data == null
+        return MATH_RANDOM_INVALID
+
+    mut remaining = count
+
+    while remaining > 1
+        const selected = math_random_bounded_u64(generator, remaining)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        const last = remaining - 1
+        const temporary = data[last]
+
+        data[last] = data[selected.value]
+        data[selected.value] = temporary
+
+        remaining -= 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Permutations
+# ============================================================
+
+proc math_random_permutation(generator: *RandomState, destination: *u64, count: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = index
+        index += 1
+
+    return math_random_shuffle_u64(generator, destination, count)
+
+# ============================================================
+# Reservoir sampling
+#
+# Samples without replacement using O(sample_count) storage.
+# ============================================================
+
+proc math_random_sample_indices(generator: *RandomState, population: u64, destination: *u64, sample_count: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if sample_count > population
+        return MATH_RANDOM_DOMAIN
+
+    if sample_count > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if sample_count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < sample_count
+        destination[index] = index
+        index += 1
+
+    while index < population
+        const selected = math_random_bounded_u64(generator, index + 1)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        if selected.value < sample_count
+            destination[selected.value] = index
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_sample_i64(generator: *RandomState, source: *const i64, population: u64, destination: *i64, sample_count: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if sample_count > population
+        return MATH_RANDOM_DOMAIN
+
+    if sample_count > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if sample_count == 0
+        return MATH_RANDOM_OK
+
+    if source == null or destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < sample_count
+        destination[index] = source[index]
+        index += 1
+
+    while index < population
+        const selected = math_random_bounded_u64(generator, index + 1)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        if selected.value < sample_count
+            destination[selected.value] = source[index]
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Sampling with replacement
+# ============================================================
+
+proc math_random_bootstrap_f64(generator: *RandomState, source: *const f64, population: u64, destination: *f64, count: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if source == null or destination == null or population == 0
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const selected = math_random_bounded_u64(generator, population)
+
+        if selected.status != MATH_RANDOM_OK
+            return selected.status
+
+        destination[index] = source[selected.value]
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Buffer generation
+# ============================================================
+
+proc math_random_fill_bytes(generator: *RandomState, destination: *u8, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        mut value: u64 = math_random_next_u32(generator)
+        mut byte_index: u32 = 0
+
+        while byte_index < 4 and index < count
+            const byte: u8 = (value % 256) as u8
+
+            destination[index] = byte
+
+            value /= 256
+            byte_index += 1
+            index += 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_fill_u64(generator: *RandomState, destination: *u64, count: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = math_random_next_u64(generator)
+        index += 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_fill_uniform(generator: *RandomState, destination: *f64, count: u64, minimum: f64, maximum: f64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const sample = math_random_uniform(generator, minimum, maximum)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample.status
+
+        destination[index] = sample.value
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_fill_normal(generator: *RandomState, destination: *f64, count: u64, mean: f64, deviation: f64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const sample = math_random_normal(generator, mean, deviation)
+
+        if sample.status != MATH_RANDOM_OK
+            return sample.status
+
+        destination[index] = sample.value
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Random geometry
+# ============================================================
+
+proc math_random_vector2(x: f64, y: f64) -> RandomVector2
+    mut result: RandomVector2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_random_vector3(x: f64, y: f64, z: f64) -> RandomVector3
+    mut result: RandomVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_random_vector2_result(x: f64, y: f64, status: i32) -> RandomVector2Result
+    mut result: RandomVector2Result
+
+    result.value = math_random_vector2(x, y)
+    result.status = status
+
+    return result
+
+proc math_random_vector3_result(x: f64, y: f64, z: f64, status: i32) -> RandomVector3Result
+    mut result: RandomVector3Result
+
+    result.value = math_random_vector3(x, y, z)
+    result.status = status
+
+    return result
+
+proc math_random_angle(generator: *RandomState) -> f64
+    return math_random_next_f64(generator) * MATH_RANDOM_TAU
+
+proc math_random_angle_degrees(generator: *RandomState) -> f64
+    return math_random_next_f64(generator) * 360.0
+
+proc math_random_unit_circle(generator: *RandomState) -> RandomVector2Result
+    if generator == null
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_INVALID)
+
+    const angle = math_random_angle(generator)
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_vector2_result(
+        trig.cosine,
+        trig.sine,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_disk(generator: *RandomState, radius: f64) -> RandomVector2Result
+    if generator == null
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(radius) or radius < 0.0
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    const direction = math_random_unit_circle(generator)
+
+    if direction.status != MATH_RANDOM_OK
+        return direction
+
+    const root = math_approx_sqrt(math_random_next_f64(generator))
+
+    if root.status != 0
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    const distance = radius * root.value
+
+    return math_random_vector2_result(
+        direction.value.x * distance,
+        direction.value.y * distance,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_unit_sphere(generator: *RandomState) -> RandomVector3Result
+    if generator == null
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_INVALID)
+
+    const z = math_random_signed_f64(generator)
+    const angle = math_random_angle(generator)
+
+    const radius = math_approx_sqrt(1.0 - z * z)
+    const trig = math_approx_sincos(angle)
+
+    if radius.status != 0 or trig.status != 0
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_vector3_result(
+        radius.value * trig.cosine,
+        radius.value * trig.sine,
+        z,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_ball(generator: *RandomState, radius: f64) -> RandomVector3Result
+    if generator == null
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(radius) or radius < 0.0
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    const direction = math_random_unit_sphere(generator)
+
+    if direction.status != MATH_RANDOM_OK
+        return direction
+
+    const root = math_approx_cbrt(math_random_next_f64(generator))
+
+    if root.status != 0
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    const distance = radius * root.value
+
+    return math_random_vector3_result(
+        direction.value.x * distance,
+        direction.value.y * distance,
+        direction.value.z * distance,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_rectangle(generator: *RandomState, width: f64, height: f64) -> RandomVector2Result
+    if generator == null
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(width) or not math_random_is_finite(height)
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_NON_FINITE)
+
+    if width < 0.0 or height < 0.0
+        return math_random_vector2_result(0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_vector2_result(
+        math_random_next_f64(generator) * width,
+        math_random_next_f64(generator) * height,
+        MATH_RANDOM_OK
+    )
+
+proc math_random_box(generator: *RandomState, width: f64, height: f64, depth: f64) -> RandomVector3Result
+    if generator == null
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_INVALID)
+
+    if not math_random_is_finite(width) or not math_random_is_finite(height) or not math_random_is_finite(depth)
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_NON_FINITE)
+
+    if width < 0.0 or height < 0.0 or depth < 0.0
+        return math_random_vector3_result(0.0, 0.0, 0.0, MATH_RANDOM_DOMAIN)
+
+    return math_random_vector3_result(
+        math_random_next_f64(generator) * width,
+        math_random_next_f64(generator) * height,
+        math_random_next_f64(generator) * depth,
+        MATH_RANDOM_OK
+    )
+
+# ============================================================
+# Random colors
+# ============================================================
+
+proc math_random_rgb(generator: *RandomState) -> RandomColor
+    mut result: RandomColor
+
+    result.red = math_random_next_u8(generator)
+    result.green = math_random_next_u8(generator)
+    result.blue = math_random_next_u8(generator)
+    result.alpha = 255
+
+    return result
+
+proc math_random_rgba(generator: *RandomState) -> RandomColor
+    mut result = math_random_rgb(generator)
+
+    result.alpha = math_random_next_u8(generator)
+
+    return result
+
+proc math_random_grayscale(generator: *RandomState) -> RandomColor
+    const value = math_random_next_u8(generator)
+
+    mut result: RandomColor
+
+    result.red = value
+    result.green = value
+    result.blue = value
+    result.alpha = 255
+
+    return result
+
+# ============================================================
+# Random ASCII generation
+#
+# Not suitable for passwords or security tokens.
+# ============================================================
+
+proc math_random_ascii_digit(generator: *RandomState) -> RandomResultU64
+    return math_random_range_u64(generator, 48, 57)
+
+proc math_random_ascii_lower(generator: *RandomState) -> RandomResultU64
+    return math_random_range_u64(generator, 97, 122)
+
+proc math_random_ascii_upper(generator: *RandomState) -> RandomResultU64
+    return math_random_range_u64(generator, 65, 90)
+
+proc math_random_ascii_printable(generator: *RandomState) -> RandomResultU64
+    return math_random_range_u64(generator, 32, 126)
+
+proc math_random_ascii_alpha(generator: *RandomState) -> RandomResultU64
+    const result = math_random_bounded_u64(generator, 52)
+
+    if result.status != MATH_RANDOM_OK
+        return result
+
+    if result.value < 26
+        return math_random_result_u64(65 + result.value, MATH_RANDOM_OK)
+
+    return math_random_result_u64(97 + result.value - 26, MATH_RANDOM_OK)
+
+proc math_random_ascii_alphanumeric(generator: *RandomState) -> RandomResultU64
+    const result = math_random_bounded_u64(generator, 62)
+
+    if result.status != MATH_RANDOM_OK
+        return result
+
+    if result.value < 10
+        return math_random_result_u64(48 + result.value, MATH_RANDOM_OK)
+
+    if result.value < 36
+        return math_random_result_u64(65 + result.value - 10, MATH_RANDOM_OK)
+
+    return math_random_result_u64(97 + result.value - 36, MATH_RANDOM_OK)
+
+proc math_random_fill_alphanumeric(generator: *RandomState, destination: *u8, count: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if count > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if count == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_random_ascii_alphanumeric(generator)
+
+        if result.status != MATH_RANDOM_OK
+            return result.status
+
+        const value: u8 = (result.value) as u8
+
+        destination[index] = value
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Random walks
+# ============================================================
+
+proc math_random_walk_i64(generator: *RandomState, start: i64, destination: *i64, steps: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if steps > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if steps == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut position = start
+    mut index: u64 = 0
+
+    while index < steps
+        if math_random_next_bool(generator)
+            if position == MATH_RANDOM_I64_MAX
+                return MATH_RANDOM_OVERFLOW
+
+            position += 1
+
+        else
+            if position == MATH_RANDOM_I64_MIN
+                return MATH_RANDOM_OVERFLOW
+
+            position -= 1
+
+        destination[index] = position
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+proc math_random_brownian(generator: *RandomState, start: f64, deviation: f64, destination: *f64, steps: u64, capacity: u64) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if steps > capacity
+        return MATH_RANDOM_BUFFER_SMALL
+
+    if not math_random_is_finite(start) or not math_random_is_finite(deviation)
+        return MATH_RANDOM_NON_FINITE
+
+    if deviation < 0.0
+        return MATH_RANDOM_DOMAIN
+
+    if steps == 0
+        return MATH_RANDOM_OK
+
+    if destination == null
+        return MATH_RANDOM_INVALID
+
+    mut position = start
+    mut index: u64 = 0
+
+    while index < steps
+        const increment = math_random_normal(generator, 0.0, deviation)
+
+        if increment.status != MATH_RANDOM_OK
+            return increment.status
+
+        position += increment.value
+
+        if not math_random_is_finite(position)
+            return MATH_RANDOM_OVERFLOW
+
+        destination[index] = position
+
+        index += 1
+
+    return MATH_RANDOM_OK
+
+# ============================================================
+# Monte Carlo estimation
+# ============================================================
+
+proc math_random_estimate_pi(generator: *RandomState, samples: u64) -> RandomResultF64
+    if generator == null or samples == 0
+        return math_random_result_f64(0.0, MATH_RANDOM_INVALID)
+
+    mut inside: u64 = 0
+    mut index: u64 = 0
+
+    while index < samples
+        const x = math_random_next_f64(generator)
+        const y = math_random_next_f64(generator)
+
+        if x * x + y * y <= 1.0
+            inside += 1
+
+        index += 1
+
+    const numerator: f64 = (inside) as f64
+    const denominator: f64 = (samples) as f64
+
+    return math_random_result_f64(
+        4.0 * (numerator / denominator),
+        MATH_RANDOM_OK
+    )
+
+# ============================================================
+# Statistical analysis
+#
+# Welford online variance algorithm.
+# ============================================================
+
+proc math_random_statistics(source: *const f64, count: u64) -> RandomStatistics
+    mut result: RandomStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.standard_deviation = 0.0
+    result.status = MATH_RANDOM_OK
+
+    if source == null or count == 0
+        result.status = MATH_RANDOM_INVALID
+        return result
+
+    result.minimum = source[0]
+    result.maximum = source[0]
+
+    mut m2: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_random_is_finite(value)
+            result.status = MATH_RANDOM_NON_FINITE
+            return result
+
+        if value < result.minimum
+            result.minimum = value
+
+        if value > result.maximum
+            result.maximum = value
+
+        result.count += 1
+
+        const n: f64 = (result.count) as f64
+        const delta = value - result.mean
+
+        result.mean += delta / n
+
+        const delta2 = value - result.mean
+
+        m2 += delta * delta2
+
+        if not math_random_is_finite(m2) or not math_random_is_finite(result.mean)
+            result.status = MATH_RANDOM_OVERFLOW
+            return result
+
+        index += 1
+
+    const total: f64 = (count) as f64
+
+    result.variance = m2 / total
+
+    if result.variance < 0.0
+        result.variance = 0.0
+
+    const deviation = math_approx_sqrt(result.variance)
+
+    if deviation.status != 0
+        result.status = MATH_RANDOM_DOMAIN
+        return result
+
+    result.standard_deviation = deviation.value
+
+    return result
+
+# ============================================================
+# State inspection and restoration
+# ============================================================
+
+proc math_random_get_state(generator: RandomState) -> u64
+    return generator.state
+
+proc math_random_get_increment(generator: RandomState) -> u64
+    return generator.increment
+
+proc math_random_restore(generator: *RandomState, state: RandomState) -> i32
+    if generator == null
+        return MATH_RANDOM_INVALID
+
+    if not math_random_state_valid(state)
+        return MATH_RANDOM_INVALID
+
+    if state.normal_cached and not math_random_is_finite(state.normal_value)
+        return MATH_RANDOM_NON_FINITE
+
+    generator[0] = state
+
+    return MATH_RANDOM_OK
+
+proc math_random_state_equal(a: RandomState, b: RandomState) -> Bool
+    if a.state != b.state or a.increment != b.increment
+        return false
+
+    if a.normal_cached != b.normal_cached
+        return false
+
+    if a.normal_cached
+        return a.normal_value == b.normal_value
+
+    return true
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_random_status_ok(status: i32) -> Bool
+    return status == MATH_RANDOM_OK
+
+proc math_random_status_name(status: i32) -> String
+    if status == MATH_RANDOM_OK
+        return "success"
+
+    if status == MATH_RANDOM_INVALID
+        return "invalid argument"
+
+    if status == MATH_RANDOM_DOMAIN
+        return "distribution domain error"
+
+    if status == MATH_RANDOM_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_RANDOM_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_RANDOM_EMPTY
+        return "empty population"
+
+    if status == MATH_RANDOM_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_RANDOM_LIMIT_REACHED
+        return "iteration limit reached"
+
+    return "unknown random status"
+
+# ============================================================
+# Self-tests: unsigned arithmetic
+# ============================================================
+
+proc math_random_test_wrap_add() -> Bool
+    return math_random_wrap_add(MATH_RANDOM_U64_MAX, 1) == 0
+
+proc math_random_test_wrap_subtract() -> Bool
+    return math_random_wrap_subtract(0, 1) == MATH_RANDOM_U64_MAX
+
+proc math_random_test_wrap_multiply() -> Bool
+    return math_random_wrap_multiply(MATH_RANDOM_U64_MAX, 2) == MATH_RANDOM_U64_MAX - 1
+
+proc math_random_test_xor() -> Bool
+    return math_random_xor(12, 10) == 6
+
+proc math_random_test_and() -> Bool
+    return math_random_and(12, 10) == 8
+
+proc math_random_test_or() -> Bool
+    return math_random_or(12, 10) == 14
+
+proc math_random_test_shift_left() -> Bool
+    return math_random_shift_left(1, 63) == 9223372036854775808
+
+proc math_random_test_shift_right() -> Bool
+    return math_random_shift_right(9223372036854775808, 63) == 1
+
+proc math_random_test_rotate_left() -> Bool
+    return math_random_rotate_left(9223372036854775808, 1) == 1
+
+proc math_random_test_rotate_right() -> Bool
+    return math_random_rotate_right(1, 1) == 9223372036854775808
+
+# ============================================================
+# Self-tests: generators
+# ============================================================
+
+proc math_random_test_splitmix64() -> Bool
+    mut generator = math_random_splitmix64_create(0)
+
+    return math_random_splitmix64_next(&mut generator) == 16294208416658607535
+
+proc math_random_test_park_miller() -> Bool
+    mut generator = math_random_park_miller_create(1)
+
+    const first = math_random_park_miller_next(&mut generator)
+    const second = math_random_park_miller_next(&mut generator)
+
+    return first == 48271 and second == 182605794
+
+proc math_random_test_pcg32_reference() -> Bool
+    mut generator = math_random_create(42, 54)
+
+    const first = math_random_next_u32(&mut generator)
+    const second = math_random_next_u32(&mut generator)
+    const third = math_random_next_u32(&mut generator)
+
+    return first == 2707161783 and second == 2068313097 and third == 3122475824
+
+proc math_random_test_determinism() -> Bool
+    mut first = math_random_seed(12345)
+    mut second = math_random_seed(12345)
+
+    mut index: u32 = 0
+
+    while index < 32
+        if math_random_next_u64(&mut first) != math_random_next_u64(&mut second)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_random_test_advance() -> Bool
+    mut first = math_random_seed(123)
+    mut second = math_random_seed(123)
+
+    mut index: u32 = 0
+
+    while index < 100
+        math_random_next_u32(&mut first)
+        index += 1
+
+    if math_random_advance(&mut second, 100) != MATH_RANDOM_OK
+        return false
+
+    return math_random_state_equal(first, second)
+
+proc math_random_test_xorshift_nonzero() -> Bool
+    mut generator = math_random_xorshift64_create(0)
+
+    return math_random_xorshift64_next(&mut generator) != 0
+
+proc math_random_test_xoshiro_determinism() -> Bool
+    mut first = math_random_xoshiro256_create(42)
+    mut second = math_random_xoshiro256_create(42)
+
+    mut index: u32 = 0
+
+    while index < 32
+        if math_random_xoshiro256_next(&mut first) != math_random_xoshiro256_next(&mut second)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Self-tests: ranges
+# ============================================================
+
+proc math_random_test_bounded() -> Bool
+    mut generator = math_random_seed(42)
+    mut index: u32 = 0
+
+    while index < 128
+        const sample = math_random_bounded_u64(&mut generator, 17)
+
+        if sample.status != MATH_RANDOM_OK or sample.value >= 17
+            return false
+
+        index += 1
+
+    return true
+
+proc math_random_test_zero_bound() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_bounded_u64(&mut generator, 0)
+
+    return result.status == MATH_RANDOM_INVALID
+
+proc math_random_test_single_bound() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_bounded_u64(&mut generator, 1)
+
+    return result.status == MATH_RANDOM_OK and result.value == 0
+
+proc math_random_test_signed_range() -> Bool
+    mut generator = math_random_seed(42)
+    mut index: u32 = 0
+
+    while index < 128
+        const result = math_random_range_i64(&mut generator, -100, 100)
+
+        if result.status != MATH_RANDOM_OK
+            return false
+
+        if result.value < -100 or result.value > 100
+            return false
+
+        index += 1
+
+    return true
+
+proc math_random_test_signed_encoding() -> Bool
+    const minimum = math_random_signed_decode(
+        math_random_signed_encode(MATH_RANDOM_I64_MIN)
+    )
+
+    const maximum = math_random_signed_decode(
+        math_random_signed_encode(MATH_RANDOM_I64_MAX)
+    )
+
+    return minimum == MATH_RANDOM_I64_MIN and maximum == MATH_RANDOM_I64_MAX
+
+proc math_random_test_uniform() -> Bool
+    mut generator = math_random_seed(42)
+    mut index: u32 = 0
+
+    while index < 128
+        const value = math_random_next_f64(&mut generator)
+
+        if value < 0.0 or value >= 1.0
+            return false
+
+        index += 1
+
+    return true
+
+proc math_random_test_open_uniform() -> Bool
+    mut generator = math_random_seed(42)
+    mut index: u32 = 0
+
+    while index < 128
+        const value = math_random_open_f64(&mut generator)
+
+        if value <= 0.0 or value >= 1.0
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Self-tests: distributions
+# ============================================================
+
+proc math_random_test_bernoulli_zero() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_bernoulli(&mut generator, 0.0)
+
+    return result.status == MATH_RANDOM_OK and not result.value
+
+proc math_random_test_bernoulli_one() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_bernoulli(&mut generator, 1.0)
+
+    return result.status == MATH_RANDOM_OK and result.value
+
+proc math_random_test_normal_zero_deviation() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_normal(&mut generator, 10.0, 0.0)
+
+    return result.status == MATH_RANDOM_OK and result.value == 10.0
+
+proc math_random_test_normal_cache() -> Bool
+    mut generator = math_random_seed(42)
+
+    const first = math_random_standard_normal(&mut generator)
+
+    if first.status != MATH_RANDOM_OK or not generator.normal_cached
+        return false
+
+    const previous = generator.state
+    const second = math_random_standard_normal(&mut generator)
+
+    return second.status == MATH_RANDOM_OK and not generator.normal_cached and generator.state == previous
+
+proc math_random_test_exponential() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_exponential(&mut generator, 2.0)
+
+    return result.status == MATH_RANDOM_OK and result.value >= 0.0
+
+proc math_random_test_gamma() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_gamma(&mut generator, 2.0, 3.0)
+
+    return result.status == MATH_RANDOM_OK and result.value >= 0.0
+
+proc math_random_test_beta() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_beta(&mut generator, 2.0, 5.0)
+
+    return result.status == MATH_RANDOM_OK and result.value >= 0.0 and result.value <= 1.0
+
+proc math_random_test_binomial() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_binomial(&mut generator, 100, 1.0)
+
+    return result.status == MATH_RANDOM_OK and result.value == 100
+
+proc math_random_test_geometric() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_geometric(&mut generator, 1.0)
+
+    return result.status == MATH_RANDOM_OK and result.value == 0
+
+proc math_random_test_poisson_zero() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_poisson(&mut generator, 0.0)
+
+    return result.status == MATH_RANDOM_OK and result.value == 0
+
+proc math_random_test_dice() -> Bool
+    mut generator = math_random_seed(42)
+    mut index: u32 = 0
+
+    while index < 128
+        const result = math_random_d6(&mut generator)
+
+        if result.status != MATH_RANDOM_OK
+            return false
+
+        if result.value < 1 or result.value > 6
+            return false
+
+        index += 1
+
+    return true
+
+proc math_random_test_unit_sphere() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_unit_sphere(&mut generator)
+
+    if result.status != MATH_RANDOM_OK
+        return false
+
+    const x = result.value.x
+    const y = result.value.y
+    const z = result.value.z
+
+    return math_random_abs(x * x + y * y + z * z - 1.0) < 0.000001
+
+proc math_random_test_disk() -> Bool
+    mut generator = math_random_seed(42)
+
+    const result = math_random_disk(&mut generator, 5.0)
+
+    if result.status != MATH_RANDOM_OK
+        return false
+
+    const x = result.value.x
+    const y = result.value.y
+
+    return x * x + y * y <= 25.000001
+
+# ============================================================
+# Self-tests: state management
+# ============================================================
+
+proc math_random_test_restore() -> Bool
+    mut generator = math_random_seed(42)
+
+    const snapshot = math_random_clone(generator)
+    const first = math_random_next_u64(&mut generator)
+
+    if math_random_restore(&mut generator, snapshot) != MATH_RANDOM_OK
+        return false
+
+    const second = math_random_next_u64(&mut generator)
+
+    return first == second
+
+proc math_random_test_reseed() -> Bool
+    mut generator = math_random_seed(42)
+
+    const first = math_random_next_u64(&mut generator)
+
+    if math_random_reseed(&mut generator, 42, MATH_RANDOM_DEFAULT_STREAM) != MATH_RANDOM_OK
+        return false
+
+    return first == math_random_next_u64(&mut generator)
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_random_self_test() -> Bool
+    if not math_random_test_wrap_add()
+        return false
+
+    if not math_random_test_wrap_subtract()
+        return false
+
+    if not math_random_test_wrap_multiply()
+        return false
+
+    if not math_random_test_xor()
+        return false
+
+    if not math_random_test_and()
+        return false
+
+    if not math_random_test_or()
+        return false
+
+    if not math_random_test_shift_left()
+        return false
+
+    if not math_random_test_shift_right()
+        return false
+
+    if not math_random_test_rotate_left()
+        return false
+
+    if not math_random_test_rotate_right()
+        return false
+
+    if not math_random_test_splitmix64()
+        return false
+
+    if not math_random_test_park_miller()
+        return false
+
+    if not math_random_test_pcg32_reference()
+        return false
+
+    if not math_random_test_determinism()
+        return false
+
+    if not math_random_test_advance()
+        return false
+
+    if not math_random_test_xorshift_nonzero()
+        return false
+
+    if not math_random_test_xoshiro_determinism()
+        return false
+
+    if not math_random_test_bounded()
+        return false
+
+    if not math_random_test_zero_bound()
+        return false
+
+    if not math_random_test_single_bound()
+        return false
+
+    if not math_random_test_signed_range()
+        return false
+
+    if not math_random_test_signed_encoding()
+        return false
+
+    if not math_random_test_uniform()
+        return false
+
+    if not math_random_test_open_uniform()
+        return false
+
+    if not math_random_test_bernoulli_zero()
+        return false
+
+    if not math_random_test_bernoulli_one()
+        return false
+
+    if not math_random_test_normal_zero_deviation()
+        return false
+
+    if not math_random_test_normal_cache()
+        return false
+
+    if not math_random_test_exponential()
+        return false
+
+    if not math_random_test_gamma()
+        return false
+
+    if not math_random_test_beta()
+        return false
+
+    if not math_random_test_binomial()
+        return false
+
+    if not math_random_test_geometric()
+        return false
+
+    if not math_random_test_poisson_zero()
+        return false
+
+    if not math_random_test_dice()
+        return false
+
+    if not math_random_test_unit_sphere()
+        return false
+
+    if not math_random_test_disk()
+        return false
+
+    if not math_random_test_restore()
+        return false
+
+    if not math_random_test_reseed()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_random_version() -> String
+    return "1.0.0"
+
+proc math_random_module_name() -> String
+    return "math/random"
+
+proc math_random_default_algorithm() -> String
+    return "PCG32"
+
+proc math_random_self_test_count() -> i32
+    return 39
+
+proc math_random_generator_count() -> i32
+    return 6
+
+proc math_random_has_pcg32() -> Bool
+    return true
+
+proc math_random_has_splitmix64() -> Bool
+    return true
+
+proc math_random_has_xorshift64() -> Bool
+    return true
+
+proc math_random_has_xorshift64_star() -> Bool
+    return true
+
+proc math_random_has_xoshiro256() -> Bool
+    return true
+
+proc math_random_has_park_miller() -> Bool
+    return true
+
+proc math_random_has_distributions() -> Bool
+    return true
+
+proc math_random_has_weighted_sampling() -> Bool
+    return true
+
+proc math_random_has_shuffle() -> Bool
+    return true
+
+proc math_random_has_state_restoration() -> Bool
+    return true
+
+proc math_random_is_deterministic() -> Bool
+    return true
+
+proc math_random_is_cryptographically_secure() -> Bool
+    return false
+
+proc math_random_has_system_entropy() -> Bool
+    return false
+
+proc math_random_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_random_has_native_dependency() -> Bool
+    return false

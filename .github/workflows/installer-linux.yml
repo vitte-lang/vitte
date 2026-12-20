@@ -1,0 +1,52 @@
+name: installer-linux
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-installer:
+    name: Linux installer integration (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: x86_64
+          - runner: ubuntu-24.04-arm
+            architecture: ARM64
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: sudo bash installer/linux/dependencies.sh --install --yes --prefix "$RUNNER_TEMP/vitte-dependencies"
+
+      - name: Select validated QBE
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x "$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" ]]; then
+            echo "QBE=$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" >> "$GITHUB_ENV"
+          elif command -v qbe >/dev/null 2>&1; then
+            echo "QBE=$(command -v qbe)" >> "$GITHUB_ENV"
+          else
+            echo "The dependency helper did not leave a validated QBE executable." >&2
+            exit 1
+          fi
+
+      - name: Run installer unit tests
+        run: bash installer/tests/run.sh
+
+      - name: Remove checked-in build outputs from other architectures
+        run: make clean
+
+      - name: Run Linux install, verify, update, and uninstall integration tests
+        run: bash installer/tests/run.sh --integration

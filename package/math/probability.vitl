@@ -1,0 +1,2903 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/probability
+# ============================================================
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_PROBABILITY_OK: i32 = 0
+const MATH_PROBABILITY_INVALID: i32 = -1
+const MATH_PROBABILITY_DOMAIN: i32 = -2
+const MATH_PROBABILITY_OVERFLOW: i32 = -3
+const MATH_PROBABILITY_DIVISION_BY_ZERO: i32 = -4
+const MATH_PROBABILITY_BUFFER_SMALL: i32 = -5
+const MATH_PROBABILITY_NON_FINITE: i32 = -6
+const MATH_PROBABILITY_NOT_NORMALIZED: i32 = -7
+const MATH_PROBABILITY_EMPTY: i32 = -8
+const MATH_PROBABILITY_LIMIT_REACHED: i32 = -9
+
+const MATH_PROBABILITY_EPSILON: f64 = 0.000000000001
+const MATH_PROBABILITY_PI: f64 = 3.14159265358979323846
+const MATH_PROBABILITY_LN2: f64 = 0.69314718055994530942
+const MATH_PROBABILITY_SQRT2: f64 = 1.41421356237309504880
+const MATH_PROBABILITY_SQRT_TAU: f64 = 2.50662827463100050241
+const MATH_PROBABILITY_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_PROBABILITY_U64_MAX: u64 = 18446744073709551615
+const MATH_PROBABILITY_MAX_ITERATIONS: u64 = 1000000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathProbabilityResult
+    value: f64
+    status: i32
+
+struct MathProbabilityIntegerResult
+    value: u64
+    status: i32
+
+struct MathProbabilityInterval
+    lower: f64
+    upper: f64
+    status: i32
+
+struct MathProbabilityEvent
+    probability: f64
+
+struct MathProbabilityJointEvent
+    first: f64
+    second: f64
+    intersection: f64
+
+struct MathProbabilityMoments
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    second_moment: f64
+    third_moment: f64
+    fourth_moment: f64
+    skewness: f64
+    kurtosis: f64
+    status: i32
+
+struct MathProbabilityBernoulli
+    probability: f64
+
+struct MathProbabilityBinomial
+    trials: u64
+    probability: f64
+
+struct MathProbabilityGeometric
+    probability: f64
+
+struct MathProbabilityPoisson
+    lambda: f64
+
+struct MathProbabilityUniform
+    lower: f64
+    upper: f64
+
+struct MathProbabilityNormal
+    mean: f64
+    standard_deviation: f64
+
+struct MathProbabilityExponential
+    rate: f64
+
+struct MathProbabilityHypergeometric
+    population: u64
+    successes: u64
+    draws: u64
+
+struct MathProbabilityAccumulator
+    count: u64
+    mean: f64
+    m2: f64
+    minimum: f64
+    maximum: f64
+
+struct MathProbabilityConfusionMatrix
+    true_positive: u64
+    true_negative: u64
+    false_positive: u64
+    false_negative: u64
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_probability_result(value: f64, status: i32) -> MathProbabilityResult
+    mut result: MathProbabilityResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_probability_success(value: f64) -> MathProbabilityResult
+    return math_probability_result(value, MATH_PROBABILITY_OK)
+
+proc math_probability_failure(status: i32) -> MathProbabilityResult
+    return math_probability_result(0.0, status)
+
+proc math_probability_integer_result(value: u64, status: i32) -> MathProbabilityIntegerResult
+    mut result: MathProbabilityIntegerResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_probability_interval(lower: f64, upper: f64, status: i32) -> MathProbabilityInterval
+    mut result: MathProbabilityInterval
+
+    result.lower = lower
+    result.upper = upper
+    result.status = status
+
+    return result
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_probability_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_probability_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_probability_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_probability_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_PROBABILITY_F64_MAX and value >= -MATH_PROBABILITY_F64_MAX
+
+proc math_probability_is_valid(value: f64) -> Bool
+    return math_probability_is_finite(value) and value >= 0.0 and value <= 1.0
+
+proc math_probability_clamp(value: f64) -> f64
+    if value < 0.0
+        return 0.0
+
+    if value > 1.0
+        return 1.0
+
+    return value
+
+proc math_probability_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_probability_is_finite(a)
+        return false
+
+    if not math_probability_is_finite(b)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    return math_probability_abs(a - b) <= tolerance
+
+proc math_probability_checked(value: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value < -MATH_PROBABILITY_EPSILON
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if value > 1.0 + MATH_PROBABILITY_EPSILON
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(math_probability_clamp(value))
+
+# ============================================================
+# Elementary mathematical functions
+# ============================================================
+
+proc math_probability_power_unsigned(base: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+    return result
+
+proc math_probability_sqrt(value: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value < 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = math_approx_sqrt(value)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(result.value)
+
+proc math_probability_exp(value: f64) -> MathProbabilityResult
+    const result = math_approx_exp(value)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result.value)
+
+proc math_probability_ln(value: f64) -> MathProbabilityResult
+    if value <= 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = math_approx_ln(value)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(result.value)
+
+proc math_probability_log2(value: f64) -> MathProbabilityResult
+    const result = math_probability_ln(value)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_success(result.value / MATH_PROBABILITY_LN2)
+
+# ============================================================
+# Basic probability
+# ============================================================
+
+proc math_probability_from_counts(favorable: u64, total: u64) -> MathProbabilityResult
+    if total == 0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    if favorable > total
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const numerator: f64 = (favorable) as f64
+    const denominator: f64 = (total) as f64
+
+    return math_probability_success(numerator / denominator)
+
+proc math_probability_from_percentage(value: f64) -> MathProbabilityResult
+    if value < 0.0 or value > 100.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(value / 100.0)
+
+proc math_probability_to_percentage(value: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(value)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(value * 100.0)
+
+proc math_probability_complement(value: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(value)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(1.0 - value)
+
+proc math_probability_is_certain(value: f64) -> Bool
+    return value == 1.0
+
+proc math_probability_is_impossible(value: f64) -> Bool
+    return value == 0.0
+
+proc math_probability_is_possible(value: f64) -> Bool
+    return math_probability_is_valid(value) and value > 0.0
+
+# ============================================================
+# Events and joint probabilities
+# ============================================================
+
+proc math_probability_event(value: f64) -> MathProbabilityEvent
+    mut result: MathProbabilityEvent
+
+    result.probability = value
+
+    return result
+
+proc math_probability_joint_event(a: f64, b: f64, intersection: f64) -> MathProbabilityJointEvent
+    mut result: MathProbabilityJointEvent
+
+    result.first = a
+    result.second = b
+    result.intersection = intersection
+
+    return result
+
+proc math_probability_joint_valid(a: f64, b: f64, intersection: f64) -> Bool
+    if not math_probability_is_valid(a)
+        return false
+
+    if not math_probability_is_valid(b)
+        return false
+
+    if not math_probability_is_valid(intersection)
+        return false
+
+    const lower = math_probability_max(0.0, a + b - 1.0)
+    const upper = math_probability_min(a, b)
+
+    return intersection >= lower - MATH_PROBABILITY_EPSILON and intersection <= upper + MATH_PROBABILITY_EPSILON
+
+proc math_probability_union(a: f64, b: f64, intersection: f64) -> MathProbabilityResult
+    if not math_probability_joint_valid(a, b, intersection)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(a + b - intersection)
+
+proc math_probability_intersection(a: f64, b: f64, combined: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(combined)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const intersection = a + b - combined
+
+    if not math_probability_joint_valid(a, b, intersection)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(intersection)
+
+proc math_probability_difference(a: f64, b: f64, intersection: f64) -> MathProbabilityResult
+    if not math_probability_joint_valid(a, b, intersection)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(a - intersection)
+
+proc math_probability_symmetric_difference(a: f64, b: f64, intersection: f64) -> MathProbabilityResult
+    if not math_probability_joint_valid(a, b, intersection)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(a + b - 2.0 * intersection)
+
+proc math_probability_neither(a: f64, b: f64, intersection: f64) -> MathProbabilityResult
+    const result = math_probability_union(a, b, intersection)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_success(1.0 - result.value)
+
+proc math_probability_frechet_bounds(a: f64, b: f64) -> MathProbabilityInterval
+    if not math_probability_is_valid(a) or not math_probability_is_valid(b)
+        return math_probability_interval(0.0, 0.0, MATH_PROBABILITY_INVALID)
+
+    const lower = math_probability_max(0.0, a + b - 1.0)
+    const upper = math_probability_min(a, b)
+
+    return math_probability_interval(lower, upper, MATH_PROBABILITY_OK)
+
+# ============================================================
+# Independent events
+# ============================================================
+
+proc math_probability_independent_intersection(a: f64, b: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(a) or not math_probability_is_valid(b)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(a * b)
+
+proc math_probability_independent_union(a: f64, b: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(a) or not math_probability_is_valid(b)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(a + b - a * b)
+
+proc math_probability_are_independent(a: f64, b: f64, intersection: f64) -> Bool
+    if not math_probability_joint_valid(a, b, intersection)
+        return false
+
+    return math_probability_near(a * b, intersection, MATH_PROBABILITY_EPSILON)
+
+proc math_probability_are_mutually_exclusive(a: f64, b: f64, intersection: f64) -> Bool
+    if not math_probability_joint_valid(a, b, intersection)
+        return false
+
+    return intersection <= MATH_PROBABILITY_EPSILON
+
+proc math_probability_all_independent(values: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    mut result: f64 = 1.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_valid(values[index])
+            return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        result *= values[index]
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_none_independent(values: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    mut result: f64 = 1.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_valid(values[index])
+            return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        result *= 1.0 - values[index]
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_any_independent(values: f64[]) -> MathProbabilityResult
+    const result = math_probability_none_independent(values)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(1.0 - result.value)
+
+proc math_probability_exactly_one_independent(values: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    mut none: f64 = 1.0
+    mut one: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        const probability = values[index]
+
+        if not math_probability_is_valid(probability)
+            return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        one = one * (1.0 - probability) + none * probability
+        none *= 1.0 - probability
+
+        index += 1
+
+    return math_probability_checked(one)
+
+# ============================================================
+# Conditional probability
+# ============================================================
+
+proc math_probability_conditional(intersection: f64, condition: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(intersection)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(condition)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if condition == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    if intersection > condition
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(intersection / condition)
+
+proc math_probability_conditional_intersection(conditional: f64, condition: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(conditional)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(condition)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(conditional * condition)
+
+proc math_probability_total(prior: f64, likelihood: f64, alternative_likelihood: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(prior)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(likelihood)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(alternative_likelihood)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_checked(prior * likelihood + (1.0 - prior) * alternative_likelihood)
+
+# ============================================================
+# Bayes theorem
+# ============================================================
+
+proc math_probability_bayes(prior: f64, likelihood: f64, evidence: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(prior)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(likelihood)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(evidence)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if evidence == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    const intersection = prior * likelihood
+
+    if intersection > evidence
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(intersection / evidence)
+
+proc math_probability_bayes_binary(prior: f64, likelihood: f64, alternative_likelihood: f64) -> MathProbabilityResult
+    const evidence = math_probability_total(prior, likelihood, alternative_likelihood)
+
+    if evidence.status != MATH_PROBABILITY_OK
+        return evidence
+
+    return math_probability_bayes(prior, likelihood, evidence.value)
+
+proc math_probability_bayes_negative(prior: f64, sensitivity: f64, specificity: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(sensitivity)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(specificity)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_bayes_binary(prior, 1.0 - sensitivity, specificity)
+
+# ============================================================
+# Odds and likelihood ratios
+# ============================================================
+
+proc math_probability_odds(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if probability == 1.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(probability / (1.0 - probability))
+
+proc math_probability_from_odds(odds: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(odds) or odds < 0.0
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if odds > 1.0
+        return math_probability_success(1.0 / (1.0 + 1.0 / odds))
+
+    return math_probability_success(odds / (1.0 + odds))
+
+proc math_probability_likelihood_ratio(likelihood: f64, alternative: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(likelihood)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_valid(alternative)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if alternative == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    const value = likelihood / alternative
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(value)
+
+# ============================================================
+# Combinatorics
+# ============================================================
+
+proc math_probability_factorial(value: u64) -> MathProbabilityResult
+    if value > 170
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    mut result: f64 = 1.0
+    mut index: u64 = 2
+
+    while index <= value
+        const factor: f64 = (index) as f64
+
+        result *= factor
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_log_factorial(value: u64) -> MathProbabilityResult
+    if value > MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 2
+
+    while index <= value
+        const factor: f64 = (index) as f64
+        const logarithm = math_probability_ln(factor)
+
+        if logarithm.status != MATH_PROBABILITY_OK
+            return logarithm
+
+        result += logarithm.value
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_combinations(n: u64, k: u64) -> MathProbabilityResult
+    if k > n
+        return math_probability_success(0.0)
+
+    mut count = k
+
+    if count > n - count
+        count = n - count
+
+    if count > MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    mut result: f64 = 1.0
+    mut index: u64 = 1
+
+    while index <= count
+        const numerator: f64 = (n - count + index) as f64
+        const denominator: f64 = (index) as f64
+        const ratio = numerator / denominator
+
+        if result > MATH_PROBABILITY_F64_MAX / ratio
+            return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        result *= ratio
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_log_combinations(n: u64, k: u64) -> MathProbabilityResult
+    if k > n
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    mut count = k
+
+    if count > n - count
+        count = n - count
+
+    if count > MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 1
+
+    while index <= count
+        const numerator: f64 = (n - count + index) as f64
+        const denominator: f64 = (index) as f64
+
+        const logarithm = math_probability_ln(numerator / denominator)
+
+        if logarithm.status != MATH_PROBABILITY_OK
+            return logarithm
+
+        result += logarithm.value
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_permutations(n: u64, k: u64) -> MathProbabilityResult
+    if k > n
+        return math_probability_success(0.0)
+
+    if k > MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    mut result: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < k
+        const factor: f64 = (n - index) as f64
+
+        if result > MATH_PROBABILITY_F64_MAX / factor
+            return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        result *= factor
+        index += 1
+
+    return math_probability_success(result)
+
+# ============================================================
+# Bernoulli distribution
+# ============================================================
+
+proc math_probability_bernoulli_create(probability: f64) -> MathProbabilityBernoulli
+    mut result: MathProbabilityBernoulli
+
+    result.probability = probability
+
+    return result
+
+proc math_probability_bernoulli_pmf(value: i32, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if value == 0
+        return math_probability_success(1.0 - probability)
+
+    if value == 1
+        return math_probability_success(probability)
+
+    return math_probability_success(0.0)
+
+proc math_probability_bernoulli_cdf(value: f64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value < 0.0
+        return math_probability_success(0.0)
+
+    if value < 1.0
+        return math_probability_success(1.0 - probability)
+
+    return math_probability_success(1.0)
+
+proc math_probability_bernoulli_mean(probability: f64) -> MathProbabilityResult
+    return math_probability_checked(probability)
+
+proc math_probability_bernoulli_variance(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(probability * (1.0 - probability))
+
+proc math_probability_bernoulli_stddev(probability: f64) -> MathProbabilityResult
+    const variance = math_probability_bernoulli_variance(probability)
+
+    if variance.status != MATH_PROBABILITY_OK
+        return variance
+
+    return math_probability_sqrt(variance.value)
+
+# ============================================================
+# Binomial distribution
+# ============================================================
+
+proc math_probability_binomial_create(trials: u64, probability: f64) -> MathProbabilityBinomial
+    mut result: MathProbabilityBinomial
+
+    result.trials = trials
+    result.probability = probability
+
+    return result
+
+proc math_probability_binomial_pmf(trials: u64, successes: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if successes > trials
+        return math_probability_success(0.0)
+
+    if probability == 0.0
+        if successes == 0
+            return math_probability_success(1.0)
+
+        return math_probability_success(0.0)
+
+    if probability == 1.0
+        if successes == trials
+            return math_probability_success(1.0)
+
+        return math_probability_success(0.0)
+
+    const combinations = math_probability_log_combinations(trials, successes)
+
+    if combinations.status != MATH_PROBABILITY_OK
+        return combinations
+
+    const log_p = math_probability_ln(probability)
+    const log_q = math_probability_ln(1.0 - probability)
+
+    if log_p.status != MATH_PROBABILITY_OK
+        return log_p
+
+    if log_q.status != MATH_PROBABILITY_OK
+        return log_q
+
+    const k: f64 = (successes) as f64
+    const remaining: f64 = (trials - successes) as f64
+
+    const logarithm = combinations.value + k * log_p.value + remaining * log_q.value
+
+    if logarithm < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(logarithm)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(result.value)
+
+proc math_probability_binomial_cdf(trials: u64, successes: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if successes >= trials
+        return math_probability_success(1.0)
+
+    if probability == 0.0
+        return math_probability_success(1.0)
+
+    if probability == 1.0
+        return math_probability_success(0.0)
+
+    if successes >= MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index <= successes
+        const term = math_probability_binomial_pmf(trials, index, probability)
+
+        if term.status != MATH_PROBABILITY_OK
+            return term
+
+        const adjusted = term.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_probability_checked(sum)
+
+proc math_probability_binomial_at_least(trials: u64, successes: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if successes == 0
+        return math_probability_success(1.0)
+
+    if successes > trials
+        return math_probability_success(0.0)
+
+    return math_probability_binomial_cdf(trials, trials - successes, 1.0 - probability)
+
+proc math_probability_binomial_mean(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const n: f64 = (trials) as f64
+
+    return math_probability_success(n * probability)
+
+proc math_probability_binomial_variance(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const n: f64 = (trials) as f64
+
+    return math_probability_success(n * probability * (1.0 - probability))
+
+proc math_probability_binomial_stddev(trials: u64, probability: f64) -> MathProbabilityResult
+    const variance = math_probability_binomial_variance(trials, probability)
+
+    if variance.status != MATH_PROBABILITY_OK
+        return variance
+
+    return math_probability_sqrt(variance.value)
+
+# ============================================================
+# Geometric distribution
+#
+# Number of trials until the first success.
+# Support: 1, 2, 3, ...
+# ============================================================
+
+proc math_probability_geometric_pmf(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if trials == 0
+        return math_probability_success(0.0)
+
+    const power = math_probability_power_unsigned(1.0 - probability, trials - 1)
+
+    return math_probability_success(power * probability)
+
+proc math_probability_geometric_cdf(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if trials == 0
+        return math_probability_success(0.0)
+
+    const remaining = math_probability_power_unsigned(1.0 - probability, trials)
+
+    return math_probability_checked(1.0 - remaining)
+
+proc math_probability_geometric_survival(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(math_probability_power_unsigned(1.0 - probability, trials))
+
+proc math_probability_geometric_mean(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = 1.0 / probability
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_geometric_variance(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = ((1.0 - probability) / probability) / probability
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+# ============================================================
+# Negative binomial distribution
+#
+# Number of failures before r successes.
+# ============================================================
+
+proc math_probability_negative_binomial_pmf(failures: u64, successes: u64, probability: f64) -> MathProbabilityResult
+    if successes == 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if probability == 1.0
+        if failures == 0
+            return math_probability_success(1.0)
+
+        return math_probability_success(0.0)
+
+    if failures > MATH_PROBABILITY_U64_MAX - successes
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    const combinations = math_probability_log_combinations(failures + successes - 1, failures)
+
+    if combinations.status != MATH_PROBABILITY_OK
+        return combinations
+
+    const log_p = math_probability_ln(probability)
+    const log_q = math_probability_ln(1.0 - probability)
+
+    if log_p.status != MATH_PROBABILITY_OK
+        return log_p
+
+    if log_q.status != MATH_PROBABILITY_OK
+        return log_q
+
+    const r: f64 = (successes) as f64
+    const k: f64 = (failures) as f64
+
+    const logarithm = combinations.value + r * log_p.value + k * log_q.value
+
+    if logarithm < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(logarithm)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(result.value)
+
+proc math_probability_negative_binomial_mean(successes: u64, probability: f64) -> MathProbabilityResult
+    if successes == 0 or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const r: f64 = (successes) as f64
+    const result = r * (1.0 - probability) / probability
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_negative_binomial_variance(successes: u64, probability: f64) -> MathProbabilityResult
+    const mean = math_probability_negative_binomial_mean(successes, probability)
+
+    if mean.status != MATH_PROBABILITY_OK
+        return mean
+
+    const result = mean.value / probability
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+# ============================================================
+# Poisson distribution
+# ============================================================
+
+proc math_probability_poisson_pmf(events: u64, lambda: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(lambda) or lambda < 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if lambda == 0.0
+        if events == 0
+            return math_probability_success(1.0)
+
+        return math_probability_success(0.0)
+
+    const logarithm = math_probability_ln(lambda)
+    const factorial = math_probability_log_factorial(events)
+
+    if logarithm.status != MATH_PROBABILITY_OK
+        return logarithm
+
+    if factorial.status != MATH_PROBABILITY_OK
+        return factorial
+
+    const k: f64 = (events) as f64
+
+    const exponent = k * logarithm.value - lambda - factorial.value
+
+    if exponent < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(exponent)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(result.value)
+
+proc math_probability_poisson_cdf(events: u64, lambda: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(lambda) or lambda < 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if lambda == 0.0
+        return math_probability_success(1.0)
+
+    if events >= MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    const logarithm = math_probability_ln(lambda)
+
+    if logarithm.status != MATH_PROBABILITY_OK
+        return logarithm
+
+    mut log_term = -lambda
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index <= events
+        if log_term >= -745.1332191019411
+            const term = math_probability_exp(log_term)
+
+            if term.status != MATH_PROBABILITY_OK
+                return term
+
+            const adjusted = term.value - correction
+            const next = sum + adjusted
+
+            correction = (next - sum) - adjusted
+            sum = next
+
+        index += 1
+
+        const k: f64 = (index) as f64
+        const log_k = math_probability_ln(k)
+
+        if log_k.status != MATH_PROBABILITY_OK
+            return log_k
+
+        log_term += logarithm.value - log_k.value
+
+    return math_probability_checked(sum)
+
+proc math_probability_poisson_mean(lambda: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(lambda) or lambda < 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(lambda)
+
+proc math_probability_poisson_variance(lambda: f64) -> MathProbabilityResult
+    return math_probability_poisson_mean(lambda)
+
+proc math_probability_poisson_stddev(lambda: f64) -> MathProbabilityResult
+    return math_probability_sqrt(lambda)
+
+# ============================================================
+# Hypergeometric distribution
+# ============================================================
+
+proc math_probability_hypergeometric_valid(population: u64, successes: u64, draws: u64) -> Bool
+    return population > 0 and successes <= population and draws <= population
+
+proc math_probability_hypergeometric_pmf(population: u64, successes: u64, draws: u64, observed: u64) -> MathProbabilityResult
+    if not math_probability_hypergeometric_valid(population, successes, draws)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if observed > successes or observed > draws
+        return math_probability_success(0.0)
+
+    if draws - observed > population - successes
+        return math_probability_success(0.0)
+
+    const first = math_probability_log_combinations(successes, observed)
+    const second = math_probability_log_combinations(population - successes, draws - observed)
+    const total = math_probability_log_combinations(population, draws)
+
+    if first.status != MATH_PROBABILITY_OK
+        return first
+
+    if second.status != MATH_PROBABILITY_OK
+        return second
+
+    if total.status != MATH_PROBABILITY_OK
+        return total
+
+    const logarithm = first.value + second.value - total.value
+
+    if logarithm < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(logarithm)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(result.value)
+
+proc math_probability_hypergeometric_mean(population: u64, successes: u64, draws: u64) -> MathProbabilityResult
+    if not math_probability_hypergeometric_valid(population, successes, draws)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const n: f64 = (draws) as f64
+    const k: f64 = (successes) as f64
+    const total: f64 = (population) as f64
+
+    return math_probability_success(n * (k / total))
+
+proc math_probability_hypergeometric_variance(population: u64, successes: u64, draws: u64) -> MathProbabilityResult
+    if not math_probability_hypergeometric_valid(population, successes, draws)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if population == 1
+        return math_probability_success(0.0)
+
+    const n: f64 = (draws) as f64
+    const k: f64 = (successes) as f64
+    const total: f64 = (population) as f64
+
+    const p = k / total
+    const correction = (total - n) / (total - 1.0)
+
+    return math_probability_success(n * p * (1.0 - p) * correction)
+
+# ============================================================
+# Continuous uniform distribution
+# ============================================================
+
+proc math_probability_uniform_valid(lower: f64, upper: f64) -> Bool
+    if not math_probability_is_finite(lower)
+        return false
+
+    if not math_probability_is_finite(upper)
+        return false
+
+    return upper > lower and math_probability_is_finite(upper - lower)
+
+proc math_probability_uniform_pdf(value: f64, lower: f64, upper: f64) -> MathProbabilityResult
+    if not math_probability_uniform_valid(lower, upper)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value < lower or value > upper
+        return math_probability_success(0.0)
+
+    const result = 1.0 / (upper - lower)
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_uniform_cdf(value: f64, lower: f64, upper: f64) -> MathProbabilityResult
+    if not math_probability_uniform_valid(lower, upper)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value <= lower
+        return math_probability_success(0.0)
+
+    if value >= upper
+        return math_probability_success(1.0)
+
+    return math_probability_checked((value - lower) / (upper - lower))
+
+proc math_probability_uniform_quantile(probability: f64, lower: f64, upper: f64) -> MathProbabilityResult
+    if not math_probability_uniform_valid(lower, upper)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(lower + probability * (upper - lower))
+
+proc math_probability_uniform_mean(lower: f64, upper: f64) -> MathProbabilityResult
+    if not math_probability_uniform_valid(lower, upper)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(lower / 2.0 + upper / 2.0)
+
+proc math_probability_uniform_variance(lower: f64, upper: f64) -> MathProbabilityResult
+    if not math_probability_uniform_valid(lower, upper)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const width = upper - lower
+    const result = (width / 12.0) * width
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+# ============================================================
+# Normal distribution
+# ============================================================
+
+proc math_probability_normal_valid(mean: f64, deviation: f64) -> Bool
+    return math_probability_is_finite(mean) and math_probability_is_finite(deviation) and deviation > 0.0
+
+proc math_probability_standardize(value: f64, mean: f64, deviation: f64) -> MathProbabilityResult
+    if not math_probability_normal_valid(mean, deviation)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    const result = (value - mean) / deviation
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_normal_pdf(value: f64, mean: f64, deviation: f64) -> MathProbabilityResult
+    const standardized = math_probability_standardize(value, mean, deviation)
+
+    if standardized.status != MATH_PROBABILITY_OK
+        return standardized
+
+    const z = standardized.value
+
+    if math_probability_abs(z) > 40.0
+        return math_probability_success(0.0)
+
+    const exponential = math_probability_exp(-0.5 * z * z)
+
+    if exponential.status != MATH_PROBABILITY_OK
+        return exponential
+
+    const result = (exponential.value / MATH_PROBABILITY_SQRT_TAU) / deviation
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_normal_cdf(value: f64, mean: f64, deviation: f64) -> MathProbabilityResult
+    const standardized = math_probability_standardize(value, mean, deviation)
+
+    if standardized.status != MATH_PROBABILITY_OK
+        return standardized
+
+    const z = standardized.value
+
+    if z <= -40.0
+        return math_probability_success(0.0)
+
+    if z >= 40.0
+        return math_probability_success(1.0)
+
+    const result = math_approx_normal_cdf(z)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(result.value)
+
+proc math_probability_normal_standard_pdf(value: f64) -> MathProbabilityResult
+    return math_probability_normal_pdf(value, 0.0, 1.0)
+
+proc math_probability_normal_standard_cdf(value: f64) -> MathProbabilityResult
+    return math_probability_normal_cdf(value, 0.0, 1.0)
+
+proc math_probability_normal_survival(value: f64, mean: f64, deviation: f64) -> MathProbabilityResult
+    const standardized = math_probability_standardize(value, mean, deviation)
+
+    if standardized.status != MATH_PROBABILITY_OK
+        return standardized
+
+    return math_probability_normal_standard_cdf(-standardized.value)
+
+proc math_probability_normal_between(lower: f64, upper: f64, mean: f64, deviation: f64) -> MathProbabilityResult
+    if lower > upper
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if lower >= mean
+        const left = math_probability_normal_survival(lower, mean, deviation)
+        const right = math_probability_normal_survival(upper, mean, deviation)
+
+        if left.status != MATH_PROBABILITY_OK
+            return left
+
+        if right.status != MATH_PROBABILITY_OK
+            return right
+
+        return math_probability_checked(left.value - right.value)
+
+    const left = math_probability_normal_cdf(lower, mean, deviation)
+    const right = math_probability_normal_cdf(upper, mean, deviation)
+
+    if left.status != MATH_PROBABILITY_OK
+        return left
+
+    if right.status != MATH_PROBABILITY_OK
+        return right
+
+    return math_probability_checked(right.value - left.value)
+
+# ============================================================
+# Exponential distribution
+# ============================================================
+
+proc math_probability_exponential_valid(rate: f64) -> Bool
+    return math_probability_is_finite(rate) and rate > 0.0
+
+proc math_probability_exponential_pdf(value: f64, rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value < 0.0
+        return math_probability_success(0.0)
+
+    const exponent = -rate * value
+
+    if exponent < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(exponent)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_success(rate * result.value)
+
+proc math_probability_exponential_cdf(value: f64, rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value <= 0.0
+        return math_probability_success(0.0)
+
+    const exponent = -rate * value
+
+    if exponent < -745.1332191019411
+        return math_probability_success(1.0)
+
+    const result = math_approx_expm1(exponent)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(-result.value)
+
+proc math_probability_exponential_survival(value: f64, rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(value)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if value <= 0.0
+        return math_probability_success(1.0)
+
+    const exponent = -rate * value
+
+    if exponent < -745.1332191019411
+        return math_probability_success(0.0)
+
+    return math_probability_exp(exponent)
+
+proc math_probability_exponential_quantile(probability: f64, rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_valid(probability) or probability == 1.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const logarithm = math_approx_log1p(-probability)
+
+    if logarithm.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = -logarithm.value / rate
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_exponential_mean(rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = 1.0 / rate
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_exponential_variance(rate: f64) -> MathProbabilityResult
+    const mean = math_probability_exponential_mean(rate)
+
+    if mean.status != MATH_PROBABILITY_OK
+        return mean
+
+    const result = mean.value * mean.value
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_exponential_median(rate: f64) -> MathProbabilityResult
+    if not math_probability_exponential_valid(rate)
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const result = MATH_PROBABILITY_LN2 / rate
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+# ============================================================
+# Probability vectors
+# ============================================================
+
+proc math_probability_vector_sum(values: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_valid(values[index])
+            return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        const adjusted = values[index] - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_probability_success(sum)
+
+proc math_probability_vector_valid(values: f64[]) -> Bool
+    if core_slice_length(values) == 0
+        return false
+
+    const sum = math_probability_vector_sum(values)
+
+    if sum.status != MATH_PROBABILITY_OK
+        return false
+
+    return math_probability_near(sum.value, 1.0, MATH_PROBABILITY_EPSILON)
+
+proc math_probability_normalize(weights: f64[], destination: f64[]) -> i32
+    const count = core_slice_length(weights)
+
+    if count == 0
+        return MATH_PROBABILITY_EMPTY
+
+    if core_slice_length(destination) < count
+        return MATH_PROBABILITY_BUFFER_SMALL
+
+    mut maximum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        const value = weights[index]
+
+        if not math_probability_is_finite(value) or value < 0.0
+            return MATH_PROBABILITY_INVALID
+
+        if value > maximum
+            maximum = value
+
+        index += 1
+
+    if maximum == 0.0
+        return MATH_PROBABILITY_DIVISION_BY_ZERO
+
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        sum += weights[index] / maximum
+        index += 1
+
+    index = 0
+
+    while index < count
+        destination[index] = (weights[index] / maximum) / sum
+        index += 1
+
+    return MATH_PROBABILITY_OK
+
+proc math_probability_cumulative(values: f64[], destination: f64[]) -> i32
+    if not math_probability_vector_valid(values)
+        return MATH_PROBABILITY_NOT_NORMALIZED
+
+    const count = core_slice_length(values)
+
+    if core_slice_length(destination) < count
+        return MATH_PROBABILITY_BUFFER_SMALL
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        sum += values[index]
+
+        destination[index] = math_probability_clamp(sum)
+
+        index += 1
+
+    destination[count - 1] = 1.0
+
+    return MATH_PROBABILITY_OK
+
+# ============================================================
+# Total probability and categorical Bayes
+# ============================================================
+
+proc math_probability_total_discrete(priors: f64[], likelihoods: f64[]) -> MathProbabilityResult
+    if not math_probability_vector_valid(priors)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    const count = core_slice_length(priors)
+
+    if core_slice_length(likelihoods) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    mut result: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_valid(likelihoods[index])
+            return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        result += priors[index] * likelihoods[index]
+
+        index += 1
+
+    return math_probability_checked(result)
+
+proc math_probability_bayes_discrete(priors: f64[], likelihoods: f64[], destination: f64[]) -> i32
+    const evidence = math_probability_total_discrete(priors, likelihoods)
+
+    if evidence.status != MATH_PROBABILITY_OK
+        return evidence.status
+
+    if evidence.value == 0.0
+        return MATH_PROBABILITY_DIVISION_BY_ZERO
+
+    const count = core_slice_length(priors)
+
+    if core_slice_length(destination) < count
+        return MATH_PROBABILITY_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < count
+        destination[index] = priors[index] * likelihoods[index] / evidence.value
+
+        index += 1
+
+    return MATH_PROBABILITY_OK
+
+# ============================================================
+# Expected value
+# ============================================================
+
+proc math_probability_expectation(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    if count == 0
+        return math_probability_failure(MATH_PROBABILITY_EMPTY)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_finite(values[index])
+            return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+        const term = values[index] * probabilities[index]
+        const adjusted = term - correction
+        const next = sum + adjusted
+
+        if not math_probability_is_finite(next)
+            return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_probability_success(sum)
+
+# ============================================================
+# Raw and central moments
+# ============================================================
+
+proc math_probability_raw_moment(values: f64[], probabilities: f64[], order: u64) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_finite(values[index])
+            return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+        if probabilities[index] > 0.0
+            const power = math_probability_power_unsigned(values[index], order)
+
+            if not math_probability_is_finite(power)
+                return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+            sum += power * probabilities[index]
+
+            if not math_probability_is_finite(sum)
+                return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        index += 1
+
+    return math_probability_success(sum)
+
+proc math_probability_central_moment(values: f64[], probabilities: f64[], order: u64) -> MathProbabilityResult
+    const mean = math_probability_expectation(values, probabilities)
+
+    if mean.status != MATH_PROBABILITY_OK
+        return mean
+
+    const count = core_slice_length(values)
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if probabilities[index] > 0.0
+            const difference = values[index] - mean.value
+            const power = math_probability_power_unsigned(difference, order)
+
+            if not math_probability_is_finite(power)
+                return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+            sum += probabilities[index] * power
+
+            if not math_probability_is_finite(sum)
+                return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        index += 1
+
+    return math_probability_success(sum)
+
+proc math_probability_variance(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    return math_probability_central_moment(values, probabilities, 2)
+
+proc math_probability_standard_deviation(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const variance = math_probability_variance(values, probabilities)
+
+    if variance.status != MATH_PROBABILITY_OK
+        return variance
+
+    return math_probability_sqrt(variance.value)
+
+proc math_probability_skewness(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const deviation = math_probability_standard_deviation(values, probabilities)
+
+    if deviation.status != MATH_PROBABILITY_OK
+        return deviation
+
+    if deviation.value == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    const moment = math_probability_central_moment(values, probabilities, 3)
+
+    if moment.status != MATH_PROBABILITY_OK
+        return moment
+
+    const result = ((moment.value / deviation.value) / deviation.value) / deviation.value
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_kurtosis(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const variance = math_probability_variance(values, probabilities)
+
+    if variance.status != MATH_PROBABILITY_OK
+        return variance
+
+    if variance.value == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    const moment = math_probability_central_moment(values, probabilities, 4)
+
+    if moment.status != MATH_PROBABILITY_OK
+        return moment
+
+    const result = (moment.value / variance.value) / variance.value
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    return math_probability_success(result)
+
+proc math_probability_excess_kurtosis(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const result = math_probability_kurtosis(values, probabilities)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_success(result.value - 3.0)
+
+# ============================================================
+# Covariance and correlation
+# ============================================================
+
+proc math_probability_covariance(first: f64[], second: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(first)
+
+    if core_slice_length(second) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const mean_first = math_probability_expectation(first, probabilities)
+    const mean_second = math_probability_expectation(second, probabilities)
+
+    if mean_first.status != MATH_PROBABILITY_OK
+        return mean_first
+
+    if mean_second.status != MATH_PROBABILITY_OK
+        return mean_second
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if probabilities[index] > 0.0
+            const a = first[index] - mean_first.value
+            const b = second[index] - mean_second.value
+
+            sum += probabilities[index] * a * b
+
+            if not math_probability_is_finite(sum)
+                return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+        index += 1
+
+    return math_probability_success(sum)
+
+proc math_probability_correlation(first: f64[], second: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const covariance = math_probability_covariance(first, second, probabilities)
+
+    if covariance.status != MATH_PROBABILITY_OK
+        return covariance
+
+    const first_deviation = math_probability_standard_deviation(first, probabilities)
+    const second_deviation = math_probability_standard_deviation(second, probabilities)
+
+    if first_deviation.status != MATH_PROBABILITY_OK
+        return first_deviation
+
+    if second_deviation.status != MATH_PROBABILITY_OK
+        return second_deviation
+
+    if first_deviation.value == 0.0 or second_deviation.value == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    const result = (covariance.value / first_deviation.value) / second_deviation.value
+
+    if not math_probability_is_finite(result)
+        return math_probability_failure(MATH_PROBABILITY_OVERFLOW)
+
+    if result < -1.0 - MATH_PROBABILITY_EPSILON or result > 1.0 + MATH_PROBABILITY_EPSILON
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(math_probability_max(-1.0, math_probability_min(1.0, result)))
+
+# ============================================================
+# Discrete cumulative distribution and quantiles
+# ============================================================
+
+proc math_probability_discrete_cdf(values: f64[], probabilities: f64[], threshold: f64) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    if not math_probability_is_finite(threshold)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    mut result: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_finite(values[index])
+            return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+        if values[index] <= threshold
+            result += probabilities[index]
+
+        index += 1
+
+    return math_probability_checked(result)
+
+proc math_probability_discrete_quantile(values: f64[], probabilities: f64[], probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    const count = core_slice_length(values)
+
+    if count == 0
+        return math_probability_failure(MATH_PROBABILITY_EMPTY)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_finite(values[index])
+            return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+        if index > 0
+            if values[index] < values[index - 1]
+                return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        index += 1
+
+    mut cumulative: f64 = 0.0
+    mut last: f64 = values[0]
+
+    index = 0
+
+    while index < count
+        if probabilities[index] > 0.0
+            last = values[index]
+            cumulative += probabilities[index]
+
+            if cumulative >= probability
+                return math_probability_success(values[index])
+
+        index += 1
+
+    return math_probability_success(last)
+
+proc math_probability_discrete_median(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    return math_probability_discrete_quantile(values, probabilities, 0.5)
+
+proc math_probability_discrete_mode(values: f64[], probabilities: f64[]) -> MathProbabilityResult
+    const count = core_slice_length(values)
+
+    if count == 0
+        return math_probability_failure(MATH_PROBABILITY_EMPTY)
+
+    if core_slice_length(probabilities) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    mut best: size = 0
+    mut index: size = 0
+
+    while index < count
+        if not math_probability_is_finite(values[index])
+            return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+        if index > 0
+            if values[index] <= values[index - 1]
+                return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+        if probabilities[index] > probabilities[best]
+            best = index
+
+        index += 1
+
+    return math_probability_success(values[best])
+
+# ============================================================
+# Information theory
+# ============================================================
+
+proc math_probability_information(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability) or probability == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const logarithm = math_probability_log2(probability)
+
+    if logarithm.status != MATH_PROBABILITY_OK
+        return logarithm
+
+    return math_probability_success(-logarithm.value)
+
+proc math_probability_entropy(probabilities: f64[]) -> MathProbabilityResult
+    if not math_probability_vector_valid(probabilities)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    const count = core_slice_length(probabilities)
+
+    mut result: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        const probability = probabilities[index]
+
+        if probability > 0.0
+            const logarithm = math_probability_log2(probability)
+
+            if logarithm.status != MATH_PROBABILITY_OK
+                return logarithm
+
+            result -= probability * logarithm.value
+
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_binary_entropy(probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if probability == 0.0 or probability == 1.0
+        return math_probability_success(0.0)
+
+    const first = math_probability_log2(probability)
+    const second = math_probability_log2(1.0 - probability)
+
+    if first.status != MATH_PROBABILITY_OK
+        return first
+
+    if second.status != MATH_PROBABILITY_OK
+        return second
+
+    return math_probability_success(-probability * first.value - (1.0 - probability) * second.value)
+
+proc math_probability_cross_entropy(first: f64[], second: f64[]) -> MathProbabilityResult
+    if not math_probability_vector_valid(first)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    if not math_probability_vector_valid(second)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    const count = core_slice_length(first)
+
+    if core_slice_length(second) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    mut result: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        const p = first[index]
+        const q = second[index]
+
+        if p > 0.0
+            if q == 0.0
+                return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+            const logarithm = math_probability_log2(q)
+
+            if logarithm.status != MATH_PROBABILITY_OK
+                return logarithm
+
+            result -= p * logarithm.value
+
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_kl_divergence(first: f64[], second: f64[]) -> MathProbabilityResult
+    const cross = math_probability_cross_entropy(first, second)
+
+    if cross.status != MATH_PROBABILITY_OK
+        return cross
+
+    const entropy = math_probability_entropy(first)
+
+    if entropy.status != MATH_PROBABILITY_OK
+        return entropy
+
+    const result = cross.value - entropy.value
+
+    if result < -MATH_PROBABILITY_EPSILON
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_success(math_probability_max(0.0, result))
+
+proc math_probability_total_variation(first: f64[], second: f64[]) -> MathProbabilityResult
+    if not math_probability_vector_valid(first)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    if not math_probability_vector_valid(second)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    const count = core_slice_length(first)
+
+    if core_slice_length(second) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        sum += math_probability_abs(first[index] - second[index])
+
+        index += 1
+
+    return math_probability_checked(sum / 2.0)
+
+proc math_probability_bhattacharyya(first: f64[], second: f64[]) -> MathProbabilityResult
+    if not math_probability_vector_valid(first)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    if not math_probability_vector_valid(second)
+        return math_probability_failure(MATH_PROBABILITY_NOT_NORMALIZED)
+
+    const count = core_slice_length(first)
+
+    if core_slice_length(second) != count
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: size = 0
+
+    while index < count
+        const a = math_probability_sqrt(first[index])
+        const b = math_probability_sqrt(second[index])
+
+        if a.status != MATH_PROBABILITY_OK
+            return a
+
+        if b.status != MATH_PROBABILITY_OK
+            return b
+
+        sum += a.value * b.value
+
+        index += 1
+
+    return math_probability_checked(sum)
+
+proc math_probability_hellinger(first: f64[], second: f64[]) -> MathProbabilityResult
+    const coefficient = math_probability_bhattacharyya(first, second)
+
+    if coefficient.status != MATH_PROBABILITY_OK
+        return coefficient
+
+    return math_probability_sqrt(1.0 - coefficient.value)
+
+# ============================================================
+# Probability inequalities
+# ============================================================
+
+proc math_probability_markov(mean: f64, threshold: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(mean)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if not math_probability_is_finite(threshold)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if mean < 0.0 or threshold <= 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if mean >= threshold
+        return math_probability_success(1.0)
+
+    return math_probability_success(mean / threshold)
+
+proc math_probability_chebyshev(variance: f64, distance: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(variance)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if not math_probability_is_finite(distance)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if variance < 0.0 or distance <= 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const deviation = math_probability_sqrt(variance)
+
+    if deviation.status != MATH_PROBABILITY_OK
+        return deviation
+
+    if deviation.value >= distance
+        return math_probability_success(1.0)
+
+    const ratio = deviation.value / distance
+
+    return math_probability_success(ratio * ratio)
+
+proc math_probability_cantelli(variance: f64, distance: f64) -> MathProbabilityResult
+    if not math_probability_is_finite(variance)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if not math_probability_is_finite(distance)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    if variance < 0.0 or distance <= 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if variance == 0.0
+        return math_probability_success(0.0)
+
+    const deviation = math_probability_sqrt(variance)
+
+    if deviation.status != MATH_PROBABILITY_OK
+        return deviation
+
+    if distance > deviation.value
+        const ratio = deviation.value / distance
+        const square = ratio * ratio
+
+        return math_probability_success(square / (1.0 + square))
+
+    const ratio = distance / deviation.value
+
+    return math_probability_success(1.0 / (1.0 + ratio * ratio))
+
+proc math_probability_hoeffding(trials: u64, deviation: f64) -> MathProbabilityResult
+    if trials == 0 or deviation < 0.0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if not math_probability_is_finite(deviation)
+        return math_probability_failure(MATH_PROBABILITY_NON_FINITE)
+
+    const n: f64 = (trials) as f64
+    const exponent = -2.0 * n * deviation * deviation
+
+    if exponent < -745.1332191019411
+        return math_probability_success(0.0)
+
+    const result = math_probability_exp(exponent)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_success(math_probability_min(1.0, 2.0 * result.value))
+
+proc math_probability_union_bound(probabilities: f64[]) -> MathProbabilityResult
+    const sum = math_probability_vector_sum(probabilities)
+
+    if sum.status != MATH_PROBABILITY_OK
+        return sum
+
+    return math_probability_success(math_probability_min(1.0, sum.value))
+
+# ============================================================
+# Repeated independent trials
+# ============================================================
+
+proc math_probability_all_successes(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(math_probability_power_unsigned(probability, trials))
+
+proc math_probability_no_successes(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    return math_probability_success(math_probability_power_unsigned(1.0 - probability, trials))
+
+proc math_probability_at_least_one(trials: u64, probability: f64) -> MathProbabilityResult
+    if not math_probability_is_valid(probability)
+        return math_probability_failure(MATH_PROBABILITY_INVALID)
+
+    if trials == 0 or probability == 0.0
+        return math_probability_success(0.0)
+
+    if probability == 1.0
+        return math_probability_success(1.0)
+
+    const logarithm = math_approx_log1p(-probability)
+
+    if logarithm.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const n: f64 = (trials) as f64
+    const exponent = n * logarithm.value
+
+    if exponent < -745.1332191019411
+        return math_probability_success(1.0)
+
+    const result = math_approx_expm1(exponent)
+
+    if result.status != 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    return math_probability_checked(-result.value)
+
+proc math_probability_exactly_one(trials: u64, probability: f64) -> MathProbabilityResult
+    return math_probability_binomial_pmf(trials, 1, probability)
+
+# ============================================================
+# Birthday problem
+# ============================================================
+
+proc math_probability_birthday_no_collision(people: u64, days: u64) -> MathProbabilityResult
+    if days == 0
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    if people > days
+        return math_probability_success(0.0)
+
+    if people > MATH_PROBABILITY_MAX_ITERATIONS
+        return math_probability_failure(MATH_PROBABILITY_LIMIT_REACHED)
+
+    const total: f64 = (days) as f64
+
+    mut result: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < people
+        const remaining: f64 = (days - index) as f64
+
+        result *= remaining / total
+
+        index += 1
+
+    return math_probability_success(result)
+
+proc math_probability_birthday_collision(people: u64, days: u64) -> MathProbabilityResult
+    const result = math_probability_birthday_no_collision(people, days)
+
+    if result.status != MATH_PROBABILITY_OK
+        return result
+
+    return math_probability_checked(1.0 - result.value)
+
+# ============================================================
+# Online statistical accumulator
+#
+# Welford algorithm
+# ============================================================
+
+proc math_probability_accumulator_create() -> MathProbabilityAccumulator
+    mut result: MathProbabilityAccumulator
+
+    result.count = 0
+    result.mean = 0.0
+    result.m2 = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+
+    return result
+
+proc math_probability_accumulator_add(accumulator: *MathProbabilityAccumulator, value: f64) -> i32
+    if accumulator == null
+        return MATH_PROBABILITY_INVALID
+
+    if not math_probability_is_finite(value)
+        return MATH_PROBABILITY_NON_FINITE
+
+    if accumulator[0].count == MATH_PROBABILITY_U64_MAX
+        return MATH_PROBABILITY_OVERFLOW
+
+    if accumulator[0].count == 0
+        accumulator[0].count = 1
+        accumulator[0].mean = value
+        accumulator[0].m2 = 0.0
+        accumulator[0].minimum = value
+        accumulator[0].maximum = value
+
+        return MATH_PROBABILITY_OK
+
+    const next_count = accumulator[0].count + 1
+    const n: f64 = (next_count) as f64
+
+    const delta = value - accumulator[0].mean
+    const next_mean = accumulator[0].mean + delta / n
+    const delta2 = value - next_mean
+    const next_m2 = accumulator[0].m2 + delta * delta2
+
+    if not math_probability_is_finite(next_mean)
+        return MATH_PROBABILITY_OVERFLOW
+
+    if not math_probability_is_finite(next_m2)
+        return MATH_PROBABILITY_OVERFLOW
+
+    accumulator[0].count = next_count
+    accumulator[0].mean = next_mean
+    accumulator[0].m2 = next_m2
+
+    if value < accumulator[0].minimum
+        accumulator[0].minimum = value
+
+    if value > accumulator[0].maximum
+        accumulator[0].maximum = value
+
+    return MATH_PROBABILITY_OK
+
+proc math_probability_accumulator_mean(accumulator: MathProbabilityAccumulator) -> MathProbabilityResult
+    if accumulator.count == 0
+        return math_probability_failure(MATH_PROBABILITY_EMPTY)
+
+    return math_probability_success(accumulator.mean)
+
+proc math_probability_accumulator_population_variance(accumulator: MathProbabilityAccumulator) -> MathProbabilityResult
+    if accumulator.count == 0
+        return math_probability_failure(MATH_PROBABILITY_EMPTY)
+
+    const count: f64 = (accumulator.count) as f64
+
+    return math_probability_success(accumulator.m2 / count)
+
+proc math_probability_accumulator_sample_variance(accumulator: MathProbabilityAccumulator) -> MathProbabilityResult
+    if accumulator.count < 2
+        return math_probability_failure(MATH_PROBABILITY_DOMAIN)
+
+    const count: f64 = (accumulator.count - 1) as f64
+
+    return math_probability_success(accumulator.m2 / count)
+
+proc math_probability_accumulator_stddev(accumulator: MathProbabilityAccumulator) -> MathProbabilityResult
+    const variance = math_probability_accumulator_sample_variance(accumulator)
+
+    if variance.status != MATH_PROBABILITY_OK
+        return variance
+
+    return math_probability_sqrt(variance.value)
+
+proc math_probability_accumulator_reset(accumulator: *MathProbabilityAccumulator) -> i32
+    if accumulator == null
+        return MATH_PROBABILITY_INVALID
+
+    accumulator[0] = math_probability_accumulator_create()
+
+    return MATH_PROBABILITY_OK
+
+# ============================================================
+# Statistical confidence intervals
+#
+# Wilson score interval for a binomial proportion.
+# z = 1.959963984540054 for approximately 95%.
+# ============================================================
+
+proc math_probability_wilson_interval(successes: u64, trials: u64, z: f64) -> MathProbabilityInterval
+    if trials == 0 or successes > trials
+        return math_probability_interval(0.0, 0.0, MATH_PROBABILITY_INVALID)
+
+    if not math_probability_is_finite(z) or z <= 0.0
+        return math_probability_interval(0.0, 0.0, MATH_PROBABILITY_DOMAIN)
+
+    const n: f64 = (trials) as f64
+    const k: f64 = (successes) as f64
+
+    const p = k / n
+    const z2 = z * z
+
+    if not math_probability_is_finite(z2)
+        return math_probability_interval(0.0, 0.0, MATH_PROBABILITY_OVERFLOW)
+
+    const denominator = 1.0 + z2 / n
+    const center = (p + z2 / (2.0 * n)) / denominator
+
+    const root = math_probability_sqrt(p * (1.0 - p) / n + z2 / (4.0 * n * n))
+
+    if root.status != MATH_PROBABILITY_OK
+        return math_probability_interval(0.0, 0.0, root.status)
+
+    const margin = (z / denominator) * root.value
+
+    const lower = math_probability_clamp(center - margin)
+    const upper = math_probability_clamp(center + margin)
+
+    return math_probability_interval(lower, upper, MATH_PROBABILITY_OK)
+
+proc math_probability_wilson_90(successes: u64, trials: u64) -> MathProbabilityInterval
+    return math_probability_wilson_interval(successes, trials, 1.6448536269514722)
+
+proc math_probability_wilson_95(successes: u64, trials: u64) -> MathProbabilityInterval
+    return math_probability_wilson_interval(successes, trials, 1.959963984540054)
+
+proc math_probability_wilson_99(successes: u64, trials: u64) -> MathProbabilityInterval
+    return math_probability_wilson_interval(successes, trials, 2.5758293035489004)
+
+# ============================================================
+# Classification metrics
+# ============================================================
+
+proc math_probability_confusion_create(tp: u64, tn: u64, fp: u64, false_negative: u64) -> MathProbabilityConfusionMatrix
+    mut result: MathProbabilityConfusionMatrix
+
+    result.true_positive = tp
+    result.true_negative = tn
+    result.false_positive = fp
+    result.false_negative = false_negative
+
+    return result
+
+proc math_probability_sensitivity(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    if tp + false_negative == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(tp / (tp + false_negative))
+
+proc math_probability_specificity(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tn: f64 = (matrix.true_negative) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+
+    if tn + fp == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(tn / (tn + fp))
+
+proc math_probability_precision(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+
+    if tp + fp == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(tp / (tp + fp))
+
+proc math_probability_recall(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    return math_probability_sensitivity(matrix)
+
+proc math_probability_accuracy(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const tn: f64 = (matrix.true_negative) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    const total = tp + tn + fp + false_negative
+
+    if total == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success((tp + tn) / total)
+
+proc math_probability_negative_predictive_value(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tn: f64 = (matrix.true_negative) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    if tn + false_negative == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(tn / (tn + false_negative))
+
+proc math_probability_false_positive_rate(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const specificity = math_probability_specificity(matrix)
+
+    if specificity.status != MATH_PROBABILITY_OK
+        return specificity
+
+    return math_probability_success(1.0 - specificity.value)
+
+proc math_probability_false_negative_rate(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const sensitivity = math_probability_sensitivity(matrix)
+
+    if sensitivity.status != MATH_PROBABILITY_OK
+        return sensitivity
+
+    return math_probability_success(1.0 - sensitivity.value)
+
+proc math_probability_f1_score(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    const denominator = 2.0 * tp + fp + false_negative
+
+    if denominator == 0.0
+        return math_probability_failure(MATH_PROBABILITY_DIVISION_BY_ZERO)
+
+    return math_probability_success(2.0 * tp / denominator)
+
+proc math_probability_balanced_accuracy(matrix: MathProbabilityConfusionMatrix) -> MathProbabilityResult
+    const sensitivity = math_probability_sensitivity(matrix)
+    const specificity = math_probability_specificity(matrix)
+
+    if sensitivity.status != MATH_PROBABILITY_OK
+        return sensitivity
+
+    if specificity.status != MATH_PROBABILITY_OK
+        return specificity
+
+    return math_probability_success((sensitivity.value + specificity.value) / 2.0)
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_probability_status_ok(status: i32) -> Bool
+    return status == MATH_PROBABILITY_OK
+
+proc math_probability_status_name(status: i32) -> String
+    if status == MATH_PROBABILITY_OK
+        return "success"
+
+    if status == MATH_PROBABILITY_INVALID
+        return "invalid argument"
+
+    if status == MATH_PROBABILITY_DOMAIN
+        return "invalid probability domain"
+
+    if status == MATH_PROBABILITY_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_PROBABILITY_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_PROBABILITY_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_PROBABILITY_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_PROBABILITY_NOT_NORMALIZED
+        return "distribution not normalized"
+
+    if status == MATH_PROBABILITY_EMPTY
+        return "empty distribution"
+
+    if status == MATH_PROBABILITY_LIMIT_REACHED
+        return "iteration limit reached"
+
+    return "unknown probability status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_probability_test_result(result: MathProbabilityResult, expected: f64, tolerance: f64) -> Bool
+    return result.status == MATH_PROBABILITY_OK and math_probability_near(result.value, expected, tolerance)
+
+proc math_probability_test_basic() -> Bool
+    return math_probability_test_result(math_probability_from_counts(1, 4), 0.25, 0.00000001)
+
+proc math_probability_test_complement() -> Bool
+    return math_probability_test_result(math_probability_complement(0.25), 0.75, 0.00000001)
+
+proc math_probability_test_union() -> Bool
+    return math_probability_test_result(math_probability_union(0.4, 0.5, 0.2), 0.7, 0.00000001)
+
+proc math_probability_test_independence() -> Bool
+    return math_probability_are_independent(0.5, 0.4, 0.2)
+
+proc math_probability_test_conditional() -> Bool
+    return math_probability_test_result(math_probability_conditional(0.2, 0.4), 0.5, 0.00000001)
+
+proc math_probability_test_bayes() -> Bool
+    return math_probability_test_result(math_probability_bayes_binary(0.2, 0.8, 0.1), 0.6666666666666667, 0.00000001)
+
+proc math_probability_test_odds() -> Bool
+    return math_probability_test_result(math_probability_odds(0.75), 3.0, 0.00000001)
+
+proc math_probability_test_factorial() -> Bool
+    return math_probability_test_result(math_probability_factorial(5), 120.0, 0.00000001)
+
+proc math_probability_test_combinations() -> Bool
+    return math_probability_test_result(math_probability_combinations(10, 3), 120.0, 0.00000001)
+
+proc math_probability_test_permutations() -> Bool
+    return math_probability_test_result(math_probability_permutations(5, 3), 60.0, 0.00000001)
+
+proc math_probability_test_bernoulli() -> Bool
+    return math_probability_test_result(math_probability_bernoulli_pmf(1, 0.3), 0.3, 0.00000001)
+
+proc math_probability_test_binomial() -> Bool
+    return math_probability_test_result(math_probability_binomial_pmf(10, 5, 0.5), 0.24609375, 0.000001)
+
+proc math_probability_test_binomial_cdf() -> Bool
+    return math_probability_test_result(math_probability_binomial_cdf(4, 2, 0.5), 0.6875, 0.000001)
+
+proc math_probability_test_geometric() -> Bool
+    return math_probability_test_result(math_probability_geometric_pmf(3, 0.5), 0.125, 0.00000001)
+
+proc math_probability_test_negative_binomial() -> Bool
+    return math_probability_test_result(math_probability_negative_binomial_pmf(2, 3, 0.5), 0.1875, 0.000001)
+
+proc math_probability_test_poisson() -> Bool
+    return math_probability_test_result(math_probability_poisson_pmf(0, 1.0), 0.3678794411714423, 0.000001)
+
+proc math_probability_test_poisson_cdf() -> Bool
+    return math_probability_test_result(math_probability_poisson_cdf(2, 1.0), 0.9196986029286058, 0.000001)
+
+proc math_probability_test_hypergeometric() -> Bool
+    return math_probability_test_result(math_probability_hypergeometric_pmf(10, 5, 2, 1), 0.5555555555555556, 0.000001)
+
+proc math_probability_test_uniform() -> Bool
+    return math_probability_test_result(math_probability_uniform_cdf(5.0, 0.0, 10.0), 0.5, 0.00000001)
+
+proc math_probability_test_normal_pdf() -> Bool
+    return math_probability_test_result(math_probability_normal_standard_pdf(0.0), 0.3989422804014327, 0.000001)
+
+proc math_probability_test_normal_cdf() -> Bool
+    return math_probability_test_result(math_probability_normal_standard_cdf(0.0), 0.5, 0.000001)
+
+proc math_probability_test_exponential() -> Bool
+    return math_probability_test_result(math_probability_exponential_cdf(1.0, 1.0), 0.6321205588285577, 0.000001)
+
+proc math_probability_test_entropy() -> Bool
+    return math_probability_test_result(math_probability_binary_entropy(0.5), 1.0, 0.000001)
+
+proc math_probability_test_markov() -> Bool
+    return math_probability_test_result(math_probability_markov(2.0, 10.0), 0.2, 0.00000001)
+
+proc math_probability_test_chebyshev() -> Bool
+    return math_probability_test_result(math_probability_chebyshev(4.0, 4.0), 0.25, 0.000001)
+
+proc math_probability_test_cantelli() -> Bool
+    return math_probability_test_result(math_probability_cantelli(4.0, 2.0), 0.5, 0.000001)
+
+proc math_probability_test_repeated_trials() -> Bool
+    return math_probability_test_result(math_probability_at_least_one(3, 0.5), 0.875, 0.000001)
+
+proc math_probability_test_birthday() -> Bool
+    return math_probability_test_result(math_probability_birthday_collision(23, 365), 0.5072972343239854, 0.000001)
+
+proc math_probability_test_wilson() -> Bool
+    const result = math_probability_wilson_95(50, 100)
+
+    if result.status != MATH_PROBABILITY_OK
+        return false
+
+    return math_probability_near(result.lower, 0.40383153, 0.000001) and math_probability_near(result.upper, 0.59616847, 0.000001)
+
+proc math_probability_test_accumulator() -> Bool
+    mut accumulator = math_probability_accumulator_create()
+
+    if math_probability_accumulator_add(&mut accumulator, 1.0) != MATH_PROBABILITY_OK
+        return false
+
+    if math_probability_accumulator_add(&mut accumulator, 2.0) != MATH_PROBABILITY_OK
+        return false
+
+    if math_probability_accumulator_add(&mut accumulator, 3.0) != MATH_PROBABILITY_OK
+        return false
+
+    return math_probability_test_result(math_probability_accumulator_sample_variance(accumulator), 1.0, 0.000001)
+
+proc math_probability_test_confusion() -> Bool
+    const matrix = math_probability_confusion_create(80, 90, 10, 20)
+
+    return math_probability_test_result(math_probability_accuracy(matrix), 0.85, 0.00000001)
+
+proc math_probability_test_invalid() -> Bool
+    const result = math_probability_complement(1.5)
+
+    return result.status == MATH_PROBABILITY_INVALID
+
+proc math_probability_test_division_by_zero() -> Bool
+    const result = math_probability_conditional(0.0, 0.0)
+
+    return result.status == MATH_PROBABILITY_DIVISION_BY_ZERO
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_probability_self_test() -> Bool
+    if not math_probability_test_basic()
+        return false
+
+    if not math_probability_test_complement()
+        return false
+
+    if not math_probability_test_union()
+        return false
+
+    if not math_probability_test_independence()
+        return false
+
+    if not math_probability_test_conditional()
+        return false
+
+    if not math_probability_test_bayes()
+        return false
+
+    if not math_probability_test_odds()
+        return false
+
+    if not math_probability_test_factorial()
+        return false
+
+    if not math_probability_test_combinations()
+        return false
+
+    if not math_probability_test_permutations()
+        return false
+
+    if not math_probability_test_bernoulli()
+        return false
+
+    if not math_probability_test_binomial()
+        return false
+
+    if not math_probability_test_binomial_cdf()
+        return false
+
+    if not math_probability_test_geometric()
+        return false
+
+    if not math_probability_test_negative_binomial()
+        return false
+
+    if not math_probability_test_poisson()
+        return false
+
+    if not math_probability_test_poisson_cdf()
+        return false
+
+    if not math_probability_test_hypergeometric()
+        return false
+
+    if not math_probability_test_uniform()
+        return false
+
+    if not math_probability_test_normal_pdf()
+        return false
+
+    if not math_probability_test_normal_cdf()
+        return false
+
+    if not math_probability_test_exponential()
+        return false
+
+    if not math_probability_test_entropy()
+        return false
+
+    if not math_probability_test_markov()
+        return false
+
+    if not math_probability_test_chebyshev()
+        return false
+
+    if not math_probability_test_cantelli()
+        return false
+
+    if not math_probability_test_repeated_trials()
+        return false
+
+    if not math_probability_test_birthday()
+        return false
+
+    if not math_probability_test_wilson()
+        return false
+
+    if not math_probability_test_accumulator()
+        return false
+
+    if not math_probability_test_confusion()
+        return false
+
+    if not math_probability_test_invalid()
+        return false
+
+    if not math_probability_test_division_by_zero()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_probability_version() -> String
+    return "1.0.0"
+
+proc math_probability_module_name() -> String
+    return "math/probability"
+
+proc math_probability_self_test_count() -> i32
+    return 33
+
+proc math_probability_precision_bits() -> i32
+    return 53
+
+proc math_probability_has_discrete_distributions() -> Bool
+    return true
+
+proc math_probability_has_continuous_distributions() -> Bool
+    return true
+
+proc math_probability_has_bayesian_inference() -> Bool
+    return true
+
+proc math_probability_has_information_theory() -> Bool
+    return true
+
+proc math_probability_has_online_statistics() -> Bool
+    return true
+
+proc math_probability_has_confidence_intervals() -> Bool
+    return true
+
+proc math_probability_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_probability_has_random_generator() -> Bool
+    return false
+
+proc math_probability_has_native_dependency() -> Bool
+    return false

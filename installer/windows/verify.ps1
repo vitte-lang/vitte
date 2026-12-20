@@ -51,7 +51,7 @@ try {
         Write-VitteLog -Level WARN -Message 'The native validation report does not match this x64 Windows installation.'
         exit 3
     }
-    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'module_imports', 'memory_runtime', 'external_calls')) {
+    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
         $property = $validation.checks.PSObject.Properties[$check]
         if (-not $property -or $property.Value -ne $true) {
             Write-VitteLog -Level WARN -Message "The native Windows validation report is incomplete at checks.$check."
@@ -76,10 +76,7 @@ try {
             exit 3
         }
     }
-    $moduleRoot = Join-Path $prefixPath 'lib\vitte\package'
-    $moduleFiles = @(Get-ChildItem -LiteralPath $moduleRoot -Filter '*.vitl' -File -Recurse)
-    if ($moduleFiles.Count -eq 0) { throw 'No installed .vitl modules were found.' }
-    Write-VitteLog -Message ("Native x64 manifest, compiler and QBE probes passed for Vitte {0}; {1} .vitl modules found. End-to-end behavior is covered by the packaged validation report." -f $manifest.version, $moduleFiles.Count)
+    Write-VitteLog -Message ("Native x64 manifest, compiler and QBE probes passed for Vitte {0}; package sources are distributed separately. End-to-end behavior is covered by the packaged validation report." -f $manifest.version)
     exit 0
 } catch {
     Write-VitteLog -Level ERROR -Message $_.Exception.Message

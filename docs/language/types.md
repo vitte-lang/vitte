@@ -32,11 +32,21 @@ Initialized `const` and `mut` declarations can infer their type from the initial
 
 Integer literal inference uses a flexible value checked against its destination. Without a narrower context, it selects a signed type when possible (`i32`, then `i64`) and can use `u64` for larger positive values. Floating-point literals default to `f64`. Literal ranges are checked; a value outside the supported integer range is rejected.
 
-Implicit conversion is deliberately limited. Signed integers do not silently become unsigned or the reverse. Fixed-width integers widen only to a compatible wider type of the same sign, and `f32` widens to `f64`. The language has no explicit cast operator: `as` is reserved but has no expression production, and a type name called like a procedure is not a cast.
+Implicit conversion is deliberately limited. Signed integers do not silently become unsigned or the reverse. Fixed-width integers widen only to a compatible wider type of the same sign, and `f32` widens to `f64`. Use `value as Type` for an explicit numeric cast. The checker also accepts `null as *T` and `null as *const T` to give a null pointer an explicit type. A cast does not check whether a numeric value fits the destination; truncation and out-of-range floating-point conversion follow the generated target operation and are not a checked-conversion API.
+
+```vit
+proc main()
+    const wide: i64 = 42 as i64
+    const byte: u8 = 258 as u8
+    const empty: *i32 = null as *i32
+    println(wide)
+    println(byte)
+    println(empty == null)
+```
 
 ## Arrays and slices
 
-`T[N]` is a fixed-size array; `T[]` is the grammar's slice type spelling. Fixed arrays are aggregate values and are passed or returned by value. Fixed-array indexing has compiler-generated bounds checks. The expression grammar does not define a slice constructor, range slicing, or general field access to a slice descriptor; available operations depend on concrete library procedures.
+`T[N]` is a fixed-size array; `T[]` is the grammar's slice type spelling. Fixed arrays are aggregate values and are passed or returned by value. Fixed-array indexing has compiler-generated bounds checks. The expression grammar does not define a slice constructor or range slicing; available slice operations depend on concrete library procedures.
 
 ## Pointers
 
@@ -46,7 +56,7 @@ Pointer checks cannot prove allocation bounds, mapping, provenance, lifetime, or
 
 ## Structures and generic forms
 
-`struct Name` may declare fields with their types. The syntax permits one structure type parameter, for example `struct Box<T>`. The checker substitutes the argument in that structure's field types. It does not implement generic procedures, multiple type parameters, generic constant parameters, trait constraints, or a full monomorphization system. The current expression grammar also lacks structure construction and member-selection expressions.
+`struct Name` may declare fields with their types. The syntax permits one structure type parameter, for example `struct Box<T>`. The checker substitutes the argument in that structure's field types. Fields can be read and assigned with `value.field`, including through a non-null pointer. It does not implement generic procedures, multiple type parameters, generic constant parameters, trait constraints, a full monomorphization system, or structure literal construction.
 
 ## Comparisons and arithmetic
 

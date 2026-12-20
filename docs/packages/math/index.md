@@ -14,7 +14,7 @@ Math contains 53 `.vitl` modules for arithmetic, approximation, algebra, geometr
 
 ## Validation and source state
 
-The current package module check is **0 of 53 modules**. This is the observed result for the current compiler and source tree; no compatibility or release claim is implied. The package should not be presented as a verified general-purpose numeric library until its modules and package tests pass the required validation gate.
+The current compiler check passes for **53 of 53 modules**, and the Math package test passes on the current macOS ARM64 checkout. These results validate this source tree against this compiler/toolchain run; they do not certify other operating systems or architectures, and they do not create an official registry release.
 
 ## Modules
 

@@ -1,0 +1,3418 @@
+# Vitte Standard Library
+# Module: math/statistics
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_STATS_OK: i32 = 0
+const MATH_STATS_INVALID: i32 = -1
+const MATH_STATS_EMPTY: i32 = -2
+const MATH_STATS_DOMAIN: i32 = -3
+const MATH_STATS_OVERFLOW: i32 = -4
+const MATH_STATS_NON_FINITE: i32 = -5
+const MATH_STATS_DIVISION_BY_ZERO: i32 = -6
+const MATH_STATS_BUFFER_SMALL: i32 = -7
+const MATH_STATS_INSUFFICIENT_DATA: i32 = -8
+const MATH_STATS_NOT_CONVERGED: i32 = -9
+const MATH_STATS_NOT_SORTED: i32 = -10
+
+const MATH_STATS_EPSILON: f64 = 2.220446049250313e-16
+const MATH_STATS_TOLERANCE: f64 = 1.0e-12
+const MATH_STATS_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_STATS_U64_MAX: u64 = 18446744073709551615
+
+const MATH_STATS_Z_90: f64 = 1.6448536269514722
+const MATH_STATS_Z_95: f64 = 1.959963984540054
+const MATH_STATS_Z_99: f64 = 2.5758293035489004
+
+const MATH_STATS_QUANTILE_LINEAR: i32 = 0
+const MATH_STATS_QUANTILE_LOWER: i32 = 1
+const MATH_STATS_QUANTILE_HIGHER: i32 = 2
+const MATH_STATS_QUANTILE_NEAREST: i32 = 3
+const MATH_STATS_QUANTILE_MIDPOINT: i32 = 4
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathStatisticsResult
+    value: f64
+    status: i32
+
+struct MathStatisticsCountResult
+    value: u64
+    status: i32
+
+struct MathStatisticsAccumulator
+    count: u64
+    mean: f64
+    m2: f64
+    m3: f64
+    m4: f64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    compensation: f64
+    status: i32
+
+struct MathStatisticsSummary
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    range: f64
+    variance_population: f64
+    variance_sample: f64
+    deviation_population: f64
+    deviation_sample: f64
+    skewness: f64
+    kurtosis: f64
+    status: i32
+
+struct MathStatisticsWeightedAccumulator
+    count: u64
+    weight_sum: f64
+    weight_square_sum: f64
+    mean: f64
+    m2: f64
+    status: i32
+
+struct MathStatisticsBivariate
+    count: u64
+    mean_x: f64
+    mean_y: f64
+    m2_x: f64
+    m2_y: f64
+    co_moment: f64
+    status: i32
+
+struct MathStatisticsRegression
+    slope: f64
+    intercept: f64
+    correlation: f64
+    determination: f64
+    residual_sum_squares: f64
+    standard_error: f64
+    count: u64
+    status: i32
+
+struct MathStatisticsInterval
+    lower: f64
+    upper: f64
+    center: f64
+    margin: f64
+    status: i32
+
+struct MathStatisticsQuartiles
+    minimum: f64
+    first: f64
+    median: f64
+    third: f64
+    maximum: f64
+    interquartile_range: f64
+    status: i32
+
+struct MathStatisticsMode
+    value: f64
+    frequency: u64
+    distinct_modes: u64
+    status: i32
+
+struct MathStatisticsHistogramResult
+    accepted: u64
+    below: u64
+    above: u64
+    rejected: u64
+    status: i32
+
+struct MathStatisticsConfusionMatrix
+    true_positive: u64
+    true_negative: u64
+    false_positive: u64
+    false_negative: u64
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_stats_result(value: f64, status: i32) -> MathStatisticsResult
+    mut result: MathStatisticsResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_stats_success(value: f64) -> MathStatisticsResult
+    return math_stats_result(value, MATH_STATS_OK)
+
+proc math_stats_failure(status: i32) -> MathStatisticsResult
+    return math_stats_result(0.0, status)
+
+proc math_stats_count_result(value: u64, status: i32) -> MathStatisticsCountResult
+    mut result: MathStatisticsCountResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+# ============================================================
+# Numeric utilities
+# ============================================================
+
+proc math_stats_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_stats_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_stats_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_stats_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_stats_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_STATS_F64_MAX and value >= -MATH_STATS_F64_MAX
+
+proc math_stats_checked(value: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(value)
+        return math_stats_failure(MATH_STATS_OVERFLOW)
+
+    return math_stats_success(value)
+
+proc math_stats_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_stats_is_finite(a) or not math_stats_is_finite(b)
+        return false
+
+    return math_stats_abs(a - b) <= tolerance
+
+proc math_stats_sqrt(value: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(value)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if value < 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const result = math_approx_sqrt(value)
+
+    if result.status != 0
+        return math_stats_failure(MATH_STATS_NOT_CONVERGED)
+
+    return math_stats_checked(result.value)
+
+proc math_stats_ln(value: f64) -> MathStatisticsResult
+    if value <= 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const result = math_approx_ln(value)
+
+    if result.status != 0
+        return math_stats_failure(MATH_STATS_NOT_CONVERGED)
+
+    return math_stats_checked(result.value)
+
+proc math_stats_exp(value: f64) -> MathStatisticsResult
+    const result = math_approx_exp(value)
+
+    if result.status != 0
+        return math_stats_failure(MATH_STATS_NOT_CONVERGED)
+
+    return math_stats_checked(result.value)
+
+proc math_stats_power(value: f64, exponent: u32) -> f64
+    mut base = value
+    mut degree = exponent
+    mut result: f64 = 1.0
+
+    while degree > 0
+        if degree % 2 == 1
+            result *= base
+
+        degree /= 2
+
+        if degree > 0
+            base *= base
+
+    return result
+
+# ============================================================
+# Dataset validation
+# ============================================================
+
+proc math_stats_validate(data: f64[]) -> i32
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return MATH_STATS_EMPTY
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(data[index])
+            return MATH_STATS_NON_FINITE
+
+        index += 1
+
+    return MATH_STATS_OK
+
+proc math_stats_is_sorted(data: f64[]) -> Bool
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(data[index])
+            return false
+
+        if index > 0
+            if data[index] < data[index - 1]
+                return false
+
+        index += 1
+
+    return true
+
+proc math_stats_count(data: f64[]) -> u64
+    return core_slice_length(data)
+
+proc math_stats_count_finite(data: f64[]) -> u64
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut index: u64 = 0
+    mut result: u64 = 0
+
+    while index < count
+        if math_stats_is_finite(data[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+proc math_stats_count_nan(data: f64[]) -> u64
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut index: u64 = 0
+    mut result: u64 = 0
+
+    while index < count
+        if math_stats_is_nan(data[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Online accumulator
+# Welford and higher central moments
+# ============================================================
+
+proc math_stats_accumulator_create() -> MathStatisticsAccumulator
+    mut result: MathStatisticsAccumulator
+
+    result.count = 0
+    result.mean = 0.0
+    result.m2 = 0.0
+    result.m3 = 0.0
+    result.m4 = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.compensation = 0.0
+    result.status = MATH_STATS_OK
+
+    return result
+
+proc math_stats_accumulator_push(state: MathStatisticsAccumulator, value: f64) -> MathStatisticsAccumulator
+    mut result = state
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    if not math_stats_is_finite(value)
+        result.status = MATH_STATS_NON_FINITE
+
+        return result
+
+    if result.count == MATH_STATS_U64_MAX
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    if result.count == 0
+        result.count = 1
+        result.mean = value
+        result.minimum = value
+        result.maximum = value
+        result.sum = value
+
+        return result
+
+    const previous_count: f64 = (result.count) as f64
+
+    result.count += 1
+
+    const count: f64 = (result.count) as f64
+    const delta = value - result.mean
+    const delta_n = delta / count
+    const delta_n_square = delta_n * delta_n
+    const term = delta * delta_n * previous_count
+
+    result.m4 += term * delta_n_square * (count * count - 3.0 * count + 3.0) + 6.0 * delta_n_square * result.m2 - 4.0 * delta_n * result.m3
+
+    result.m3 += term * delta_n * (count - 2.0) - 3.0 * delta_n * result.m2
+
+    result.m2 += term
+    result.mean += delta_n
+
+    const adjusted = value - result.compensation
+    const temporary = result.sum + adjusted
+
+    result.compensation = (temporary - result.sum) - adjusted
+    result.sum = temporary
+
+    if value < result.minimum
+        result.minimum = value
+
+    if value > result.maximum
+        result.maximum = value
+
+    if not math_stats_is_finite(result.mean) or not math_stats_is_finite(result.m2) or not math_stats_is_finite(result.m3) or not math_stats_is_finite(result.m4) or not math_stats_is_finite(result.sum)
+        result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+proc math_stats_accumulator_reset() -> MathStatisticsAccumulator
+    return math_stats_accumulator_create()
+
+proc math_stats_accumulator_from_slice(data: f64[]) -> MathStatisticsAccumulator
+    mut result = math_stats_accumulator_create()
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut index: u64 = 0
+
+    while index < count
+        result = math_stats_accumulator_push(result, data[index])
+
+        if result.status != MATH_STATS_OK
+            return result
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Parallel accumulator merging
+# ============================================================
+
+proc math_stats_accumulator_merge(a: MathStatisticsAccumulator, b: MathStatisticsAccumulator) -> MathStatisticsAccumulator
+    if a.status != MATH_STATS_OK
+        return a
+
+    if b.status != MATH_STATS_OK
+        return b
+
+    if a.count == 0
+        return b
+
+    if b.count == 0
+        return a
+
+    mut result = math_stats_accumulator_create()
+
+    if a.count > MATH_STATS_U64_MAX - b.count
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    result.count = a.count + b.count
+
+    const na: f64 = (a.count) as f64
+    const nb: f64 = (b.count) as f64
+    const n: f64 = (result.count) as f64
+
+    const delta = b.mean - a.mean
+    const delta2 = delta * delta
+    const delta3 = delta2 * delta
+    const delta4 = delta2 * delta2
+
+    result.mean = a.mean + delta * nb / n
+
+    result.m2 = a.m2 + b.m2 + delta2 * na * nb / n
+
+    result.m3 = a.m3 + b.m3 + delta3 * na * nb * (na - nb) / (n * n) + 3.0 * delta * (na * b.m2 - nb * a.m2) / n
+
+    result.m4 = a.m4 + b.m4 + delta4 * na * nb * (na * na - na * nb + nb * nb) / (n * n * n) + 6.0 * delta2 * (na * na * b.m2 + nb * nb * a.m2) / (n * n) + 4.0 * delta * (na * b.m3 - nb * a.m3) / n
+
+    result.minimum = math_stats_min(a.minimum, b.minimum)
+    result.maximum = math_stats_max(a.maximum, b.maximum)
+
+    result.sum = a.sum + b.sum
+    result.compensation = 0.0
+
+    if not math_stats_is_finite(result.mean) or not math_stats_is_finite(result.m2) or not math_stats_is_finite(result.m3) or not math_stats_is_finite(result.m4) or not math_stats_is_finite(result.sum)
+        result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+# ============================================================
+# Accumulator statistics
+# ============================================================
+
+proc math_stats_accumulator_mean(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    return math_stats_success(state.mean)
+
+proc math_stats_accumulator_variance_population(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    const count: f64 = (state.count) as f64
+
+    return math_stats_checked(math_stats_max(0.0, state.m2 / count))
+
+proc math_stats_accumulator_variance_sample(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    const count: f64 = (state.count - 1) as f64
+
+    return math_stats_checked(math_stats_max(0.0, state.m2 / count))
+
+proc math_stats_accumulator_deviation_population(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    const variance = math_stats_accumulator_variance_population(state)
+
+    if variance.status != MATH_STATS_OK
+        return variance
+
+    return math_stats_sqrt(variance.value)
+
+proc math_stats_accumulator_deviation_sample(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    const variance = math_stats_accumulator_variance_sample(state)
+
+    if variance.status != MATH_STATS_OK
+        return variance
+
+    return math_stats_sqrt(variance.value)
+
+proc math_stats_accumulator_skewness(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    if state.m2 <= 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    const count: f64 = (state.count) as f64
+    const root = math_stats_sqrt(count / state.m2)
+
+    if root.status != MATH_STATS_OK
+        return root
+
+    return math_stats_checked((state.m3 / state.m2) * root.value)
+
+proc math_stats_accumulator_skewness_adjusted(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.count < 3
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    const skewness = math_stats_accumulator_skewness(state)
+
+    if skewness.status != MATH_STATS_OK
+        return skewness
+
+    const n: f64 = (state.count) as f64
+    const correction = math_stats_sqrt(n * (n - 1.0))
+
+    if correction.status != MATH_STATS_OK
+        return correction
+
+    return math_stats_checked(skewness.value * correction.value / (n - 2.0))
+
+proc math_stats_accumulator_kurtosis(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    if state.m2 <= 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    const count: f64 = (state.count) as f64
+
+    return math_stats_checked((state.m4 / state.m2) * (count / state.m2))
+
+proc math_stats_accumulator_excess_kurtosis(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    const result = math_stats_accumulator_kurtosis(state)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    return math_stats_success(result.value - 3.0)
+
+proc math_stats_accumulator_kurtosis_adjusted(state: MathStatisticsAccumulator) -> MathStatisticsResult
+    if state.count < 4
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    const result = math_stats_accumulator_excess_kurtosis(state)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    const n: f64 = (state.count) as f64
+
+    return math_stats_checked((n - 1.0) * ((n + 1.0) * result.value + 6.0) / ((n - 2.0) * (n - 3.0)))
+
+# ============================================================
+# Sum and product
+# ============================================================
+
+proc math_stats_sum(data: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut sum: f64 = 0.0
+    mut compensation: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = data[index]
+
+        if not math_stats_is_finite(value)
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        const adjusted = value - compensation
+        const temporary = sum + adjusted
+
+        compensation = (temporary - sum) - adjusted
+        sum = temporary
+
+        if not math_stats_is_finite(sum)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        index += 1
+
+    return math_stats_success(sum)
+
+proc math_stats_product(data: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(data[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        result *= data[index]
+
+        if not math_stats_is_finite(result)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        index += 1
+
+    return math_stats_success(result)
+
+proc math_stats_sum_squares(data: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = data[index]
+
+        if not math_stats_is_finite(value)
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        result += value * value
+
+        if not math_stats_is_finite(result)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        index += 1
+
+    return math_stats_success(result)
+
+# ============================================================
+# Minimum and maximum
+# ============================================================
+
+proc math_stats_minimum(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result = data[0]
+    mut index: u64 = 1
+
+    while index < count
+        if data[index] < result
+            result = data[index]
+
+        index += 1
+
+    return math_stats_success(result)
+
+proc math_stats_maximum(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result = data[0]
+    mut index: u64 = 1
+
+    while index < count
+        if data[index] > result
+            result = data[index]
+
+        index += 1
+
+    return math_stats_success(result)
+
+proc math_stats_argmin(data: f64[]) -> MathStatisticsCountResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_count_result(0, status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result: u64 = 0
+    mut index: u64 = 1
+
+    while index < count
+        if data[index] < data[result]
+            result = index
+
+        index += 1
+
+    return math_stats_count_result(result, MATH_STATS_OK)
+
+proc math_stats_argmax(data: f64[]) -> MathStatisticsCountResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_count_result(0, status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut result: u64 = 0
+    mut index: u64 = 1
+
+    while index < count
+        if data[index] > data[result]
+            result = index
+
+        index += 1
+
+    return math_stats_count_result(result, MATH_STATS_OK)
+
+proc math_stats_range(data: f64[]) -> MathStatisticsResult
+    const minimum = math_stats_minimum(data)
+    const maximum = math_stats_maximum(data)
+
+    if minimum.status != MATH_STATS_OK
+        return minimum
+
+    if maximum.status != MATH_STATS_OK
+        return maximum
+
+    return math_stats_checked(maximum.value - minimum.value)
+
+proc math_stats_midrange(data: f64[]) -> MathStatisticsResult
+    const minimum = math_stats_minimum(data)
+    const maximum = math_stats_maximum(data)
+
+    if minimum.status != MATH_STATS_OK
+        return minimum
+
+    if maximum.status != MATH_STATS_OK
+        return maximum
+
+    return math_stats_checked(minimum.value / 2.0 + maximum.value / 2.0)
+
+# ============================================================
+# Arithmetic mean
+# ============================================================
+
+proc math_stats_mean(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const divisor: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut compensation: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const adjusted = data[index] / divisor - compensation
+        const temporary = result + adjusted
+
+        compensation = (temporary - result) - adjusted
+        result = temporary
+
+        index += 1
+
+    return math_stats_checked(result)
+
+# ============================================================
+# Geometric mean
+# ============================================================
+
+proc math_stats_geometric_mean(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const divisor: f64 = (count) as f64
+
+    mut sum: f64 = 0.0
+    mut has_zero: Bool = false
+    mut index: u64 = 0
+
+    while index < count
+        const value = data[index]
+
+        if value < 0.0
+            return math_stats_failure(MATH_STATS_DOMAIN)
+
+        if value == 0.0
+            has_zero = true
+        else
+            const logarithm = math_stats_ln(value)
+
+            if logarithm.status != MATH_STATS_OK
+                return logarithm
+
+            sum += logarithm.value / divisor
+
+        index += 1
+
+    if has_zero
+        return math_stats_success(0.0)
+
+    return math_stats_exp(sum)
+
+# ============================================================
+# Harmonic mean
+# ============================================================
+
+proc math_stats_harmonic_mean(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const minimum = math_stats_minimum(data)
+
+    if minimum.value <= 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const n: f64 = (count) as f64
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        sum += minimum.value / data[index]
+
+        index += 1
+
+    if sum == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_checked(minimum.value * (n / sum))
+
+# ============================================================
+# Quadratic mean
+# Root mean square
+# ============================================================
+
+proc math_stats_quadratic_mean(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut scale: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        scale = math_stats_max(scale, math_stats_abs(data[index]))
+
+        index += 1
+
+    if scale == 0.0
+        return math_stats_success(0.0)
+
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const normalized = data[index] / scale
+
+        sum += normalized * normalized
+
+        index += 1
+
+    const n: f64 = (count) as f64
+    const root = math_stats_sqrt(sum / n)
+
+    if root.status != MATH_STATS_OK
+        return root
+
+    return math_stats_checked(scale * root.value)
+
+proc math_stats_rms(data: f64[]) -> MathStatisticsResult
+    return math_stats_quadratic_mean(data)
+
+# ============================================================
+# Generalized power mean
+# Positive dataset
+# ============================================================
+
+proc math_stats_power_mean(data: f64[], power: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(power)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if power == 0.0
+        return math_stats_geometric_mean(data)
+
+    if power == 1.0
+        return math_stats_mean(data)
+
+    if power == -1.0
+        return math_stats_harmonic_mean(data)
+
+    if power == 2.0
+        return math_stats_quadratic_mean(data)
+
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const n: f64 = (count) as f64
+
+    mut maximum_log: f64 = -MATH_STATS_F64_MAX
+    mut index: u64 = 0
+
+    while index < count
+        if data[index] <= 0.0
+            return math_stats_failure(MATH_STATS_DOMAIN)
+
+        const logarithm = math_stats_ln(data[index])
+
+        if logarithm.status != MATH_STATS_OK
+            return logarithm
+
+        const transformed = power * logarithm.value
+
+        if not math_stats_is_finite(transformed)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        maximum_log = math_stats_max(maximum_log, transformed)
+
+        index += 1
+
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const logarithm = math_stats_ln(data[index])
+
+        if logarithm.status != MATH_STATS_OK
+            return logarithm
+
+        const exponent = power * logarithm.value - maximum_log
+
+        if exponent > -745.0
+            const term = math_stats_exp(exponent)
+
+            if term.status != MATH_STATS_OK
+                return term
+
+            sum += term.value
+
+        index += 1
+
+    const logarithm = math_stats_ln(sum / n)
+
+    if logarithm.status != MATH_STATS_OK
+        return logarithm
+
+    return math_stats_exp((maximum_log + logarithm.value) / power)
+
+# ============================================================
+# Variance
+# ============================================================
+
+proc math_stats_variance(data: f64[], sample: Bool) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if sample and count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    mut mean: f64 = 0.0
+    mut m2: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const n: f64 = (index + 1) as f64
+        const delta = data[index] - mean
+
+        mean += delta / n
+        m2 += delta * (data[index] - mean)
+
+        if not math_stats_is_finite(m2)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        index += 1
+
+    mut divisor: f64 = (count) as f64
+
+    if sample
+        divisor -= 1.0
+
+    return math_stats_checked(math_stats_max(0.0, m2 / divisor))
+
+proc math_stats_variance_population(data: f64[]) -> MathStatisticsResult
+    return math_stats_variance(data, false)
+
+proc math_stats_variance_sample(data: f64[]) -> MathStatisticsResult
+    return math_stats_variance(data, true)
+
+proc math_stats_standard_deviation(data: f64[], sample: Bool) -> MathStatisticsResult
+    const variance = math_stats_variance(data, sample)
+
+    if variance.status != MATH_STATS_OK
+        return variance
+
+    return math_stats_sqrt(variance.value)
+
+proc math_stats_deviation_population(data: f64[]) -> MathStatisticsResult
+    return math_stats_standard_deviation(data, false)
+
+proc math_stats_deviation_sample(data: f64[]) -> MathStatisticsResult
+    return math_stats_standard_deviation(data, true)
+
+# ============================================================
+# Standard error
+# ============================================================
+
+proc math_stats_standard_error(data: f64[]) -> MathStatisticsResult
+    const deviation = math_stats_deviation_sample(data)
+
+    if deviation.status != MATH_STATS_OK
+        return deviation
+
+    const count: f64 = (core_slice_length(data)) as f64
+    const root = math_stats_sqrt(count)
+
+    if root.status != MATH_STATS_OK
+        return root
+
+    return math_stats_checked(deviation.value / root.value)
+
+# ============================================================
+# Coefficient of variation
+# ============================================================
+
+proc math_stats_coefficient_of_variation(data: f64[], sample: Bool) -> MathStatisticsResult
+    const mean = math_stats_mean(data)
+
+    if mean.status != MATH_STATS_OK
+        return mean
+
+    if mean.value <= 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const deviation = math_stats_standard_deviation(data, sample)
+
+    if deviation.status != MATH_STATS_OK
+        return deviation
+
+    return math_stats_checked(deviation.value / mean.value)
+
+proc math_stats_coefficient_of_variation_percent(data: f64[], sample: Bool) -> MathStatisticsResult
+    const result = math_stats_coefficient_of_variation(data, sample)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    return math_stats_checked(result.value * 100.0)
+
+# ============================================================
+# Raw and central moments
+# ============================================================
+
+proc math_stats_raw_moment(data: f64[], order: u32) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const n: f64 = (count) as f64
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = math_stats_power(data[index], order)
+
+        if not math_stats_is_finite(value)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        sum += value / n
+
+        index += 1
+
+    return math_stats_checked(sum)
+
+proc math_stats_central_moment(data: f64[], order: u32) -> MathStatisticsResult
+    const mean = math_stats_mean(data)
+
+    if mean.status != MATH_STATS_OK
+        return mean
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const n: f64 = (count) as f64
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const delta = data[index] - mean.value
+        const value = math_stats_power(delta, order)
+
+        if not math_stats_is_finite(value)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        sum += value / n
+
+        index += 1
+
+    return math_stats_checked(sum)
+
+proc math_stats_skewness(data: f64[]) -> MathStatisticsResult
+    const state = math_stats_accumulator_from_slice(data)
+
+    return math_stats_accumulator_skewness(state)
+
+proc math_stats_skewness_adjusted(data: f64[]) -> MathStatisticsResult
+    const state = math_stats_accumulator_from_slice(data)
+
+    return math_stats_accumulator_skewness_adjusted(state)
+
+proc math_stats_kurtosis(data: f64[]) -> MathStatisticsResult
+    const state = math_stats_accumulator_from_slice(data)
+
+    return math_stats_accumulator_kurtosis(state)
+
+proc math_stats_excess_kurtosis(data: f64[]) -> MathStatisticsResult
+    const state = math_stats_accumulator_from_slice(data)
+
+    return math_stats_accumulator_excess_kurtosis(state)
+
+# ============================================================
+# Absolute deviations
+# ============================================================
+
+proc math_stats_mean_absolute_deviation(data: f64[]) -> MathStatisticsResult
+    const mean = math_stats_mean(data)
+
+    if mean.status != MATH_STATS_OK
+        return mean
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const n: f64 = (count) as f64
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        sum += math_stats_abs(data[index] - mean.value) / n
+
+        index += 1
+
+    return math_stats_checked(sum)
+
+# ============================================================
+# Sorting
+# In-place heap sort
+# ============================================================
+
+proc math_stats_heap_sift(data: f64[], root_index: u64, length: u64)
+    mut root = root_index
+
+    while root < length / 2
+        mut child = root * 2 + 1
+
+        if child + 1 < length
+            if data[child] < data[child + 1]
+                child += 1
+
+        if data[root] >= data[child]
+            return
+
+        const temporary = data[root]
+
+        data[root] = data[child]
+        data[child] = temporary
+
+        root = child
+
+proc math_stats_sort(data: f64[]) -> i32
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return MATH_STATS_OK
+
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return status
+
+    mut start = count / 2
+
+    while start > 0
+        start -= 1
+
+        math_stats_heap_sift(data, start, count)
+
+    mut end = count
+
+    while end > 1
+        end -= 1
+
+        const temporary = data[0]
+
+        data[0] = data[end]
+        data[end] = temporary
+
+        math_stats_heap_sift(data, 0, end)
+
+    return MATH_STATS_OK
+
+# ============================================================
+# Quantiles
+# ============================================================
+
+proc math_stats_quantile_sorted(data: f64[], probability: f64, method: i32) -> MathStatisticsResult
+    if not math_stats_is_finite(probability)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if probability < 0.0 or probability > 1.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    if method < 0 or method > 4
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if not math_stats_is_sorted(data)
+        return math_stats_failure(MATH_STATS_NOT_SORTED)
+
+    if count == 1
+        return math_stats_success(data[0])
+
+    if probability == 0.0
+        return math_stats_success(data[0])
+
+    if probability == 1.0
+        return math_stats_success(data[count - 1])
+
+    const last: f64 = (count - 1) as f64
+    const position = probability * last
+
+    const lower: u64 = (position) as u64
+
+    if lower >= count - 1
+        return math_stats_success(data[count - 1])
+
+    const lower_float: f64 = (lower) as f64
+    const fraction = position - lower_float
+
+    if fraction == 0.0
+        return math_stats_success(data[lower])
+
+    const upper = lower + 1
+
+    if method == MATH_STATS_QUANTILE_LOWER
+        return math_stats_success(data[lower])
+
+    if method == MATH_STATS_QUANTILE_HIGHER
+        return math_stats_success(data[upper])
+
+    if method == MATH_STATS_QUANTILE_NEAREST
+        if fraction < 0.5
+            return math_stats_success(data[lower])
+
+        return math_stats_success(data[upper])
+
+    if method == MATH_STATS_QUANTILE_MIDPOINT
+        return math_stats_checked(data[lower] / 2.0 + data[upper] / 2.0)
+
+    return math_stats_checked(data[lower] * (1.0 - fraction) + data[upper] * fraction)
+
+proc math_stats_quantile(data: f64[], probability: f64) -> MathStatisticsResult
+    const status = math_stats_sort(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    return math_stats_quantile_sorted(data, probability, MATH_STATS_QUANTILE_LINEAR)
+
+proc math_stats_percentile_sorted(data: f64[], percentile: f64) -> MathStatisticsResult
+    return math_stats_quantile_sorted(data, percentile / 100.0, MATH_STATS_QUANTILE_LINEAR)
+
+proc math_stats_percentile(data: f64[], percentile: f64) -> MathStatisticsResult
+    return math_stats_quantile(data, percentile / 100.0)
+
+proc math_stats_median_sorted(data: f64[]) -> MathStatisticsResult
+    return math_stats_quantile_sorted(data, 0.5, MATH_STATS_QUANTILE_LINEAR)
+
+proc math_stats_median(data: f64[]) -> MathStatisticsResult
+    return math_stats_quantile(data, 0.5)
+
+# ============================================================
+# Quartiles
+# ============================================================
+
+proc math_stats_quartiles_sorted(data: f64[]) -> MathStatisticsQuartiles
+    mut result: MathStatisticsQuartiles
+
+    result.minimum = 0.0
+    result.first = 0.0
+    result.median = 0.0
+    result.third = 0.0
+    result.maximum = 0.0
+    result.interquartile_range = 0.0
+    result.status = MATH_STATS_OK
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        result.status = MATH_STATS_EMPTY
+
+        return result
+
+    if not math_stats_is_sorted(data)
+        result.status = MATH_STATS_NOT_SORTED
+
+        return result
+
+    const first = math_stats_quantile_sorted(data, 0.25, MATH_STATS_QUANTILE_LINEAR)
+    const median = math_stats_quantile_sorted(data, 0.5, MATH_STATS_QUANTILE_LINEAR)
+    const third = math_stats_quantile_sorted(data, 0.75, MATH_STATS_QUANTILE_LINEAR)
+
+    if first.status != MATH_STATS_OK
+        result.status = first.status
+
+        return result
+
+    if median.status != MATH_STATS_OK
+        result.status = median.status
+
+        return result
+
+    if third.status != MATH_STATS_OK
+        result.status = third.status
+
+        return result
+
+    result.minimum = data[0]
+    result.maximum = data[count - 1]
+    result.first = first.value
+    result.median = median.value
+    result.third = third.value
+
+    result.interquartile_range = third.value - first.value
+
+    if not math_stats_is_finite(result.interquartile_range)
+        result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+proc math_stats_quartiles(data: f64[]) -> MathStatisticsQuartiles
+    const status = math_stats_sort(data)
+
+    mut result = math_stats_quartiles_sorted(data)
+
+    if status != MATH_STATS_OK
+        result.status = status
+
+    return result
+
+proc math_stats_interquartile_range(data: f64[]) -> MathStatisticsResult
+    const result = math_stats_quartiles(data)
+
+    return math_stats_result(result.interquartile_range, result.status)
+
+# ============================================================
+# Median absolute deviation
+# Caller-provided workspace
+# ============================================================
+
+proc math_stats_median_absolute_deviation(data: f64[], workspace: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if (core_slice_length(workspace)) as u64 != count
+        return math_stats_failure(MATH_STATS_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count
+        workspace[index] = data[index]
+
+        index += 1
+
+    const median = math_stats_median(workspace)
+
+    if median.status != MATH_STATS_OK
+        return median
+
+    index = 0
+
+    while index < count
+        workspace[index] = math_stats_abs(data[index] - median.value)
+
+        index += 1
+
+    return math_stats_median(workspace)
+
+# ============================================================
+# Mode
+# ============================================================
+
+proc math_stats_mode_sorted(data: f64[]) -> MathStatisticsMode
+    mut result: MathStatisticsMode
+
+    result.value = 0.0
+    result.frequency = 0
+    result.distinct_modes = 0
+    result.status = MATH_STATS_OK
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        result.status = MATH_STATS_EMPTY
+
+        return result
+
+    if not math_stats_is_sorted(data)
+        result.status = MATH_STATS_NOT_SORTED
+
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = data[index]
+
+        mut frequency: u64 = 1
+
+        index += 1
+
+        while index < count
+            if data[index] != value
+                break
+
+            frequency += 1
+            index += 1
+
+        if frequency > result.frequency
+            result.value = value
+            result.frequency = frequency
+            result.distinct_modes = 1
+        elif frequency == result.frequency
+            result.distinct_modes += 1
+
+    return result
+
+proc math_stats_mode(data: f64[]) -> MathStatisticsMode
+    const status = math_stats_sort(data)
+
+    mut result = math_stats_mode_sorted(data)
+
+    if status != MATH_STATS_OK
+        result.status = status
+
+    return result
+
+# ============================================================
+# Trimmed and winsorized means
+# ============================================================
+
+proc math_stats_trimmed_mean_sorted(data: f64[], fraction: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(fraction)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if fraction < 0.0 or fraction >= 0.5
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if not math_stats_is_sorted(data)
+        return math_stats_failure(MATH_STATS_NOT_SORTED)
+
+    const n: f64 = (count) as f64
+    const trim: u64 = (fraction * n) as u64
+
+    const end = count - trim
+
+    if trim >= end
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    const divisor: f64 = (end - trim) as f64
+
+    mut index = trim
+    mut sum: f64 = 0.0
+
+    while index < end
+        sum += data[index] / divisor
+
+        index += 1
+
+    return math_stats_checked(sum)
+
+proc math_stats_trimmed_mean(data: f64[], fraction: f64) -> MathStatisticsResult
+    const status = math_stats_sort(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    return math_stats_trimmed_mean_sorted(data, fraction)
+
+proc math_stats_winsorized_mean_sorted(data: f64[], fraction: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(fraction)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if fraction < 0.0 or fraction >= 0.5
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if not math_stats_is_sorted(data)
+        return math_stats_failure(MATH_STATS_NOT_SORTED)
+
+    const n: f64 = (count) as f64
+    const trim: u64 = (fraction * n) as u64
+
+    const lower = data[trim]
+    const upper = data[count - trim - 1]
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = math_stats_max(lower, math_stats_min(upper, data[index]))
+
+        sum += value / n
+
+        index += 1
+
+    return math_stats_checked(sum)
+
+# ============================================================
+# Weighted statistics
+# ============================================================
+
+proc math_stats_weighted_create() -> MathStatisticsWeightedAccumulator
+    mut result: MathStatisticsWeightedAccumulator
+
+    result.count = 0
+    result.weight_sum = 0.0
+    result.weight_square_sum = 0.0
+    result.mean = 0.0
+    result.m2 = 0.0
+    result.status = MATH_STATS_OK
+
+    return result
+
+proc math_stats_weighted_push(state: MathStatisticsWeightedAccumulator, value: f64, weight: f64) -> MathStatisticsWeightedAccumulator
+    mut result = state
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    if not math_stats_is_finite(value) or not math_stats_is_finite(weight)
+        result.status = MATH_STATS_NON_FINITE
+
+        return result
+
+    if weight < 0.0
+        result.status = MATH_STATS_DOMAIN
+
+        return result
+
+    if weight == 0.0
+        return result
+
+    if result.count == MATH_STATS_U64_MAX
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    const total = result.weight_sum + weight
+
+    if not math_stats_is_finite(total)
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    if result.count == 0
+        result.count = 1
+        result.mean = value
+        result.weight_sum = weight
+        result.weight_square_sum = weight * weight
+
+        if not math_stats_is_finite(result.weight_square_sum)
+            result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    const delta = value - result.mean
+
+    result.mean += delta * (weight / total)
+    result.m2 += weight * delta * (value - result.mean)
+
+    result.weight_sum = total
+    result.weight_square_sum += weight * weight
+    result.count += 1
+
+    if not math_stats_is_finite(result.mean) or not math_stats_is_finite(result.m2) or not math_stats_is_finite(result.weight_square_sum)
+        result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+proc math_stats_weighted_from_slices(data: f64[], weights: f64[]) -> MathStatisticsWeightedAccumulator
+    mut result = math_stats_weighted_create()
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count != ((core_slice_length(weights)) as u64)
+        result.status = MATH_STATS_INVALID
+
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        result = math_stats_weighted_push(result, data[index], weights[index])
+
+        if result.status != MATH_STATS_OK
+            return result
+
+        index += 1
+
+    return result
+
+proc math_stats_weighted_mean(data: f64[], weights: f64[]) -> MathStatisticsResult
+    const result = math_stats_weighted_from_slices(data, weights)
+
+    if result.status != MATH_STATS_OK
+        return math_stats_failure(result.status)
+
+    if result.weight_sum <= 0.0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    return math_stats_success(result.mean)
+
+proc math_stats_weighted_variance_population(data: f64[], weights: f64[]) -> MathStatisticsResult
+    const result = math_stats_weighted_from_slices(data, weights)
+
+    if result.status != MATH_STATS_OK
+        return math_stats_failure(result.status)
+
+    if result.weight_sum <= 0.0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    return math_stats_checked(math_stats_max(0.0, result.m2 / result.weight_sum))
+
+proc math_stats_weighted_variance_sample(data: f64[], weights: f64[]) -> MathStatisticsResult
+    const result = math_stats_weighted_from_slices(data, weights)
+
+    if result.status != MATH_STATS_OK
+        return math_stats_failure(result.status)
+
+    if result.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    const denominator = result.weight_sum - result.weight_square_sum / result.weight_sum
+
+    if denominator <= 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_checked(math_stats_max(0.0, result.m2 / denominator))
+
+proc math_stats_weighted_effective_count(data: f64[], weights: f64[]) -> MathStatisticsResult
+    const result = math_stats_weighted_from_slices(data, weights)
+
+    if result.status != MATH_STATS_OK
+        return math_stats_failure(result.status)
+
+    if result.weight_square_sum <= 0.0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    return math_stats_checked((result.weight_sum / result.weight_square_sum) * result.weight_sum)
+
+# ============================================================
+# Bivariate statistics
+# ============================================================
+
+proc math_stats_bivariate_create() -> MathStatisticsBivariate
+    mut result: MathStatisticsBivariate
+
+    result.count = 0
+    result.mean_x = 0.0
+    result.mean_y = 0.0
+    result.m2_x = 0.0
+    result.m2_y = 0.0
+    result.co_moment = 0.0
+    result.status = MATH_STATS_OK
+
+    return result
+
+proc math_stats_bivariate_push(state: MathStatisticsBivariate, x: f64, y: f64) -> MathStatisticsBivariate
+    mut result = state
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    if not math_stats_is_finite(x) or not math_stats_is_finite(y)
+        result.status = MATH_STATS_NON_FINITE
+
+        return result
+
+    if result.count == MATH_STATS_U64_MAX
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    result.count += 1
+
+    const n: f64 = (result.count) as f64
+
+    const dx = x - result.mean_x
+    const dy = y - result.mean_y
+
+    result.mean_x += dx / n
+    result.mean_y += dy / n
+
+    result.m2_x += dx * (x - result.mean_x)
+    result.m2_y += dy * (y - result.mean_y)
+
+    result.co_moment += dx * (y - result.mean_y)
+
+    if not math_stats_is_finite(result.m2_x) or not math_stats_is_finite(result.m2_y) or not math_stats_is_finite(result.co_moment)
+        result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+proc math_stats_bivariate_from_slices(x: f64[], y: f64[]) -> MathStatisticsBivariate
+    mut result = math_stats_bivariate_create()
+
+    const count: u64 = (core_slice_length(x)) as u64
+
+    if count != ((core_slice_length(y)) as u64)
+        result.status = MATH_STATS_INVALID
+
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        result = math_stats_bivariate_push(result, x[index], y[index])
+
+        if result.status != MATH_STATS_OK
+            return result
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Covariance
+# ============================================================
+
+proc math_stats_covariance(x: f64[], y: f64[], sample: Bool) -> MathStatisticsResult
+    const state = math_stats_bivariate_from_slices(x, y)
+
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if sample and state.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    mut divisor: f64 = (state.count) as f64
+
+    if sample
+        divisor -= 1.0
+
+    return math_stats_checked(state.co_moment / divisor)
+
+proc math_stats_covariance_population(x: f64[], y: f64[]) -> MathStatisticsResult
+    return math_stats_covariance(x, y, false)
+
+proc math_stats_covariance_sample(x: f64[], y: f64[]) -> MathStatisticsResult
+    return math_stats_covariance(x, y, true)
+
+# ============================================================
+# Pearson correlation
+# ============================================================
+
+proc math_stats_bivariate_correlation(state: MathStatisticsBivariate) -> MathStatisticsResult
+    if state.status != MATH_STATS_OK
+        return math_stats_failure(state.status)
+
+    if state.count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    if state.m2_x <= 0.0 or state.m2_y <= 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    const root_x = math_stats_sqrt(state.m2_x)
+    const root_y = math_stats_sqrt(state.m2_y)
+
+    if root_x.status != MATH_STATS_OK
+        return root_x
+
+    if root_y.status != MATH_STATS_OK
+        return root_y
+
+    const result = (state.co_moment / root_x.value) / root_y.value
+
+    if not math_stats_is_finite(result)
+        return math_stats_failure(MATH_STATS_OVERFLOW)
+
+    return math_stats_success(math_stats_max(-1.0, math_stats_min(1.0, result)))
+
+proc math_stats_pearson(x: f64[], y: f64[]) -> MathStatisticsResult
+    const state = math_stats_bivariate_from_slices(x, y)
+
+    return math_stats_bivariate_correlation(state)
+
+proc math_stats_correlation(x: f64[], y: f64[]) -> MathStatisticsResult
+    return math_stats_pearson(x, y)
+
+proc math_stats_determination(x: f64[], y: f64[]) -> MathStatisticsResult
+    const correlation = math_stats_pearson(x, y)
+
+    if correlation.status != MATH_STATS_OK
+        return correlation
+
+    return math_stats_success(correlation.value * correlation.value)
+
+# ============================================================
+# Spearman rank correlation
+# Average ranks for ties
+# ============================================================
+
+proc math_stats_rank(data: f64[], destination: f64[]) -> i32
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return status
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if (core_slice_length(destination)) as u64 != count
+        return MATH_STATS_BUFFER_SMALL
+
+    mut index: u64 = 0
+
+    while index < count
+        mut lower: u64 = 0
+        mut equal: u64 = 0
+        mut other: u64 = 0
+
+        while other < count
+            if data[other] < data[index]
+                lower += 1
+            elif data[other] == data[index]
+                equal += 1
+
+            other += 1
+
+        const lower_float: f64 = (lower) as f64
+        const equal_float: f64 = (equal) as f64
+
+        destination[index] = lower_float + (equal_float + 1.0) / 2.0
+
+        index += 1
+
+    return MATH_STATS_OK
+
+proc math_stats_spearman(x: f64[], y: f64[], rank_x: f64[], rank_y: f64[]) -> MathStatisticsResult
+    if core_slice_length(x) != core_slice_length(y)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const first = math_stats_rank(x, rank_x)
+
+    if first != MATH_STATS_OK
+        return math_stats_failure(first)
+
+    const second = math_stats_rank(y, rank_y)
+
+    if second != MATH_STATS_OK
+        return math_stats_failure(second)
+
+    return math_stats_pearson(rank_x, rank_y)
+
+# ============================================================
+# Kendall rank correlation
+# Tau-b with tie correction
+# ============================================================
+
+proc math_stats_kendall(x: f64[], y: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(x)) as u64
+
+    if count != ((core_slice_length(y)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    if count < 2
+        return math_stats_failure(MATH_STATS_INSUFFICIENT_DATA)
+
+    const first = math_stats_validate(x)
+    const second = math_stats_validate(y)
+
+    if first != MATH_STATS_OK
+        return math_stats_failure(first)
+
+    if second != MATH_STATS_OK
+        return math_stats_failure(second)
+
+    mut concordant: f64 = 0.0
+    mut discordant: f64 = 0.0
+    mut ties_x: f64 = 0.0
+    mut ties_y: f64 = 0.0
+
+    mut i: u64 = 0
+
+    while i < count
+        mut j = i + 1
+
+        while j < count
+            if x[i] == x[j] and y[i] == y[j]
+                j += 1
+            elif x[i] == x[j]
+                ties_x += 1.0
+                j += 1
+            elif y[i] == y[j]
+                ties_y += 1.0
+                j += 1
+            else
+                if (x[i] < x[j] and y[i] < y[j]) or (x[i] > x[j] and y[i] > y[j])
+                    concordant += 1.0
+                else
+                    discordant += 1.0
+
+                j += 1
+
+        i += 1
+
+    const comparable = concordant + discordant
+
+    const first_root = math_stats_sqrt(comparable + ties_x)
+    const second_root = math_stats_sqrt(comparable + ties_y)
+
+    if first_root.status != MATH_STATS_OK
+        return first_root
+
+    if second_root.status != MATH_STATS_OK
+        return second_root
+
+    if first_root.value == 0.0 or second_root.value == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_checked(((concordant - discordant) / first_root.value) / second_root.value)
+
+# ============================================================
+# Linear regression
+# Ordinary least squares
+# ============================================================
+
+proc math_stats_regression_linear(x: f64[], y: f64[]) -> MathStatisticsRegression
+    mut result: MathStatisticsRegression
+
+    result.slope = 0.0
+    result.intercept = 0.0
+    result.correlation = 0.0
+    result.determination = 0.0
+    result.residual_sum_squares = 0.0
+    result.standard_error = 0.0
+    result.count = 0
+    result.status = MATH_STATS_OK
+
+    const state = math_stats_bivariate_from_slices(x, y)
+
+    result.count = state.count
+
+    if state.status != MATH_STATS_OK
+        result.status = state.status
+
+        return result
+
+    if state.count < 2
+        result.status = MATH_STATS_INSUFFICIENT_DATA
+
+        return result
+
+    if state.m2_x <= 0.0
+        result.status = MATH_STATS_DIVISION_BY_ZERO
+
+        return result
+
+    result.slope = state.co_moment / state.m2_x
+    result.intercept = state.mean_y - result.slope * state.mean_x
+
+    if not math_stats_is_finite(result.slope) or not math_stats_is_finite(result.intercept)
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    if state.m2_y > 0.0
+        const correlation = math_stats_bivariate_correlation(state)
+
+        if correlation.status != MATH_STATS_OK
+            result.status = correlation.status
+
+            return result
+
+        result.correlation = correlation.value
+        result.determination = correlation.value * correlation.value
+
+    mut index: u64 = 0
+
+    while index < state.count
+        const predicted = result.slope * x[index] + result.intercept
+        const residual = y[index] - predicted
+
+        result.residual_sum_squares += residual * residual
+
+        if not math_stats_is_finite(result.residual_sum_squares)
+            result.status = MATH_STATS_OVERFLOW
+
+            return result
+
+        index += 1
+
+    if state.count > 2
+        const degrees: f64 = (state.count - 2) as f64
+
+        const error = math_stats_sqrt(result.residual_sum_squares / degrees)
+
+        if error.status != MATH_STATS_OK
+            result.status = error.status
+
+            return result
+
+        result.standard_error = error.value
+
+    return result
+
+proc math_stats_regression_predict(model: MathStatisticsRegression, value: f64) -> MathStatisticsResult
+    if model.status != MATH_STATS_OK
+        return math_stats_failure(model.status)
+
+    if not math_stats_is_finite(value)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    return math_stats_checked(model.slope * value + model.intercept)
+
+# ============================================================
+# Z-score
+# ============================================================
+
+proc math_stats_zscore(value: f64, mean: f64, deviation: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(value) or not math_stats_is_finite(mean) or not math_stats_is_finite(deviation)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if deviation <= 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    return math_stats_checked((value - mean) / deviation)
+
+proc math_stats_zscore_inverse(value: f64, mean: f64, deviation: f64) -> MathStatisticsResult
+    if not math_stats_is_finite(value) or not math_stats_is_finite(mean) or not math_stats_is_finite(deviation)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    if deviation <= 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    return math_stats_checked(mean + value * deviation)
+
+proc math_stats_standardize(data: f64[], destination: f64[], sample: Bool) -> i32
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if (core_slice_length(destination)) as u64 != count
+        return MATH_STATS_BUFFER_SMALL
+
+    const mean = math_stats_mean(data)
+    const deviation = math_stats_standard_deviation(data, sample)
+
+    if mean.status != MATH_STATS_OK
+        return mean.status
+
+    if deviation.status != MATH_STATS_OK
+        return deviation.status
+
+    if deviation.value <= 0.0
+        return MATH_STATS_DIVISION_BY_ZERO
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_stats_zscore(data[index], mean.value, deviation.value)
+
+        if result.status != MATH_STATS_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    return MATH_STATS_OK
+
+# ============================================================
+# Min-max normalization
+# ============================================================
+
+proc math_stats_normalize(data: f64[], destination: f64[]) -> i32
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if (core_slice_length(destination)) as u64 != count
+        return MATH_STATS_BUFFER_SMALL
+
+    const minimum = math_stats_minimum(data)
+    const maximum = math_stats_maximum(data)
+
+    if minimum.status != MATH_STATS_OK
+        return minimum.status
+
+    if maximum.status != MATH_STATS_OK
+        return maximum.status
+
+    if minimum.value == maximum.value
+        return MATH_STATS_DIVISION_BY_ZERO
+
+    const width = maximum.value - minimum.value
+
+    if not math_stats_is_finite(width)
+        return MATH_STATS_OVERFLOW
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = (data[index] - minimum.value) / width
+
+        index += 1
+
+    return MATH_STATS_OK
+
+# ============================================================
+# Outlier detection
+# ============================================================
+
+proc math_stats_is_outlier_zscore(value: f64, mean: f64, deviation: f64, threshold: f64) -> Bool
+    if threshold <= 0.0
+        return false
+
+    const result = math_stats_zscore(value, mean, deviation)
+
+    return result.status == MATH_STATS_OK and math_stats_abs(result.value) > threshold
+
+proc math_stats_is_outlier_iqr(value: f64, first: f64, third: f64, factor: f64) -> Bool
+    if not math_stats_is_finite(value) or not math_stats_is_finite(first) or not math_stats_is_finite(third) or not math_stats_is_finite(factor)
+        return false
+
+    if first > third or factor < 0.0
+        return false
+
+    const width = third - first
+
+    const lower = first - factor * width
+    const upper = third + factor * width
+
+    return value < lower or value > upper
+
+proc math_stats_outlier_count(data: f64[], threshold: f64) -> MathStatisticsCountResult
+    if not math_stats_is_finite(threshold) or threshold <= 0.0
+        return math_stats_count_result(0, MATH_STATS_INVALID)
+
+    const mean = math_stats_mean(data)
+    const deviation = math_stats_deviation_population(data)
+
+    if mean.status != MATH_STATS_OK
+        return math_stats_count_result(0, mean.status)
+
+    if deviation.status != MATH_STATS_OK
+        return math_stats_count_result(0, deviation.status)
+
+    if deviation.value == 0.0
+        return math_stats_count_result(0, MATH_STATS_OK)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut index: u64 = 0
+    mut result: u64 = 0
+
+    while index < count
+        if math_stats_is_outlier_zscore(data[index], mean.value, deviation.value, threshold)
+            result += 1
+
+        index += 1
+
+    return math_stats_count_result(result, MATH_STATS_OK)
+
+# ============================================================
+# Confidence intervals
+# ============================================================
+
+proc math_stats_interval_create(center: f64, margin: f64, status: i32) -> MathStatisticsInterval
+    mut result: MathStatisticsInterval
+
+    result.center = center
+    result.margin = margin
+    result.lower = center - margin
+    result.upper = center + margin
+    result.status = status
+
+    if status == MATH_STATS_OK
+        if not math_stats_is_finite(result.lower) or not math_stats_is_finite(result.upper)
+            result.status = MATH_STATS_OVERFLOW
+
+    return result
+
+proc math_stats_confidence_mean_known_sigma(mean: f64, deviation: f64, count: u64, critical: f64) -> MathStatisticsInterval
+    if not math_stats_is_finite(mean) or not math_stats_is_finite(deviation) or not math_stats_is_finite(critical)
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_NON_FINITE)
+
+    if count == 0 or deviation < 0.0 or critical <= 0.0
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+    const root = math_stats_sqrt(n)
+
+    if root.status != MATH_STATS_OK
+        return math_stats_interval_create(0.0, 0.0, root.status)
+
+    const margin = critical * (deviation / root.value)
+
+    return math_stats_interval_create(mean, margin, MATH_STATS_OK)
+
+proc math_stats_confidence_mean(data: f64[], critical: f64) -> MathStatisticsInterval
+    if not math_stats_is_finite(critical) or critical <= 0.0
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_INVALID)
+
+    const mean = math_stats_mean(data)
+    const error = math_stats_standard_error(data)
+
+    if mean.status != MATH_STATS_OK
+        return math_stats_interval_create(0.0, 0.0, mean.status)
+
+    if error.status != MATH_STATS_OK
+        return math_stats_interval_create(0.0, 0.0, error.status)
+
+    return math_stats_interval_create(mean.value, critical * error.value, MATH_STATS_OK)
+
+proc math_stats_confidence_mean_normal_90(data: f64[]) -> MathStatisticsInterval
+    return math_stats_confidence_mean(data, MATH_STATS_Z_90)
+
+proc math_stats_confidence_mean_normal_95(data: f64[]) -> MathStatisticsInterval
+    return math_stats_confidence_mean(data, MATH_STATS_Z_95)
+
+proc math_stats_confidence_mean_normal_99(data: f64[]) -> MathStatisticsInterval
+    return math_stats_confidence_mean(data, MATH_STATS_Z_99)
+
+# ============================================================
+# Wilson score interval
+# ============================================================
+
+proc math_stats_confidence_proportion(successes: u64, count: u64, critical: f64) -> MathStatisticsInterval
+    if count == 0 or successes > count
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_INVALID)
+
+    if not math_stats_is_finite(critical) or critical <= 0.0
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+    const s: f64 = (successes) as f64
+
+    const probability = s / n
+    const z2 = critical * critical
+
+    if not math_stats_is_finite(z2)
+        return math_stats_interval_create(0.0, 0.0, MATH_STATS_OVERFLOW)
+
+    const denominator = 1.0 + z2 / n
+
+    const center = (probability + z2 / (2.0 * n)) / denominator
+
+    const root = math_stats_sqrt(probability * (1.0 - probability) / n + z2 / (4.0 * n * n))
+
+    if root.status != MATH_STATS_OK
+        return math_stats_interval_create(0.0, 0.0, root.status)
+
+    const margin = critical * root.value / denominator
+
+    mut result = math_stats_interval_create(center, margin, MATH_STATS_OK)
+
+    result.lower = math_stats_max(0.0, result.lower)
+    result.upper = math_stats_min(1.0, result.upper)
+
+    return result
+
+# ============================================================
+# Moving averages
+# ============================================================
+
+proc math_stats_moving_average(data: f64[], destination: f64[], window: u64) -> i32
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return status
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if window == 0 or window > count
+        return MATH_STATS_INVALID
+
+    const output_count = count - window + 1
+
+    if ((core_slice_length(destination)) as u64) < output_count
+        return MATH_STATS_BUFFER_SMALL
+
+    const divisor: f64 = (window) as f64
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < window
+        sum += data[index] / divisor
+
+        index += 1
+
+    destination[0] = sum
+
+    while index < count
+        sum -= data[index - window] / divisor
+        sum += data[index] / divisor
+
+        if not math_stats_is_finite(sum)
+            return MATH_STATS_OVERFLOW
+
+        destination[index - window + 1] = sum
+
+        index += 1
+
+    return MATH_STATS_OK
+
+proc math_stats_exponential_moving_average(data: f64[], destination: f64[], alpha: f64) -> i32
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return status
+
+    if not math_stats_is_finite(alpha) or alpha <= 0.0 or alpha > 1.0
+        return MATH_STATS_DOMAIN
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if ((core_slice_length(destination)) as u64) < count
+        return MATH_STATS_BUFFER_SMALL
+
+    mut current = data[0]
+
+    destination[0] = current
+
+    mut index: u64 = 1
+
+    while index < count
+        current = alpha * data[index] + (1.0 - alpha) * current
+
+        if not math_stats_is_finite(current)
+            return MATH_STATS_OVERFLOW
+
+        destination[index] = current
+
+        index += 1
+
+    return MATH_STATS_OK
+
+proc math_stats_cumulative_mean(data: f64[], destination: f64[]) -> i32
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return status
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if ((core_slice_length(destination)) as u64) < count
+        return MATH_STATS_BUFFER_SMALL
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const n: f64 = (index + 1) as f64
+
+        mean += (data[index] - mean) / n
+
+        if not math_stats_is_finite(mean)
+            return MATH_STATS_OVERFLOW
+
+        destination[index] = mean
+
+        index += 1
+
+    return MATH_STATS_OK
+
+# ============================================================
+# Autocovariance and autocorrelation
+# ============================================================
+
+proc math_stats_autocovariance(data: f64[], lag: u64) -> MathStatisticsResult
+    const mean = math_stats_mean(data)
+
+    if mean.status != MATH_STATS_OK
+        return mean
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if lag >= count
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut index: u64 = lag
+
+    while index < count
+        const a = data[index] - mean.value
+        const b = data[index - lag] - mean.value
+
+        result += (a / n) * b
+
+        index += 1
+
+    return math_stats_checked(result)
+
+proc math_stats_autocorrelation(data: f64[], lag: u64) -> MathStatisticsResult
+    const numerator = math_stats_autocovariance(data, lag)
+    const denominator = math_stats_autocovariance(data, 0)
+
+    if numerator.status != MATH_STATS_OK
+        return numerator
+
+    if denominator.status != MATH_STATS_OK
+        return denominator
+
+    if denominator.value <= 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_checked(numerator.value / denominator.value)
+
+# ============================================================
+# Histogram
+# Equal-width bins
+# ============================================================
+
+proc math_stats_histogram(data: f64[], bins: u64[], minimum: f64, maximum: f64) -> MathStatisticsHistogramResult
+    mut result: MathStatisticsHistogramResult
+
+    result.accepted = 0
+    result.below = 0
+    result.above = 0
+    result.rejected = 0
+    result.status = MATH_STATS_OK
+
+    const count: u64 = (core_slice_length(data)) as u64
+    const bin_count: u64 = (core_slice_length(bins)) as u64
+
+    if bin_count == 0
+        result.status = MATH_STATS_INVALID
+
+        return result
+
+    if not math_stats_is_finite(minimum) or not math_stats_is_finite(maximum)
+        result.status = MATH_STATS_NON_FINITE
+
+        return result
+
+    if minimum >= maximum
+        result.status = MATH_STATS_DOMAIN
+
+        return result
+
+    const width = maximum - minimum
+
+    if not math_stats_is_finite(width)
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    const bin_count_float: f64 = (bin_count) as f64
+
+    mut index: u64 = 0
+
+    while index < bin_count
+        bins[index] = 0
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const value = data[index]
+
+        if not math_stats_is_finite(value)
+            result.rejected += 1
+        elif value < minimum
+            result.below += 1
+        elif value > maximum
+            result.above += 1
+        else
+            mut bin: u64 = bin_count - 1
+
+            if value < maximum
+                const position = ((value - minimum) / width) * bin_count_float
+
+                bin = (position) as u64
+
+                if bin >= bin_count
+                    bin = bin_count - 1
+
+            bins[bin] += 1
+            result.accepted += 1
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Empirical distribution
+# ============================================================
+
+proc math_stats_empirical_cdf(data: f64[], value: f64) -> MathStatisticsResult
+    const status = math_stats_validate(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    if not math_stats_is_finite(value)
+        return math_stats_failure(MATH_STATS_NON_FINITE)
+
+    const count: u64 = (core_slice_length(data)) as u64
+
+    mut accepted: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if data[index] <= value
+            accepted += 1
+
+        index += 1
+
+    const numerator: f64 = (accepted) as f64
+    const denominator: f64 = (count) as f64
+
+    return math_stats_success(numerator / denominator)
+
+proc math_stats_percentile_rank(data: f64[], value: f64) -> MathStatisticsResult
+    const result = math_stats_empirical_cdf(data, value)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    return math_stats_success(result.value * 100.0)
+
+# ============================================================
+# Shannon entropy
+# ============================================================
+
+proc math_stats_entropy(probabilities: f64[]) -> MathStatisticsResult
+    const status = math_stats_validate(probabilities)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    const count: u64 = (core_slice_length(probabilities)) as u64
+
+    mut entropy: f64 = 0.0
+    mut total: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const probability = probabilities[index]
+
+        if probability < 0.0 or probability > 1.0
+            return math_stats_failure(MATH_STATS_DOMAIN)
+
+        total += probability
+
+        if probability > 0.0
+            const logarithm = math_stats_ln(probability)
+
+            if logarithm.status != MATH_STATS_OK
+                return logarithm
+
+            entropy -= probability * logarithm.value
+
+        index += 1
+
+    if math_stats_abs(total - 1.0) > MATH_STATS_TOLERANCE
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    return math_stats_checked(entropy)
+
+proc math_stats_entropy_bits(probabilities: f64[]) -> MathStatisticsResult
+    const result = math_stats_entropy(probabilities)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    return math_stats_checked(result.value / 0.69314718055994530942)
+
+# ============================================================
+# Kullback-Leibler divergence
+# ============================================================
+
+proc math_stats_kl_divergence(p: f64[], q: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(p)) as u64
+
+    if count == 0 or count != ((core_slice_length(q)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const first = math_stats_entropy(p)
+    const second = math_stats_entropy(q)
+
+    if first.status != MATH_STATS_OK
+        return first
+
+    if second.status != MATH_STATS_OK
+        return second
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if p[index] > 0.0
+            if q[index] == 0.0
+                return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+            const log_p = math_stats_ln(p[index])
+            const log_q = math_stats_ln(q[index])
+
+            if log_p.status != MATH_STATS_OK
+                return log_p
+
+            if log_q.status != MATH_STATS_OK
+                return log_q
+
+            result += p[index] * (log_p.value - log_q.value)
+
+        index += 1
+
+    return math_stats_checked(math_stats_max(0.0, result))
+
+# ============================================================
+# Gini coefficient
+# Nonnegative dataset
+# ============================================================
+
+proc math_stats_gini_sorted(data: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(data)) as u64
+
+    if count == 0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    if not math_stats_is_sorted(data)
+        return math_stats_failure(MATH_STATS_NOT_SORTED)
+
+    if data[0] < 0.0
+        return math_stats_failure(MATH_STATS_DOMAIN)
+
+    const scale = data[count - 1]
+
+    if scale == 0.0
+        return math_stats_success(0.0)
+
+    const n: f64 = (count) as f64
+
+    mut weighted: f64 = 0.0
+    mut total: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const rank: f64 = (index + 1) as f64
+        const value = data[index] / scale
+
+        total += value
+        weighted += (rank / n) * value
+
+        index += 1
+
+    const result = 2.0 * weighted / total - (n + 1.0) / n
+
+    return math_stats_success(math_stats_max(0.0, math_stats_min(1.0, result)))
+
+proc math_stats_gini(data: f64[]) -> MathStatisticsResult
+    const status = math_stats_sort(data)
+
+    if status != MATH_STATS_OK
+        return math_stats_failure(status)
+
+    return math_stats_gini_sorted(data)
+
+# ============================================================
+# Prediction error metrics
+# ============================================================
+
+proc math_stats_mean_error(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(actual)) as u64
+
+    if count == 0 or count != ((core_slice_length(predicted)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(actual[index]) or not math_stats_is_finite(predicted[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        result += (predicted[index] - actual[index]) / n
+
+        index += 1
+
+    return math_stats_checked(result)
+
+proc math_stats_mae(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(actual)) as u64
+
+    if count == 0 or count != ((core_slice_length(predicted)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(actual[index]) or not math_stats_is_finite(predicted[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        result += math_stats_abs(actual[index] - predicted[index]) / n
+
+        index += 1
+
+    return math_stats_checked(result)
+
+proc math_stats_mse(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(actual)) as u64
+
+    if count == 0 or count != ((core_slice_length(predicted)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(actual[index]) or not math_stats_is_finite(predicted[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        const error = actual[index] - predicted[index]
+
+        result += (error / n) * error
+
+        index += 1
+
+    return math_stats_checked(result)
+
+proc math_stats_rmse(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const result = math_stats_mse(actual, predicted)
+
+    if result.status != MATH_STATS_OK
+        return result
+
+    return math_stats_sqrt(result.value)
+
+proc math_stats_mape(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(actual)) as u64
+
+    if count == 0 or count != ((core_slice_length(predicted)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const n: f64 = (count) as f64
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(actual[index]) or not math_stats_is_finite(predicted[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        if actual[index] == 0.0
+            return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+        result += math_stats_abs((actual[index] - predicted[index]) / actual[index]) / n
+
+        index += 1
+
+    return math_stats_checked(result * 100.0)
+
+proc math_stats_r_squared(actual: f64[], predicted: f64[]) -> MathStatisticsResult
+    const count: u64 = (core_slice_length(actual)) as u64
+
+    if count == 0 or count != ((core_slice_length(predicted)) as u64)
+        return math_stats_failure(MATH_STATS_INVALID)
+
+    const mean = math_stats_mean(actual)
+
+    if mean.status != MATH_STATS_OK
+        return mean
+
+    mut residual: f64 = 0.0
+    mut total: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_stats_is_finite(predicted[index])
+            return math_stats_failure(MATH_STATS_NON_FINITE)
+
+        const error = actual[index] - predicted[index]
+        const deviation = actual[index] - mean.value
+
+        residual += error * error
+        total += deviation * deviation
+
+        if not math_stats_is_finite(residual) or not math_stats_is_finite(total)
+            return math_stats_failure(MATH_STATS_OVERFLOW)
+
+        index += 1
+
+    if total == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_checked(1.0 - residual / total)
+
+# ============================================================
+# Classification metrics
+# ============================================================
+
+proc math_stats_confusion_create() -> MathStatisticsConfusionMatrix
+    mut result: MathStatisticsConfusionMatrix
+
+    result.true_positive = 0
+    result.true_negative = 0
+    result.false_positive = 0
+    result.false_negative = 0
+
+    return result
+
+proc math_stats_confusion_push(state: MathStatisticsConfusionMatrix, actual: Bool, predicted: Bool) -> MathStatisticsConfusionMatrix
+    mut result = state
+
+    if actual and predicted
+        if result.true_positive < MATH_STATS_U64_MAX
+            result.true_positive += 1
+    elif not actual and not predicted
+        if result.true_negative < MATH_STATS_U64_MAX
+            result.true_negative += 1
+    elif predicted
+        if result.false_positive < MATH_STATS_U64_MAX
+            result.false_positive += 1
+    else
+        if result.false_negative < MATH_STATS_U64_MAX
+            result.false_negative += 1
+
+    return result
+
+proc math_stats_accuracy(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const tn: f64 = (matrix.true_negative) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    const total = tp + tn + fp + false_negative
+
+    if total == 0.0
+        return math_stats_failure(MATH_STATS_EMPTY)
+
+    return math_stats_success((tp + tn) / total)
+
+proc math_stats_precision(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+
+    if tp + fp == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_success(tp / (tp + fp))
+
+proc math_stats_recall(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    if tp + false_negative == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_success(tp / (tp + false_negative))
+
+proc math_stats_specificity(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const tn: f64 = (matrix.true_negative) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+
+    if tn + fp == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_success(tn / (tn + fp))
+
+proc math_stats_f1_score(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const tp: f64 = (matrix.true_positive) as f64
+    const fp: f64 = (matrix.false_positive) as f64
+    const false_negative: f64 = (matrix.false_negative) as f64
+
+    const denominator = 2.0 * tp + fp + false_negative
+
+    if denominator == 0.0
+        return math_stats_failure(MATH_STATS_DIVISION_BY_ZERO)
+
+    return math_stats_success(2.0 * tp / denominator)
+
+proc math_stats_balanced_accuracy(matrix: MathStatisticsConfusionMatrix) -> MathStatisticsResult
+    const recall = math_stats_recall(matrix)
+    const specificity = math_stats_specificity(matrix)
+
+    if recall.status != MATH_STATS_OK
+        return recall
+
+    if specificity.status != MATH_STATS_OK
+        return specificity
+
+    return math_stats_success((recall.value + specificity.value) / 2.0)
+
+# ============================================================
+# Descriptive summary
+# ============================================================
+
+proc math_stats_summary(data: f64[]) -> MathStatisticsSummary
+    mut result: MathStatisticsSummary
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.range = 0.0
+    result.variance_population = 0.0
+    result.variance_sample = 0.0
+    result.deviation_population = 0.0
+    result.deviation_sample = 0.0
+    result.skewness = 0.0
+    result.kurtosis = 0.0
+    result.status = MATH_STATS_OK
+
+    const state = math_stats_accumulator_from_slice(data)
+
+    if state.status != MATH_STATS_OK
+        result.status = state.status
+
+        return result
+
+    if state.count == 0
+        result.status = MATH_STATS_EMPTY
+
+        return result
+
+    result.count = state.count
+    result.minimum = state.minimum
+    result.maximum = state.maximum
+    result.sum = state.sum
+    result.mean = state.mean
+    result.range = state.maximum - state.minimum
+
+    if not math_stats_is_finite(result.range)
+        result.status = MATH_STATS_OVERFLOW
+
+        return result
+
+    const population = math_stats_accumulator_variance_population(state)
+    const population_deviation = math_stats_accumulator_deviation_population(state)
+
+    if population.status != MATH_STATS_OK
+        result.status = population.status
+
+        return result
+
+    if population_deviation.status != MATH_STATS_OK
+        result.status = population_deviation.status
+
+        return result
+
+    result.variance_population = population.value
+    result.deviation_population = population_deviation.value
+
+    if state.count > 1
+        const sample = math_stats_accumulator_variance_sample(state)
+        const deviation = math_stats_accumulator_deviation_sample(state)
+
+        if sample.status != MATH_STATS_OK
+            result.status = sample.status
+
+            return result
+
+        if deviation.status != MATH_STATS_OK
+            result.status = deviation.status
+
+            return result
+
+        result.variance_sample = sample.value
+        result.deviation_sample = deviation.value
+
+    if state.m2 > 0.0
+        const skewness = math_stats_accumulator_skewness(state)
+        const kurtosis = math_stats_accumulator_kurtosis(state)
+
+        if skewness.status != MATH_STATS_OK
+            result.status = skewness.status
+
+            return result
+
+        if kurtosis.status != MATH_STATS_OK
+            result.status = kurtosis.status
+
+            return result
+
+        result.skewness = skewness.value
+        result.kurtosis = kurtosis.value
+
+    return result
+
+# ============================================================
+# Status handling
+# ============================================================
+
+proc math_stats_status_ok(status: i32) -> Bool
+    return status == MATH_STATS_OK
+
+proc math_stats_status_name(status: i32) -> String
+    if status == MATH_STATS_OK
+        return "success"
+
+    if status == MATH_STATS_INVALID
+        return "invalid argument"
+
+    if status == MATH_STATS_EMPTY
+        return "empty dataset"
+
+    if status == MATH_STATS_DOMAIN
+        return "domain error"
+
+    if status == MATH_STATS_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_STATS_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_STATS_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_STATS_BUFFER_SMALL
+        return "invalid buffer capacity"
+
+    if status == MATH_STATS_INSUFFICIENT_DATA
+        return "insufficient data"
+
+    if status == MATH_STATS_NOT_CONVERGED
+        return "not converged"
+
+    if status == MATH_STATS_NOT_SORTED
+        return "dataset not sorted"
+
+    return "unknown status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_stats_test_accumulator() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 1.0)
+    state = math_stats_accumulator_push(state, 2.0)
+    state = math_stats_accumulator_push(state, 3.0)
+    state = math_stats_accumulator_push(state, 4.0)
+    state = math_stats_accumulator_push(state, 5.0)
+
+    return state.status == MATH_STATS_OK and state.count == 5 and state.mean == 3.0 and state.sum == 15.0
+
+proc math_stats_test_population_variance() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 1.0)
+    state = math_stats_accumulator_push(state, 2.0)
+    state = math_stats_accumulator_push(state, 3.0)
+    state = math_stats_accumulator_push(state, 4.0)
+    state = math_stats_accumulator_push(state, 5.0)
+
+    const result = math_stats_accumulator_variance_population(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 2.0, 1.0e-10)
+
+proc math_stats_test_sample_variance() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 1.0)
+    state = math_stats_accumulator_push(state, 2.0)
+    state = math_stats_accumulator_push(state, 3.0)
+    state = math_stats_accumulator_push(state, 4.0)
+    state = math_stats_accumulator_push(state, 5.0)
+
+    const result = math_stats_accumulator_variance_sample(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 2.5, 1.0e-10)
+
+proc math_stats_test_merge() -> Bool
+    mut a = math_stats_accumulator_create()
+    mut b = math_stats_accumulator_create()
+
+    a = math_stats_accumulator_push(a, 1.0)
+    a = math_stats_accumulator_push(a, 2.0)
+
+    b = math_stats_accumulator_push(b, 3.0)
+    b = math_stats_accumulator_push(b, 4.0)
+
+    const result = math_stats_accumulator_merge(a, b)
+
+    return result.status == MATH_STATS_OK and result.count == 4 and math_stats_near(result.mean, 2.5, 1.0e-10) and math_stats_near(result.m2, 5.0, 1.0e-10)
+
+proc math_stats_test_weighted() -> Bool
+    mut state = math_stats_weighted_create()
+
+    state = math_stats_weighted_push(state, 10.0, 1.0)
+    state = math_stats_weighted_push(state, 20.0, 3.0)
+
+    return state.status == MATH_STATS_OK and math_stats_near(state.mean, 17.5, 1.0e-10)
+
+proc math_stats_test_correlation_positive() -> Bool
+    mut state = math_stats_bivariate_create()
+
+    state = math_stats_bivariate_push(state, 1.0, 2.0)
+    state = math_stats_bivariate_push(state, 2.0, 4.0)
+    state = math_stats_bivariate_push(state, 3.0, 6.0)
+
+    const result = math_stats_bivariate_correlation(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 1.0, 1.0e-10)
+
+proc math_stats_test_correlation_negative() -> Bool
+    mut state = math_stats_bivariate_create()
+
+    state = math_stats_bivariate_push(state, 1.0, 6.0)
+    state = math_stats_bivariate_push(state, 2.0, 4.0)
+    state = math_stats_bivariate_push(state, 3.0, 2.0)
+
+    const result = math_stats_bivariate_correlation(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, -1.0, 1.0e-10)
+
+proc math_stats_test_zscore() -> Bool
+    const result = math_stats_zscore(15.0, 10.0, 5.0)
+
+    return result.status == MATH_STATS_OK and result.value == 1.0
+
+proc math_stats_test_zscore_inverse() -> Bool
+    const result = math_stats_zscore_inverse(2.0, 10.0, 5.0)
+
+    return result.status == MATH_STATS_OK and result.value == 20.0
+
+proc math_stats_test_outlier() -> Bool
+    return math_stats_is_outlier_zscore(100.0, 10.0, 5.0, 3.0)
+
+proc math_stats_test_outlier_iqr() -> Bool
+    return math_stats_is_outlier_iqr(100.0, 10.0, 20.0, 1.5)
+
+proc math_stats_test_confidence() -> Bool
+    const result = math_stats_confidence_mean_known_sigma(100.0, 10.0, 100, MATH_STATS_Z_95)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.margin, MATH_STATS_Z_95, 1.0e-8)
+
+proc math_stats_test_wilson() -> Bool
+    const result = math_stats_confidence_proportion(50, 100, MATH_STATS_Z_95)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.center, 0.5, 1.0e-10) and result.lower < 0.5 and result.upper > 0.5
+
+proc math_stats_test_accuracy() -> Bool
+    mut matrix = math_stats_confusion_create()
+
+    matrix = math_stats_confusion_push(matrix, true, true)
+    matrix = math_stats_confusion_push(matrix, false, false)
+    matrix = math_stats_confusion_push(matrix, true, false)
+    matrix = math_stats_confusion_push(matrix, false, true)
+
+    const result = math_stats_accuracy(matrix)
+
+    return result.status == MATH_STATS_OK and result.value == 0.5
+
+proc math_stats_test_f1() -> Bool
+    mut matrix = math_stats_confusion_create()
+
+    matrix.true_positive = 80
+    matrix.false_positive = 10
+    matrix.false_negative = 10
+
+    const result = math_stats_f1_score(matrix)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 0.8888888888888889, 1.0e-10)
+
+proc math_stats_test_empty() -> Bool
+    const state = math_stats_accumulator_create()
+    const result = math_stats_accumulator_mean(state)
+
+    return result.status == MATH_STATS_EMPTY
+
+proc math_stats_test_single_sample() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 42.0)
+
+    const result = math_stats_accumulator_variance_sample(state)
+
+    return result.status == MATH_STATS_INSUFFICIENT_DATA
+
+proc math_stats_test_skewness() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, -2.0)
+    state = math_stats_accumulator_push(state, -1.0)
+    state = math_stats_accumulator_push(state, 0.0)
+    state = math_stats_accumulator_push(state, 1.0)
+    state = math_stats_accumulator_push(state, 2.0)
+
+    const result = math_stats_accumulator_skewness(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 0.0, 1.0e-10)
+
+proc math_stats_test_kurtosis() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 1.0)
+    state = math_stats_accumulator_push(state, 2.0)
+    state = math_stats_accumulator_push(state, 3.0)
+    state = math_stats_accumulator_push(state, 4.0)
+    state = math_stats_accumulator_push(state, 5.0)
+
+    const result = math_stats_accumulator_kurtosis(state)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 1.7, 1.0e-10)
+
+proc math_stats_test_constant_variance() -> Bool
+    mut state = math_stats_accumulator_create()
+
+    state = math_stats_accumulator_push(state, 5.0)
+    state = math_stats_accumulator_push(state, 5.0)
+    state = math_stats_accumulator_push(state, 5.0)
+
+    const result = math_stats_accumulator_variance_population(state)
+
+    return result.status == MATH_STATS_OK and result.value == 0.0
+
+proc math_stats_test_negative_weight() -> Bool
+    mut state = math_stats_weighted_create()
+
+    state = math_stats_weighted_push(state, 10.0, -1.0)
+
+    return state.status == MATH_STATS_DOMAIN
+
+proc math_stats_test_invalid_zscore() -> Bool
+    const result = math_stats_zscore(10.0, 5.0, 0.0)
+
+    return result.status == MATH_STATS_DOMAIN
+
+proc math_stats_test_power() -> Bool
+    return math_stats_power(2.0, 10) == 1024.0
+
+proc math_stats_test_sqrt() -> Bool
+    const result = math_stats_sqrt(144.0)
+
+    return result.status == MATH_STATS_OK and math_stats_near(result.value, 12.0, 1.0e-10)
+
+proc math_stats_self_test() -> Bool
+    if not math_stats_test_accumulator()
+        return false
+
+    if not math_stats_test_population_variance()
+        return false
+
+    if not math_stats_test_sample_variance()
+        return false
+
+    if not math_stats_test_merge()
+        return false
+
+    if not math_stats_test_weighted()
+        return false
+
+    if not math_stats_test_correlation_positive()
+        return false
+
+    if not math_stats_test_correlation_negative()
+        return false
+
+    if not math_stats_test_zscore()
+        return false
+
+    if not math_stats_test_zscore_inverse()
+        return false
+
+    if not math_stats_test_outlier()
+        return false
+
+    if not math_stats_test_outlier_iqr()
+        return false
+
+    if not math_stats_test_confidence()
+        return false
+
+    if not math_stats_test_wilson()
+        return false
+
+    if not math_stats_test_accuracy()
+        return false
+
+    if not math_stats_test_f1()
+        return false
+
+    if not math_stats_test_empty()
+        return false
+
+    if not math_stats_test_single_sample()
+        return false
+
+    if not math_stats_test_skewness()
+        return false
+
+    if not math_stats_test_kurtosis()
+        return false
+
+    if not math_stats_test_constant_variance()
+        return false
+
+    if not math_stats_test_negative_weight()
+        return false
+
+    if not math_stats_test_invalid_zscore()
+        return false
+
+    if not math_stats_test_power()
+        return false
+
+    if not math_stats_test_sqrt()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_stats_module_name() -> String
+    return "math/statistics"
+
+proc math_stats_version() -> String
+    return "1.0.0"
+
+proc math_stats_self_test_count() -> i32
+    return 24
+
+proc math_stats_has_native_dependency() -> Bool
+    return false
+
+proc math_stats_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_stats_supports_online_statistics() -> Bool
+    return true
+
+proc math_stats_supports_parallel_merge() -> Bool
+    return true
+
+proc math_stats_supports_weighted_statistics() -> Bool
+    return true

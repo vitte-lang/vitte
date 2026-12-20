@@ -35,30 +35,16 @@ try {
     $temporary = Join-Path $parent ('.vitte-stage-' + [Guid]::NewGuid().ToString('N'))
     try {
         New-Item -ItemType Directory -Path $temporary | Out-Null
-        foreach ($directory in @('bin', 'lib\vitte\runtime', 'lib\vitte\package', 'share\vitte\common', 'share\vitte\installer', 'share\licenses', 'share\docs', 'share\examples', 'share\source')) {
+        foreach ($directory in @('bin', 'lib\vitte\runtime', 'share\vitte\common', 'share\vitte\installer', 'share\licenses', 'share\docs', 'share\examples')) {
             New-Item -ItemType Directory -Path (Join-Path $temporary $directory) -Force | Out-Null
         }
-        $sourceArchive = Join-Path $temporary ("share\source\Vitte-{0}-source.zip" -f $version)
-        $git = Get-Command 'git.exe', 'git' -ErrorAction SilentlyContinue | Select-Object -First 1
-        & $git.Source '-C' $source 'archive' '--format=zip' ("--prefix=Vitte-{0}-source/" -f $version) '-o' $sourceArchive $sourceRevision
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $sourceArchive -PathType Leaf)) { throw 'Could not archive the exact tracked Vitte source revision.' }
         foreach ($relative in @('bin\vittec.exe', 'bin\vitte.ps1', 'bin\qbe.exe')) {
             Copy-Item -LiteralPath (Join-Path $build $relative) -Destination (Join-Path $temporary $relative)
         }
         Copy-Item -LiteralPath (Join-Path $build 'windows-validation.json') -Destination (Join-Path $temporary 'share\vitte\windows-validation.json')
         Copy-Item -LiteralPath (Join-Path $build 'licenses\QBE-LICENSE') -Destination (Join-Path $temporary 'share\licenses\QBE-LICENSE')
-        foreach ($relative in @('rt\vitte.c', 'rt\vitte.h')) {
+        foreach ($relative in @('rt\vitte.c', 'rt\vitte_io.c', 'rt\vitte.h')) {
             Copy-Item -LiteralPath (Join-Path $source $relative) -Destination (Join-Path $temporary ('lib\vitte\runtime\' + [IO.Path]::GetFileName($relative)))
-        }
-        Copy-Item -LiteralPath (Join-Path $source 'package\README.md') -Destination (Join-Path $temporary 'lib\vitte\package\README.md')
-        Copy-Item -LiteralPath (Join-Path $source 'STDLIB.md') -Destination (Join-Path $temporary 'lib\vitte\package\STDLIB.md')
-        $sourceStd = Join-Path $source 'package'
-        foreach ($module in (Get-ChildItem -LiteralPath $sourceStd -Filter '*.vitl' -File -Recurse)) {
-            $relative = $module.FullName.Substring($sourceStd.Length).TrimStart('\')
-            $target = Join-Path (Join-Path $temporary 'lib\vitte\package') $relative
-            $targetParent = Split-Path -Parent $target
-            if (-not (Test-Path -LiteralPath $targetParent -PathType Container)) { New-Item -ItemType Directory -Path $targetParent -Force | Out-Null }
-            Copy-Item -LiteralPath $module.FullName -Destination $target
         }
         Copy-Item -LiteralPath (Join-Path $source 'README.md') -Destination (Join-Path $temporary 'share\vitte\README.md')
         Copy-Item -LiteralPath (Join-Path $source 'STDLIB.md') -Destination (Join-Path $temporary 'share\docs\STDLIB.md')

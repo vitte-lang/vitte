@@ -1,0 +1,1749 @@
+const MATH_COMBINATORICS_INVALID: i64 = -1
+const MATH_COMBINATORICS_OVERFLOW: i64 = -2
+const MATH_COMBINATORICS_MAX: i64 = 9223372036854775807
+const MATH_COMBINATORICS_FACTORIAL_LIMIT: i64 = 20
+
+struct CombinatoricsResult
+    value: i64
+    valid: Bool
+    overflow: Bool
+
+# ------------------------------------------------------------
+# Validation
+# ------------------------------------------------------------
+
+proc math_combinatorics_valid_n(n: i64) -> Bool
+    return n >= 0
+
+proc math_combinatorics_valid_pair(n: i64, k: i64) -> Bool
+    return n >= 0 and k >= 0 and k <= n
+
+proc math_combinatorics_is_error(value: i64) -> Bool
+    return value < 0
+
+proc math_combinatorics_is_overflow(value: i64) -> Bool
+    return value == MATH_COMBINATORICS_OVERFLOW
+
+proc math_combinatorics_min(a: i64, b: i64) -> i64
+    if a < b
+        return a
+    return b
+
+proc math_combinatorics_max(a: i64, b: i64) -> i64
+    if a > b
+        return a
+    return b
+
+# ------------------------------------------------------------
+# Checked arithmetic
+# ------------------------------------------------------------
+
+proc math_combinatorics_add(a: i64, b: i64) -> i64
+    if a < 0 or b < 0
+        return MATH_COMBINATORICS_INVALID
+    if a > MATH_COMBINATORICS_MAX - b
+        return MATH_COMBINATORICS_OVERFLOW
+    return a + b
+
+proc math_combinatorics_multiply(a: i64, b: i64) -> i64
+    if a < 0 or b < 0
+        return MATH_COMBINATORICS_INVALID
+    if a == 0 or b == 0
+        return 0
+    if a > MATH_COMBINATORICS_MAX / b
+        return MATH_COMBINATORICS_OVERFLOW
+    return a * b
+
+proc math_combinatorics_gcd(a: i64, b: i64) -> i64
+    if a < 0 or b < 0
+        return MATH_COMBINATORICS_INVALID
+    mut x = a
+    mut y = b
+    while y != 0
+        const remainder = x % y
+        x = y
+        y = remainder
+    return x
+
+proc math_combinatorics_lcm(a: i64, b: i64) -> i64
+    if a < 0 or b < 0
+        return MATH_COMBINATORICS_INVALID
+    if a == 0 or b == 0
+        return 0
+    const divisor = math_combinatorics_gcd(a, b)
+    return math_combinatorics_multiply(a / divisor, b)
+
+# ------------------------------------------------------------
+# Integer exponentiation
+# ------------------------------------------------------------
+
+proc math_combinatorics_power(base: i64, exponent: i64) -> i64
+    if base < 0 or exponent < 0
+        return MATH_COMBINATORICS_INVALID
+    mut result: i64 = 1
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_combinatorics_multiply(result, factor)
+            if result < 0
+                return result
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_combinatorics_multiply(factor, factor)
+            if factor < 0
+                return factor
+
+    return result
+
+# ------------------------------------------------------------
+# Factorials
+# ------------------------------------------------------------
+
+proc math_factorial(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > MATH_COMBINATORICS_FACTORIAL_LIMIT
+        return MATH_COMBINATORICS_OVERFLOW
+
+    mut result: i64 = 1
+    mut i: i64 = 2
+
+    while i <= n
+        result *= i
+        i += 1
+
+    return result
+
+proc math_factorial_double(n: i64) -> i64
+    if n == -1 or n == 0
+        return 1
+    if n < -1
+        return MATH_COMBINATORICS_INVALID
+
+    mut result: i64 = 1
+    mut i = n
+
+    while i > 1
+        result = math_combinatorics_multiply(result, i)
+        if result < 0
+            return result
+        i -= 2
+
+    return result
+
+proc math_factorial_step(n: i64, step: i64) -> i64
+    if n < 0 or step <= 0
+        return MATH_COMBINATORICS_INVALID
+
+    mut result: i64 = 1
+    mut i = n
+
+    while i > 0
+        result = math_combinatorics_multiply(result, i)
+        if result < 0
+            return result
+        if i <= step
+            return result
+        i -= step
+
+    return result
+
+proc math_factorial_falling(n: i64, k: i64) -> i64
+    if not math_combinatorics_valid_pair(n, k)
+        return MATH_COMBINATORICS_INVALID
+
+    mut result: i64 = 1
+    mut i: i64 = 0
+
+    while i < k
+        result = math_combinatorics_multiply(result, n - i)
+        if result < 0
+            return result
+        i += 1
+
+    return result
+
+proc math_factorial_rising(n: i64, k: i64) -> i64
+    if n < 0 or k < 0
+        return MATH_COMBINATORICS_INVALID
+    if k == 0
+        return 1
+    if n == 0
+        return 0
+
+    mut result: i64 = 1
+    mut i: i64 = 0
+
+    while i < k
+        const factor = math_combinatorics_add(n, i)
+        if factor < 0
+            return factor
+
+        result = math_combinatorics_multiply(result, factor)
+        if result < 0
+            return result
+
+        i += 1
+
+    return result
+
+proc math_factorial_ratio(n: i64, k: i64) -> i64
+    if not math_combinatorics_valid_pair(n, k)
+        return MATH_COMBINATORICS_INVALID
+    return math_factorial_falling(n, n - k)
+
+# ------------------------------------------------------------
+# Permutations and arrangements
+# ------------------------------------------------------------
+
+proc math_permutations(n: i64) -> i64
+    return math_factorial(n)
+
+proc math_permutations_partial(n: i64, k: i64) -> i64
+    return math_factorial_falling(n, k)
+
+proc math_permutations_repeated(n: i64, k: i64) -> i64
+    return math_combinatorics_power(n, k)
+
+proc math_permutations_circular(n: i64) -> i64
+    if n <= 0
+        return MATH_COMBINATORICS_INVALID
+    return math_factorial(n - 1)
+
+proc math_arrangements(n: i64, k: i64) -> i64
+    return math_permutations_partial(n, k)
+
+proc math_arrangements_repeated(n: i64, k: i64) -> i64
+    return math_permutations_repeated(n, k)
+
+# ------------------------------------------------------------
+# Binomial coefficients
+# ------------------------------------------------------------
+
+proc math_binomial(n: i64, k: i64) -> i64
+    if not math_combinatorics_valid_pair(n, k)
+        return MATH_COMBINATORICS_INVALID
+
+    const count = math_combinatorics_min(k, n - k)
+
+    mut result: i64 = 1
+    mut i: i64 = 1
+
+    while i <= count
+        mut numerator = n - count + i
+        mut denominator = i
+
+        const divisor = math_combinatorics_gcd(numerator, denominator)
+
+        numerator /= divisor
+        denominator /= divisor
+
+        const reduction = math_combinatorics_gcd(result, denominator)
+
+        result /= reduction
+        denominator /= reduction
+
+        if denominator != 1
+            return MATH_COMBINATORICS_INVALID
+
+        result = math_combinatorics_multiply(result, numerator)
+
+        if result < 0
+            return result
+
+        i += 1
+
+    return result
+
+proc math_binomial_or_zero(n: i64, k: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if k < 0 or k > n
+        return 0
+    return math_binomial(n, k)
+
+proc math_binomial_central(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+
+    const doubled = math_combinatorics_multiply(n, 2)
+
+    if doubled < 0
+        return doubled
+
+    return math_binomial(doubled, n)
+
+proc math_combinations(n: i64, k: i64) -> i64
+    return math_binomial(n, k)
+
+proc math_combinations_repeated(n: i64, k: i64) -> i64
+    if n < 0 or k < 0
+        return MATH_COMBINATORICS_INVALID
+    if k == 0
+        return 1
+    if n == 0
+        return 0
+
+    const total = math_combinatorics_add(n - 1, k)
+
+    if total < 0
+        return total
+
+    return math_binomial(total, k)
+
+proc math_binomial_row_sum(n: i64) -> i64
+    return math_combinatorics_power(2, n)
+
+proc math_binomial_alternating_sum(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 1
+    return 0
+
+# ------------------------------------------------------------
+# Multinomial coefficients
+# ------------------------------------------------------------
+
+proc math_multinomial2(a: i64, b: i64) -> i64
+    const total = math_combinatorics_add(a, b)
+    if total < 0
+        return total
+    return math_binomial(total, a)
+
+proc math_multinomial3(a: i64, b: i64, c: i64) -> i64
+    const first = math_multinomial2(a, b)
+    if first < 0
+        return first
+
+    const partial = math_combinatorics_add(a, b)
+    if partial < 0
+        return partial
+
+    const second = math_multinomial2(partial, c)
+    if second < 0
+        return second
+
+    return math_combinatorics_multiply(first, second)
+
+proc math_multinomial4(a: i64, b: i64, c: i64, d: i64) -> i64
+    const first = math_multinomial3(a, b, c)
+    if first < 0
+        return first
+
+    const partial = math_combinatorics_add(a, b)
+    if partial < 0
+        return partial
+
+    const total = math_combinatorics_add(partial, c)
+    if total < 0
+        return total
+
+    const second = math_multinomial2(total, d)
+    if second < 0
+        return second
+
+    return math_combinatorics_multiply(first, second)
+
+# ------------------------------------------------------------
+# Catalan numbers
+# ------------------------------------------------------------
+
+proc math_catalan(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 35
+        return MATH_COMBINATORICS_OVERFLOW
+
+    mut result: i64 = 1
+    mut i: i64 = 0
+
+    while i < n
+        mut numerator = 4 * i + 2
+        mut denominator = i + 2
+
+        const divisor = math_combinatorics_gcd(numerator, denominator)
+
+        numerator /= divisor
+        denominator /= divisor
+
+        const reduction = math_combinatorics_gcd(result, denominator)
+
+        result /= reduction
+        denominator /= reduction
+
+        if denominator != 1
+            return MATH_COMBINATORICS_INVALID
+
+        result = math_combinatorics_multiply(result, numerator)
+
+        if result < 0
+            return result
+
+        i += 1
+
+    return result
+
+proc math_binary_tree_count(n: i64) -> i64
+    return math_catalan(n)
+
+proc math_balanced_parentheses_count(n: i64) -> i64
+    return math_catalan(n)
+
+proc math_dyck_path_count(n: i64) -> i64
+    return math_catalan(n)
+
+proc math_polygon_triangulations(vertices: i64) -> i64
+    if vertices < 3
+        return MATH_COMBINATORICS_INVALID
+    return math_catalan(vertices - 2)
+
+# ------------------------------------------------------------
+# Derangements
+# ------------------------------------------------------------
+
+proc math_derangements(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 1
+    if n == 1
+        return 0
+
+    mut previous: i64 = 1
+    mut current: i64 = 0
+    mut i: i64 = 2
+
+    while i <= n
+        const sum = math_combinatorics_add(previous, current)
+
+        if sum < 0
+            return sum
+
+        const next = math_combinatorics_multiply(i - 1, sum)
+
+        if next < 0
+            return next
+
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+proc math_rencontres(n: i64, fixed_points: i64) -> i64
+    if not math_combinatorics_valid_pair(n, fixed_points)
+        return MATH_COMBINATORICS_INVALID
+
+    const combinations = math_binomial(n, fixed_points)
+
+    if combinations < 0
+        return combinations
+
+    const derangements = math_derangements(n - fixed_points)
+
+    if derangements < 0
+        return derangements
+
+    return math_combinatorics_multiply(combinations, derangements)
+
+# ------------------------------------------------------------
+# Fibonacci numbers
+# ------------------------------------------------------------
+
+proc math_fibonacci(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 92
+        return MATH_COMBINATORICS_OVERFLOW
+    if n == 0
+        return 0
+
+    mut previous: i64 = 0
+    mut current: i64 = 1
+    mut i: i64 = 1
+
+    while i < n
+        const next = previous + current
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+proc math_fibonacci_sum(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 90
+        return MATH_COMBINATORICS_OVERFLOW
+    return math_fibonacci(n + 2) - 1
+
+proc math_fibonacci_even_sum(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 45
+        return MATH_COMBINATORICS_OVERFLOW
+    return math_fibonacci(2 * n + 1) - 1
+
+proc math_fibonacci_odd_sum(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 46
+        return MATH_COMBINATORICS_OVERFLOW
+    return math_fibonacci(2 * n)
+
+# ------------------------------------------------------------
+# Lucas numbers
+# ------------------------------------------------------------
+
+proc math_lucas(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 2
+    if n == 1
+        return 1
+
+    mut previous: i64 = 2
+    mut current: i64 = 1
+    mut i: i64 = 2
+
+    while i <= n
+        const next = math_combinatorics_add(previous, current)
+
+        if next < 0
+            return next
+
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+# ------------------------------------------------------------
+# Pell numbers
+# ------------------------------------------------------------
+
+proc math_pell(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+    if n == 1
+        return 1
+
+    mut previous: i64 = 0
+    mut current: i64 = 1
+    mut i: i64 = 2
+
+    while i <= n
+        const doubled = math_combinatorics_multiply(current, 2)
+
+        if doubled < 0
+            return doubled
+
+        const next = math_combinatorics_add(doubled, previous)
+
+        if next < 0
+            return next
+
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+# ------------------------------------------------------------
+# Jacobsthal numbers
+# ------------------------------------------------------------
+
+proc math_jacobsthal(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+    if n == 1
+        return 1
+
+    mut previous: i64 = 0
+    mut current: i64 = 1
+    mut i: i64 = 2
+
+    while i <= n
+        const doubled = math_combinatorics_multiply(previous, 2)
+
+        if doubled < 0
+            return doubled
+
+        const next = math_combinatorics_add(current, doubled)
+
+        if next < 0
+            return next
+
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+# ------------------------------------------------------------
+# Tribonacci numbers
+# ------------------------------------------------------------
+
+proc math_tribonacci(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0 or n == 1
+        return 0
+    if n == 2
+        return 1
+
+    mut a: i64 = 0
+    mut b: i64 = 0
+    mut c: i64 = 1
+    mut i: i64 = 3
+
+    while i <= n
+        const partial = math_combinatorics_add(a, b)
+
+        if partial < 0
+            return partial
+
+        const next = math_combinatorics_add(partial, c)
+
+        if next < 0
+            return next
+
+        a = b
+        b = c
+        c = next
+        i += 1
+
+    return c
+
+# ------------------------------------------------------------
+# Figurate numbers
+# ------------------------------------------------------------
+
+proc math_triangular(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+
+    if n % 2 == 0
+        return math_combinatorics_multiply(n / 2, n + 1)
+
+    return math_combinatorics_multiply(n, n / 2 + 1)
+
+proc math_square_number(n: i64) -> i64
+    return math_combinatorics_multiply(n, n)
+
+proc math_cube_number(n: i64) -> i64
+    return math_combinatorics_power(n, 3)
+
+proc math_polygonal(sides: i64, n: i64) -> i64
+    if sides < 3 or n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+
+    const triangle = math_triangular(n - 1)
+
+    if triangle < 0
+        return triangle
+
+    const product = math_combinatorics_multiply(sides - 2, triangle)
+
+    if product < 0
+        return product
+
+    return math_combinatorics_add(product, n)
+
+proc math_pentagonal(n: i64) -> i64
+    return math_polygonal(5, n)
+
+proc math_hexagonal(n: i64) -> i64
+    return math_polygonal(6, n)
+
+proc math_heptagonal(n: i64) -> i64
+    return math_polygonal(7, n)
+
+proc math_octagonal(n: i64) -> i64
+    return math_polygonal(8, n)
+
+proc math_tetrahedral(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+
+    const total = math_combinatorics_add(n, 2)
+
+    if total < 0
+        return total
+
+    return math_binomial(total, 3)
+
+proc math_square_pyramidal(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+
+    mut a = n
+    mut b = math_combinatorics_add(n, 1)
+    mut c = math_combinatorics_multiply(n, 2)
+
+    if b < 0 or c < 0
+        return MATH_COMBINATORICS_OVERFLOW
+
+    c += 1
+
+    if a % 2 == 0
+        a /= 2
+    else
+        b /= 2
+
+    if a % 3 == 0
+        a /= 3
+    elif b % 3 == 0
+        b /= 3
+    else
+        c /= 3
+
+    const partial = math_combinatorics_multiply(a, b)
+
+    if partial < 0
+        return partial
+
+    return math_combinatorics_multiply(partial, c)
+
+proc math_centered_polygonal(sides: i64, n: i64) -> i64
+    if sides < 3 or n < 1
+        return MATH_COMBINATORICS_INVALID
+
+    const triangle = math_triangular(n - 1)
+
+    if triangle < 0
+        return triangle
+
+    const product = math_combinatorics_multiply(sides, triangle)
+
+    if product < 0
+        return product
+
+    return math_combinatorics_add(product, 1)
+
+# ------------------------------------------------------------
+# Arithmetic and geometric sequences
+# ------------------------------------------------------------
+
+proc math_arithmetic_sum(first: i64, difference: i64, count: i64) -> i64
+    if first < 0 or difference < 0 or count < 0
+        return MATH_COMBINATORICS_INVALID
+    if count == 0
+        return 0
+
+    const initial = math_combinatorics_multiply(first, count)
+
+    if initial < 0
+        return initial
+
+    if difference == 0
+        return initial
+
+    const triangle = math_triangular(count - 1)
+
+    if triangle < 0
+        return triangle
+
+    const increment = math_combinatorics_multiply(difference, triangle)
+
+    if increment < 0
+        return increment
+
+    return math_combinatorics_add(initial, increment)
+
+proc math_geometric_sum(first: i64, ratio: i64, count: i64) -> i64
+    if first < 0 or ratio < 0 or count < 0
+        return MATH_COMBINATORICS_INVALID
+    if count == 0 or first == 0
+        return 0
+    if ratio == 0
+        return first
+    if ratio == 1
+        return math_combinatorics_multiply(first, count)
+
+    mut result: i64 = 0
+    mut term = first
+    mut i: i64 = 0
+
+    while i < count
+        result = math_combinatorics_add(result, term)
+
+        if result < 0
+            return result
+
+        i += 1
+
+        if i < count
+            term = math_combinatorics_multiply(term, ratio)
+
+            if term < 0
+                return term
+
+    return result
+
+# ------------------------------------------------------------
+# Sets and subsets
+# ------------------------------------------------------------
+
+proc math_subset_count(n: i64) -> i64
+    return math_combinatorics_power(2, n)
+
+proc math_subset_nonempty_count(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 63
+        return MATH_COMBINATORICS_MAX
+
+    const count = math_subset_count(n)
+
+    if count < 0
+        return count
+
+    return count - 1
+
+proc math_subset_proper_count(n: i64) -> i64
+    return math_subset_nonempty_count(n)
+
+proc math_subset_size_count(n: i64, size: i64) -> i64
+    return math_binomial(n, size)
+
+proc math_subset_even_count(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 1
+    return math_combinatorics_power(2, n - 1)
+
+proc math_subset_odd_count(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 0
+    return math_combinatorics_power(2, n - 1)
+
+proc math_cartesian_product_count(a: i64, b: i64) -> i64
+    return math_combinatorics_multiply(a, b)
+
+proc math_function_count(domain: i64, codomain: i64) -> i64
+    return math_combinatorics_power(codomain, domain)
+
+proc math_injective_function_count(domain: i64, codomain: i64) -> i64
+    if domain < 0 or codomain < 0
+        return MATH_COMBINATORICS_INVALID
+    if domain > codomain
+        return 0
+    return math_factorial_falling(codomain, domain)
+
+proc math_bijective_function_count(domain: i64, codomain: i64) -> i64
+    if domain < 0 or codomain < 0
+        return MATH_COMBINATORICS_INVALID
+    if domain != codomain
+        return 0
+    return math_factorial(domain)
+
+# ------------------------------------------------------------
+# Compositions
+# ------------------------------------------------------------
+
+proc math_compositions(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 1
+    return math_combinatorics_power(2, n - 1)
+
+proc math_compositions_positive(n: i64, parts: i64) -> i64
+    if n < 0 or parts < 0
+        return MATH_COMBINATORICS_INVALID
+    if parts == 0
+        if n == 0
+            return 1
+        return 0
+    if parts > n
+        return 0
+    return math_binomial(n - 1, parts - 1)
+
+proc math_compositions_weak(n: i64, parts: i64) -> i64
+    if n < 0 or parts < 0
+        return MATH_COMBINATORICS_INVALID
+    if parts == 0
+        if n == 0
+            return 1
+        return 0
+    return math_combinations_repeated(parts, n)
+
+proc math_stars_and_bars(objects: i64, boxes: i64) -> i64
+    return math_compositions_weak(objects, boxes)
+
+# ------------------------------------------------------------
+# Stirling numbers of the second kind
+# ------------------------------------------------------------
+
+proc math_stirling_second(n: i64, k: i64) -> i64
+    if n < 0 or k < 0
+        return MATH_COMBINATORICS_INVALID
+    if k > n
+        return 0
+    if n == k
+        return 1
+    if k == 0
+        return 0
+    if k == 1
+        return 1
+    if n > 64
+        return MATH_COMBINATORICS_OVERFLOW
+
+    mut row: i64[65]
+    mut index: i64 = 0
+
+    while index < 65
+        row[index] = 0
+        index += 1
+
+    row[0] = 1
+
+    mut i: i64 = 1
+
+    while i <= n
+        mut j = math_combinatorics_min(i, k)
+
+        while j > 0
+            if row[j] < 0 or row[j - 1] < 0
+                row[j] = MATH_COMBINATORICS_OVERFLOW
+            else
+                const product = math_combinatorics_multiply(j, row[j])
+
+                if product < 0
+                    row[j] = product
+                else
+                    row[j] = math_combinatorics_add(product, row[j - 1])
+
+            j -= 1
+
+        row[0] = 0
+        i += 1
+
+    return row[k]
+
+# ------------------------------------------------------------
+# Stirling numbers of the first kind, unsigned
+# ------------------------------------------------------------
+
+proc math_stirling_first(n: i64, k: i64) -> i64
+    if n < 0 or k < 0
+        return MATH_COMBINATORICS_INVALID
+    if k > n
+        return 0
+    if n == k
+        return 1
+    if k == 0
+        return 0
+    if k == n - 1
+        return math_triangular(n - 1)
+    if n > 64
+        return MATH_COMBINATORICS_OVERFLOW
+
+    mut row: i64[65]
+    mut index: i64 = 0
+
+    while index < 65
+        row[index] = 0
+        index += 1
+
+    row[0] = 1
+
+    mut i: i64 = 1
+
+    while i <= n
+        mut j = math_combinatorics_min(i, k)
+
+        while j > 0
+            if row[j] < 0 or row[j - 1] < 0
+                row[j] = MATH_COMBINATORICS_OVERFLOW
+            else
+                const product = math_combinatorics_multiply(i - 1, row[j])
+
+                if product < 0
+                    row[j] = product
+                else
+                    row[j] = math_combinatorics_add(product, row[j - 1])
+
+            j -= 1
+
+        row[0] = 0
+        i += 1
+
+    return row[k]
+
+# ------------------------------------------------------------
+# Bell numbers
+# ------------------------------------------------------------
+
+proc math_bell(n: i64) -> i64
+    if n < 0
+        return MATH_COMBINATORICS_INVALID
+    if n > 25
+        return MATH_COMBINATORICS_OVERFLOW
+
+    mut result: i64 = 0
+    mut k: i64 = 0
+
+    while k <= n
+        const value = math_stirling_second(n, k)
+
+        if value < 0
+            return value
+
+        result = math_combinatorics_add(result, value)
+
+        if result < 0
+            return result
+
+        k += 1
+
+    return result
+
+proc math_set_partition_count(n: i64) -> i64
+    return math_bell(n)
+
+proc math_set_partition_groups(n: i64, groups: i64) -> i64
+    return math_stirling_second(n, groups)
+
+proc math_surjective_function_count(domain: i64, codomain: i64) -> i64
+    if domain < 0 or codomain < 0
+        return MATH_COMBINATORICS_INVALID
+    if codomain > domain
+        return 0
+    if codomain == 0
+        if domain == 0
+            return 1
+        return 0
+
+    const partitions = math_stirling_second(domain, codomain)
+
+    if partitions < 0
+        return partitions
+
+    const permutations = math_factorial(codomain)
+
+    if permutations < 0
+        return permutations
+
+    return math_combinatorics_multiply(partitions, permutations)
+
+# ------------------------------------------------------------
+# Integer partitions
+# ------------------------------------------------------------
+
+proc math_integer_partitions(n: i64) -> i64
+    if n < 0 or n > 4096
+        return MATH_COMBINATORICS_INVALID
+
+    mut table: i64[4097]
+    mut index: i64 = 0
+
+    while index <= n
+        table[index] = 0
+        index += 1
+
+    table[0] = 1
+
+    mut part: i64 = 1
+
+    while part <= n
+        mut total = part
+
+        while total <= n
+            if table[total] < 0 or table[total - part] < 0
+                table[total] = MATH_COMBINATORICS_OVERFLOW
+            else
+                table[total] = math_combinatorics_add(table[total], table[total - part])
+
+            total += 1
+
+        part += 1
+
+    return table[n]
+
+proc math_integer_partitions_distinct(n: i64) -> i64
+    if n < 0 or n > 4096
+        return MATH_COMBINATORICS_INVALID
+
+    mut table: i64[4097]
+    mut index: i64 = 0
+
+    while index <= n
+        table[index] = 0
+        index += 1
+
+    table[0] = 1
+
+    mut part: i64 = 1
+
+    while part <= n
+        mut total = n
+
+        while total >= part
+            if table[total] < 0 or table[total - part] < 0
+                table[total] = MATH_COMBINATORICS_OVERFLOW
+            else
+                table[total] = math_combinatorics_add(table[total], table[total - part])
+
+            total -= 1
+
+        part += 1
+
+    return table[n]
+
+# ------------------------------------------------------------
+# Graph combinatorics
+# ------------------------------------------------------------
+
+proc math_complete_graph_edges(vertices: i64) -> i64
+    if vertices < 0
+        return MATH_COMBINATORICS_INVALID
+    if vertices < 2
+        return 0
+    return math_triangular(vertices - 1)
+
+proc math_complete_directed_graph_edges(vertices: i64) -> i64
+    if vertices < 0
+        return MATH_COMBINATORICS_INVALID
+    if vertices < 2
+        return 0
+    return math_combinatorics_multiply(vertices, vertices - 1)
+
+proc math_complete_bipartite_edges(a: i64, b: i64) -> i64
+    return math_combinatorics_multiply(a, b)
+
+proc math_simple_graph_count(vertices: i64) -> i64
+    const edges = math_complete_graph_edges(vertices)
+
+    if edges < 0
+        return edges
+
+    return math_combinatorics_power(2, edges)
+
+proc math_simple_graph_count_edges(vertices: i64, edges: i64) -> i64
+    const maximum = math_complete_graph_edges(vertices)
+
+    if maximum < 0
+        return maximum
+
+    return math_binomial_or_zero(maximum, edges)
+
+proc math_labeled_tree_count(vertices: i64) -> i64
+    if vertices < 1
+        return MATH_COMBINATORICS_INVALID
+    if vertices == 1 or vertices == 2
+        return 1
+    return math_combinatorics_power(vertices, vertices - 2)
+
+proc math_rooted_labeled_tree_count(vertices: i64) -> i64
+    if vertices < 1
+        return MATH_COMBINATORICS_INVALID
+    return math_combinatorics_power(vertices, vertices - 1)
+
+proc math_complete_graph_triangles(vertices: i64) -> i64
+    return math_binomial_or_zero(vertices, 3)
+
+proc math_complete_graph_cliques(vertices: i64, size: i64) -> i64
+    return math_binomial_or_zero(vertices, size)
+
+# ------------------------------------------------------------
+# Lattice paths
+# ------------------------------------------------------------
+
+proc math_lattice_paths(width: i64, height: i64) -> i64
+    if width < 0 or height < 0
+        return MATH_COMBINATORICS_INVALID
+
+    const total = math_combinatorics_add(width, height)
+
+    if total < 0
+        return total
+
+    return math_binomial(total, width)
+
+proc math_lattice_paths_square(n: i64) -> i64
+    return math_binomial_central(n)
+
+proc math_lattice_paths_diagonal(n: i64) -> i64
+    return math_catalan(n)
+
+proc math_delannoy(width: i64, height: i64) -> i64
+    if width < 0 or height < 0
+        return MATH_COMBINATORICS_INVALID
+
+    const count = math_combinatorics_min(width, height)
+
+    mut result: i64 = 1
+    mut i: i64 = 1
+
+    while i <= count
+        const a = math_binomial(width, i)
+        const b = math_binomial(height, i)
+        const power = math_combinatorics_power(2, i)
+
+        if a < 0 or b < 0 or power < 0
+            return MATH_COMBINATORICS_OVERFLOW
+
+        const product = math_combinatorics_multiply(a, b)
+
+        if product < 0
+            return product
+
+        const term = math_combinatorics_multiply(product, power)
+
+        if term < 0
+            return term
+
+        result = math_combinatorics_add(result, term)
+
+        if result < 0
+            return result
+
+        i += 1
+
+    return result
+
+proc math_delannoy_central(n: i64) -> i64
+    return math_delannoy(n, n)
+
+# ------------------------------------------------------------
+# Modular arithmetic
+# ------------------------------------------------------------
+
+proc math_combinatorics_mod_add(a: i64, b: i64, modulus: i64) -> i64
+    if a < 0 or b < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+
+    const x = a % modulus
+    const y = b % modulus
+
+    if x >= modulus - y
+        return x - (modulus - y)
+
+    return x + y
+
+proc math_combinatorics_mod_subtract(a: i64, b: i64, modulus: i64) -> i64
+    if a < 0 or b < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+
+    const x = a % modulus
+    const y = b % modulus
+
+    if x >= y
+        return x - y
+
+    return modulus - (y - x)
+
+proc math_combinatorics_mod_multiply(a: i64, b: i64, modulus: i64) -> i64
+    if a < 0 or b < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+
+    mut x = a % modulus
+    mut y = b % modulus
+    mut result: i64 = 0
+
+    while y > 0
+        if y % 2 == 1
+            result = math_combinatorics_mod_add(result, x, modulus)
+
+        y /= 2
+
+        if y > 0
+            x = math_combinatorics_mod_add(x, x, modulus)
+
+    return result
+
+proc math_combinatorics_mod_power(base: i64, exponent: i64, modulus: i64) -> i64
+    if base < 0 or exponent < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+
+    mut result: i64 = 1 % modulus
+    mut factor = base % modulus
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_combinatorics_mod_multiply(result, factor, modulus)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_combinatorics_mod_multiply(factor, factor, modulus)
+
+    return result
+
+proc math_factorial_mod(n: i64, modulus: i64) -> i64
+    if n < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+    if n >= modulus
+        return 0
+
+    mut result: i64 = 1 % modulus
+    mut i: i64 = 2
+
+    while i <= n
+        result = math_combinatorics_mod_multiply(result, i, modulus)
+
+        if result == 0
+            return 0
+
+        i += 1
+
+    return result
+
+proc math_binomial_mod(n: i64, k: i64, modulus: i64) -> i64
+    if not math_combinatorics_valid_pair(n, k)
+        return MATH_COMBINATORICS_INVALID
+    if modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+    if modulus == 1
+        return 0
+
+    const count = math_combinatorics_min(k, n - k)
+
+    if count == 0
+        return 1
+    if count == 1
+        return n % modulus
+    if count > 4096 or n > 65536
+        return MATH_COMBINATORICS_INVALID
+
+    mut row: i64[4097]
+    mut index: i64 = 0
+
+    while index <= count
+        row[index] = 0
+        index += 1
+
+    row[0] = 1
+
+    mut i: i64 = 1
+
+    while i <= n
+        mut j = math_combinatorics_min(i, count)
+
+        while j > 0
+            row[j] = math_combinatorics_mod_add(row[j], row[j - 1], modulus)
+            j -= 1
+
+        i += 1
+
+    return row[count]
+
+# ------------------------------------------------------------
+# Fibonacci modulo using fast doubling
+# ------------------------------------------------------------
+
+proc math_fibonacci_mod(n: i64, modulus: i64) -> i64
+    if n < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0 or modulus == 1
+        return 0
+
+    mut bit: i64 = 1
+
+    while bit <= n / 2
+        bit *= 2
+
+    mut a: i64 = 0
+    mut b: i64 = 1 % modulus
+
+    while bit > 0
+        const doubled = math_combinatorics_mod_add(b, b, modulus)
+        const difference = math_combinatorics_mod_subtract(doubled, a, modulus)
+
+        const c = math_combinatorics_mod_multiply(a, difference, modulus)
+
+        const aa = math_combinatorics_mod_multiply(a, a, modulus)
+        const bb = math_combinatorics_mod_multiply(b, b, modulus)
+
+        const d = math_combinatorics_mod_add(aa, bb, modulus)
+
+        if (n / bit) % 2 == 0
+            a = c
+            b = d
+        else
+            a = d
+            b = math_combinatorics_mod_add(c, d, modulus)
+
+        bit /= 2
+
+    return a
+
+proc math_derangements_mod(n: i64, modulus: i64) -> i64
+    if n < 0 or modulus <= 0
+        return MATH_COMBINATORICS_INVALID
+    if n == 0
+        return 1 % modulus
+    if n == 1 or modulus == 1
+        return 0
+    if n > 10000000
+        return MATH_COMBINATORICS_INVALID
+
+    mut previous: i64 = 1 % modulus
+    mut current: i64 = 0
+    mut i: i64 = 2
+
+    while i <= n
+        const sum = math_combinatorics_mod_add(previous, current, modulus)
+        const next = math_combinatorics_mod_multiply(i - 1, sum, modulus)
+
+        previous = current
+        current = next
+        i += 1
+
+    return current
+
+# ------------------------------------------------------------
+# Probability
+# ------------------------------------------------------------
+
+proc math_probability_valid(value: f64) -> Bool
+    return value >= 0.0 and value <= 1.0
+
+proc math_probability_complement(value: f64) -> f64
+    if not math_probability_valid(value)
+        return -1.0
+    return 1.0 - value
+
+proc math_probability_independent(a: f64, b: f64) -> f64
+    if not math_probability_valid(a)
+        return -1.0
+    if not math_probability_valid(b)
+        return -1.0
+    return a * b
+
+proc math_probability_independent_union(a: f64, b: f64) -> f64
+    if not math_probability_valid(a)
+        return -1.0
+    if not math_probability_valid(b)
+        return -1.0
+    return a + b - a * b
+
+proc math_probability_conditional(intersection: f64, condition: f64) -> f64
+    if not math_probability_valid(intersection)
+        return -1.0
+    if not math_probability_valid(condition)
+        return -1.0
+    if condition == 0.0 or intersection > condition
+        return -1.0
+    return intersection / condition
+
+proc math_probability_union(a: f64, b: f64, intersection: f64) -> f64
+    if not math_probability_valid(a)
+        return -1.0
+    if not math_probability_valid(b)
+        return -1.0
+    if not math_probability_valid(intersection)
+        return -1.0
+    if intersection > a or intersection > b
+        return -1.0
+
+    const result = a + b - intersection
+
+    if result > 1.0
+        return -1.0
+
+    return result
+
+# ------------------------------------------------------------
+# Combinatorial identities
+# ------------------------------------------------------------
+
+proc math_combinatorics_check_symmetry(n: i64, k: i64) -> Bool
+    if not math_combinatorics_valid_pair(n, k)
+        return false
+
+    const a = math_binomial(n, k)
+    const b = math_binomial(n, n - k)
+
+    return a >= 0 and a == b
+
+proc math_combinatorics_check_pascal(n: i64, k: i64) -> Bool
+    if n < 1 or k < 1 or k >= n
+        return false
+
+    const a = math_binomial(n - 1, k - 1)
+    const b = math_binomial(n - 1, k)
+    const c = math_binomial(n, k)
+
+    if a < 0 or b < 0 or c < 0
+        return false
+
+    return math_combinatorics_add(a, b) == c
+
+proc math_combinatorics_check_permutation(n: i64, k: i64) -> Bool
+    if not math_combinatorics_valid_pair(n, k)
+        return false
+
+    const combinations = math_binomial(n, k)
+    const factorial = math_factorial(k)
+    const permutations = math_permutations_partial(n, k)
+
+    if combinations < 0 or factorial < 0 or permutations < 0
+        return false
+
+    return math_combinatorics_multiply(combinations, factorial) == permutations
+
+# ------------------------------------------------------------
+# Self-tests
+# ------------------------------------------------------------
+
+proc math_combinatorics_test_factorials() -> Bool
+    if math_factorial(0) != 1
+        return false
+    if math_factorial(5) != 120
+        return false
+    if math_factorial(10) != 3628800
+        return false
+    if math_factorial(20) != 2432902008176640000
+        return false
+    if math_factorial(21) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_factorial_double(7) != 105
+        return false
+    if math_factorial_double(8) != 384
+        return false
+    if math_factorial_rising(3, 4) != 360
+        return false
+    if math_factorial_falling(5, 3) != 60
+        return false
+    return true
+
+proc math_combinatorics_test_binomial() -> Bool
+    if math_binomial(0, 0) != 1
+        return false
+    if math_binomial(5, 2) != 10
+        return false
+    if math_binomial(10, 5) != 252
+        return false
+    if math_binomial(20, 10) != 184756
+        return false
+    if math_binomial(66, 33) != 7219428434016265740
+        return false
+    if math_binomial(67, 33) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_combinations_repeated(3, 4) != 15
+        return false
+    if math_multinomial3(2, 2, 2) != 90
+        return false
+    return true
+
+proc math_combinatorics_test_sequences() -> Bool
+    if math_fibonacci(0) != 0
+        return false
+    if math_fibonacci(10) != 55
+        return false
+    if math_fibonacci(92) != 7540113804746346429
+        return false
+    if math_lucas(10) != 123
+        return false
+    if math_pell(5) != 29
+        return false
+    if math_jacobsthal(5) != 11
+        return false
+    if math_tribonacci(7) != 13
+        return false
+    return true
+
+proc math_combinatorics_test_catalan() -> Bool
+    if math_catalan(0) != 1
+        return false
+    if math_catalan(3) != 5
+        return false
+    if math_catalan(5) != 42
+        return false
+    if math_catalan(10) != 16796
+        return false
+    if math_catalan(35) != 3116285494907301262
+        return false
+    if math_catalan(36) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    return true
+
+proc math_combinatorics_test_derangements() -> Bool
+    if math_derangements(0) != 1
+        return false
+    if math_derangements(1) != 0
+        return false
+    if math_derangements(4) != 9
+        return false
+    if math_derangements(5) != 44
+        return false
+    if math_derangements(10) != 1334961
+        return false
+    if math_rencontres(5, 2) != 20
+        return false
+    return true
+
+proc math_combinatorics_test_figurate() -> Bool
+    if math_triangular(10) != 55
+        return false
+    if math_pentagonal(5) != 35
+        return false
+    if math_hexagonal(5) != 45
+        return false
+    if math_tetrahedral(5) != 35
+        return false
+    if math_square_pyramidal(5) != 55
+        return false
+    if math_centered_polygonal(6, 3) != 19
+        return false
+    return true
+
+proc math_combinatorics_test_partitions() -> Bool
+    if math_stirling_second(5, 2) != 15
+        return false
+    if math_stirling_second(5, 3) != 25
+        return false
+    if math_stirling_first(5, 2) != 50
+        return false
+    if math_bell(5) != 52
+        return false
+    if math_bell(10) != 115975
+        return false
+    if math_integer_partitions(10) != 42
+        return false
+    if math_integer_partitions_distinct(10) != 10
+        return false
+    return true
+
+proc math_combinatorics_test_graphs() -> Bool
+    if math_complete_graph_edges(5) != 10
+        return false
+    if math_complete_directed_graph_edges(5) != 20
+        return false
+    if math_complete_bipartite_edges(3, 4) != 12
+        return false
+    if math_simple_graph_count(4) != 64
+        return false
+    if math_labeled_tree_count(4) != 16
+        return false
+    if math_rooted_labeled_tree_count(4) != 64
+        return false
+    return true
+
+proc math_combinatorics_test_modular() -> Bool
+    if math_combinatorics_mod_add(8, 7, 10) != 5
+        return false
+    if math_combinatorics_mod_subtract(3, 7, 10) != 6
+        return false
+    if math_combinatorics_mod_multiply(12, 13, 17) != 3
+        return false
+    if math_combinatorics_mod_power(2, 10, 1000) != 24
+        return false
+    if math_factorial_mod(5, 7) != 1
+        return false
+    if math_binomial_mod(10, 5, 7) != 0
+        return false
+    if math_fibonacci_mod(10, 7) != 6
+        return false
+    if math_derangements_mod(5, 7) != 2
+        return false
+    return true
+
+proc math_combinatorics_test_paths() -> Bool
+    if math_lattice_paths(3, 3) != 20
+        return false
+    if math_lattice_paths_square(4) != 70
+        return false
+    if math_lattice_paths_diagonal(4) != 14
+        return false
+    if math_delannoy(2, 2) != 13
+        return false
+    if math_delannoy_central(3) != 63
+        return false
+    return true
+
+proc math_combinatorics_test_sets() -> Bool
+    if math_subset_count(5) != 32
+        return false
+    if math_subset_nonempty_count(5) != 31
+        return false
+    if math_subset_even_count(5) != 16
+        return false
+    if math_function_count(3, 2) != 8
+        return false
+    if math_injective_function_count(3, 5) != 60
+        return false
+    if math_bijective_function_count(4, 4) != 24
+        return false
+    if math_surjective_function_count(3, 2) != 6
+        return false
+    return true
+
+proc math_combinatorics_test_identities() -> Bool
+    if not math_combinatorics_check_symmetry(20, 7)
+        return false
+    if not math_combinatorics_check_pascal(20, 7)
+        return false
+    if not math_combinatorics_check_permutation(10, 4)
+        return false
+    return true
+
+proc math_combinatorics_test_overflow() -> Bool
+    if math_combinatorics_add(MATH_COMBINATORICS_MAX, 1) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_combinatorics_multiply(MATH_COMBINATORICS_MAX, 2) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_combinatorics_power(2, 63) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_fibonacci(93) != MATH_COMBINATORICS_OVERFLOW
+        return false
+    if math_factorial(-1) != MATH_COMBINATORICS_INVALID
+        return false
+    if math_binomial(3, 4) != MATH_COMBINATORICS_INVALID
+        return false
+    return true
+
+proc math_combinatorics_self_test_count() -> i32
+    return 13
+
+proc math_combinatorics_self_test() -> Bool
+    if not math_combinatorics_test_factorials()
+        return false
+    if not math_combinatorics_test_binomial()
+        return false
+    if not math_combinatorics_test_sequences()
+        return false
+    if not math_combinatorics_test_catalan()
+        return false
+    if not math_combinatorics_test_derangements()
+        return false
+    if not math_combinatorics_test_figurate()
+        return false
+    if not math_combinatorics_test_partitions()
+        return false
+    if not math_combinatorics_test_graphs()
+        return false
+    if not math_combinatorics_test_modular()
+        return false
+    if not math_combinatorics_test_paths()
+        return false
+    if not math_combinatorics_test_sets()
+        return false
+    if not math_combinatorics_test_identities()
+        return false
+    if not math_combinatorics_test_overflow()
+        return false
+    return true

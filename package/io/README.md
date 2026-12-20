@@ -29,8 +29,10 @@ integer descriptors. It does not allocate or retain caller memory.
   capacity/size/available helpers.
 - `buffered_reader.vitl`: buffered byte read, peek, block read, line read, and
   state reset. The caller owns `position` and `available` counters.
-- `buffered_writer.vitl`: buffered writes and explicit flush. The caller owns
-  the pending length and must flush before closing.
+- `buffered_writer.vitl`: `BufferedWriter` stores its descriptor, pending byte
+  count, and open/closed state. The caller supplies and retains the byte storage.
+  `buffered_writer_flush` sends pending bytes; `buffered_writer_close` flushes
+  and closes the descriptor; `buffered_writer_discard` drops pending bytes.
 - `binary.vitl`, `endian.vitl`: exact integer, float, and Bool serialization in
   little or big endian and native endian detection.
 - `text.vitl`: ASCII and strict UTF-8 validation plus UTF-8 BOM detection.
@@ -133,16 +135,21 @@ the application's own path policy.
 
 The compiler does not yet support generic procedures, generic callbacks/traits,
 variadic type-safe formatting, or library-managed dynamic values. Consequently
-this API does not provide generic `read<T>`/`write<T>`, automatic
-String-returning line readers, dynamic buffer allocation/reservation,
-custom
+this API does not provide generic `read<T>`/`write<T>`, automatic owned
+String-returning line readers, dynamic buffer allocation/reservation, custom
 Reader/Writer implementations, or formatted structures/arrays. The scanner
 parses a `String` already available to the caller; converting a filled `u8[]`
 into an owned `String` is not currently exposed.
 
-Sockets, timeouts, async I/O, terminal raw/no-echo mode, cursor visibility,
-Windows handle duplication/overlapped I/O, and reliable ANSI capability
-negotiation on legacy Windows consoles are not implemented. No socket module is
+The legacy `io_console_read_line()` compatibility API returns a `String` view
+into a 4096-byte runtime scratch buffer. The view is overwritten by the next
+call and is not safe for concurrent calls; use caller-owned reader slices for
+reentrant input. Raw terminal mode, echo changes, and descriptor blocking-mode
+changes currently return `false` as unsupported.
+
+Sockets, timeouts, async I/O, Windows handle duplication/overlapped I/O, and
+reliable ANSI capability negotiation on legacy Windows consoles are not
+implemented. No socket module is
 available in the current repository to integrate with.
 
 The POSIX branch uses `read`, `write`, `open`, `pipe`, `dup`, `lseek`, `poll`,
@@ -157,9 +164,9 @@ for the test matrix and exact evidence.
 
 ## Tests
 
-`tests/vitte/io.vit` exercises redirected stdin, pipes, buffered peek/read/line,
-little-endian u32, scanner validation, fixed-buffer operations, UTF-8, terminal
-capability behavior on redirected streams, and integer formatting.
+`tests/vitte/io.vit` exercises redirected stdin, pipe read/write and EOF, scanner
+validation, UTF-8 validation, and numeric output through the aggregate IO import.
+`tests/buffered_writer.vit` verifies buffered state transitions, flush, and close.
 `tests/runtime.c` covers runtime-level EOF, truncation, files and seeking,
 broken pipes, numeric limits, binary data, overlap, UTF-8 edge cases, time
 helpers, and PTY terminal sequences/dimensions. `sh tests/io/benchmark.sh`
@@ -167,7 +174,5 @@ compares read and write throughput at 256 B, 1 KiB, 4 KiB, 8 KiB, and 64 KiB
 caller-owned buffers with direct one-byte IO. It reports elapsed time, average
 time per byte, explicit buffer bytes, and counted OS read/write attempts. It
 uses `/dev/zero` and `/dev/null`; it does not measure storage durability or
-end-to-end application throughput. `make check` also exercises compiler and
-standard-library suites, but currently stops on an unrelated numeric-literal
-range error in `package/core/limits.vitl`; an earlier run also exposed
-pointer-indexing errors in `package/core/algorithm.vitl`.
+end-to-end application throughput. `make check` exercises the compiler, editor integrations, package manager, and standard-library suites. The checked-in test result should be regenerated on
+each supported host because native target availability differs by platform.

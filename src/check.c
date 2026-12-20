@@ -343,6 +343,39 @@ check_expr_access(struct context *ctx,
 		}
 
 		break;
+	case ACCESS_FIELD: {
+		expr->access._struct = xcalloc(1, sizeof(struct expression));
+		check_expression(ctx, aexpr->access._struct,
+			expr->access._struct, NULL);
+		const struct type *base = type_dereference(ctx,
+			expr->access._struct->result, false);
+		if (!base) {
+			expr_destroy(expr->access._struct);
+			error(ctx, aexpr->loc, expr,
+				"Cannot select a field through a nullable pointer");
+			return;
+		}
+		base = type_dealias(ctx, base);
+		if (base->storage != STORAGE_STRUCT && base->storage != STORAGE_UNION) {
+			expr_destroy(expr->access._struct);
+			error(ctx, aexpr->loc, expr,
+				"Cannot select a field from %s type",
+				type_storage_unparse(base->storage));
+			return;
+		}
+		char *name = ident_unparse(aexpr->access.field);
+		const struct struct_field *field = type_get_field(ctx, base, name);
+		if (!field) {
+			error(ctx, aexpr->loc, expr,
+				"Type has no field named '%s'", name);
+			free(name);
+			return;
+		}
+		free(name);
+		expr->access.field = field;
+		expr->result = field->type;
+		break;
+	}
 	default:
 		abort(); // Not part of the Vitte source AST
 	}
@@ -504,6 +537,18 @@ check_expr_assign(struct context *ctx,
 			&& object->access.pointer_index) {
 		const struct type *base =
 			type_dealias(ctx, object->access.array->result);
+		if (base->storage == STORAGE_POINTER && base->pointer.readonly) {
+			expr_destroy(object);
+			expr_destroy(value);
+			error(ctx, aexpr->assign.object->loc, expr,
+				"Cannot assign through a read-only pointer");
+			return;
+		}
+	}
+	if (object->type == EXPR_ACCESS
+			&& object->access.type == ACCESS_FIELD) {
+		const struct type *base = type_dealias(ctx,
+			object->access._struct->result);
 		if (base->storage == STORAGE_POINTER && base->pointer.readonly) {
 			expr_destroy(object);
 			expr_destroy(value);
@@ -1403,6 +1448,13 @@ check_expr_literal(struct context *ctx,
 	case STORAGE_NULL:
 	case STORAGE_VOID:
 		// No storage
+		if (storage == STORAGE_NULL && hint) {
+			const struct type *hinted = type_dealias(ctx, hint);
+			if (hinted->storage == STORAGE_POINTER ||
+					hinted->storage == STORAGE_UINTPTR) {
+				expr->result = hint;
+			}
+		}
 		break;
 	case STORAGE_ARRAY:
 		check_expr_array_literal(ctx, aexpr, expr, hint);
@@ -2088,7 +2140,31 @@ check_expression(struct context *ctx,
 		check_expr_call(ctx, aexpr, expr, hint);
 		break;
 	case EXPR_CAST:
-		abort(); // Explicit casts are not part of the Vitte source grammar
+		expr->type = EXPR_CAST;
+		expr->cast.kind = C_CAST;
+		expr->cast.secondary = type_store_lookup_atype(ctx, aexpr->cast.target);
+		expr->cast.value = xcalloc(1, sizeof(struct expression));
+		check_expression(ctx, aexpr->cast.value, expr->cast.value, NULL);
+		if (expr->cast.value->result->storage == STORAGE_INVALID) {
+			mkerror(expr);
+			return;
+		}
+		const struct type *source = type_dealias(ctx, expr->cast.value->result);
+		const struct type *target = type_dealias(ctx, expr->cast.secondary);
+		if ((!type_is_numeric(ctx, source) || !type_is_numeric(ctx, target))
+				&& !(source->storage == STORAGE_NULL &&
+					target->storage == STORAGE_POINTER)) {
+			char *source_name = gen_typename(source);
+			char *target_name = gen_typename(target);
+			error(ctx, aexpr->loc, expr,
+				"Cannot cast %s to %s", source_name, target_name);
+			free(source_name);
+			free(target_name);
+			return;
+		}
+		expr->result = expr->cast.secondary;
+		expr->cast.lowered = false;
+		break;
 	case EXPR_COMPOUND:
 		check_expr_compound(ctx, aexpr, expr, hint);
 		break;

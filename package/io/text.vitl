@@ -172,7 +172,7 @@ proc io_text_first_byte(text: u8[]) -> i32
     if io_text_is_empty(text)
         return -1
 
-    const value: i32 = text[0]
+    const value: i32 = (text[0]) as i32
 
     return value
 
@@ -182,7 +182,7 @@ proc io_text_last_byte(text: u8[]) -> i32
     if length == 0
         return -1
 
-    const value: i32 = text[length - 1]
+    const value: i32 = (text[length - 1]) as i32
 
     return value
 
@@ -190,7 +190,7 @@ proc io_text_byte_at(text: u8[], index: size) -> i32
     if not io_text_index_valid(text, index)
         return -1
 
-    const value: i32 = text[index]
+    const value: i32 = (text[index]) as i32
 
     return value
 
@@ -313,7 +313,7 @@ proc io_text_byte_digit_value(value: u8) -> i32
     if not io_text_byte_is_digit(value)
         return -1
 
-    const result: i32 = value - 48
+    const result: i32 = (value - 48) as i32
 
     return result
 
@@ -322,12 +322,12 @@ proc io_text_byte_hex_value(value: u8) -> i32
         return io_text_byte_digit_value(value)
 
     if value >= 65 and value <= 70
-        const result: i32 = value - 65
+        const result: i32 = (value - 65) as i32
 
         return result + 10
 
     if value >= 97 and value <= 102
-        const result: i32 = value - 97
+        const result: i32 = (value - 97) as i32
 
         return result + 10
 
@@ -338,12 +338,12 @@ proc io_text_byte_base36_value(value: u8) -> i32
         return io_text_byte_digit_value(value)
 
     if io_text_byte_is_uppercase(value)
-        const result: i32 = value - 65
+        const result: i32 = (value - 65) as i32
 
         return result + 10
 
     if io_text_byte_is_lowercase(value)
-        const result: i32 = value - 97
+        const result: i32 = (value - 97) as i32
 
         return result + 10
 
@@ -875,7 +875,7 @@ proc io_text_utf8_codepoint_at(text: u8[], offset: size) -> i32
     if io_text_utf8_decode(text, offset, &mut result) != IO_TEXT_OK
         return -1
 
-    const codepoint: i32 = result.codepoint
+    const codepoint: i32 = (result.codepoint) as i32
 
     return codepoint
 
@@ -962,22 +962,22 @@ proc io_text_utf8_encode(codepoint: u32, destination: u8[], offset: size, writte
         return IO_TEXT_OVERFLOW
 
     if required == 1
-        destination[offset] = codepoint
+        destination[offset] = (codepoint) as u8
 
     elif required == 2
-        destination[offset] = 192 + codepoint / 64
-        destination[offset + 1] = 128 + codepoint % 64
+        destination[offset] = (192 + codepoint / 64) as u8
+        destination[offset + 1] = (128 + codepoint % 64) as u8
 
     elif required == 3
-        destination[offset] = 224 + codepoint / 4096
-        destination[offset + 1] = 128 + codepoint / 64 % 64
-        destination[offset + 2] = 128 + codepoint % 64
+        destination[offset] = (224 + codepoint / 4096) as u8
+        destination[offset + 1] = (128 + codepoint / 64 % 64) as u8
+        destination[offset + 2] = (128 + codepoint % 64) as u8
 
     else
-        destination[offset] = 240 + codepoint / 262144
-        destination[offset + 1] = 128 + codepoint / 4096 % 64
-        destination[offset + 2] = 128 + codepoint / 64 % 64
-        destination[offset + 3] = 128 + codepoint % 64
+        destination[offset] = (240 + codepoint / 262144) as u8
+        destination[offset + 1] = (128 + codepoint / 4096 % 64) as u8
+        destination[offset + 2] = (128 + codepoint / 64 % 64) as u8
+        destination[offset + 3] = (128 + codepoint % 64) as u8
 
     *written = required
 
@@ -1369,7 +1369,7 @@ proc io_text_utf16_decode_pair(high: u16, low: u16) -> i32
     if not io_text_unicode_is_low_surrogate(low_value)
         return -1
 
-    const codepoint: i32 = 65536 + (high_value - 55296) * 1024 + low_value - 56320
+    const codepoint: i32 = (65536 + (high_value - 55296) * 1024 + low_value - 56320) as i32
 
     return codepoint
 
@@ -1377,7 +1377,7 @@ proc io_text_utf16_high_surrogate(codepoint: u32) -> i32
     if not io_text_unicode_is_supplementary(codepoint)
         return -1
 
-    const value: i32 = 55296 + (codepoint - 65536) / 1024
+    const value: i32 = (55296 + (codepoint - 65536) / 1024) as i32
 
     return value
 
@@ -1385,7 +1385,7 @@ proc io_text_utf16_low_surrogate(codepoint: u32) -> i32
     if not io_text_unicode_is_supplementary(codepoint)
         return -1
 
-    const value: i32 = 56320 + (codepoint - 65536) % 1024
+    const value: i32 = (56320 + (codepoint - 65536) % 1024) as i32
 
     return value
 
@@ -1399,8 +1399,8 @@ proc io_text_utf16_encode_pair(codepoint: u32, high: *u16, low: *u16) -> Bool
     if not io_text_unicode_is_supplementary(codepoint)
         return false
 
-    *high = 55296 + (codepoint - 65536) / 1024
-    *low = 56320 + (codepoint - 65536) % 1024
+    *high = (55296 + (codepoint - 65536) / 1024) as u16
+    *low = (56320 + (codepoint - 65536) % 1024) as u16
 
     return true
 
@@ -1781,7 +1781,6 @@ proc io_text_find(text: u8[], pattern: u8[], start: size, output: *size) -> Bool
 
         index += 1
 
-    return false
 
 proc io_text_find_ignore_case(text: u8[], pattern: u8[], start: size, output: *size) -> Bool
     if output == null
@@ -1811,7 +1810,6 @@ proc io_text_find_ignore_case(text: u8[], pattern: u8[], start: size, output: *s
 
         index += 1
 
-    return false
 
 proc io_text_find_last(text: u8[], pattern: u8[], output: *size) -> Bool
     if output == null
@@ -1836,7 +1834,6 @@ proc io_text_find_last(text: u8[], pattern: u8[], output: *size) -> Bool
 
         index -= 1
 
-    return false
 
 proc io_text_contains(text: u8[], pattern: u8[]) -> Bool
     mut index: size = 0
@@ -3131,13 +3128,13 @@ proc io_text_hex_encode(source: u8[], destination: u8[], uppercase: Bool, writte
     mut target: size = 0
 
     while index < length
-        const value: i32 = source[index]
+        const value: i32 = (source[index]) as i32
 
         const high = io_text_byte_from_digit(value / 16, uppercase)
         const low = io_text_byte_from_digit(value % 16, uppercase)
 
-        destination[target] = high
-        destination[target + 1] = low
+        destination[target] = (high) as u8
+        destination[target + 1] = (low) as u8
 
         index += 1
         target += 2
@@ -3176,7 +3173,7 @@ proc io_text_hex_decode(source: u8[], destination: u8[], written: *size) -> i32
         const high = io_text_byte_hex_value(source[index])
         const low = io_text_byte_hex_value(source[index + 1])
 
-        destination[target] = high * 16 + low
+        destination[target] = (high * 16 + low) as u8
 
         index += 2
         target += 1
@@ -3287,7 +3284,7 @@ proc io_text_escape(source: u8[], destination: u8[], output: *IoTextCopyResult) 
                 return IO_TEXT_OVERFLOW
 
             destination[target] = 92
-            destination[target + 1] = escaped
+            destination[target + 1] = (escaped) as u8
 
             target += 2
 
@@ -3297,12 +3294,12 @@ proc io_text_escape(source: u8[], destination: u8[], output: *IoTextCopyResult) 
 
                 return IO_TEXT_OVERFLOW
 
-            const numeric: i32 = value
+            const numeric: i32 = (value) as i32
 
             destination[target] = 92
             destination[target + 1] = 120
-            destination[target + 2] = io_text_byte_from_digit(numeric / 16, true)
-            destination[target + 3] = io_text_byte_from_digit(numeric % 16, true)
+            destination[target + 2] = (io_text_byte_from_digit(numeric / 16, true)) as u8
+            destination[target + 3] = (io_text_byte_from_digit(numeric % 16, true)) as u8
 
             target += 4
 
@@ -3370,7 +3367,7 @@ proc io_text_unescape(source: u8[], destination: u8[], output: *IoTextCopyResult
 
                     return IO_TEXT_INVALID
 
-                destination[target] = high * 16 + low
+                destination[target] = (high * 16 + low) as u8
 
                 index += 4
 
@@ -3382,7 +3379,7 @@ proc io_text_unescape(source: u8[], destination: u8[], output: *IoTextCopyResult
 
                     return IO_TEXT_INVALID
 
-                destination[target] = decoded
+                destination[target] = (decoded) as u8
 
                 index += 2
 

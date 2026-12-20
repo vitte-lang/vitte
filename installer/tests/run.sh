@@ -57,12 +57,19 @@ for command in ("vitte check program.vit", "vitte run program.vit", "xcode-selec
     assert command in readme, f"missing documented command: {command}"
 assert "vitte --help" not in readme and "vitte --help" not in (resources / "Conclusion.html").read_text(encoding="utf-8")
 assert "check)" in driver and "run)" in driver, "documented Vitte commands do not exist in the driver"
-for path in ("/usr/local/bin", "/usr/local/lib/vitte/package", "/usr/local/share/vitte/examples", "/usr/local/share/doc/vitte"):
+for path in ("/usr/local/bin", "/usr/local/lib/vitte/cli", "/usr/local/lib/vitte", "/usr/local/share/doc/vitte"):
     assert path in readme, f"missing installed path: {path}"
-assert "lib/vitte/package" in makefile, "standard library install path does not match the documentation"
-for path in ('"$payload/share/vitte/examples"', '"$payload/share/doc/vitte"'):
-    assert path in install, f"installer does not stage documented path: {path}"
-assert 'output="$root/pkg/Vitte-Core-' in package, "macOS package output is not written under pkg/"
+assert "lib/vitte/cli" in makefile, "installed package-manager path does not match the documentation"
+assert "Universal 2" in readme, "installer documentation must identify both supported architectures"
+assert "not bundled" in readme.lower(), "installer documentation must identify the minimal payload"
+assert 'vitte-macos-universal.pkg' in package, "macOS package output is not Universal 2"
+assert "--production" in package and "notarytool submit" in package and "stapler staple" in package
+assert "--sign -" in package and "codesign --verify" in package, "ad-hoc and verified Mach-O signing paths are missing"
+assert "share/vitte/editors" in package and "share/vitte/examples" in package, "optional payload pruning is missing"
+assert "Uninstall Vitte.app/Contents/MacOS/UninstallVitte" in package, "Universal graphical uninstaller is not required in the payload"
+assert "vitte-lsp" in package and "x86_lsp" in package, "Universal LSP build is missing for editor integration"
+assert "Developer ID Installer:" in package and "Developer ID Application:" in package, "production identity checks are missing"
+assert "--production cannot be built with --skip-tests" in package, "production releases can bypass the full test suite"
 PY
 	pass 'macOS Installer HTML, adaptive styles, XML, commands and paths'
 else
@@ -453,8 +460,11 @@ if [[ $# -gt 0 && $1 == --integration ]]; then
 	"$root/installer/$platform/install.sh" --prefix "$prefix" --no-deps --force
 	if command -v python3 >/dev/null 2>&1; then python3 -m json.tool "$prefix/share/vitte/install-manifest.json" >/dev/null; pass 'generated install manifest is valid JSON'; fi
 	"$root/installer/$platform/verify.sh" --prefix "$prefix"
-	[[ -x $prefix/bin/vittec && -x $prefix/bin/vitte-lsp && -x $prefix/bin/vitte-fmt && -f $prefix/lib/vitte/vitte.c && -f $prefix/lib/vitte/vitte_io.c && -f $prefix/lib/vitte/package/core/types.vitl ]] || fail 'installed compiler/runtime/core/LSP/formatter files missing'
-	[[ $($prefix/bin/vitte-fmt --version) == "vitte-fmt $(vitte_version "$root")" ]] || fail 'installed formatter version is inconsistent'
+	[[ -x $prefix/bin/vittec && -x $prefix/bin/vitte-lsp && -x $prefix/bin/vitte-fmt && -f $prefix/lib/vitte/vitte.c && -f $prefix/lib/vitte/vitte_io.c ]] || fail 'installed compiler/runtime/LSP/formatter files missing'
+	if [[ -d $prefix/lib/vitte/package ]] && find "$prefix/lib/vitte/package" -type f -name '*.vitl' -print -quit | grep -q .; then
+		fail 'main compiler installer bundled package source modules'
+	fi
+	[[ $("$prefix/bin/vitte-fmt" --version) == "vitte-fmt $(vitte_version "$root")" ]] || fail 'installed formatter version is inconsistent'
 
 	# --- integration: verify installed binary architecture ---
 	if command -v lipo >/dev/null 2>&1; then
@@ -495,15 +505,14 @@ VIT
 		printf 'skip - Rosetta not available or not on arm64 host (skipping x86_64 cross-build test)\n'
 	fi
 
-	# --- integration: installed module count sanity ---
-	module_inst_count=$(find "$prefix/lib/vitte/package" -type f -name '*.vitl' | wc -l | tr -d ' ')
-	((module_inst_count > 0)) || fail 'no .vitl modules found in installed prefix'
-	pass "installed prefix contains $module_inst_count .vitl library modules"
+	# --- integration: package sources are distributed independently ---
+	pass 'main compiler installer contains no bundled .vitl package sources'
 
 	stage="$test_root/update payload"
 	mkdir -p "$stage"
 	cp -R "$prefix/." "$stage/"
-	qbe=$(command -v qbe)
+	qbe=${QBE:-$(command -v qbe || true)}
+	[[ -n $qbe ]] || fail 'QBE executable was not available for the transactional reinstall check'
 	"$root/installer/common/deploy.sh" deploy "$stage" "$prefix" 1 "$root/installer/common/verify.sh" "$qbe"
 	pass 'successful transactional reinstall preserves the working toolchain'
 	printf 'preserve-me\n' > "$prefix/user-data.txt"

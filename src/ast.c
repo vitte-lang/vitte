@@ -56,6 +56,8 @@ ast_destroy_expression(struct ast_expression *expr)
 		if (expr->access.type == ACCESS_INDEX) {
 			ast_destroy_expression(expr->access.array);
 			ast_destroy_expression(expr->access.index);
+		} else if (expr->access.type == ACCESS_FIELD) {
+			ast_destroy_expression(expr->access._struct);
 		}
 		break;
 	case EXPR_ASSIGN:
@@ -74,6 +76,10 @@ ast_destroy_expression(struct ast_expression *expr)
 	case EXPR_CALL:
 		ast_destroy_expression(expr->call.lvalue);
 		destroy_expression_list(expr->call.args);
+		break;
+	case EXPR_CAST:
+		ast_destroy_expression(expr->cast.value);
+		destroy_type(expr->cast.target);
 		break;
 	case EXPR_COMPOUND: {
 		struct ast_expression_list *item = &expr->compound.list;
@@ -117,7 +123,6 @@ ast_destroy_expression(struct ast_expression *expr)
 		ast_destroy_expression(expr->output.value);
 		break;
 	case EXPR_CONTINUE:
-	case EXPR_CAST:
 	case EXPR_DEFINE:
 	case EXPR_STRUCT:
 	case EXPR_TUPLE:

@@ -1,0 +1,2824 @@
+# Vitte Standard Library
+# Module: math/tensor
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_TENSOR_OK: i32 = 0
+const MATH_TENSOR_INVALID: i32 = -1
+const MATH_TENSOR_INVALID_RANK: i32 = -2
+const MATH_TENSOR_INVALID_SHAPE: i32 = -3
+const MATH_TENSOR_OUT_OF_BOUNDS: i32 = -4
+const MATH_TENSOR_OVERFLOW: i32 = -5
+const MATH_TENSOR_BUFFER_SMALL: i32 = -6
+const MATH_TENSOR_SHAPE_MISMATCH: i32 = -7
+const MATH_TENSOR_DIVISION_BY_ZERO: i32 = -8
+const MATH_TENSOR_NON_FINITE: i32 = -9
+const MATH_TENSOR_NOT_CONTIGUOUS: i32 = -10
+const MATH_TENSOR_INVALID_AXIS: i32 = -11
+const MATH_TENSOR_DOMAIN: i32 = -12
+const MATH_TENSOR_EMPTY: i32 = -13
+const MATH_TENSOR_NOT_CONVERGED: i32 = -14
+
+const MATH_TENSOR_MAX_RANK: u64 = 8
+const MATH_TENSOR_U64_MAX: u64 = 18446744073709551615
+const MATH_TENSOR_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_TENSOR_EPSILON: f64 = 2.220446049250313e-16
+
+const MATH_TENSOR_ADD: i32 = 0
+const MATH_TENSOR_SUBTRACT: i32 = 1
+const MATH_TENSOR_MULTIPLY: i32 = 2
+const MATH_TENSOR_DIVIDE: i32 = 3
+const MATH_TENSOR_MINIMUM: i32 = 4
+const MATH_TENSOR_MAXIMUM: i32 = 5
+
+const MATH_TENSOR_REDUCE_SUM: i32 = 0
+const MATH_TENSOR_REDUCE_MEAN: i32 = 1
+const MATH_TENSOR_REDUCE_MIN: i32 = 2
+const MATH_TENSOR_REDUCE_MAX: i32 = 3
+const MATH_TENSOR_REDUCE_PRODUCT: i32 = 4
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct TensorShape
+    rank: u64
+    dimensions: u64[8]
+
+struct Tensor
+    data: *f64
+    rank: u64
+    dimensions: u64[8]
+    strides: u64[8]
+    offset: u64
+    length: u64
+    capacity: u64
+
+struct TensorResult
+    value: Tensor
+    status: i32
+
+struct TensorShapeResult
+    value: TensorShape
+    status: i32
+
+struct TensorScalarResult
+    value: f64
+    status: i32
+
+struct TensorIndexResult
+    value: u64
+    status: i32
+
+struct TensorCoordinates
+    rank: u64
+    indices: u64[8]
+    status: i32
+
+struct TensorStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    variance: f64
+    deviation: f64
+    status: i32
+
+# ============================================================
+# Numeric utilities
+# ============================================================
+
+proc math_tensor_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_tensor_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_TENSOR_F64_MAX and value >= -MATH_TENSOR_F64_MAX
+
+proc math_tensor_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_tensor_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_tensor_scalar_result(value: f64, status: i32) -> TensorScalarResult
+    mut result: TensorScalarResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_tensor_index_result(value: u64, status: i32) -> TensorIndexResult
+    mut result: TensorIndexResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_tensor_checked_add(a: u64, b: u64) -> TensorIndexResult
+    if a > MATH_TENSOR_U64_MAX - b
+        return math_tensor_index_result(0, MATH_TENSOR_OVERFLOW)
+
+    return math_tensor_index_result(a + b, MATH_TENSOR_OK)
+
+proc math_tensor_checked_multiply(a: u64, b: u64) -> TensorIndexResult
+    if a == 0 or b == 0
+        return math_tensor_index_result(0, MATH_TENSOR_OK)
+
+    if a > MATH_TENSOR_U64_MAX / b
+        return math_tensor_index_result(0, MATH_TENSOR_OVERFLOW)
+
+    return math_tensor_index_result(a * b, MATH_TENSOR_OK)
+
+# ============================================================
+# Shape management
+# ============================================================
+
+proc math_tensor_shape_empty() -> TensorShape
+    mut result: TensorShape
+
+    result.rank = 0
+
+    mut index: u64 = 0
+
+    while index < MATH_TENSOR_MAX_RANK
+        result.dimensions[index] = 0
+        index += 1
+
+    return result
+
+proc math_tensor_shape_scalar() -> TensorShape
+    return math_tensor_shape_empty()
+
+proc math_tensor_shape_1d(x: u64) -> TensorShape
+    mut result = math_tensor_shape_empty()
+
+    result.rank = 1
+    result.dimensions[0] = x
+
+    return result
+
+proc math_tensor_shape_2d(x: u64, y: u64) -> TensorShape
+    mut result = math_tensor_shape_empty()
+
+    result.rank = 2
+    result.dimensions[0] = x
+    result.dimensions[1] = y
+
+    return result
+
+proc math_tensor_shape_3d(x: u64, y: u64, z: u64) -> TensorShape
+    mut result = math_tensor_shape_empty()
+
+    result.rank = 3
+    result.dimensions[0] = x
+    result.dimensions[1] = y
+    result.dimensions[2] = z
+
+    return result
+
+proc math_tensor_shape_4d(a: u64, b: u64, c: u64, d: u64) -> TensorShape
+    mut result = math_tensor_shape_empty()
+
+    result.rank = 4
+    result.dimensions[0] = a
+    result.dimensions[1] = b
+    result.dimensions[2] = c
+    result.dimensions[3] = d
+
+    return result
+
+proc math_tensor_shape_from_slice(dimensions: u64[]) -> TensorShapeResult
+    mut result: TensorShapeResult
+
+    result.value = math_tensor_shape_empty()
+    result.status = MATH_TENSOR_OK
+
+    const rank: u64 = (core_slice_length(dimensions)) as u64
+
+    if rank > MATH_TENSOR_MAX_RANK
+        result.status = MATH_TENSOR_INVALID_RANK
+        return result
+
+    result.value.rank = rank
+
+    mut index: u64 = 0
+
+    while index < rank
+        result.value.dimensions[index] = dimensions[index]
+        index += 1
+
+    return result
+
+proc math_tensor_shape_valid(shape: TensorShape) -> Bool
+    return shape.rank <= MATH_TENSOR_MAX_RANK
+
+proc math_tensor_shape_length(shape: TensorShape) -> TensorIndexResult
+    if not math_tensor_shape_valid(shape)
+        return math_tensor_index_result(0, MATH_TENSOR_INVALID_RANK)
+
+    mut index: u64 = 0
+
+    while index < shape.rank
+        if shape.dimensions[index] == 0
+            return math_tensor_index_result(0, MATH_TENSOR_OK)
+
+        index += 1
+
+    mut length: u64 = 1
+
+    index = 0
+
+    while index < shape.rank
+        const result = math_tensor_checked_multiply(length, shape.dimensions[index])
+
+        if result.status != MATH_TENSOR_OK
+            return result
+
+        length = result.value
+        index += 1
+
+    return math_tensor_index_result(length, MATH_TENSOR_OK)
+
+proc math_tensor_shape_equal(a: TensorShape, b: TensorShape) -> Bool
+    if not math_tensor_shape_valid(a) or not math_tensor_shape_valid(b)
+        return false
+
+    if a.rank != b.rank
+        return false
+
+    mut index: u64 = 0
+
+    while index < a.rank
+        if a.dimensions[index] != b.dimensions[index]
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Tensor construction
+# ============================================================
+
+proc math_tensor_empty() -> Tensor
+    mut result: Tensor
+
+    result.data = null
+    result.rank = 0
+    result.offset = 0
+    result.length = 0
+    result.capacity = 0
+
+    mut index: u64 = 0
+
+    while index < MATH_TENSOR_MAX_RANK
+        result.dimensions[index] = 0
+        result.strides[index] = 0
+        index += 1
+
+    return result
+
+proc math_tensor_result(value: Tensor, status: i32) -> TensorResult
+    mut result: TensorResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_tensor_failure(status: i32) -> TensorResult
+    return math_tensor_result(math_tensor_empty(), status)
+
+proc math_tensor_create(data: *f64, capacity: u64, shape: TensorShape) -> TensorResult
+    const length = math_tensor_shape_length(shape)
+
+    if length.status != MATH_TENSOR_OK
+        return math_tensor_failure(length.status)
+
+    if length.value > capacity
+        return math_tensor_failure(MATH_TENSOR_BUFFER_SMALL)
+
+    if length.value > 0 and data == null
+        return math_tensor_failure(MATH_TENSOR_INVALID)
+
+    if capacity > MATH_TENSOR_U64_MAX / 8
+        return math_tensor_failure(MATH_TENSOR_OVERFLOW)
+
+    mut result = math_tensor_empty()
+
+    result.data = data
+    result.capacity = capacity
+    result.rank = shape.rank
+    result.length = length.value
+    result.dimensions = shape.dimensions
+
+    if result.length == 0
+        return math_tensor_result(result, MATH_TENSOR_OK)
+
+    mut stride: u64 = 1
+    mut index = shape.rank
+
+    while index > 0
+        index -= 1
+
+        result.strides[index] = stride
+        stride *= shape.dimensions[index]
+
+    return math_tensor_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_create_1d(data: *f64, capacity: u64, x: u64) -> TensorResult
+    return math_tensor_create(data, capacity, math_tensor_shape_1d(x))
+
+proc math_tensor_create_2d(data: *f64, capacity: u64, x: u64, y: u64) -> TensorResult
+    return math_tensor_create(data, capacity, math_tensor_shape_2d(x, y))
+
+proc math_tensor_create_3d(data: *f64, capacity: u64, x: u64, y: u64, z: u64) -> TensorResult
+    return math_tensor_create(data, capacity, math_tensor_shape_3d(x, y, z))
+
+proc math_tensor_create_4d(data: *f64, capacity: u64, a: u64, b: u64, c: u64, d: u64) -> TensorResult
+    return math_tensor_create(data, capacity, math_tensor_shape_4d(a, b, c, d))
+
+proc math_tensor_shape(tensor: Tensor) -> TensorShape
+    mut result: TensorShape
+
+    result.rank = tensor.rank
+    result.dimensions = tensor.dimensions
+
+    return result
+
+# ============================================================
+# Validation
+# ============================================================
+
+proc math_tensor_validate(tensor: Tensor) -> i32
+    if tensor.rank > MATH_TENSOR_MAX_RANK
+        return MATH_TENSOR_INVALID_RANK
+
+    if tensor.capacity > MATH_TENSOR_U64_MAX / 8
+        return MATH_TENSOR_OVERFLOW
+
+    const shape = math_tensor_shape(tensor)
+    const length = math_tensor_shape_length(shape)
+
+    if length.status != MATH_TENSOR_OK
+        return length.status
+
+    if length.value != tensor.length
+        return MATH_TENSOR_INVALID_SHAPE
+
+    if tensor.length == 0
+        if tensor.offset > tensor.capacity
+            return MATH_TENSOR_OUT_OF_BOUNDS
+
+        return MATH_TENSOR_OK
+
+    if tensor.data == null
+        return MATH_TENSOR_INVALID
+
+    mut maximum_offset = tensor.offset
+    mut index: u64 = 0
+
+    while index < tensor.rank
+        const extent = math_tensor_checked_multiply(tensor.dimensions[index] - 1, tensor.strides[index])
+
+        if extent.status != MATH_TENSOR_OK
+            return extent.status
+
+        const total = math_tensor_checked_add(maximum_offset, extent.value)
+
+        if total.status != MATH_TENSOR_OK
+            return total.status
+
+        maximum_offset = total.value
+        index += 1
+
+    if maximum_offset >= tensor.capacity
+        return MATH_TENSOR_OUT_OF_BOUNDS
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_is_valid(tensor: Tensor) -> Bool
+    return math_tensor_validate(tensor) == MATH_TENSOR_OK
+
+proc math_tensor_is_empty(tensor: Tensor) -> Bool
+    return tensor.length == 0
+
+proc math_tensor_is_scalar(tensor: Tensor) -> Bool
+    return tensor.rank == 0 and tensor.length == 1
+
+proc math_tensor_is_vector(tensor: Tensor) -> Bool
+    return tensor.rank == 1
+
+proc math_tensor_is_matrix(tensor: Tensor) -> Bool
+    return tensor.rank == 2
+
+proc math_tensor_is_contiguous(tensor: Tensor) -> Bool
+    if not math_tensor_is_valid(tensor)
+        return false
+
+    if tensor.length == 0
+        return true
+
+    mut stride: u64 = 1
+    mut index = tensor.rank
+
+    while index > 0
+        index -= 1
+
+        if tensor.dimensions[index] > 1
+            if tensor.strides[index] != stride
+                return false
+
+        stride *= tensor.dimensions[index]
+
+    return true
+
+proc math_tensor_same_shape(a: Tensor, b: Tensor) -> Bool
+    return math_tensor_shape_equal(math_tensor_shape(a), math_tensor_shape(b))
+
+proc math_tensor_rank(tensor: Tensor) -> u64
+    return tensor.rank
+
+proc math_tensor_length(tensor: Tensor) -> u64
+    return tensor.length
+
+proc math_tensor_capacity(tensor: Tensor) -> u64
+    return tensor.capacity
+
+proc math_tensor_dimension(tensor: Tensor, axis: u64) -> TensorIndexResult
+    if axis >= tensor.rank or axis >= MATH_TENSOR_MAX_RANK
+        return math_tensor_index_result(0, MATH_TENSOR_INVALID_AXIS)
+
+    return math_tensor_index_result(tensor.dimensions[axis], MATH_TENSOR_OK)
+
+proc math_tensor_stride(tensor: Tensor, axis: u64) -> TensorIndexResult
+    if axis >= tensor.rank or axis >= MATH_TENSOR_MAX_RANK
+        return math_tensor_index_result(0, MATH_TENSOR_INVALID_AXIS)
+
+    return math_tensor_index_result(tensor.strides[axis], MATH_TENSOR_OK)
+
+proc math_tensor_bytes(tensor: Tensor) -> TensorIndexResult
+    return math_tensor_checked_multiply(tensor.length, 8)
+
+# ============================================================
+# Indexing
+# ============================================================
+
+proc math_tensor_coordinates_empty() -> TensorCoordinates
+    mut result: TensorCoordinates
+
+    result.rank = 0
+    result.status = MATH_TENSOR_OK
+
+    mut index: u64 = 0
+
+    while index < MATH_TENSOR_MAX_RANK
+        result.indices[index] = 0
+        index += 1
+
+    return result
+
+proc math_tensor_unravel_index(tensor: Tensor, linear: u64) -> TensorCoordinates
+    mut result = math_tensor_coordinates_empty()
+
+    result.rank = tensor.rank
+    result.status = math_tensor_validate(tensor)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    if linear >= tensor.length
+        result.status = MATH_TENSOR_OUT_OF_BOUNDS
+        return result
+
+    mut remaining = linear
+    mut axis = tensor.rank
+
+    while axis > 0
+        axis -= 1
+
+        const dimension = tensor.dimensions[axis]
+
+        result.indices[axis] = remaining % dimension
+        remaining /= dimension
+
+    return result
+
+proc math_tensor_offset_unchecked(tensor: Tensor, linear: u64) -> u64
+    mut result = tensor.offset
+    mut remaining = linear
+    mut axis = tensor.rank
+
+    while axis > 0
+        axis -= 1
+
+        const dimension = tensor.dimensions[axis]
+        const coordinate = remaining % dimension
+
+        remaining /= dimension
+        result += coordinate * tensor.strides[axis]
+
+    return result
+
+proc math_tensor_offset(tensor: Tensor, linear: u64) -> TensorIndexResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_index_result(0, status)
+
+    if linear >= tensor.length
+        return math_tensor_index_result(0, MATH_TENSOR_OUT_OF_BOUNDS)
+
+    return math_tensor_index_result(math_tensor_offset_unchecked(tensor, linear), MATH_TENSOR_OK)
+
+proc math_tensor_index(tensor: Tensor, coordinates: u64[]) -> TensorIndexResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_index_result(0, status)
+
+    if ((core_slice_length(coordinates)) as u64) != tensor.rank
+        return math_tensor_index_result(0, MATH_TENSOR_INVALID_RANK)
+
+    if tensor.length == 0
+        return math_tensor_index_result(0, MATH_TENSOR_EMPTY)
+
+    mut offset = tensor.offset
+    mut axis: u64 = 0
+
+    while axis < tensor.rank
+        if coordinates[axis] >= tensor.dimensions[axis]
+            return math_tensor_index_result(0, MATH_TENSOR_OUT_OF_BOUNDS)
+
+        offset += coordinates[axis] * tensor.strides[axis]
+        axis += 1
+
+    return math_tensor_index_result(offset, MATH_TENSOR_OK)
+
+# ============================================================
+# Element access
+# ============================================================
+
+proc math_tensor_get_flat(tensor: Tensor, index: u64) -> TensorScalarResult
+    const offset = math_tensor_offset(tensor, index)
+
+    if offset.status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, offset.status)
+
+    return math_tensor_scalar_result(tensor.data[offset.value], MATH_TENSOR_OK)
+
+proc math_tensor_set_flat(tensor: Tensor, index: u64, value: f64) -> i32
+    const offset = math_tensor_offset(tensor, index)
+
+    if offset.status != MATH_TENSOR_OK
+        return offset.status
+
+    tensor.data[offset.value] = value
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_get(tensor: Tensor, coordinates: u64[]) -> TensorScalarResult
+    const offset = math_tensor_index(tensor, coordinates)
+
+    if offset.status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, offset.status)
+
+    return math_tensor_scalar_result(tensor.data[offset.value], MATH_TENSOR_OK)
+
+proc math_tensor_set(tensor: Tensor, coordinates: u64[], value: f64) -> i32
+    const offset = math_tensor_index(tensor, coordinates)
+
+    if offset.status != MATH_TENSOR_OK
+        return offset.status
+
+    tensor.data[offset.value] = value
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_get_2d(tensor: Tensor, row: u64, column: u64) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    if tensor.rank != 2
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_INVALID_RANK)
+
+    if row >= tensor.dimensions[0] or column >= tensor.dimensions[1]
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_OUT_OF_BOUNDS)
+
+    const offset = tensor.offset + row * tensor.strides[0] + column * tensor.strides[1]
+
+    return math_tensor_scalar_result(tensor.data[offset], MATH_TENSOR_OK)
+
+proc math_tensor_set_2d(tensor: Tensor, row: u64, column: u64, value: f64) -> i32
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if tensor.rank != 2
+        return MATH_TENSOR_INVALID_RANK
+
+    if row >= tensor.dimensions[0] or column >= tensor.dimensions[1]
+        return MATH_TENSOR_OUT_OF_BOUNDS
+
+    const offset = tensor.offset + row * tensor.strides[0] + column * tensor.strides[1]
+
+    tensor.data[offset] = value
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Initialization
+# ============================================================
+
+proc math_tensor_fill(tensor: Tensor, value: f64) -> i32
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+
+        tensor.data[offset] = value
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_zeros(tensor: Tensor) -> i32
+    return math_tensor_fill(tensor, 0.0)
+
+proc math_tensor_ones(tensor: Tensor) -> i32
+    return math_tensor_fill(tensor, 1.0)
+
+proc math_tensor_arange(tensor: Tensor, start: f64, step: f64) -> i32
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if not math_tensor_is_finite(start) or not math_tensor_is_finite(step)
+        return MATH_TENSOR_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const position: f64 = (index) as f64
+        const value = start + position * step
+
+        if not math_tensor_is_finite(value)
+            return MATH_TENSOR_OVERFLOW
+
+        const offset = math_tensor_offset_unchecked(tensor, index)
+
+        tensor.data[offset] = value
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_linspace(tensor: Tensor, start: f64, end: f64) -> i32
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if not math_tensor_is_finite(start) or not math_tensor_is_finite(end)
+        return MATH_TENSOR_NON_FINITE
+
+    if tensor.length == 0
+        return MATH_TENSOR_OK
+
+    if tensor.length == 1
+        return math_tensor_set_flat(tensor, 0, start)
+
+    const denominator: f64 = ((tensor.length - 1)) as f64
+
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const position: f64 = (index) as f64
+        const fraction = position / denominator
+
+        const value = start * (1.0 - fraction) + end * fraction
+        const offset = math_tensor_offset_unchecked(tensor, index)
+
+        tensor.data[offset] = value
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_identity(tensor: Tensor) -> i32
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if tensor.rank != 2
+        return MATH_TENSOR_INVALID_RANK
+
+    if tensor.dimensions[0] != tensor.dimensions[1]
+        return MATH_TENSOR_INVALID_SHAPE
+
+    const cleared = math_tensor_zeros(tensor)
+
+    if cleared != MATH_TENSOR_OK
+        return cleared
+
+    mut index: u64 = 0
+
+    while index < tensor.dimensions[0]
+        const offset = tensor.offset + index * tensor.strides[0] + index * tensor.strides[1]
+
+        tensor.data[offset] = 1.0
+        index += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Copying
+# Source and destination must not partially overlap
+# ============================================================
+
+proc math_tensor_copy(source: Tensor, destination: Tensor) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < source.length
+        const source_offset = math_tensor_offset_unchecked(source, index)
+        const destination_offset = math_tensor_offset_unchecked(destination, index)
+
+        destination.data[destination_offset] = source.data[source_offset]
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Views and reshape
+# ============================================================
+
+proc math_tensor_reshape(tensor: Tensor, shape: TensorShape) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    if not math_tensor_is_contiguous(tensor)
+        return math_tensor_failure(MATH_TENSOR_NOT_CONTIGUOUS)
+
+    const length = math_tensor_shape_length(shape)
+
+    if length.status != MATH_TENSOR_OK
+        return math_tensor_failure(length.status)
+
+    if length.value != tensor.length
+        return math_tensor_failure(MATH_TENSOR_SHAPE_MISMATCH)
+
+    mut result = math_tensor_create(tensor.data, tensor.capacity, shape)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    result.value.offset = tensor.offset
+    result.status = math_tensor_validate(result.value)
+
+    return result
+
+proc math_tensor_flatten(tensor: Tensor) -> TensorResult
+    return math_tensor_reshape(tensor, math_tensor_shape_1d(tensor.length))
+
+proc math_tensor_transpose(tensor: Tensor, first_axis: u64, second_axis: u64) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    if first_axis >= tensor.rank or second_axis >= tensor.rank
+        return math_tensor_failure(MATH_TENSOR_INVALID_AXIS)
+
+    mut result = tensor
+
+    const dimension = result.dimensions[first_axis]
+    const stride = result.strides[first_axis]
+
+    result.dimensions[first_axis] = result.dimensions[second_axis]
+    result.dimensions[second_axis] = dimension
+
+    result.strides[first_axis] = result.strides[second_axis]
+    result.strides[second_axis] = stride
+
+    return math_tensor_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_transpose_2d(tensor: Tensor) -> TensorResult
+    if tensor.rank != 2
+        return math_tensor_failure(MATH_TENSOR_INVALID_RANK)
+
+    return math_tensor_transpose(tensor, 0, 1)
+
+proc math_tensor_permute(tensor: Tensor, axes: u64[]) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    if ((core_slice_length(axes)) as u64) != tensor.rank
+        return math_tensor_failure(MATH_TENSOR_INVALID_RANK)
+
+    mut result = tensor
+    mut index: u64 = 0
+
+    while index < tensor.rank
+        const axis = axes[index]
+
+        if axis >= tensor.rank
+            return math_tensor_failure(MATH_TENSOR_INVALID_AXIS)
+
+        mut previous: u64 = 0
+
+        while previous < index
+            if axes[previous] == axis
+                return math_tensor_failure(MATH_TENSOR_INVALID_AXIS)
+
+            previous += 1
+
+        result.dimensions[index] = tensor.dimensions[axis]
+        result.strides[index] = tensor.strides[axis]
+
+        index += 1
+
+    return math_tensor_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_slice(tensor: Tensor, axis: u64, start: u64, end: u64, step: u64) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    if axis >= tensor.rank
+        return math_tensor_failure(MATH_TENSOR_INVALID_AXIS)
+
+    if step == 0 or start > end
+        return math_tensor_failure(MATH_TENSOR_INVALID)
+
+    if end > tensor.dimensions[axis]
+        return math_tensor_failure(MATH_TENSOR_OUT_OF_BOUNDS)
+
+    mut result = tensor
+
+    const distance = end - start
+
+    mut dimension = distance / step
+
+    if distance % step != 0
+        dimension += 1
+
+    result.dimensions[axis] = dimension
+
+    const length = math_tensor_shape_length(math_tensor_shape(result))
+
+    if length.status != MATH_TENSOR_OK
+        return math_tensor_failure(length.status)
+
+    result.length = length.value
+
+    if result.length == 0
+        return math_tensor_result(result, MATH_TENSOR_OK)
+
+    const shift = math_tensor_checked_multiply(start, tensor.strides[axis])
+    const stride = math_tensor_checked_multiply(step, tensor.strides[axis])
+
+    if shift.status != MATH_TENSOR_OK
+        return math_tensor_failure(shift.status)
+
+    if stride.status != MATH_TENSOR_OK
+        return math_tensor_failure(stride.status)
+
+    const offset = math_tensor_checked_add(tensor.offset, shift.value)
+
+    if offset.status != MATH_TENSOR_OK
+        return math_tensor_failure(offset.status)
+
+    result.offset = offset.value
+    result.strides[axis] = stride.value
+
+    return math_tensor_result(result, math_tensor_validate(result))
+
+proc math_tensor_squeeze(tensor: Tensor) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    mut result = tensor
+
+    result.rank = 0
+
+    mut index: u64 = 0
+
+    while index < tensor.rank
+        if tensor.dimensions[index] != 1
+            result.dimensions[result.rank] = tensor.dimensions[index]
+            result.strides[result.rank] = tensor.strides[index]
+            result.rank += 1
+
+        index += 1
+
+    index = result.rank
+
+    while index < MATH_TENSOR_MAX_RANK
+        result.dimensions[index] = 0
+        result.strides[index] = 0
+        index += 1
+
+    return math_tensor_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_unsqueeze(tensor: Tensor, axis: u64) -> TensorResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_failure(status)
+
+    if tensor.rank >= MATH_TENSOR_MAX_RANK
+        return math_tensor_failure(MATH_TENSOR_INVALID_RANK)
+
+    if axis > tensor.rank
+        return math_tensor_failure(MATH_TENSOR_INVALID_AXIS)
+
+    mut result = tensor
+    mut index = tensor.rank
+
+    while index > axis
+        result.dimensions[index] = result.dimensions[index - 1]
+        result.strides[index] = result.strides[index - 1]
+
+        index -= 1
+
+    result.dimensions[axis] = 1
+    result.strides[axis] = 0
+    result.rank += 1
+
+    return math_tensor_result(result, MATH_TENSOR_OK)
+
+# ============================================================
+# Broadcasting
+# ============================================================
+
+proc math_tensor_broadcast_shape(a: TensorShape, b: TensorShape) -> TensorShapeResult
+    mut result: TensorShapeResult
+
+    result.value = math_tensor_shape_empty()
+    result.status = MATH_TENSOR_OK
+
+    if not math_tensor_shape_valid(a) or not math_tensor_shape_valid(b)
+        result.status = MATH_TENSOR_INVALID_RANK
+        return result
+
+    mut rank = a.rank
+
+    if b.rank > rank
+        rank = b.rank
+
+    result.value.rank = rank
+
+    mut index: u64 = 0
+
+    while index < rank
+        mut da: u64 = 1
+        mut db: u64 = 1
+
+        if index < a.rank
+            da = a.dimensions[a.rank - index - 1]
+
+        if index < b.rank
+            db = b.dimensions[b.rank - index - 1]
+
+        if da == db
+            result.value.dimensions[rank - index - 1] = da
+        elif da == 1
+            result.value.dimensions[rank - index - 1] = db
+        elif db == 1
+            result.value.dimensions[rank - index - 1] = da
+        else
+            result.status = MATH_TENSOR_SHAPE_MISMATCH
+            return result
+
+        index += 1
+
+    return result
+
+proc math_tensor_broadcastable(a: Tensor, b: Tensor) -> Bool
+    const result = math_tensor_broadcast_shape(math_tensor_shape(a), math_tensor_shape(b))
+
+    return result.status == MATH_TENSOR_OK
+
+proc math_tensor_broadcast_offset(source: Tensor, target: Tensor, linear: u64) -> u64
+    mut offset = source.offset
+    mut remaining = linear
+    mut axis = target.rank
+
+    const difference = target.rank - source.rank
+
+    while axis > 0
+        axis -= 1
+
+        const dimension = target.dimensions[axis]
+        const coordinate = remaining % dimension
+
+        remaining /= dimension
+
+        if axis >= difference
+            const source_axis = axis - difference
+
+            if source.dimensions[source_axis] != 1
+                offset += coordinate * source.strides[source_axis]
+
+    return offset
+
+# ============================================================
+# Arithmetic
+# ============================================================
+
+proc math_tensor_binary_value(a: f64, b: f64, operation: i32) -> TensorScalarResult
+    if not math_tensor_is_finite(a) or not math_tensor_is_finite(b)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+    mut result: f64 = 0.0
+
+    if operation == MATH_TENSOR_ADD
+        result = a + b
+    elif operation == MATH_TENSOR_SUBTRACT
+        result = a - b
+    elif operation == MATH_TENSOR_MULTIPLY
+        result = a * b
+    elif operation == MATH_TENSOR_DIVIDE
+        if b == 0.0
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_DIVISION_BY_ZERO)
+
+        result = a / b
+    elif operation == MATH_TENSOR_MINIMUM
+        result = math_tensor_min(a, b)
+    elif operation == MATH_TENSOR_MAXIMUM
+        result = math_tensor_max(a, b)
+    else
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_INVALID)
+
+    if not math_tensor_is_finite(result)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_binary(a: Tensor, b: Tensor, destination: Tensor, operation: i32) -> i32
+    if operation < MATH_TENSOR_ADD or operation > MATH_TENSOR_MAXIMUM
+        return MATH_TENSOR_INVALID
+
+    const first = math_tensor_validate(a)
+    const second = math_tensor_validate(b)
+    const third = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if third != MATH_TENSOR_OK
+        return third
+
+    const shape = math_tensor_broadcast_shape(math_tensor_shape(a), math_tensor_shape(b))
+
+    if shape.status != MATH_TENSOR_OK
+        return shape.status
+
+    if not math_tensor_shape_equal(shape.value, math_tensor_shape(destination))
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < destination.length
+        const offset_a = math_tensor_broadcast_offset(a, destination, index)
+        const offset_b = math_tensor_broadcast_offset(b, destination, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        const value = math_tensor_binary_value(a.data[offset_a], b.data[offset_b], operation)
+
+        if value.status != MATH_TENSOR_OK
+            return value.status
+
+        destination.data[offset_d] = value.value
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_add(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_ADD)
+
+proc math_tensor_subtract(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_SUBTRACT)
+
+proc math_tensor_multiply(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_MULTIPLY)
+
+proc math_tensor_divide(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_DIVIDE)
+
+proc math_tensor_minimum(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_MINIMUM)
+
+proc math_tensor_maximum(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    return math_tensor_binary(a, b, destination, MATH_TENSOR_MAXIMUM)
+
+# ============================================================
+# Scalar arithmetic
+# ============================================================
+
+proc math_tensor_scalar_operation(source: Tensor, scalar: f64, destination: Tensor, operation: i32) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if not math_tensor_is_finite(scalar)
+        return MATH_TENSOR_NON_FINITE
+
+    if operation < MATH_TENSOR_ADD or operation > MATH_TENSOR_MAXIMUM
+        return MATH_TENSOR_INVALID
+
+    if operation == MATH_TENSOR_DIVIDE and scalar == 0.0
+        return MATH_TENSOR_DIVISION_BY_ZERO
+
+    mut index: u64 = 0
+
+    while index < source.length
+        const offset_s = math_tensor_offset_unchecked(source, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        const result = math_tensor_binary_value(source.data[offset_s], scalar, operation)
+
+        if result.status != MATH_TENSOR_OK
+            return result.status
+
+        destination.data[offset_d] = result.value
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_add_scalar(source: Tensor, scalar: f64, destination: Tensor) -> i32
+    return math_tensor_scalar_operation(source, scalar, destination, MATH_TENSOR_ADD)
+
+proc math_tensor_subtract_scalar(source: Tensor, scalar: f64, destination: Tensor) -> i32
+    return math_tensor_scalar_operation(source, scalar, destination, MATH_TENSOR_SUBTRACT)
+
+proc math_tensor_scale(source: Tensor, scalar: f64, destination: Tensor) -> i32
+    return math_tensor_scalar_operation(source, scalar, destination, MATH_TENSOR_MULTIPLY)
+
+proc math_tensor_divide_scalar(source: Tensor, scalar: f64, destination: Tensor) -> i32
+    return math_tensor_scalar_operation(source, scalar, destination, MATH_TENSOR_DIVIDE)
+
+proc math_tensor_negate(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_scale(source, -1.0, destination)
+
+proc math_tensor_square(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_multiply(source, source, destination)
+
+# ============================================================
+# Unary operations
+# ============================================================
+
+const MATH_TENSOR_UNARY_ABS: i32 = 0
+const MATH_TENSOR_UNARY_SQRT: i32 = 1
+const MATH_TENSOR_UNARY_EXP: i32 = 2
+const MATH_TENSOR_UNARY_LOG: i32 = 3
+const MATH_TENSOR_UNARY_SIN: i32 = 4
+const MATH_TENSOR_UNARY_COS: i32 = 5
+const MATH_TENSOR_UNARY_TANH: i32 = 6
+const MATH_TENSOR_UNARY_RECIPROCAL: i32 = 7
+const MATH_TENSOR_UNARY_RELU: i32 = 8
+const MATH_TENSOR_UNARY_SIGMOID: i32 = 9
+
+proc math_tensor_unary_value(value: f64, operation: i32) -> TensorScalarResult
+    if not math_tensor_is_finite(value)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+    if operation == MATH_TENSOR_UNARY_ABS
+        return math_tensor_scalar_result(math_tensor_abs(value), MATH_TENSOR_OK)
+
+    if operation == MATH_TENSOR_UNARY_RELU
+        return math_tensor_scalar_result(math_tensor_max(0.0, value), MATH_TENSOR_OK)
+
+    if operation == MATH_TENSOR_UNARY_RECIPROCAL
+        if value == 0.0
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_DIVISION_BY_ZERO)
+
+        const reciprocal = 1.0 / value
+
+        if not math_tensor_is_finite(reciprocal)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+        return math_tensor_scalar_result(reciprocal, MATH_TENSOR_OK)
+
+    mut result: MathApproxResult
+
+    if operation == MATH_TENSOR_UNARY_SQRT
+        if value < 0.0
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_DOMAIN)
+
+        result = math_approx_sqrt(value)
+    elif operation == MATH_TENSOR_UNARY_EXP
+        result = math_approx_exp(value)
+    elif operation == MATH_TENSOR_UNARY_LOG
+        if value <= 0.0
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_DOMAIN)
+
+        result = math_approx_ln(value)
+    elif operation == MATH_TENSOR_UNARY_SIN
+        result = math_approx_sin(value)
+    elif operation == MATH_TENSOR_UNARY_COS
+        result = math_approx_cos(value)
+    elif operation == MATH_TENSOR_UNARY_TANH
+        result = math_approx_tanh(value)
+    elif operation == MATH_TENSOR_UNARY_SIGMOID
+        result = math_approx_sigmoid(value)
+    else
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_INVALID)
+
+    if result.status != 0
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_NOT_CONVERGED)
+
+    if not math_tensor_is_finite(result.value)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+    return math_tensor_scalar_result(result.value, MATH_TENSOR_OK)
+
+proc math_tensor_unary(source: Tensor, destination: Tensor, operation: i32) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if operation < 0 or operation > MATH_TENSOR_UNARY_SIGMOID
+        return MATH_TENSOR_INVALID
+
+    mut index: u64 = 0
+
+    while index < source.length
+        const offset_s = math_tensor_offset_unchecked(source, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        const result = math_tensor_unary_value(source.data[offset_s], operation)
+
+        if result.status != MATH_TENSOR_OK
+            return result.status
+
+        destination.data[offset_d] = result.value
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_absolute(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_ABS)
+
+proc math_tensor_sqrt(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_SQRT)
+
+proc math_tensor_exp(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_EXP)
+
+proc math_tensor_log(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_LOG)
+
+proc math_tensor_sin(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_SIN)
+
+proc math_tensor_cos(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_COS)
+
+proc math_tensor_tanh(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_TANH)
+
+proc math_tensor_reciprocal(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_RECIPROCAL)
+
+proc math_tensor_relu(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_RELU)
+
+proc math_tensor_sigmoid(source: Tensor, destination: Tensor) -> i32
+    return math_tensor_unary(source, destination, MATH_TENSOR_UNARY_SIGMOID)
+
+# ============================================================
+# Clipping
+# ============================================================
+
+proc math_tensor_clip(source: Tensor, destination: Tensor, minimum: f64, maximum: f64) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if not math_tensor_is_finite(minimum) or not math_tensor_is_finite(maximum)
+        return MATH_TENSOR_NON_FINITE
+
+    if minimum > maximum
+        return MATH_TENSOR_DOMAIN
+
+    mut index: u64 = 0
+
+    while index < source.length
+        const offset_s = math_tensor_offset_unchecked(source, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        const value = source.data[offset_s]
+
+        if not math_tensor_is_finite(value)
+            return MATH_TENSOR_NON_FINITE
+
+        destination.data[offset_d] = math_tensor_max(minimum, math_tensor_min(maximum, value))
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Global reductions
+# ============================================================
+
+proc math_tensor_reduce(tensor: Tensor, operation: i32) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    if operation < MATH_TENSOR_REDUCE_SUM or operation > MATH_TENSOR_REDUCE_PRODUCT
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_INVALID)
+
+    if tensor.length == 0
+        if operation == MATH_TENSOR_REDUCE_SUM
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OK)
+
+        if operation == MATH_TENSOR_REDUCE_PRODUCT
+            return math_tensor_scalar_result(1.0, MATH_TENSOR_OK)
+
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_EMPTY)
+
+    mut result: f64 = 0.0
+    mut compensation: f64 = 0.0
+
+    if operation == MATH_TENSOR_REDUCE_PRODUCT
+        result = 1.0
+    elif operation == MATH_TENSOR_REDUCE_MIN or operation == MATH_TENSOR_REDUCE_MAX
+        result = tensor.data[tensor.offset]
+
+    const count: f64 = (tensor.length) as f64
+
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        if operation == MATH_TENSOR_REDUCE_SUM or operation == MATH_TENSOR_REDUCE_MEAN
+            mut term = value
+
+            if operation == MATH_TENSOR_REDUCE_MEAN
+                term /= count
+
+            const adjusted = term - compensation
+            const temporary = result + adjusted
+
+            compensation = (temporary - result) - adjusted
+            result = temporary
+        elif operation == MATH_TENSOR_REDUCE_PRODUCT
+            result *= value
+        elif operation == MATH_TENSOR_REDUCE_MIN
+            result = math_tensor_min(result, value)
+        elif operation == MATH_TENSOR_REDUCE_MAX
+            result = math_tensor_max(result, value)
+
+        if not math_tensor_is_finite(result)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+        index += 1
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_sum(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_reduce(tensor, MATH_TENSOR_REDUCE_SUM)
+
+proc math_tensor_mean(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_reduce(tensor, MATH_TENSOR_REDUCE_MEAN)
+
+proc math_tensor_min_value(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_reduce(tensor, MATH_TENSOR_REDUCE_MIN)
+
+proc math_tensor_max_value(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_reduce(tensor, MATH_TENSOR_REDUCE_MAX)
+
+proc math_tensor_product(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_reduce(tensor, MATH_TENSOR_REDUCE_PRODUCT)
+
+# ============================================================
+# Axis reductions
+# ============================================================
+
+proc math_tensor_reduction_shape(tensor: Tensor, axis: u64) -> TensorShapeResult
+    mut result: TensorShapeResult
+
+    result.value = math_tensor_shape_empty()
+    result.status = math_tensor_validate(tensor)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    if axis >= tensor.rank
+        result.status = MATH_TENSOR_INVALID_AXIS
+        return result
+
+    mut index: u64 = 0
+
+    while index < tensor.rank
+        if index != axis
+            result.value.dimensions[result.value.rank] = tensor.dimensions[index]
+            result.value.rank += 1
+
+        index += 1
+
+    return result
+
+proc math_tensor_reduction_offset(source: Tensor, destination: Tensor, axis: u64, linear: u64) -> u64
+    mut offset = source.offset
+    mut remaining = linear
+    mut source_axis = source.rank
+    mut destination_axis = destination.rank
+
+    while source_axis > 0
+        source_axis -= 1
+
+        if source_axis != axis
+            destination_axis -= 1
+
+            const dimension = destination.dimensions[destination_axis]
+            const coordinate = remaining % dimension
+
+            remaining /= dimension
+            offset += coordinate * source.strides[source_axis]
+
+    return offset
+
+proc math_tensor_reduce_axis(source: Tensor, destination: Tensor, axis: u64, operation: i32) -> i32
+    const shape = math_tensor_reduction_shape(source, axis)
+
+    if shape.status != MATH_TENSOR_OK
+        return shape.status
+
+    const status = math_tensor_validate(destination)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if not math_tensor_shape_equal(shape.value, math_tensor_shape(destination))
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if operation < MATH_TENSOR_REDUCE_SUM or operation > MATH_TENSOR_REDUCE_PRODUCT
+        return MATH_TENSOR_INVALID
+
+    const dimension = source.dimensions[axis]
+
+    if dimension == 0
+        if operation == MATH_TENSOR_REDUCE_SUM
+            return math_tensor_zeros(destination)
+
+        if operation == MATH_TENSOR_REDUCE_PRODUCT
+            return math_tensor_ones(destination)
+
+        return MATH_TENSOR_EMPTY
+
+    const divisor: f64 = (dimension) as f64
+
+    mut index: u64 = 0
+
+    while index < destination.length
+        const base = math_tensor_reduction_offset(source, destination, axis, index)
+
+        mut result: f64 = 0.0
+        mut compensation: f64 = 0.0
+
+        if operation == MATH_TENSOR_REDUCE_PRODUCT
+            result = 1.0
+        elif operation == MATH_TENSOR_REDUCE_MIN or operation == MATH_TENSOR_REDUCE_MAX
+            result = source.data[base]
+
+        mut coordinate: u64 = 0
+
+        while coordinate < dimension
+            const offset = base + coordinate * source.strides[axis]
+            const value = source.data[offset]
+
+            if not math_tensor_is_finite(value)
+                return MATH_TENSOR_NON_FINITE
+
+            if operation == MATH_TENSOR_REDUCE_SUM or operation == MATH_TENSOR_REDUCE_MEAN
+                mut term = value
+
+                if operation == MATH_TENSOR_REDUCE_MEAN
+                    term /= divisor
+
+                const adjusted = term - compensation
+                const temporary = result + adjusted
+
+                compensation = (temporary - result) - adjusted
+                result = temporary
+            elif operation == MATH_TENSOR_REDUCE_PRODUCT
+                result *= value
+            elif operation == MATH_TENSOR_REDUCE_MIN
+                result = math_tensor_min(result, value)
+            elif operation == MATH_TENSOR_REDUCE_MAX
+                result = math_tensor_max(result, value)
+
+            if not math_tensor_is_finite(result)
+                return MATH_TENSOR_OVERFLOW
+
+            coordinate += 1
+
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        destination.data[offset_d] = result
+        index += 1
+
+    return MATH_TENSOR_OK
+
+proc math_tensor_sum_axis(source: Tensor, destination: Tensor, axis: u64) -> i32
+    return math_tensor_reduce_axis(source, destination, axis, MATH_TENSOR_REDUCE_SUM)
+
+proc math_tensor_mean_axis(source: Tensor, destination: Tensor, axis: u64) -> i32
+    return math_tensor_reduce_axis(source, destination, axis, MATH_TENSOR_REDUCE_MEAN)
+
+proc math_tensor_min_axis(source: Tensor, destination: Tensor, axis: u64) -> i32
+    return math_tensor_reduce_axis(source, destination, axis, MATH_TENSOR_REDUCE_MIN)
+
+proc math_tensor_max_axis(source: Tensor, destination: Tensor, axis: u64) -> i32
+    return math_tensor_reduce_axis(source, destination, axis, MATH_TENSOR_REDUCE_MAX)
+
+proc math_tensor_product_axis(source: Tensor, destination: Tensor, axis: u64) -> i32
+    return math_tensor_reduce_axis(source, destination, axis, MATH_TENSOR_REDUCE_PRODUCT)
+
+# ============================================================
+# Argmin and argmax
+# ============================================================
+
+proc math_tensor_argextreme(tensor: Tensor, maximum: Bool) -> TensorIndexResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_index_result(0, status)
+
+    if tensor.length == 0
+        return math_tensor_index_result(0, MATH_TENSOR_EMPTY)
+
+    mut result: u64 = 0
+    mut best = tensor.data[tensor.offset]
+
+    if not math_tensor_is_finite(best)
+        return math_tensor_index_result(0, MATH_TENSOR_NON_FINITE)
+
+    mut index: u64 = 1
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_index_result(0, MATH_TENSOR_NON_FINITE)
+
+        if maximum
+            if value > best
+                best = value
+                result = index
+        else
+            if value < best
+                best = value
+                result = index
+
+        index += 1
+
+    return math_tensor_index_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_argmin(tensor: Tensor) -> TensorIndexResult
+    return math_tensor_argextreme(tensor, false)
+
+proc math_tensor_argmax(tensor: Tensor) -> TensorIndexResult
+    return math_tensor_argextreme(tensor, true)
+
+# ============================================================
+# Dot product
+# ============================================================
+
+proc math_tensor_dot(a: Tensor, b: Tensor) -> TensorScalarResult
+    const first = math_tensor_validate(a)
+    const second = math_tensor_validate(b)
+
+    if first != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, first)
+
+    if second != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, second)
+
+    if not math_tensor_same_shape(a, b)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_SHAPE_MISMATCH)
+
+    mut result: f64 = 0.0
+    mut compensation: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < a.length
+        const offset_a = math_tensor_offset_unchecked(a, index)
+        const offset_b = math_tensor_offset_unchecked(b, index)
+
+        const x = a.data[offset_a]
+        const y = b.data[offset_b]
+
+        if not math_tensor_is_finite(x) or not math_tensor_is_finite(y)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        const product = x * y
+        const adjusted = product - compensation
+        const temporary = result + adjusted
+
+        compensation = (temporary - result) - adjusted
+        result = temporary
+
+        if not math_tensor_is_finite(result)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+        index += 1
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+# ============================================================
+# Outer product
+# ============================================================
+
+proc math_tensor_outer(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    if a.rank != 1 or b.rank != 1 or destination.rank != 2
+        return MATH_TENSOR_INVALID_RANK
+
+    const first = math_tensor_validate(a)
+    const second = math_tensor_validate(b)
+    const third = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if third != MATH_TENSOR_OK
+        return third
+
+    if destination.dimensions[0] != a.length or destination.dimensions[1] != b.length
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    mut row: u64 = 0
+
+    while row < a.length
+        mut column: u64 = 0
+
+        while column < b.length
+            const offset_a = a.offset + row * a.strides[0]
+            const offset_b = b.offset + column * b.strides[0]
+
+            const value = math_tensor_binary_value(a.data[offset_a], b.data[offset_b], MATH_TENSOR_MULTIPLY)
+
+            if value.status != MATH_TENSOR_OK
+                return value.status
+
+            const offset_d = destination.offset + row * destination.strides[0] + column * destination.strides[1]
+
+            destination.data[offset_d] = value.value
+
+            column += 1
+
+        row += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Matrix multiplication
+# ============================================================
+
+proc math_tensor_matmul(a: Tensor, b: Tensor, destination: Tensor) -> i32
+    if a.rank != 2 or b.rank != 2 or destination.rank != 2
+        return MATH_TENSOR_INVALID_RANK
+
+    const first = math_tensor_validate(a)
+    const second = math_tensor_validate(b)
+    const third = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if third != MATH_TENSOR_OK
+        return third
+
+    const rows = a.dimensions[0]
+    const shared = a.dimensions[1]
+    const columns = b.dimensions[1]
+
+    if shared != b.dimensions[0]
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if destination.dimensions[0] != rows or destination.dimensions[1] != columns
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    mut row: u64 = 0
+
+    while row < rows
+        mut column: u64 = 0
+
+        while column < columns
+            mut sum: f64 = 0.0
+            mut compensation: f64 = 0.0
+            mut index: u64 = 0
+
+            while index < shared
+                const offset_a = a.offset + row * a.strides[0] + index * a.strides[1]
+                const offset_b = b.offset + index * b.strides[0] + column * b.strides[1]
+
+                const x = a.data[offset_a]
+                const y = b.data[offset_b]
+
+                if not math_tensor_is_finite(x) or not math_tensor_is_finite(y)
+                    return MATH_TENSOR_NON_FINITE
+
+                const product = x * y
+                const adjusted = product - compensation
+                const temporary = sum + adjusted
+
+                compensation = (temporary - sum) - adjusted
+                sum = temporary
+
+                if not math_tensor_is_finite(sum)
+                    return MATH_TENSOR_OVERFLOW
+
+                index += 1
+
+            const offset_d = destination.offset + row * destination.strides[0] + column * destination.strides[1]
+
+            destination.data[offset_d] = sum
+
+            column += 1
+
+        row += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Matrix-vector multiplication
+# ============================================================
+
+proc math_tensor_matvec(matrix: Tensor, vector: Tensor, destination: Tensor) -> i32
+    if matrix.rank != 2 or vector.rank != 1 or destination.rank != 1
+        return MATH_TENSOR_INVALID_RANK
+
+    const first = math_tensor_validate(matrix)
+    const second = math_tensor_validate(vector)
+    const third = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if third != MATH_TENSOR_OK
+        return third
+
+    if matrix.dimensions[1] != vector.length
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if matrix.dimensions[0] != destination.length
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    mut row: u64 = 0
+
+    while row < matrix.dimensions[0]
+        mut sum: f64 = 0.0
+        mut column: u64 = 0
+
+        while column < matrix.dimensions[1]
+            const offset_m = matrix.offset + row * matrix.strides[0] + column * matrix.strides[1]
+            const offset_v = vector.offset + column * vector.strides[0]
+
+            const product = math_tensor_binary_value(matrix.data[offset_m], vector.data[offset_v], MATH_TENSOR_MULTIPLY)
+
+            if product.status != MATH_TENSOR_OK
+                return product.status
+
+            sum += product.value
+
+            if not math_tensor_is_finite(sum)
+                return MATH_TENSOR_OVERFLOW
+
+            column += 1
+
+        destination.data[destination.offset + row * destination.strides[0]] = sum
+
+        row += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Tensor contraction
+# Single-axis contraction
+# ============================================================
+
+proc math_tensor_contraction_shape(a: Tensor, b: Tensor, axis_a: u64, axis_b: u64) -> TensorShapeResult
+    mut result: TensorShapeResult
+
+    result.value = math_tensor_shape_empty()
+    result.status = math_tensor_validate(a)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    result.status = math_tensor_validate(b)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    if axis_a >= a.rank or axis_b >= b.rank
+        result.status = MATH_TENSOR_INVALID_AXIS
+        return result
+
+    if a.dimensions[axis_a] != b.dimensions[axis_b]
+        result.status = MATH_TENSOR_SHAPE_MISMATCH
+        return result
+
+    if a.rank + b.rank - 2 > MATH_TENSOR_MAX_RANK
+        result.status = MATH_TENSOR_INVALID_RANK
+        return result
+
+    mut index: u64 = 0
+
+    while index < a.rank
+        if index != axis_a
+            result.value.dimensions[result.value.rank] = a.dimensions[index]
+            result.value.rank += 1
+
+        index += 1
+
+    index = 0
+
+    while index < b.rank
+        if index != axis_b
+            result.value.dimensions[result.value.rank] = b.dimensions[index]
+            result.value.rank += 1
+
+        index += 1
+
+    return result
+
+proc math_tensor_contract(a: Tensor, b: Tensor, destination: Tensor, axis_a: u64, axis_b: u64) -> i32
+    const shape = math_tensor_contraction_shape(a, b, axis_a, axis_b)
+
+    if shape.status != MATH_TENSOR_OK
+        return shape.status
+
+    const status = math_tensor_validate(destination)
+
+    if status != MATH_TENSOR_OK
+        return status
+
+    if not math_tensor_shape_equal(shape.value, math_tensor_shape(destination))
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    const shared = a.dimensions[axis_a]
+
+    mut linear: u64 = 0
+
+    while linear < destination.length
+        const coordinates = math_tensor_unravel_index(destination, linear)
+
+        if coordinates.status != MATH_TENSOR_OK
+            return coordinates.status
+
+        mut offset_a = a.offset
+        mut offset_b = b.offset
+        mut position: u64 = 0
+        mut axis: u64 = 0
+
+        while axis < a.rank
+            if axis != axis_a
+                offset_a += coordinates.indices[position] * a.strides[axis]
+                position += 1
+
+            axis += 1
+
+        axis = 0
+
+        while axis < b.rank
+            if axis != axis_b
+                offset_b += coordinates.indices[position] * b.strides[axis]
+                position += 1
+
+            axis += 1
+
+        mut sum: f64 = 0.0
+        mut compensation: f64 = 0.0
+        mut index: u64 = 0
+
+        while index < shared
+            const x = a.data[offset_a + index * a.strides[axis_a]]
+            const y = b.data[offset_b + index * b.strides[axis_b]]
+
+            const product = math_tensor_binary_value(x, y, MATH_TENSOR_MULTIPLY)
+
+            if product.status != MATH_TENSOR_OK
+                return product.status
+
+            const adjusted = product.value - compensation
+            const temporary = sum + adjusted
+
+            compensation = (temporary - sum) - adjusted
+            sum = temporary
+
+            if not math_tensor_is_finite(sum)
+                return MATH_TENSOR_OVERFLOW
+
+            index += 1
+
+        const offset_d = math_tensor_offset_unchecked(destination, linear)
+
+        destination.data[offset_d] = sum
+        linear += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Matrix trace
+# ============================================================
+
+proc math_tensor_trace(tensor: Tensor) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    if tensor.rank != 2
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_INVALID_RANK)
+
+    mut length = tensor.dimensions[0]
+
+    if tensor.dimensions[1] < length
+        length = tensor.dimensions[1]
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < length
+        const offset = tensor.offset + index * tensor.strides[0] + index * tensor.strides[1]
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        result += value
+
+        if not math_tensor_is_finite(result)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+        index += 1
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+# ============================================================
+# Norms
+# ============================================================
+
+proc math_tensor_norm_l1(tensor: Tensor) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        result += math_tensor_abs(value)
+
+        if not math_tensor_is_finite(result)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+        index += 1
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_norm_l2(tensor: Tensor) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    mut scale: f64 = 0.0
+    mut sum: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        const absolute = math_tensor_abs(value)
+
+        if absolute != 0.0
+            if scale < absolute
+                const ratio = scale / absolute
+
+                sum = 1.0 + sum * ratio * ratio
+                scale = absolute
+            else
+                const ratio = absolute / scale
+
+                sum += ratio * ratio
+
+        index += 1
+
+    if scale == 0.0
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_OK)
+
+    const root = math_approx_sqrt(sum)
+
+    if root.status != 0
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_NOT_CONVERGED)
+
+    const result = scale * root.value
+
+    if not math_tensor_is_finite(result)
+        return math_tensor_scalar_result(0.0, MATH_TENSOR_OVERFLOW)
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_norm_frobenius(tensor: Tensor) -> TensorScalarResult
+    return math_tensor_norm_l2(tensor)
+
+proc math_tensor_norm_infinity(tensor: Tensor) -> TensorScalarResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_scalar_result(0.0, status)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            return math_tensor_scalar_result(0.0, MATH_TENSOR_NON_FINITE)
+
+        result = math_tensor_max(result, math_tensor_abs(value))
+
+        index += 1
+
+    return math_tensor_scalar_result(result, MATH_TENSOR_OK)
+
+proc math_tensor_normalize_l2(source: Tensor, destination: Tensor) -> i32
+    const norm = math_tensor_norm_l2(source)
+
+    if norm.status != MATH_TENSOR_OK
+        return norm.status
+
+    if norm.value == 0.0
+        return MATH_TENSOR_DIVISION_BY_ZERO
+
+    return math_tensor_divide_scalar(source, norm.value, destination)
+
+# ============================================================
+# Statistical operations
+# ============================================================
+
+proc math_tensor_statistics(tensor: Tensor) -> TensorStatistics
+    mut result: TensorStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.deviation = 0.0
+    result.status = math_tensor_validate(tensor)
+
+    if result.status != MATH_TENSOR_OK
+        return result
+
+    if tensor.length == 0
+        result.status = MATH_TENSOR_EMPTY
+        return result
+
+    result.minimum = tensor.data[tensor.offset]
+    result.maximum = tensor.data[tensor.offset]
+
+    mut m2: f64 = 0.0
+    mut compensation: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+        const value = tensor.data[offset]
+
+        if not math_tensor_is_finite(value)
+            result.status = MATH_TENSOR_NON_FINITE
+            return result
+
+        result.count += 1
+
+        const count: f64 = (result.count) as f64
+        const delta = value - result.mean
+
+        result.mean += delta / count
+        m2 += delta * (value - result.mean)
+
+        const adjusted = value - compensation
+        const temporary = result.sum + adjusted
+
+        compensation = (temporary - result.sum) - adjusted
+        result.sum = temporary
+
+        result.minimum = math_tensor_min(result.minimum, value)
+        result.maximum = math_tensor_max(result.maximum, value)
+
+        if not math_tensor_is_finite(result.mean) or not math_tensor_is_finite(m2) or not math_tensor_is_finite(result.sum)
+            result.status = MATH_TENSOR_OVERFLOW
+            return result
+
+        index += 1
+
+    const count: f64 = (result.count) as f64
+
+    result.variance = math_tensor_max(0.0, m2 / count)
+
+    const root = math_approx_sqrt(result.variance)
+
+    if root.status != 0
+        result.status = MATH_TENSOR_NOT_CONVERGED
+        return result
+
+    result.deviation = root.value
+
+    return result
+
+proc math_tensor_variance(tensor: Tensor) -> TensorScalarResult
+    const result = math_tensor_statistics(tensor)
+
+    return math_tensor_scalar_result(result.variance, result.status)
+
+proc math_tensor_standard_deviation(tensor: Tensor) -> TensorScalarResult
+    const result = math_tensor_statistics(tensor)
+
+    return math_tensor_scalar_result(result.deviation, result.status)
+
+# ============================================================
+# Softmax
+# Numerically stabilized global softmax
+# ============================================================
+
+proc math_tensor_softmax(source: Tensor, destination: Tensor) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if source.length == 0
+        return MATH_TENSOR_EMPTY
+
+    const maximum = math_tensor_max_value(source)
+
+    if maximum.status != MATH_TENSOR_OK
+        return maximum.status
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < source.length
+        const offset_s = math_tensor_offset_unchecked(source, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        const value = source.data[offset_s] - maximum.value
+
+        mut exponential: f64 = 0.0
+
+        if value >= -745.0
+            const result = math_approx_exp(value)
+
+            if result.status != 0
+                return MATH_TENSOR_NOT_CONVERGED
+
+            exponential = result.value
+
+        destination.data[offset_d] = exponential
+        sum += exponential
+
+        index += 1
+
+    if sum <= 0.0 or not math_tensor_is_finite(sum)
+        return MATH_TENSOR_DOMAIN
+
+    index = 0
+
+    while index < destination.length
+        const offset = math_tensor_offset_unchecked(destination, index)
+
+        destination.data[offset] /= sum
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Leaky ReLU
+# ============================================================
+
+proc math_tensor_leaky_relu(source: Tensor, destination: Tensor, alpha: f64) -> i32
+    const first = math_tensor_validate(source)
+    const second = math_tensor_validate(destination)
+
+    if first != MATH_TENSOR_OK
+        return first
+
+    if second != MATH_TENSOR_OK
+        return second
+
+    if not math_tensor_same_shape(source, destination)
+        return MATH_TENSOR_SHAPE_MISMATCH
+
+    if not math_tensor_is_finite(alpha) or alpha < 0.0
+        return MATH_TENSOR_DOMAIN
+
+    mut index: u64 = 0
+
+    while index < source.length
+        const offset_s = math_tensor_offset_unchecked(source, index)
+        const offset_d = math_tensor_offset_unchecked(destination, index)
+
+        mut value = source.data[offset_s]
+
+        if not math_tensor_is_finite(value)
+            return MATH_TENSOR_NON_FINITE
+
+        if value < 0.0
+            value *= alpha
+
+        if not math_tensor_is_finite(value)
+            return MATH_TENSOR_OVERFLOW
+
+        destination.data[offset_d] = value
+
+        index += 1
+
+    return MATH_TENSOR_OK
+
+# ============================================================
+# Comparisons
+# ============================================================
+
+proc math_tensor_equal(a: Tensor, b: Tensor) -> Bool
+    if not math_tensor_is_valid(a) or not math_tensor_is_valid(b)
+        return false
+
+    if not math_tensor_same_shape(a, b)
+        return false
+
+    mut index: u64 = 0
+
+    while index < a.length
+        const offset_a = math_tensor_offset_unchecked(a, index)
+        const offset_b = math_tensor_offset_unchecked(b, index)
+
+        if a.data[offset_a] != b.data[offset_b]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_tensor_allclose(a: Tensor, b: Tensor, absolute_tolerance: f64, relative_tolerance: f64) -> Bool
+    if not math_tensor_is_valid(a) or not math_tensor_is_valid(b)
+        return false
+
+    if not math_tensor_same_shape(a, b)
+        return false
+
+    if not math_tensor_is_finite(absolute_tolerance) or not math_tensor_is_finite(relative_tolerance)
+        return false
+
+    if absolute_tolerance < 0.0 or relative_tolerance < 0.0
+        return false
+
+    mut index: u64 = 0
+
+    while index < a.length
+        const offset_a = math_tensor_offset_unchecked(a, index)
+        const offset_b = math_tensor_offset_unchecked(b, index)
+
+        const x = a.data[offset_a]
+        const y = b.data[offset_b]
+
+        if not math_tensor_is_finite(x) or not math_tensor_is_finite(y)
+            return false
+
+        if x != y
+            const scale = math_tensor_max(math_tensor_abs(x), math_tensor_abs(y))
+
+            if scale > 0.0
+                const difference = math_tensor_abs(x / scale - y / scale)
+                const tolerance = absolute_tolerance / scale + relative_tolerance
+
+                if difference > tolerance
+                    return false
+
+        index += 1
+
+    return true
+
+proc math_tensor_all_finite(tensor: Tensor) -> Bool
+    if not math_tensor_is_valid(tensor)
+        return false
+
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+
+        if not math_tensor_is_finite(tensor.data[offset])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_tensor_count_nonzero(tensor: Tensor) -> TensorIndexResult
+    const status = math_tensor_validate(tensor)
+
+    if status != MATH_TENSOR_OK
+        return math_tensor_index_result(0, status)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < tensor.length
+        const offset = math_tensor_offset_unchecked(tensor, index)
+
+        if tensor.data[offset] != 0.0
+            result += 1
+
+        index += 1
+
+    return math_tensor_index_result(result, MATH_TENSOR_OK)
+
+# ============================================================
+# Status handling
+# ============================================================
+
+proc math_tensor_status_ok(status: i32) -> Bool
+    return status == MATH_TENSOR_OK
+
+proc math_tensor_status_name(status: i32) -> String
+    if status == MATH_TENSOR_OK
+        return "success"
+
+    if status == MATH_TENSOR_INVALID
+        return "invalid argument"
+
+    if status == MATH_TENSOR_INVALID_RANK
+        return "invalid tensor rank"
+
+    if status == MATH_TENSOR_INVALID_SHAPE
+        return "invalid tensor shape"
+
+    if status == MATH_TENSOR_OUT_OF_BOUNDS
+        return "index out of bounds"
+
+    if status == MATH_TENSOR_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_TENSOR_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_TENSOR_SHAPE_MISMATCH
+        return "tensor shape mismatch"
+
+    if status == MATH_TENSOR_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_TENSOR_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_TENSOR_NOT_CONTIGUOUS
+        return "tensor is not contiguous"
+
+    if status == MATH_TENSOR_INVALID_AXIS
+        return "invalid tensor axis"
+
+    if status == MATH_TENSOR_DOMAIN
+        return "domain error"
+
+    if status == MATH_TENSOR_EMPTY
+        return "empty tensor"
+
+    if status == MATH_TENSOR_NOT_CONVERGED
+        return "numeric approximation failed"
+
+    return "unknown tensor status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_tensor_test_shape_1d() -> Bool
+    const shape = math_tensor_shape_1d(16)
+    const length = math_tensor_shape_length(shape)
+
+    return shape.rank == 1 and length.status == MATH_TENSOR_OK and length.value == 16
+
+proc math_tensor_test_shape_2d() -> Bool
+    const shape = math_tensor_shape_2d(4, 5)
+    const length = math_tensor_shape_length(shape)
+
+    return shape.rank == 2 and length.status == MATH_TENSOR_OK and length.value == 20
+
+proc math_tensor_test_shape_3d() -> Bool
+    const shape = math_tensor_shape_3d(2, 3, 4)
+    const length = math_tensor_shape_length(shape)
+
+    return length.status == MATH_TENSOR_OK and length.value == 24
+
+proc math_tensor_test_shape_4d() -> Bool
+    const shape = math_tensor_shape_4d(2, 3, 4, 5)
+    const length = math_tensor_shape_length(shape)
+
+    return length.status == MATH_TENSOR_OK and length.value == 120
+
+proc math_tensor_test_scalar_shape() -> Bool
+    const shape = math_tensor_shape_scalar()
+    const length = math_tensor_shape_length(shape)
+
+    return shape.rank == 0 and length.status == MATH_TENSOR_OK and length.value == 1
+
+proc math_tensor_test_empty_shape() -> Bool
+    const shape = math_tensor_shape_3d(4, 0, 8)
+    const length = math_tensor_shape_length(shape)
+
+    return length.status == MATH_TENSOR_OK and length.value == 0
+
+proc math_tensor_test_shape_equal() -> Bool
+    const a = math_tensor_shape_2d(4, 5)
+    const b = math_tensor_shape_2d(4, 5)
+
+    return math_tensor_shape_equal(a, b)
+
+proc math_tensor_test_shape_mismatch() -> Bool
+    const a = math_tensor_shape_2d(4, 5)
+    const b = math_tensor_shape_2d(5, 4)
+
+    return not math_tensor_shape_equal(a, b)
+
+proc math_tensor_test_shape_overflow() -> Bool
+    const shape = math_tensor_shape_2d(MATH_TENSOR_U64_MAX, 2)
+    const result = math_tensor_shape_length(shape)
+
+    return result.status == MATH_TENSOR_OVERFLOW
+
+proc math_tensor_test_broadcast_vector() -> Bool
+    const a = math_tensor_shape_2d(4, 8)
+    const b = math_tensor_shape_1d(8)
+
+    const result = math_tensor_broadcast_shape(a, b)
+
+    return result.status == MATH_TENSOR_OK and result.value.rank == 2 and result.value.dimensions[0] == 4 and result.value.dimensions[1] == 8
+
+proc math_tensor_test_broadcast_matrix() -> Bool
+    const a = math_tensor_shape_2d(4, 1)
+    const b = math_tensor_shape_2d(1, 8)
+
+    const result = math_tensor_broadcast_shape(a, b)
+
+    return result.status == MATH_TENSOR_OK and result.value.dimensions[0] == 4 and result.value.dimensions[1] == 8
+
+proc math_tensor_test_broadcast_scalar() -> Bool
+    const a = math_tensor_shape_scalar()
+    const b = math_tensor_shape_3d(2, 3, 4)
+
+    const result = math_tensor_broadcast_shape(a, b)
+
+    return result.status == MATH_TENSOR_OK and math_tensor_shape_equal(result.value, b)
+
+proc math_tensor_test_broadcast_empty() -> Bool
+    const a = math_tensor_shape_2d(0, 4)
+    const b = math_tensor_shape_2d(1, 4)
+
+    const result = math_tensor_broadcast_shape(a, b)
+
+    return result.status == MATH_TENSOR_OK and result.value.dimensions[0] == 0
+
+proc math_tensor_test_broadcast_invalid() -> Bool
+    const a = math_tensor_shape_2d(4, 5)
+    const b = math_tensor_shape_2d(3, 5)
+
+    const result = math_tensor_broadcast_shape(a, b)
+
+    return result.status == MATH_TENSOR_SHAPE_MISMATCH
+
+proc math_tensor_test_add() -> Bool
+    const result = math_tensor_binary_value(10.0, 20.0, MATH_TENSOR_ADD)
+
+    return result.status == MATH_TENSOR_OK and result.value == 30.0
+
+proc math_tensor_test_subtract() -> Bool
+    const result = math_tensor_binary_value(20.0, 10.0, MATH_TENSOR_SUBTRACT)
+
+    return result.status == MATH_TENSOR_OK and result.value == 10.0
+
+proc math_tensor_test_multiply() -> Bool
+    const result = math_tensor_binary_value(6.0, 7.0, MATH_TENSOR_MULTIPLY)
+
+    return result.status == MATH_TENSOR_OK and result.value == 42.0
+
+proc math_tensor_test_divide() -> Bool
+    const result = math_tensor_binary_value(42.0, 6.0, MATH_TENSOR_DIVIDE)
+
+    return result.status == MATH_TENSOR_OK and result.value == 7.0
+
+proc math_tensor_test_division_zero() -> Bool
+    const result = math_tensor_binary_value(42.0, 0.0, MATH_TENSOR_DIVIDE)
+
+    return result.status == MATH_TENSOR_DIVISION_BY_ZERO
+
+proc math_tensor_test_relu() -> Bool
+    const a = math_tensor_unary_value(-10.0, MATH_TENSOR_UNARY_RELU)
+    const b = math_tensor_unary_value(10.0, MATH_TENSOR_UNARY_RELU)
+
+    return a.status == MATH_TENSOR_OK and b.status == MATH_TENSOR_OK and a.value == 0.0 and b.value == 10.0
+
+proc math_tensor_test_absolute() -> Bool
+    const result = math_tensor_unary_value(-42.0, MATH_TENSOR_UNARY_ABS)
+
+    return result.status == MATH_TENSOR_OK and result.value == 42.0
+
+proc math_tensor_test_sqrt() -> Bool
+    const result = math_tensor_unary_value(144.0, MATH_TENSOR_UNARY_SQRT)
+
+    return result.status == MATH_TENSOR_OK and math_tensor_abs(result.value - 12.0) < 1.0e-10
+
+proc math_tensor_test_sqrt_domain() -> Bool
+    const result = math_tensor_unary_value(-1.0, MATH_TENSOR_UNARY_SQRT)
+
+    return result.status == MATH_TENSOR_DOMAIN
+
+proc math_tensor_test_reciprocal() -> Bool
+    const result = math_tensor_unary_value(4.0, MATH_TENSOR_UNARY_RECIPROCAL)
+
+    return result.status == MATH_TENSOR_OK and result.value == 0.25
+
+proc math_tensor_test_checked_add() -> Bool
+    const result = math_tensor_checked_add(MATH_TENSOR_U64_MAX, 1)
+
+    return result.status == MATH_TENSOR_OVERFLOW
+
+proc math_tensor_test_checked_multiply() -> Bool
+    const result = math_tensor_checked_multiply(MATH_TENSOR_U64_MAX, 2)
+
+    return result.status == MATH_TENSOR_OVERFLOW
+
+proc math_tensor_test_invalid_pointer() -> Bool
+    const result = math_tensor_create_1d(null, 8, 8)
+
+    return result.status == MATH_TENSOR_INVALID
+
+proc math_tensor_test_capacity() -> Bool
+    const result = math_tensor_create_2d(null, 4, 4, 4)
+
+    return result.status == MATH_TENSOR_BUFFER_SMALL
+
+proc math_tensor_test_empty_creation() -> Bool
+    const result = math_tensor_create_1d(null, 0, 0)
+
+    return result.status == MATH_TENSOR_OK and result.value.length == 0
+
+proc math_tensor_test_invalid_rank() -> Bool
+    mut shape = math_tensor_shape_empty()
+
+    shape.rank = 9
+
+    const result = math_tensor_shape_length(shape)
+
+    return result.status == MATH_TENSOR_INVALID_RANK
+
+proc math_tensor_self_test() -> Bool
+    if not math_tensor_test_shape_1d()
+        return false
+
+    if not math_tensor_test_shape_2d()
+        return false
+
+    if not math_tensor_test_shape_3d()
+        return false
+
+    if not math_tensor_test_shape_4d()
+        return false
+
+    if not math_tensor_test_scalar_shape()
+        return false
+
+    if not math_tensor_test_empty_shape()
+        return false
+
+    if not math_tensor_test_shape_equal()
+        return false
+
+    if not math_tensor_test_shape_mismatch()
+        return false
+
+    if not math_tensor_test_shape_overflow()
+        return false
+
+    if not math_tensor_test_broadcast_vector()
+        return false
+
+    if not math_tensor_test_broadcast_matrix()
+        return false
+
+    if not math_tensor_test_broadcast_scalar()
+        return false
+
+    if not math_tensor_test_broadcast_empty()
+        return false
+
+    if not math_tensor_test_broadcast_invalid()
+        return false
+
+    if not math_tensor_test_add()
+        return false
+
+    if not math_tensor_test_subtract()
+        return false
+
+    if not math_tensor_test_multiply()
+        return false
+
+    if not math_tensor_test_divide()
+        return false
+
+    if not math_tensor_test_division_zero()
+        return false
+
+    if not math_tensor_test_relu()
+        return false
+
+    if not math_tensor_test_absolute()
+        return false
+
+    if not math_tensor_test_sqrt()
+        return false
+
+    if not math_tensor_test_sqrt_domain()
+        return false
+
+    if not math_tensor_test_reciprocal()
+        return false
+
+    if not math_tensor_test_checked_add()
+        return false
+
+    if not math_tensor_test_checked_multiply()
+        return false
+
+    if not math_tensor_test_invalid_pointer()
+        return false
+
+    if not math_tensor_test_capacity()
+        return false
+
+    if not math_tensor_test_empty_creation()
+        return false
+
+    if not math_tensor_test_invalid_rank()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_tensor_module_name() -> String
+    return "math/tensor"
+
+proc math_tensor_version() -> String
+    return "1.0.0"
+
+proc math_tensor_self_test_count() -> i32
+    return 30
+
+proc math_tensor_maximum_rank() -> u64
+    return MATH_TENSOR_MAX_RANK
+
+proc math_tensor_element_size() -> u64
+    return 8
+
+proc math_tensor_has_native_dependency() -> Bool
+    return false
+
+proc math_tensor_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_tensor_supports_broadcasting() -> Bool
+    return true
+
+proc math_tensor_supports_strided_views() -> Bool
+    return true
+
+proc math_tensor_supports_contraction() -> Bool
+    return true
+
+proc math_tensor_supports_simd() -> Bool
+    return false
+
+proc math_tensor_supports_gpu() -> Bool
+    return false
+
+proc math_tensor_supports_autograd() -> Bool
+    return false

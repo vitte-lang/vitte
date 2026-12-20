@@ -1,0 +1,3654 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: derivative
+#
+# Numerical differentiation
+# Analytical differentiation
+# Automatic differentiation
+# Finite difference methods
+# ============================================================================
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================================
+# Module metadata
+# ============================================================================
+
+const MATH_DERIVATIVE_VERSION_MAJOR: i32 = 1
+const MATH_DERIVATIVE_VERSION_MINOR: i32 = 0
+const MATH_DERIVATIVE_VERSION_PATCH: i32 = 0
+
+# ============================================================================
+# Numerical constants
+# ============================================================================
+
+const MATH_DERIVATIVE_EPSILON: f64 = 2.220446049250313e-16
+const MATH_DERIVATIVE_DEFAULT_STEP: f64 = 0.00001
+const MATH_DERIVATIVE_SECOND_STEP: f64 = 0.0001
+const MATH_DERIVATIVE_THIRD_STEP: f64 = 0.001
+const MATH_DERIVATIVE_FOURTH_STEP: f64 = 0.005
+
+const MATH_DERIVATIVE_MIN_STEP: f64 = 1.0e-15
+const MATH_DERIVATIVE_MAX_STEP: f64 = 1.0
+const MATH_DERIVATIVE_DEFAULT_TOLERANCE: f64 = 1.0e-9
+
+const MATH_DERIVATIVE_MAX_ORDER: i32 = 16
+const MATH_DERIVATIVE_MAX_ITERATIONS: i32 = 64
+const MATH_DERIVATIVE_MAX_STENCIL: i32 = 33
+
+const MATH_DERIVATIVE_PI: f64 = 3.141592653589793
+const MATH_DERIVATIVE_MAX_F64: f64 = 1.7976931348623157e308
+
+# ============================================================================
+# Status codes
+# ============================================================================
+
+const MATH_DERIVATIVE_OK: i32 = 0
+const MATH_DERIVATIVE_INVALID: i32 = -1
+const MATH_DERIVATIVE_INVALID_STEP: i32 = -2
+const MATH_DERIVATIVE_DOMAIN_ERROR: i32 = -3
+const MATH_DERIVATIVE_NON_FINITE: i32 = -4
+const MATH_DERIVATIVE_OVERFLOW: i32 = -5
+const MATH_DERIVATIVE_DIVISION_BY_ZERO: i32 = -6
+const MATH_DERIVATIVE_INVALID_ORDER: i32 = -7
+const MATH_DERIVATIVE_NOT_CONVERGED: i32 = -8
+const MATH_DERIVATIVE_BUFFER_SMALL: i32 = -9
+const MATH_DERIVATIVE_DUPLICATE_POINT: i32 = -10
+const MATH_DERIVATIVE_SINGULAR: i32 = -11
+const MATH_DERIVATIVE_EMPTY: i32 = -12
+
+# ============================================================================
+# Differentiation methods
+# ============================================================================
+
+const MATH_DERIVATIVE_FORWARD: i32 = 0
+const MATH_DERIVATIVE_BACKWARD: i32 = 1
+const MATH_DERIVATIVE_CENTRAL: i32 = 2
+const MATH_DERIVATIVE_FIVE_POINT: i32 = 3
+const MATH_DERIVATIVE_SEVEN_POINT: i32 = 4
+const MATH_DERIVATIVE_RICHARDSON: i32 = 5
+const MATH_DERIVATIVE_AUTOMATIC: i32 = 6
+const MATH_DERIVATIVE_ANALYTICAL: i32 = 7
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct DerivativeResult
+    value: f64
+    error: f64
+    step: f64
+    order: i32
+    status: i32
+
+struct DerivativeOptions
+    step: f64
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    maximum_iterations: i32
+    method: i32
+
+struct DerivativePoint
+    x: f64
+    y: f64
+
+struct DerivativeSample
+    x: f64
+    value: f64
+    derivative: f64
+
+struct DerivativeDual
+    value: f64
+    derivative: f64
+
+struct DerivativeDualResult
+    value: DerivativeDual
+    status: i32
+
+struct DerivativeJet
+    value: f64
+    first: f64
+    second: f64
+
+struct DerivativeJetResult
+    value: DerivativeJet
+    status: i32
+
+struct DerivativeGradient2
+    x: f64
+    y: f64
+    status: i32
+
+struct DerivativeGradient3
+    x: f64
+    y: f64
+    z: f64
+    status: i32
+
+struct DerivativeHessian2
+    xx: f64
+    xy: f64
+    yx: f64
+    yy: f64
+    status: i32
+
+struct DerivativeHessian3
+    xx: f64
+    xy: f64
+    xz: f64
+    yx: f64
+    yy: f64
+    yz: f64
+    zx: f64
+    zy: f64
+    zz: f64
+    status: i32
+
+struct DerivativeJacobian2
+    xx: f64
+    xy: f64
+    yx: f64
+    yy: f64
+    status: i32
+
+struct DerivativeJacobian3
+    xx: f64
+    xy: f64
+    xz: f64
+    yx: f64
+    yy: f64
+    yz: f64
+    zx: f64
+    zy: f64
+    zz: f64
+    status: i32
+
+struct DerivativeConvergence
+    previous: f64
+    current: f64
+    absolute_error: f64
+    relative_error: f64
+    iterations: i32
+    converged: Bool
+
+struct DerivativeStencil
+    offsets: f64[33]
+    weights: f64[33]
+    count: i32
+    order: i32
+    status: i32
+
+struct DerivativeTaylor
+    coefficients: f64[17]
+    center: f64
+    order: i32
+    status: i32
+
+struct DerivativeStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    maximum_error: f64
+    status: i32
+
+# ============================================================================
+# Scalar utilities
+# ============================================================================
+
+proc math_derivative_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_derivative_min(left: f64, right: f64) -> f64
+    if left < right
+        return left
+
+    return right
+
+proc math_derivative_max(left: f64, right: f64) -> f64
+    if left > right
+        return left
+
+    return right
+
+proc math_derivative_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_derivative_is_finite(value: f64) -> Bool
+    if value != value
+        return false
+
+    return value <= MATH_DERIVATIVE_MAX_F64 and value >= -MATH_DERIVATIVE_MAX_F64
+
+proc math_derivative_valid_step(step: f64) -> Bool
+    return math_derivative_is_finite(step) and step > 0.0
+
+proc math_derivative_valid_order(order: i32) -> Bool
+    return order >= 0 and order <= MATH_DERIVATIVE_MAX_ORDER
+
+proc math_derivative_valid_method(method: i32) -> Bool
+    return method >= MATH_DERIVATIVE_FORWARD and method <= MATH_DERIVATIVE_ANALYTICAL
+
+proc math_derivative_power_unsigned(value: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut base = value
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= base
+
+        remaining /= 2
+
+        if remaining > 0
+            base *= base
+
+    return result
+
+proc math_derivative_factorial(order: i32) -> f64
+    if order < 0 or order > 170
+        return 0.0
+
+    mut result: f64 = 1.0
+    mut index: i32 = 2
+
+    while index <= order
+        const factor: f64 = (index) as f64
+        result *= factor
+        index += 1
+
+    return result
+
+# ============================================================================
+# Result management
+# ============================================================================
+
+proc math_derivative_result(value: f64, error: f64, step: f64, order: i32, status: i32) -> DerivativeResult
+    mut result: DerivativeResult
+
+    result.value = value
+    result.error = error
+    result.step = step
+    result.order = order
+    result.status = status
+
+    return result
+
+proc math_derivative_failure(status: i32) -> DerivativeResult
+    return math_derivative_result(0.0, -1.0, 0.0, 0, status)
+
+proc math_derivative_success(value: f64, step: f64, order: i32) -> DerivativeResult
+    if not math_derivative_is_finite(value)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_result(value, -1.0, step, order, MATH_DERIVATIVE_OK)
+
+proc math_derivative_result_ok(result: DerivativeResult) -> Bool
+    return result.status == MATH_DERIVATIVE_OK
+
+proc math_derivative_result_error(result: DerivativeResult) -> Bool
+    return result.status != MATH_DERIVATIVE_OK
+
+proc math_derivative_has_error_estimate(result: DerivativeResult) -> Bool
+    return result.error >= 0.0 and math_derivative_is_finite(result.error)
+
+proc math_derivative_value_or(result: DerivativeResult, fallback: f64) -> f64
+    if result.status != MATH_DERIVATIVE_OK
+        return fallback
+
+    return result.value
+
+# ============================================================================
+# Options
+# ============================================================================
+
+proc math_derivative_options_create(step: f64, absolute_tolerance: f64, relative_tolerance: f64, maximum_iterations: i32, method: i32) -> DerivativeOptions
+    mut result: DerivativeOptions
+
+    result.step = step
+    result.absolute_tolerance = absolute_tolerance
+    result.relative_tolerance = relative_tolerance
+    result.maximum_iterations = maximum_iterations
+    result.method = method
+
+    return result
+
+proc math_derivative_options_default() -> DerivativeOptions
+    return math_derivative_options_create(0.00001, 1.0e-9, 1.0e-9, 16, MATH_DERIVATIVE_CENTRAL)
+
+proc math_derivative_options_fast() -> DerivativeOptions
+    return math_derivative_options_create(0.0001, 1.0e-6, 1.0e-6, 8, MATH_DERIVATIVE_FORWARD)
+
+proc math_derivative_options_precise() -> DerivativeOptions
+    return math_derivative_options_create(0.001, 1.0e-12, 1.0e-12, 32, MATH_DERIVATIVE_RICHARDSON)
+
+proc math_derivative_options_valid(options: DerivativeOptions) -> Bool
+    if not math_derivative_valid_step(options.step)
+        return false
+
+    if not math_derivative_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_derivative_is_finite(options.relative_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0 or options.relative_tolerance < 0.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    if options.maximum_iterations > MATH_DERIVATIVE_MAX_ITERATIONS
+        return false
+
+    return math_derivative_valid_method(options.method)
+
+# ============================================================================
+# Step selection
+# ============================================================================
+
+proc math_derivative_recommended_step(value: f64, order: i32) -> f64
+    const scale = math_derivative_max(1.0, math_derivative_abs(value))
+
+    if order <= 1
+        return 0.000006055454452393343 * scale
+
+    if order == 2
+        return 0.0001220703125 * scale
+
+    if order == 3
+        return 0.001 * scale
+
+    return 0.005 * scale
+
+proc math_derivative_step_forward(value: f64) -> f64
+    return 1.4901161193847656e-8 * math_derivative_max(1.0, math_derivative_abs(value))
+
+proc math_derivative_step_central(value: f64) -> f64
+    return math_derivative_recommended_step(value, 1)
+
+proc math_derivative_step_second(value: f64) -> f64
+    return math_derivative_recommended_step(value, 2)
+
+proc math_derivative_step_representable(value: f64, step: f64) -> Bool
+    if not math_derivative_valid_step(step)
+        return false
+
+    if not math_derivative_is_finite(value + step)
+        return false
+
+    if not math_derivative_is_finite(value - step)
+        return false
+
+    return value + step != value and value - step != value
+
+# ============================================================================
+# First derivative: forward difference
+# ============================================================================
+
+proc math_derivative_forward(f0: f64, f1: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    if not math_derivative_is_finite(f0) or not math_derivative_is_finite(f1)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    const value = (f1 - f0) / step
+
+    return math_derivative_success(value, step, 1)
+
+# ============================================================================
+# First derivative: backward difference
+# ============================================================================
+
+proc math_derivative_backward(f0: f64, fm1: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    if not math_derivative_is_finite(f0) or not math_derivative_is_finite(fm1)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_success((f0 - fm1) / step, step, 1)
+
+# ============================================================================
+# First derivative: central difference
+# ============================================================================
+
+proc math_derivative_central(fm1: f64, fp1: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    if not math_derivative_is_finite(fm1) or not math_derivative_is_finite(fp1)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_success((fp1 * 0.5 - fm1 * 0.5) / step, step, 1)
+
+# ============================================================================
+# Three-point one-sided formulas
+# ============================================================================
+
+proc math_derivative_forward_three(f0: f64, f1: f64, f2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const first = f1 - f0
+    const second = f2 - f1
+
+    const value = (1.5 * first - 0.5 * second) / step
+
+    return math_derivative_success(value, step, 1)
+
+proc math_derivative_backward_three(f0: f64, fm1: f64, fm2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const first = f0 - fm1
+    const second = fm1 - fm2
+
+    const value = (1.5 * first - 0.5 * second) / step
+
+    return math_derivative_success(value, step, 1)
+
+# ============================================================================
+# Five-point central derivative
+# Fourth-order truncation accuracy for sufficiently smooth functions.
+# ============================================================================
+
+proc math_derivative_five_point(fm2: f64, fm1: f64, fp1: f64, fp2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const near = (fp1 - fm1) * (2.0 / 3.0)
+    const far = (fm2 - fp2) / 12.0
+
+    return math_derivative_success((near + far) / step, step, 1)
+
+# ============================================================================
+# Seven-point central derivative
+# Sixth-order truncation accuracy.
+# ============================================================================
+
+proc math_derivative_seven_point(fm3: f64, fm2: f64, fm1: f64, fp1: f64, fp2: f64, fp3: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const near = (fp1 - fm1) * 0.75
+    const middle = (fm2 - fp2) * 0.15
+    const far = (fp3 - fm3) / 60.0
+
+    return math_derivative_success((near + middle + far) / step, step, 1)
+
+# ============================================================================
+# Five-point one-sided derivatives
+# ============================================================================
+
+proc math_derivative_forward_five(f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const a = f1 - f0
+    const b = f2 - f0
+    const c = f3 - f0
+    const d = f4 - f0
+
+    const value = (48.0 * a - 36.0 * b + 16.0 * c - 3.0 * d) / 12.0 / step
+
+    return math_derivative_success(value, step, 1)
+
+proc math_derivative_backward_five(f0: f64, fm1: f64, fm2: f64, fm3: f64, fm4: f64, step: f64) -> DerivativeResult
+    const result = math_derivative_forward_five(f0, fm1, fm2, fm3, fm4, step)
+
+    if result.status != MATH_DERIVATIVE_OK
+        return result
+
+    return math_derivative_success(-result.value, step, 1)
+
+# ============================================================================
+# Secant slope
+# ============================================================================
+
+proc math_derivative_secant(x0: f64, y0: f64, x1: f64, y1: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x0) or not math_derivative_is_finite(x1)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    const distance = x1 - x0
+
+    if distance == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DUPLICATE_POINT)
+
+    if not math_derivative_is_finite(distance)
+        return math_derivative_failure(MATH_DERIVATIVE_OVERFLOW)
+
+    return math_derivative_success((y1 - y0) / distance, math_derivative_abs(distance), 1)
+
+proc math_derivative_secant_points(left: DerivativePoint, right: DerivativePoint) -> DerivativeResult
+    return math_derivative_secant(left.x, left.y, right.x, right.y)
+
+# ============================================================================
+# Non-uniform three-point derivative
+# ============================================================================
+
+proc math_derivative_nonuniform(xm: f64, x0: f64, xp: f64, fm: f64, f0: f64, fp: f64) -> DerivativeResult
+    const left = x0 - xm
+    const right = xp - x0
+
+    if not math_derivative_valid_step(left) or not math_derivative_valid_step(right)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const width = left + right
+
+    if not math_derivative_is_finite(width)
+        return math_derivative_failure(MATH_DERIVATIVE_OVERFLOW)
+
+    const backward = (f0 - fm) / left
+    const forward = (fp - f0) / right
+
+    const value = backward * (right / width) + forward * (left / width)
+
+    return math_derivative_success(value, math_derivative_min(left, right), 1)
+
+# ============================================================================
+# Second derivatives
+# ============================================================================
+
+proc math_derivative_second_central(fm1: f64, f0: f64, fp1: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const forward = fp1 - f0
+    const backward = f0 - fm1
+
+    const value = (forward - backward) / step / step
+
+    return math_derivative_success(value, step, 2)
+
+proc math_derivative_second_forward(f0: f64, f1: f64, f2: f64, step: f64) -> DerivativeResult
+    return math_derivative_second_central(f0, f1, f2, step)
+
+proc math_derivative_second_backward(f0: f64, fm1: f64, fm2: f64, step: f64) -> DerivativeResult
+    return math_derivative_second_central(fm2, fm1, f0, step)
+
+proc math_derivative_second_five_point(fm2: f64, fm1: f64, f0: f64, fp1: f64, fp2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const near = (fm1 - f0) + (fp1 - f0)
+    const far = (fm2 - f0) + (fp2 - f0)
+
+    const value = (16.0 * near - far) / 12.0 / step / step
+
+    return math_derivative_success(value, step, 2)
+
+proc math_derivative_second_nonuniform(xm: f64, x0: f64, xp: f64, fm: f64, f0: f64, fp: f64) -> DerivativeResult
+    const left = x0 - xm
+    const right = xp - x0
+
+    if not math_derivative_valid_step(left) or not math_derivative_valid_step(right)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const backward = (f0 - fm) / left
+    const forward = (fp - f0) / right
+
+    const value = (forward - backward) / (left * 0.5 + right * 0.5)
+
+    return math_derivative_success(value, math_derivative_min(left, right), 2)
+
+# ============================================================================
+# Third derivative
+# ============================================================================
+
+proc math_derivative_third_central(fm2: f64, fm1: f64, fp1: f64, fp2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const near = fp1 - fm1
+    const far = fp2 - fm2
+
+    const value = (far * 0.5 - near) / step / step / step
+
+    return math_derivative_success(value, step, 3)
+
+proc math_derivative_third_forward(f0: f64, f1: f64, f2: f64, f3: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const a = f1 - f0
+    const b = f2 - f1
+    const c = f3 - f2
+
+    const value = ((c - b) - (b - a)) / step / step / step
+
+    return math_derivative_success(value, step, 3)
+
+# ============================================================================
+# Fourth derivative
+# ============================================================================
+
+proc math_derivative_fourth_central(fm2: f64, fm1: f64, f0: f64, fp1: f64, fp2: f64, step: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const near = (fm1 - f0) + (fp1 - f0)
+    const far = (fm2 - f0) + (fp2 - f0)
+
+    const value = (far - 4.0 * near) / step / step / step / step
+
+    return math_derivative_success(value, step, 4)
+
+# ============================================================================
+# Arbitrary-order forward finite differences
+# Samples must be uniformly spaced.
+# ============================================================================
+
+proc math_derivative_nth_forward(samples: f64[], order: i32, step: f64) -> DerivativeResult
+    if not math_derivative_valid_order(order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const count: size = core_slice_length(samples)
+    const required: size = (order + 1) as size
+
+    if count < required
+        return math_derivative_failure(MATH_DERIVATIVE_BUFFER_SMALL)
+
+    mut work: f64[17]
+
+    mut index: i32 = 0
+
+    while index <= order
+        if not math_derivative_is_finite(samples[index])
+            return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+        work[index] = samples[index]
+        index += 1
+
+    mut level: i32 = 0
+
+    while level < order
+        index = 0
+
+        while index < order - level
+            work[index] = work[index + 1] - work[index]
+            index += 1
+
+        level += 1
+
+    mut value = work[0]
+
+    index = 0
+
+    while index < order
+        value /= step
+        index += 1
+
+    return math_derivative_success(value, step, order)
+
+proc math_derivative_nth_backward(samples: f64[], order: i32, step: f64) -> DerivativeResult
+    const result = math_derivative_nth_forward(samples, order, step)
+
+    if result.status != MATH_DERIVATIVE_OK
+        return result
+
+    if order % 2 != 0
+        return math_derivative_success(-result.value, step, order)
+
+    return result
+
+# ============================================================================
+# Richardson extrapolation
+# ============================================================================
+
+proc math_derivative_richardson(coarse: f64, fine: f64, ratio: f64, accuracy_order: i32) -> DerivativeResult
+    if not math_derivative_is_finite(ratio) or ratio <= 1.0
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID)
+
+    if accuracy_order <= 0 or accuracy_order > 16
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const exponent: u64 = (accuracy_order) as u64
+    const factor = math_derivative_power_unsigned(ratio, exponent)
+
+    if not math_derivative_is_finite(factor)
+        return math_derivative_failure(MATH_DERIVATIVE_OVERFLOW)
+
+    const denominator = factor - 1.0
+
+    if denominator == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    const correction = (fine - coarse) / denominator
+    const value = fine + correction
+
+    if not math_derivative_is_finite(value)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_result(value, math_derivative_abs(correction), 0.0, 1, MATH_DERIVATIVE_OK)
+
+proc math_derivative_richardson_first(coarse: f64, fine: f64) -> DerivativeResult
+    return math_derivative_richardson(coarse, fine, 2.0, 1)
+
+proc math_derivative_richardson_second(coarse: f64, fine: f64) -> DerivativeResult
+    return math_derivative_richardson(coarse, fine, 2.0, 2)
+
+proc math_derivative_richardson_fourth(coarse: f64, fine: f64) -> DerivativeResult
+    return math_derivative_richardson(coarse, fine, 2.0, 4)
+
+proc math_derivative_richardson_sixth(coarse: f64, fine: f64) -> DerivativeResult
+    return math_derivative_richardson(coarse, fine, 2.0, 6)
+
+proc math_derivative_central_richardson(fm: f64, fp: f64, fmh: f64, fph: f64, step: f64) -> DerivativeResult
+    const coarse = math_derivative_central(fm, fp, step)
+
+    if coarse.status != MATH_DERIVATIVE_OK
+        return coarse
+
+    const fine = math_derivative_central(fmh, fph, step * 0.5)
+
+    if fine.status != MATH_DERIVATIVE_OK
+        return fine
+
+    mut result = math_derivative_richardson_second(coarse.value, fine.value)
+
+    result.step = step * 0.5
+
+    return result
+
+# ============================================================================
+# Convergence monitoring
+# ============================================================================
+
+proc math_derivative_convergence_create(initial: f64) -> DerivativeConvergence
+    mut result: DerivativeConvergence
+
+    result.previous = initial
+    result.current = initial
+    result.absolute_error = 0.0
+    result.relative_error = 0.0
+    result.iterations = 0
+    result.converged = false
+
+    return result
+
+proc math_derivative_convergence_update(state: DerivativeConvergence, value: f64, options: DerivativeOptions) -> DerivativeConvergence
+    mut result = state
+
+    result.previous = state.current
+    result.current = value
+    result.iterations += 1
+
+    result.absolute_error = math_derivative_abs(value - state.current)
+
+    const scale = math_derivative_max(math_derivative_abs(value), math_derivative_abs(state.current))
+
+    result.relative_error = 0.0
+
+    if scale > 0.0
+        result.relative_error = result.absolute_error / scale
+
+    const tolerance = options.absolute_tolerance + options.relative_tolerance * scale
+
+    result.converged = false
+
+    if math_derivative_is_finite(value) and math_derivative_is_finite(state.current)
+        if math_derivative_is_finite(result.absolute_error)
+            result.converged = result.absolute_error <= tolerance
+
+    return result
+
+# ============================================================================
+# Analytical differentiation: elementary rules
+# ============================================================================
+
+proc math_derivative_constant(value: f64) -> f64
+    return 0.0
+
+proc math_derivative_identity(value: f64) -> f64
+    return 1.0
+
+proc math_derivative_linear(slope: f64) -> f64
+    return slope
+
+proc math_derivative_quadratic(a: f64, b: f64, x: f64) -> f64
+    return 2.0 * a * x + b
+
+proc math_derivative_cubic(a: f64, b: f64, c: f64, x: f64) -> f64
+    return (3.0 * a * x + 2.0 * b) * x + c
+
+proc math_derivative_quartic(a: f64, b: f64, c: f64, d: f64, x: f64) -> f64
+    return ((4.0 * a * x + 3.0 * b) * x + 2.0 * c) * x + d
+
+proc math_derivative_sum(left_derivative: f64, right_derivative: f64) -> f64
+    return left_derivative + right_derivative
+
+proc math_derivative_difference(left_derivative: f64, right_derivative: f64) -> f64
+    return left_derivative - right_derivative
+
+proc math_derivative_product(left: f64, left_derivative: f64, right: f64, right_derivative: f64) -> f64
+    return left_derivative * right + left * right_derivative
+
+proc math_derivative_quotient(numerator: f64, numerator_derivative: f64, denominator: f64, denominator_derivative: f64) -> DerivativeResult
+    if denominator == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    const quotient = numerator / denominator
+
+    const value = (numerator_derivative - quotient * denominator_derivative) / denominator
+
+    return math_derivative_success(value, 0.0, 1)
+
+proc math_derivative_chain(outer_derivative: f64, inner_derivative: f64) -> f64
+    return outer_derivative * inner_derivative
+
+proc math_derivative_inverse(original_derivative: f64) -> DerivativeResult
+    if original_derivative == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(1.0 / original_derivative, 0.0, 1)
+
+proc math_derivative_reciprocal(x: f64) -> DerivativeResult
+    if x == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    return math_derivative_success(-1.0 / x / x, 0.0, 1)
+
+proc math_derivative_absolute(x: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    if x == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if x < 0.0
+        return math_derivative_success(-1.0, 0.0, 1)
+
+    return math_derivative_success(1.0, 0.0, 1)
+
+# ============================================================================
+# Analytical powers
+# ============================================================================
+
+proc math_derivative_power(x: f64, exponent: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x) or not math_derivative_is_finite(exponent)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    if exponent == 0.0
+        return math_derivative_success(0.0, 0.0, 1)
+
+    if exponent == 1.0
+        return math_derivative_success(1.0, 0.0, 1)
+
+    const power = math_approx_pow(x, exponent - 1.0)
+
+    if power.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(exponent * power.value, 0.0, 1)
+
+proc math_derivative_power_integer(x: f64, exponent: i32) -> DerivativeResult
+    if exponent == 0
+        return math_derivative_success(0.0, 0.0, 1)
+
+    if exponent == 1
+        return math_derivative_success(1.0, 0.0, 1)
+
+    const power: f64 = (exponent) as f64
+
+    return math_derivative_power(x, power)
+
+proc math_derivative_power_nth(x: f64, exponent: i32, order: i32) -> DerivativeResult
+    if not math_derivative_valid_order(order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    if exponent >= 0 and order > exponent
+        return math_derivative_success(0.0, 0.0, order)
+
+    mut coefficient: f64 = 1.0
+    mut index: i32 = 0
+
+    const initial: f64 = (exponent) as f64
+
+    while index < order
+        const offset: f64 = (index) as f64
+
+        coefficient *= initial - offset
+        index += 1
+
+    const derivative_order: f64 = (order) as f64
+    const remaining = initial - derivative_order
+
+    const power = math_approx_pow(x, remaining)
+
+    if power.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(coefficient * power.value, 0.0, order)
+
+# ============================================================================
+# Analytical polynomial derivatives
+#
+# Coefficients are ordered from constant to highest degree.
+# ============================================================================
+
+proc math_derivative_polynomial(coefficients: f64[], x: f64) -> DerivativeResult
+    const count = core_slice_length(coefficients)
+
+    if count == 0
+        return math_derivative_failure(MATH_DERIVATIVE_EMPTY)
+
+    if count == 1
+        return math_derivative_success(0.0, 0.0, 1)
+
+    mut index = count - 1
+    mut value: f64 = 0.0
+
+    while index > 0
+        const degree: f64 = (index) as f64
+
+        value = value * x + coefficients[index] * degree
+
+        index -= 1
+
+    return math_derivative_success(value, 0.0, 1)
+
+proc math_derivative_polynomial_nth(coefficients: f64[], x: f64, order: i32) -> DerivativeResult
+    if not math_derivative_valid_order(order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const count = core_slice_length(coefficients)
+
+    if count == 0
+        return math_derivative_failure(MATH_DERIVATIVE_EMPTY)
+
+    const minimum: size = (order) as size
+
+    if minimum >= count
+        return math_derivative_success(0.0, 0.0, order)
+
+    mut index = count
+    mut value: f64 = 0.0
+
+    while index > minimum
+        index -= 1
+
+        mut factor: f64 = 1.0
+        mut offset: i32 = 0
+
+        const degree: f64 = (index) as f64
+
+        while offset < order
+            const current: f64 = (offset) as f64
+
+            factor *= degree - current
+            offset += 1
+
+        value = value * x + coefficients[index] * factor
+
+    return math_derivative_success(value, 0.0, order)
+
+proc math_derivative_polynomial_coefficients(source: f64[], destination: f64[]) -> i32
+    const count = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    if count == 0
+        return MATH_DERIVATIVE_EMPTY
+
+    if count == 1
+        if capacity == 0
+            return MATH_DERIVATIVE_BUFFER_SMALL
+
+        destination[0] = 0.0
+
+        return MATH_DERIVATIVE_OK
+
+    if capacity < count - 1
+        return MATH_DERIVATIVE_BUFFER_SMALL
+
+    mut index: size = 1
+
+    while index < count
+        const degree: f64 = (index) as f64
+        const value = source[index] * degree
+
+        if not math_derivative_is_finite(value)
+            return MATH_DERIVATIVE_OVERFLOW
+
+        destination[index - 1] = value
+
+        index += 1
+
+    return MATH_DERIVATIVE_OK
+
+# ============================================================================
+# Exponential derivatives
+# ============================================================================
+
+proc math_derivative_exp(x: f64) -> DerivativeResult
+    const result = math_approx_exp(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_result(result.value, result.error, 0.0, 1, MATH_DERIVATIVE_OK)
+
+proc math_derivative_exp_scaled(x: f64, factor: f64) -> DerivativeResult
+    const result = math_derivative_exp(factor * x)
+
+    if result.status != MATH_DERIVATIVE_OK
+        return result
+
+    return math_derivative_success(factor * result.value, 0.0, 1)
+
+proc math_derivative_exponential_base(x: f64, base: f64) -> DerivativeResult
+    if base <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const power = math_approx_pow(base, x)
+    const logarithm = math_approx_ln(base)
+
+    if power.status != 0 or logarithm.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(power.value * logarithm.value, 0.0, 1)
+
+# ============================================================================
+# Logarithmic derivatives
+# ============================================================================
+
+proc math_derivative_ln(x: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x) or x <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(1.0 / x, 0.0, 1)
+
+proc math_derivative_log2(x: f64) -> DerivativeResult
+    if x <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success((1.0 / x) / 0.6931471805599453, 0.0, 1)
+
+proc math_derivative_log10(x: f64) -> DerivativeResult
+    if x <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success((1.0 / x) / 2.302585092994046, 0.0, 1)
+
+proc math_derivative_log(x: f64, base: f64) -> DerivativeResult
+    if x <= 0.0 or base <= 0.0 or base == 1.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const logarithm = math_approx_ln(base)
+
+    if logarithm.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success((1.0 / x) / logarithm.value, 0.0, 1)
+
+proc math_derivative_log1p(x: f64) -> DerivativeResult
+    if x <= -1.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(1.0 / (1.0 + x), 0.0, 1)
+
+# ============================================================================
+# Root derivatives
+# ============================================================================
+
+proc math_derivative_sqrt(x: f64) -> DerivativeResult
+    if x <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt(x)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(0.5 / root.value, 0.0, 1)
+
+proc math_derivative_cbrt(x: f64) -> DerivativeResult
+    if x == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    const root = math_approx_cbrt(x)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(1.0 / 3.0 / root.value / root.value, 0.0, 1)
+
+proc math_derivative_inverse_sqrt(x: f64) -> DerivativeResult
+    if x <= 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt(x)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(-0.5 / x / root.value, 0.0, 1)
+
+# ============================================================================
+# Trigonometric derivatives
+# ============================================================================
+
+proc math_derivative_sin(x: f64) -> DerivativeResult
+    const result = math_approx_cos(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_result(result.value, result.error, 0.0, 1, MATH_DERIVATIVE_OK)
+
+proc math_derivative_cos(x: f64) -> DerivativeResult
+    const result = math_approx_sin(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_result(-result.value, result.error, 0.0, 1, MATH_DERIVATIVE_OK)
+
+proc math_derivative_tan(x: f64) -> DerivativeResult
+    const cosine = math_approx_cos(x)
+
+    if cosine.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if math_derivative_abs(cosine.value) <= MATH_DERIVATIVE_EPSILON
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(1.0 / cosine.value / cosine.value, 0.0, 1)
+
+proc math_derivative_cot(x: f64) -> DerivativeResult
+    const sine = math_approx_sin(x)
+
+    if sine.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if math_derivative_abs(sine.value) <= MATH_DERIVATIVE_EPSILON
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(-1.0 / sine.value / sine.value, 0.0, 1)
+
+proc math_derivative_sin_nth(x: f64, order: i32) -> DerivativeResult
+    if order < 0
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const phase = order % 4
+
+    mut result = math_approx_sin(x)
+
+    if phase == 1 or phase == 3
+        result = math_approx_cos(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    mut value = result.value
+
+    if phase == 2 or phase == 3
+        value = -value
+
+    return math_derivative_result(value, result.error, 0.0, order, MATH_DERIVATIVE_OK)
+
+proc math_derivative_cos_nth(x: f64, order: i32) -> DerivativeResult
+    if order < 0
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const phase = order % 4
+
+    mut result = math_approx_cos(x)
+
+    if phase == 1 or phase == 3
+        result = math_approx_sin(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    mut value = result.value
+
+    if phase == 1 or phase == 2
+        value = -value
+
+    return math_derivative_result(value, result.error, 0.0, order, MATH_DERIVATIVE_OK)
+
+# ============================================================================
+# Inverse trigonometric derivatives
+# ============================================================================
+
+proc math_derivative_asin(x: f64) -> DerivativeResult
+    if x <= -1.0 or x >= 1.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt((1.0 - x) * (1.0 + x))
+
+    if root.status != 0 or root.value == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(1.0 / root.value, 0.0, 1)
+
+proc math_derivative_acos(x: f64) -> DerivativeResult
+    mut result = math_derivative_asin(x)
+
+    if result.status == MATH_DERIVATIVE_OK
+        result.value = -result.value
+
+    return result
+
+proc math_derivative_atan(x: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    if math_derivative_abs(x) > 1.0
+        const inverse = 1.0 / x
+        const square = inverse * inverse
+
+        return math_derivative_success(square / (1.0 + square), 0.0, 1)
+
+    return math_derivative_success(1.0 / (1.0 + x * x), 0.0, 1)
+
+# ============================================================================
+# Hyperbolic derivatives
+# ============================================================================
+
+proc math_derivative_sinh(x: f64) -> DerivativeResult
+    const result = math_approx_cosh(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(result.value, 0.0, 1)
+
+proc math_derivative_cosh(x: f64) -> DerivativeResult
+    const result = math_approx_sinh(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(result.value, 0.0, 1)
+
+proc math_derivative_tanh(x: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    const exponential = math_approx_exp(-2.0 * math_derivative_abs(x))
+
+    if exponential.status != 0
+        if math_derivative_abs(x) > 400.0
+            return math_derivative_success(0.0, 0.0, 1)
+
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const denominator = 1.0 + exponential.value
+
+    const value = 4.0 * exponential.value / denominator / denominator
+
+    return math_derivative_success(value, 0.0, 1)
+
+# ============================================================================
+# Activation function derivatives
+# ============================================================================
+
+proc math_derivative_relu(x: f64) -> DerivativeResult
+    if not math_derivative_is_finite(x)
+        return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    if x == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if x < 0.0
+        return math_derivative_success(0.0, 0.0, 1)
+
+    return math_derivative_success(1.0, 0.0, 1)
+
+proc math_derivative_relu_subgradient(x: f64) -> f64
+    if x > 0.0
+        return 1.0
+
+    return 0.0
+
+proc math_derivative_leaky_relu(x: f64, alpha: f64) -> DerivativeResult
+    if x == 0.0 and alpha != 1.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if x < 0.0
+        return math_derivative_success(alpha, 0.0, 1)
+
+    return math_derivative_success(1.0, 0.0, 1)
+
+proc math_derivative_sigmoid(x: f64) -> DerivativeResult
+    const result = math_approx_exp(-math_derivative_abs(x))
+
+    if result.status != 0
+        if math_derivative_abs(x) > 745.0
+            return math_derivative_success(0.0, 0.0, 1)
+
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const denominator = 1.0 + result.value
+
+    return math_derivative_success(result.value / denominator / denominator, 0.0, 1)
+
+proc math_derivative_sigmoid_from_output(value: f64) -> DerivativeResult
+    if value < 0.0 or value > 1.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(value * (1.0 - value), 0.0, 1)
+
+proc math_derivative_softplus(x: f64) -> DerivativeResult
+    const result = math_approx_sigmoid(x)
+
+    if result.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(result.value, 0.0, 1)
+
+proc math_derivative_swish(x: f64) -> DerivativeResult
+    const sigmoid = math_approx_sigmoid(x)
+
+    if sigmoid.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const derivative = math_derivative_sigmoid(x)
+
+    if derivative.status != MATH_DERIVATIVE_OK
+        return derivative
+
+    return math_derivative_success(sigmoid.value + x * derivative.value, 0.0, 1)
+
+# ============================================================================
+# Interpolation derivatives
+# ============================================================================
+
+proc math_derivative_lerp(left: f64, right: f64) -> f64
+    return right - left
+
+proc math_derivative_smoothstep(x: f64) -> f64
+    if x <= 0.0 or x >= 1.0
+        return 0.0
+
+    return 6.0 * x * (1.0 - x)
+
+proc math_derivative_smootherstep(x: f64) -> f64
+    if x <= 0.0 or x >= 1.0
+        return 0.0
+
+    const complement = 1.0 - x
+
+    return 30.0 * x * x * complement * complement
+
+proc math_derivative_cubic_hermite(y0: f64, y1: f64, tangent0: f64, tangent1: f64, t: f64) -> f64
+    const square = t * t
+
+    const h00 = 6.0 * square - 6.0 * t
+    const h10 = 3.0 * square - 4.0 * t + 1.0
+    const h01 = -6.0 * square + 6.0 * t
+    const h11 = 3.0 * square - 2.0 * t
+
+    return h00 * y0 + h10 * tangent0 + h01 * y1 + h11 * tangent1
+
+proc math_derivative_catmull_rom(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const a = p2 - p0
+    const b = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
+    const c = -p0 + 3.0 * p1 - 3.0 * p2 + p3
+
+    return 0.5 * (a + 2.0 * b * t + 3.0 * c * t * t)
+
+# ============================================================================
+# Automatic differentiation: dual numbers
+#
+# A dual number represents:
+#
+#     value + derivative * epsilon
+#
+# where epsilon squared is zero.
+# ============================================================================
+
+proc math_derivative_dual_create(value: f64, derivative: f64) -> DerivativeDual
+    mut result: DerivativeDual
+
+    result.value = value
+    result.derivative = derivative
+
+    return result
+
+proc math_derivative_dual_constant(value: f64) -> DerivativeDual
+    return math_derivative_dual_create(value, 0.0)
+
+proc math_derivative_dual_variable(value: f64) -> DerivativeDual
+    return math_derivative_dual_create(value, 1.0)
+
+proc math_derivative_dual_result(value: DerivativeDual, status: i32) -> DerivativeDualResult
+    mut result: DerivativeDualResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_derivative_dual_failure(status: i32) -> DerivativeDualResult
+    return math_derivative_dual_result(math_derivative_dual_constant(0.0), status)
+
+proc math_derivative_dual_valid(value: DerivativeDual) -> Bool
+    return math_derivative_is_finite(value.value) and math_derivative_is_finite(value.derivative)
+
+proc math_derivative_dual_success(value: DerivativeDual) -> DerivativeDualResult
+    if not math_derivative_dual_valid(value)
+        return math_derivative_dual_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_dual_result(value, MATH_DERIVATIVE_OK)
+
+proc math_derivative_dual_add(left: DerivativeDual, right: DerivativeDual) -> DerivativeDual
+    return math_derivative_dual_create(left.value + right.value, left.derivative + right.derivative)
+
+proc math_derivative_dual_subtract(left: DerivativeDual, right: DerivativeDual) -> DerivativeDual
+    return math_derivative_dual_create(left.value - right.value, left.derivative - right.derivative)
+
+proc math_derivative_dual_negate(value: DerivativeDual) -> DerivativeDual
+    return math_derivative_dual_create(-value.value, -value.derivative)
+
+proc math_derivative_dual_scale(value: DerivativeDual, factor: f64) -> DerivativeDual
+    return math_derivative_dual_create(value.value * factor, value.derivative * factor)
+
+proc math_derivative_dual_multiply(left: DerivativeDual, right: DerivativeDual) -> DerivativeDual
+    const value = left.value * right.value
+
+    const derivative = left.derivative * right.value + left.value * right.derivative
+
+    return math_derivative_dual_create(value, derivative)
+
+proc math_derivative_dual_divide(left: DerivativeDual, right: DerivativeDual) -> DerivativeDualResult
+    if right.value == 0.0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    const value = left.value / right.value
+
+    const derivative = (left.derivative - value * right.derivative) / right.value
+
+    return math_derivative_dual_success(math_derivative_dual_create(value, derivative))
+
+proc math_derivative_dual_reciprocal(value: DerivativeDual) -> DerivativeDualResult
+    return math_derivative_dual_divide(math_derivative_dual_constant(1.0), value)
+
+proc math_derivative_dual_square(value: DerivativeDual) -> DerivativeDual
+    return math_derivative_dual_create(value.value * value.value, 2.0 * value.value * value.derivative)
+
+proc math_derivative_dual_cube(value: DerivativeDual) -> DerivativeDual
+    const square = value.value * value.value
+
+    return math_derivative_dual_create(square * value.value, 3.0 * square * value.derivative)
+
+proc math_derivative_dual_compose(inner: DerivativeDual, outer_value: f64, outer_derivative: f64) -> DerivativeDual
+    return math_derivative_dual_create(outer_value, outer_derivative * inner.derivative)
+
+# ============================================================================
+# Automatic differentiation: powers
+# ============================================================================
+
+proc math_derivative_dual_power(value: DerivativeDual, exponent: f64) -> DerivativeDualResult
+    if exponent == 0.0
+        return math_derivative_dual_success(math_derivative_dual_constant(1.0))
+
+    if exponent == 1.0
+        return math_derivative_dual_success(value)
+
+    const power = math_approx_pow(value.value, exponent)
+
+    if power.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const derivative = math_derivative_power(value.value, exponent)
+
+    if derivative.status != MATH_DERIVATIVE_OK
+        return math_derivative_dual_failure(derivative.status)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, power.value, derivative.value))
+
+proc math_derivative_dual_power_dual(base: DerivativeDual, exponent: DerivativeDual) -> DerivativeDualResult
+    if base.value <= 0.0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const power = math_approx_pow(base.value, exponent.value)
+    const logarithm = math_approx_ln(base.value)
+
+    if power.status != 0 or logarithm.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const first = exponent.derivative * logarithm.value
+    const second = exponent.value * base.derivative / base.value
+
+    const derivative = power.value * (first + second)
+
+    return math_derivative_dual_success(math_derivative_dual_create(power.value, derivative))
+
+# ============================================================================
+# Automatic differentiation: elementary functions
+# ============================================================================
+
+proc math_derivative_dual_exp(value: DerivativeDual) -> DerivativeDualResult
+    const exponential = math_approx_exp(value.value)
+
+    if exponential.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, exponential.value, exponential.value))
+
+proc math_derivative_dual_ln(value: DerivativeDual) -> DerivativeDualResult
+    if value.value <= 0.0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const logarithm = math_approx_ln(value.value)
+
+    if logarithm.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_create(logarithm.value, value.derivative / value.value))
+
+proc math_derivative_dual_sqrt(value: DerivativeDual) -> DerivativeDualResult
+    if value.value <= 0.0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt(value.value)
+
+    if root.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_create(root.value, 0.5 * value.derivative / root.value))
+
+proc math_derivative_dual_abs(value: DerivativeDual) -> DerivativeDualResult
+    if value.value == 0.0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    if value.value < 0.0
+        return math_derivative_dual_success(math_derivative_dual_negate(value))
+
+    return math_derivative_dual_success(value)
+
+proc math_derivative_dual_sin(value: DerivativeDual) -> DerivativeDualResult
+    const result = math_approx_sincos(value.value)
+
+    if result.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, result.sine, result.cosine))
+
+proc math_derivative_dual_cos(value: DerivativeDual) -> DerivativeDualResult
+    const result = math_approx_sincos(value.value)
+
+    if result.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, result.cosine, -result.sine))
+
+proc math_derivative_dual_tan(value: DerivativeDual) -> DerivativeDualResult
+    const tangent = math_approx_tan(value.value)
+
+    if tangent.status != 0
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const derivative = math_derivative_tan(value.value)
+
+    if derivative.status != MATH_DERIVATIVE_OK
+        return math_derivative_dual_failure(derivative.status)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, tangent.value, derivative.value))
+
+proc math_derivative_dual_atan(value: DerivativeDual) -> DerivativeDualResult
+    const angle = math_approx_atan(value.value)
+    const derivative = math_derivative_atan(value.value)
+
+    if angle.status != 0 or derivative.status != MATH_DERIVATIVE_OK
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, angle.value, derivative.value))
+
+proc math_derivative_dual_sigmoid(value: DerivativeDual) -> DerivativeDualResult
+    const sigmoid = math_approx_sigmoid(value.value)
+    const derivative = math_derivative_sigmoid(value.value)
+
+    if sigmoid.status != 0 or derivative.status != MATH_DERIVATIVE_OK
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, sigmoid.value, derivative.value))
+
+proc math_derivative_dual_tanh(value: DerivativeDual) -> DerivativeDualResult
+    const hyperbolic = math_approx_tanh(value.value)
+    const derivative = math_derivative_tanh(value.value)
+
+    if hyperbolic.status != 0 or derivative.status != MATH_DERIVATIVE_OK
+        return math_derivative_dual_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_dual_success(math_derivative_dual_compose(value, hyperbolic.value, derivative.value))
+
+# ============================================================================
+# Automatic differentiation: second-order jets
+#
+# Stores actual first and second derivatives.
+# ============================================================================
+
+proc math_derivative_jet_create(value: f64, first: f64, second: f64) -> DerivativeJet
+    mut result: DerivativeJet
+
+    result.value = value
+    result.first = first
+    result.second = second
+
+    return result
+
+proc math_derivative_jet_constant(value: f64) -> DerivativeJet
+    return math_derivative_jet_create(value, 0.0, 0.0)
+
+proc math_derivative_jet_variable(value: f64) -> DerivativeJet
+    return math_derivative_jet_create(value, 1.0, 0.0)
+
+proc math_derivative_jet_valid(value: DerivativeJet) -> Bool
+    return math_derivative_is_finite(value.value) and math_derivative_is_finite(value.first) and math_derivative_is_finite(value.second)
+
+proc math_derivative_jet_result(value: DerivativeJet, status: i32) -> DerivativeJetResult
+    mut result: DerivativeJetResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_derivative_jet_failure(status: i32) -> DerivativeJetResult
+    return math_derivative_jet_result(math_derivative_jet_constant(0.0), status)
+
+proc math_derivative_jet_success(value: DerivativeJet) -> DerivativeJetResult
+    if not math_derivative_jet_valid(value)
+        return math_derivative_jet_failure(MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_jet_result(value, MATH_DERIVATIVE_OK)
+
+proc math_derivative_jet_add(left: DerivativeJet, right: DerivativeJet) -> DerivativeJet
+    return math_derivative_jet_create(left.value + right.value, left.first + right.first, left.second + right.second)
+
+proc math_derivative_jet_subtract(left: DerivativeJet, right: DerivativeJet) -> DerivativeJet
+    return math_derivative_jet_create(left.value - right.value, left.first - right.first, left.second - right.second)
+
+proc math_derivative_jet_negate(value: DerivativeJet) -> DerivativeJet
+    return math_derivative_jet_create(-value.value, -value.first, -value.second)
+
+proc math_derivative_jet_scale(value: DerivativeJet, factor: f64) -> DerivativeJet
+    return math_derivative_jet_create(value.value * factor, value.first * factor, value.second * factor)
+
+proc math_derivative_jet_multiply(left: DerivativeJet, right: DerivativeJet) -> DerivativeJet
+    const value = left.value * right.value
+
+    const first = left.first * right.value + left.value * right.first
+
+    const second = left.second * right.value + 2.0 * left.first * right.first + left.value * right.second
+
+    return math_derivative_jet_create(value, first, second)
+
+proc math_derivative_jet_compose(inner: DerivativeJet, outer_value: f64, outer_first: f64, outer_second: f64) -> DerivativeJet
+    const first = outer_first * inner.first
+
+    const second = outer_second * inner.first * inner.first + outer_first * inner.second
+
+    return math_derivative_jet_create(outer_value, first, second)
+
+proc math_derivative_jet_square(value: DerivativeJet) -> DerivativeJet
+    return math_derivative_jet_multiply(value, value)
+
+proc math_derivative_jet_cube(value: DerivativeJet) -> DerivativeJet
+    return math_derivative_jet_multiply(math_derivative_jet_square(value), value)
+
+proc math_derivative_jet_reciprocal(value: DerivativeJet) -> DerivativeJetResult
+    if value.value == 0.0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    const inverse = 1.0 / value.value
+    const first = -inverse * inverse
+    const second = 2.0 * inverse * inverse * inverse
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, inverse, first, second))
+
+proc math_derivative_jet_divide(left: DerivativeJet, right: DerivativeJet) -> DerivativeJetResult
+    const inverse = math_derivative_jet_reciprocal(right)
+
+    if inverse.status != MATH_DERIVATIVE_OK
+        return inverse
+
+    return math_derivative_jet_success(math_derivative_jet_multiply(left, inverse.value))
+
+proc math_derivative_jet_exp(value: DerivativeJet) -> DerivativeJetResult
+    const result = math_approx_exp(value.value)
+
+    if result.status != 0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, result.value, result.value, result.value))
+
+proc math_derivative_jet_ln(value: DerivativeJet) -> DerivativeJetResult
+    if value.value <= 0.0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const result = math_approx_ln(value.value)
+
+    if result.status != 0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const inverse = 1.0 / value.value
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, result.value, inverse, -inverse * inverse))
+
+proc math_derivative_jet_sin(value: DerivativeJet) -> DerivativeJetResult
+    const result = math_approx_sincos(value.value)
+
+    if result.status != 0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, result.sine, result.cosine, -result.sine))
+
+proc math_derivative_jet_cos(value: DerivativeJet) -> DerivativeJetResult
+    const result = math_approx_sincos(value.value)
+
+    if result.status != 0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, result.cosine, -result.sine, -result.cosine))
+
+proc math_derivative_jet_sqrt(value: DerivativeJet) -> DerivativeJetResult
+    if value.value <= 0.0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const root = math_approx_sqrt(value.value)
+
+    if root.status != 0
+        return math_derivative_jet_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const first = 0.5 / root.value
+    const second = -0.25 / value.value / root.value
+
+    return math_derivative_jet_success(math_derivative_jet_compose(value, root.value, first, second))
+
+# ============================================================================
+# Partial derivatives
+# ============================================================================
+
+proc math_derivative_partial_x(fxm: f64, fxp: f64, hx: f64) -> DerivativeResult
+    return math_derivative_central(fxm, fxp, hx)
+
+proc math_derivative_partial_y(fym: f64, fyp: f64, hy: f64) -> DerivativeResult
+    return math_derivative_central(fym, fyp, hy)
+
+proc math_derivative_partial_z(fzm: f64, fzp: f64, hz: f64) -> DerivativeResult
+    return math_derivative_central(fzm, fzp, hz)
+
+proc math_derivative_partial_xx(fxm: f64, f0: f64, fxp: f64, hx: f64) -> DerivativeResult
+    return math_derivative_second_central(fxm, f0, fxp, hx)
+
+proc math_derivative_partial_yy(fym: f64, f0: f64, fyp: f64, hy: f64) -> DerivativeResult
+    return math_derivative_second_central(fym, f0, fyp, hy)
+
+proc math_derivative_partial_zz(fzm: f64, f0: f64, fzp: f64, hz: f64) -> DerivativeResult
+    return math_derivative_second_central(fzm, f0, fzp, hz)
+
+# ============================================================================
+# Mixed partial derivative
+#
+# fmm = f(x-hx, y-hy)
+# fmp = f(x-hx, y+hy)
+# fpm = f(x+hx, y-hy)
+# fpp = f(x+hx, y+hy)
+# ============================================================================
+
+proc math_derivative_mixed(fmm: f64, fmp: f64, fpm: f64, fpp: f64, hx: f64, hy: f64) -> DerivativeResult
+    if not math_derivative_valid_step(hx) or not math_derivative_valid_step(hy)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const upper = (fpp * 0.5 - fmp * 0.5) / hx
+    const lower = (fpm * 0.5 - fmm * 0.5) / hx
+
+    const value = (upper * 0.5 - lower * 0.5) / hy
+
+    return math_derivative_success(value, math_derivative_min(hx, hy), 2)
+
+# ============================================================================
+# Two-dimensional gradient
+# ============================================================================
+
+proc math_derivative_gradient2_create(x: f64, y: f64, status: i32) -> DerivativeGradient2
+    mut result: DerivativeGradient2
+
+    result.x = x
+    result.y = y
+    result.status = status
+
+    return result
+
+proc math_derivative_gradient2(fxm: f64, fxp: f64, fym: f64, fyp: f64, hx: f64, hy: f64) -> DerivativeGradient2
+    const dx = math_derivative_central(fxm, fxp, hx)
+    const dy = math_derivative_central(fym, fyp, hy)
+
+    if dx.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient2_create(0.0, 0.0, dx.status)
+
+    if dy.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient2_create(0.0, 0.0, dy.status)
+
+    return math_derivative_gradient2_create(dx.value, dy.value, MATH_DERIVATIVE_OK)
+
+# ============================================================================
+# Three-dimensional gradient
+# ============================================================================
+
+proc math_derivative_gradient3_create(x: f64, y: f64, z: f64, status: i32) -> DerivativeGradient3
+    mut result: DerivativeGradient3
+
+    result.x = x
+    result.y = y
+    result.z = z
+    result.status = status
+
+    return result
+
+proc math_derivative_gradient3(fxm: f64, fxp: f64, fym: f64, fyp: f64, fzm: f64, fzp: f64, hx: f64, hy: f64, hz: f64) -> DerivativeGradient3
+    const dx = math_derivative_central(fxm, fxp, hx)
+    const dy = math_derivative_central(fym, fyp, hy)
+    const dz = math_derivative_central(fzm, fzp, hz)
+
+    if dx.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient3_create(0.0, 0.0, 0.0, dx.status)
+
+    if dy.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient3_create(0.0, 0.0, 0.0, dy.status)
+
+    if dz.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient3_create(0.0, 0.0, 0.0, dz.status)
+
+    return math_derivative_gradient3_create(dx.value, dy.value, dz.value, MATH_DERIVATIVE_OK)
+
+# ============================================================================
+# Gradient norms
+# ============================================================================
+
+proc math_derivative_gradient2_norm(gradient: DerivativeGradient2) -> DerivativeResult
+    if gradient.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(gradient.status)
+
+    const scale = math_derivative_max(math_derivative_abs(gradient.x), math_derivative_abs(gradient.y))
+
+    if scale == 0.0
+        return math_derivative_success(0.0, 0.0, 1)
+
+    const x = gradient.x / scale
+    const y = gradient.y / scale
+
+    const root = math_approx_sqrt(x * x + y * y)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(scale * root.value, 0.0, 1)
+
+proc math_derivative_gradient3_norm(gradient: DerivativeGradient3) -> DerivativeResult
+    if gradient.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(gradient.status)
+
+    const xy = math_derivative_max(math_derivative_abs(gradient.x), math_derivative_abs(gradient.y))
+    const scale = math_derivative_max(xy, math_derivative_abs(gradient.z))
+
+    if scale == 0.0
+        return math_derivative_success(0.0, 0.0, 1)
+
+    const x = gradient.x / scale
+    const y = gradient.y / scale
+    const z = gradient.z / scale
+
+    const root = math_approx_sqrt(x * x + y * y + z * z)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    return math_derivative_success(scale * root.value, 0.0, 1)
+
+# ============================================================================
+# Directional derivatives
+# ============================================================================
+
+proc math_derivative_directional2(gradient: DerivativeGradient2, ux: f64, uy: f64) -> DerivativeResult
+    if gradient.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(gradient.status)
+
+    const direction = math_derivative_gradient2_create(ux, uy, MATH_DERIVATIVE_OK)
+
+    const norm = math_derivative_gradient2_norm(direction)
+
+    if norm.status != MATH_DERIVATIVE_OK
+        return norm
+
+    if norm.value == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const x = ux / norm.value
+    const y = uy / norm.value
+
+    return math_derivative_success(gradient.x * x + gradient.y * y, 0.0, 1)
+
+proc math_derivative_directional3(gradient: DerivativeGradient3, ux: f64, uy: f64, uz: f64) -> DerivativeResult
+    if gradient.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(gradient.status)
+
+    const direction = math_derivative_gradient3_create(ux, uy, uz, MATH_DERIVATIVE_OK)
+
+    const norm = math_derivative_gradient3_norm(direction)
+
+    if norm.status != MATH_DERIVATIVE_OK
+        return norm
+
+    if norm.value == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const x = ux / norm.value
+    const y = uy / norm.value
+    const z = uz / norm.value
+
+    return math_derivative_success(gradient.x * x + gradient.y * y + gradient.z * z, 0.0, 1)
+
+# ============================================================================
+# N-dimensional gradient from paired samples
+# ============================================================================
+
+proc math_derivative_gradient_n(negative: f64[], positive: f64[], steps: f64[], destination: f64[]) -> i32
+    const count = core_slice_length(negative)
+
+    if count == 0
+        return MATH_DERIVATIVE_EMPTY
+
+    if core_slice_length(positive) != count
+        return MATH_DERIVATIVE_INVALID
+
+    if core_slice_length(steps) != count
+        return MATH_DERIVATIVE_INVALID
+
+    if core_slice_length(destination) < count
+        return MATH_DERIVATIVE_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < count
+        const result = math_derivative_central(negative[index], positive[index], steps[index])
+
+        if result.status != MATH_DERIVATIVE_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    return MATH_DERIVATIVE_OK
+
+# ============================================================================
+# Hessian matrices
+# ============================================================================
+
+proc math_derivative_hessian2_create(xx: f64, xy: f64, yx: f64, yy: f64, status: i32) -> DerivativeHessian2
+    mut result: DerivativeHessian2
+
+    result.xx = xx
+    result.xy = xy
+    result.yx = yx
+    result.yy = yy
+    result.status = status
+
+    return result
+
+proc math_derivative_hessian2_symmetric(xx: f64, xy: f64, yy: f64) -> DerivativeHessian2
+    return math_derivative_hessian2_create(xx, xy, xy, yy, MATH_DERIVATIVE_OK)
+
+proc math_derivative_hessian2(f0: f64, fxm: f64, fxp: f64, fym: f64, fyp: f64, fmm: f64, fmp: f64, fpm: f64, fpp: f64, hx: f64, hy: f64) -> DerivativeHessian2
+    const xx = math_derivative_second_central(fxm, f0, fxp, hx)
+    const yy = math_derivative_second_central(fym, f0, fyp, hy)
+    const xy = math_derivative_mixed(fmm, fmp, fpm, fpp, hx, hy)
+
+    if xx.status != MATH_DERIVATIVE_OK
+        return math_derivative_hessian2_create(0.0, 0.0, 0.0, 0.0, xx.status)
+
+    if yy.status != MATH_DERIVATIVE_OK
+        return math_derivative_hessian2_create(0.0, 0.0, 0.0, 0.0, yy.status)
+
+    if xy.status != MATH_DERIVATIVE_OK
+        return math_derivative_hessian2_create(0.0, 0.0, 0.0, 0.0, xy.status)
+
+    return math_derivative_hessian2_symmetric(xx.value, xy.value, yy.value)
+
+proc math_derivative_hessian2_trace(matrix: DerivativeHessian2) -> f64
+    return matrix.xx + matrix.yy
+
+proc math_derivative_hessian2_determinant(matrix: DerivativeHessian2) -> f64
+    return matrix.xx * matrix.yy - matrix.xy * matrix.yx
+
+proc math_derivative_hessian2_is_symmetric(matrix: DerivativeHessian2, tolerance: f64) -> Bool
+    if matrix.status != MATH_DERIVATIVE_OK or tolerance < 0.0
+        return false
+
+    return math_derivative_abs(matrix.xy - matrix.yx) <= tolerance
+
+proc math_derivative_hessian2_quadratic_form(matrix: DerivativeHessian2, x: f64, y: f64) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    const first = matrix.xx * x + matrix.xy * y
+    const second = matrix.yx * x + matrix.yy * y
+
+    return math_derivative_success(x * first + y * second, 0.0, 2)
+
+proc math_derivative_hessian3_create(xx: f64, xy: f64, xz: f64, yx: f64, yy: f64, yz: f64, zx: f64, zy: f64, zz: f64, status: i32) -> DerivativeHessian3
+    mut result: DerivativeHessian3
+
+    result.xx = xx
+    result.xy = xy
+    result.xz = xz
+
+    result.yx = yx
+    result.yy = yy
+    result.yz = yz
+
+    result.zx = zx
+    result.zy = zy
+    result.zz = zz
+
+    result.status = status
+
+    return result
+
+proc math_derivative_hessian3_symmetric(xx: f64, xy: f64, xz: f64, yy: f64, yz: f64, zz: f64) -> DerivativeHessian3
+    return math_derivative_hessian3_create(xx, xy, xz, xy, yy, yz, xz, yz, zz, MATH_DERIVATIVE_OK)
+
+proc math_derivative_hessian3_trace(matrix: DerivativeHessian3) -> f64
+    return matrix.xx + matrix.yy + matrix.zz
+
+proc math_derivative_hessian3_determinant(matrix: DerivativeHessian3) -> f64
+    const first = matrix.xx * (matrix.yy * matrix.zz - matrix.yz * matrix.zy)
+
+    const second = matrix.xy * (matrix.yx * matrix.zz - matrix.yz * matrix.zx)
+
+    const third = matrix.xz * (matrix.yx * matrix.zy - matrix.yy * matrix.zx)
+
+    return first - second + third
+
+proc math_derivative_hessian3_is_symmetric(matrix: DerivativeHessian3, tolerance: f64) -> Bool
+    if matrix.status != MATH_DERIVATIVE_OK or tolerance < 0.0
+        return false
+
+    if math_derivative_abs(matrix.xy - matrix.yx) > tolerance
+        return false
+
+    if math_derivative_abs(matrix.xz - matrix.zx) > tolerance
+        return false
+
+    return math_derivative_abs(matrix.yz - matrix.zy) <= tolerance
+
+# ============================================================================
+# Laplacian
+# ============================================================================
+
+proc math_derivative_laplacian2(f0: f64, fxm: f64, fxp: f64, fym: f64, fyp: f64, hx: f64, hy: f64) -> DerivativeResult
+    const xx = math_derivative_second_central(fxm, f0, fxp, hx)
+    const yy = math_derivative_second_central(fym, f0, fyp, hy)
+
+    if xx.status != MATH_DERIVATIVE_OK
+        return xx
+
+    if yy.status != MATH_DERIVATIVE_OK
+        return yy
+
+    return math_derivative_success(xx.value + yy.value, math_derivative_min(hx, hy), 2)
+
+proc math_derivative_laplacian3(f0: f64, fxm: f64, fxp: f64, fym: f64, fyp: f64, fzm: f64, fzp: f64, hx: f64, hy: f64, hz: f64) -> DerivativeResult
+    const xx = math_derivative_second_central(fxm, f0, fxp, hx)
+    const yy = math_derivative_second_central(fym, f0, fyp, hy)
+    const zz = math_derivative_second_central(fzm, f0, fzp, hz)
+
+    if xx.status != MATH_DERIVATIVE_OK
+        return xx
+
+    if yy.status != MATH_DERIVATIVE_OK
+        return yy
+
+    if zz.status != MATH_DERIVATIVE_OK
+        return zz
+
+    const step = math_derivative_min(math_derivative_min(hx, hy), hz)
+
+    return math_derivative_success(xx.value + yy.value + zz.value, step, 2)
+
+proc math_derivative_laplacian_hessian2(matrix: DerivativeHessian2) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    return math_derivative_success(math_derivative_hessian2_trace(matrix), 0.0, 2)
+
+proc math_derivative_laplacian_hessian3(matrix: DerivativeHessian3) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    return math_derivative_success(math_derivative_hessian3_trace(matrix), 0.0, 2)
+
+# ============================================================================
+# Jacobian matrices
+# ============================================================================
+
+proc math_derivative_jacobian2_create(xx: f64, xy: f64, yx: f64, yy: f64, status: i32) -> DerivativeJacobian2
+    mut result: DerivativeJacobian2
+
+    result.xx = xx
+    result.xy = xy
+    result.yx = yx
+    result.yy = yy
+    result.status = status
+
+    return result
+
+proc math_derivative_jacobian2_from_gradients(first: DerivativeGradient2, second: DerivativeGradient2) -> DerivativeJacobian2
+    if first.status != MATH_DERIVATIVE_OK
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, first.status)
+
+    if second.status != MATH_DERIVATIVE_OK
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, second.status)
+
+    return math_derivative_jacobian2_create(first.x, first.y, second.x, second.y, MATH_DERIVATIVE_OK)
+
+proc math_derivative_jacobian2_determinant(matrix: DerivativeJacobian2) -> f64
+    return matrix.xx * matrix.yy - matrix.xy * matrix.yx
+
+proc math_derivative_jacobian2_trace(matrix: DerivativeJacobian2) -> f64
+    return matrix.xx + matrix.yy
+
+proc math_derivative_jacobian2_multiply(left: DerivativeJacobian2, right: DerivativeJacobian2) -> DerivativeJacobian2
+    if left.status != MATH_DERIVATIVE_OK
+        return left
+
+    if right.status != MATH_DERIVATIVE_OK
+        return right
+
+    const xx = left.xx * right.xx + left.xy * right.yx
+    const xy = left.xx * right.xy + left.xy * right.yy
+    const yx = left.yx * right.xx + left.yy * right.yx
+    const yy = left.yx * right.xy + left.yy * right.yy
+
+    if not math_derivative_is_finite(xx) or not math_derivative_is_finite(xy)
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_NON_FINITE)
+
+    if not math_derivative_is_finite(yx) or not math_derivative_is_finite(yy)
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_NON_FINITE)
+
+    return math_derivative_jacobian2_create(xx, xy, yx, yy, MATH_DERIVATIVE_OK)
+
+proc math_derivative_jacobian2_inverse(matrix: DerivativeJacobian2) -> DerivativeJacobian2
+    if matrix.status != MATH_DERIVATIVE_OK
+        return matrix
+
+    const determinant = math_derivative_jacobian2_determinant(matrix)
+
+    if determinant == 0.0
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_SINGULAR)
+
+    if not math_derivative_is_finite(determinant)
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_NON_FINITE)
+
+    const xx = matrix.yy / determinant
+    const xy = -matrix.xy / determinant
+    const yx = -matrix.yx / determinant
+    const yy = matrix.xx / determinant
+
+    if not math_derivative_is_finite(xx) or not math_derivative_is_finite(xy)
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_OVERFLOW)
+
+    if not math_derivative_is_finite(yx) or not math_derivative_is_finite(yy)
+        return math_derivative_jacobian2_create(0.0, 0.0, 0.0, 0.0, MATH_DERIVATIVE_OVERFLOW)
+
+    return math_derivative_jacobian2_create(xx, xy, yx, yy, MATH_DERIVATIVE_OK)
+
+proc math_derivative_jacobian3_create(xx: f64, xy: f64, xz: f64, yx: f64, yy: f64, yz: f64, zx: f64, zy: f64, zz: f64, status: i32) -> DerivativeJacobian3
+    mut result: DerivativeJacobian3
+
+    result.xx = xx
+    result.xy = xy
+    result.xz = xz
+
+    result.yx = yx
+    result.yy = yy
+    result.yz = yz
+
+    result.zx = zx
+    result.zy = zy
+    result.zz = zz
+
+    result.status = status
+
+    return result
+
+proc math_derivative_jacobian3_from_gradients(first: DerivativeGradient3, second: DerivativeGradient3, third: DerivativeGradient3) -> DerivativeJacobian3
+    mut status = first.status
+
+    if status == MATH_DERIVATIVE_OK
+        status = second.status
+
+    if status == MATH_DERIVATIVE_OK
+        status = third.status
+
+    if status != MATH_DERIVATIVE_OK
+        return math_derivative_jacobian3_create(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, status)
+
+    return math_derivative_jacobian3_create(first.x, first.y, first.z, second.x, second.y, second.z, third.x, third.y, third.z, MATH_DERIVATIVE_OK)
+
+proc math_derivative_jacobian3_determinant(matrix: DerivativeJacobian3) -> f64
+    const first = matrix.xx * (matrix.yy * matrix.zz - matrix.yz * matrix.zy)
+
+    const second = matrix.xy * (matrix.yx * matrix.zz - matrix.yz * matrix.zx)
+
+    const third = matrix.xz * (matrix.yx * matrix.zy - matrix.yy * matrix.zx)
+
+    return first - second + third
+
+# ============================================================================
+# Vector calculus: divergence and curl
+# ============================================================================
+
+proc math_derivative_divergence2(matrix: DerivativeJacobian2) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    return math_derivative_success(matrix.xx + matrix.yy, 0.0, 1)
+
+proc math_derivative_divergence3(matrix: DerivativeJacobian3) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    return math_derivative_success(matrix.xx + matrix.yy + matrix.zz, 0.0, 1)
+
+proc math_derivative_curl2(matrix: DerivativeJacobian2) -> DerivativeResult
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(matrix.status)
+
+    return math_derivative_success(matrix.yx - matrix.xy, 0.0, 1)
+
+proc math_derivative_curl3(matrix: DerivativeJacobian3) -> DerivativeGradient3
+    if matrix.status != MATH_DERIVATIVE_OK
+        return math_derivative_gradient3_create(0.0, 0.0, 0.0, matrix.status)
+
+    const x = matrix.zy - matrix.yz
+    const y = matrix.xz - matrix.zx
+    const z = matrix.yx - matrix.xy
+
+    return math_derivative_gradient3_create(x, y, z, MATH_DERIVATIVE_OK)
+
+# ============================================================================
+# General finite-difference stencils
+# ============================================================================
+
+proc math_derivative_stencil_create() -> DerivativeStencil
+    mut result: DerivativeStencil
+
+    result.count = 0
+    result.order = 0
+    result.status = MATH_DERIVATIVE_OK
+
+    mut index: i32 = 0
+
+    while index < MATH_DERIVATIVE_MAX_STENCIL
+        result.offsets[index] = 0.0
+        result.weights[index] = 0.0
+        index += 1
+
+    return result
+
+proc math_derivative_stencil_forward() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 2
+    result.order = 1
+
+    result.offsets[0] = 0.0
+    result.offsets[1] = 1.0
+
+    result.weights[0] = -1.0
+    result.weights[1] = 1.0
+
+    return result
+
+proc math_derivative_stencil_backward() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 2
+    result.order = 1
+
+    result.offsets[0] = -1.0
+    result.offsets[1] = 0.0
+
+    result.weights[0] = -1.0
+    result.weights[1] = 1.0
+
+    return result
+
+proc math_derivative_stencil_central() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 3
+    result.order = 1
+
+    result.offsets[0] = -1.0
+    result.offsets[1] = 0.0
+    result.offsets[2] = 1.0
+
+    result.weights[0] = -0.5
+    result.weights[1] = 0.0
+    result.weights[2] = 0.5
+
+    return result
+
+proc math_derivative_stencil_five_point() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 5
+    result.order = 1
+
+    result.offsets[0] = -2.0
+    result.offsets[1] = -1.0
+    result.offsets[2] = 0.0
+    result.offsets[3] = 1.0
+    result.offsets[4] = 2.0
+
+    result.weights[0] = 1.0 / 12.0
+    result.weights[1] = -2.0 / 3.0
+    result.weights[2] = 0.0
+    result.weights[3] = 2.0 / 3.0
+    result.weights[4] = -1.0 / 12.0
+
+    return result
+
+proc math_derivative_stencil_second() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 3
+    result.order = 2
+
+    result.offsets[0] = -1.0
+    result.offsets[1] = 0.0
+    result.offsets[2] = 1.0
+
+    result.weights[0] = 1.0
+    result.weights[1] = -2.0
+    result.weights[2] = 1.0
+
+    return result
+
+proc math_derivative_stencil_fourth() -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    result.count = 5
+    result.order = 4
+
+    result.offsets[0] = -2.0
+    result.offsets[1] = -1.0
+    result.offsets[2] = 0.0
+    result.offsets[3] = 1.0
+    result.offsets[4] = 2.0
+
+    result.weights[0] = 1.0
+    result.weights[1] = -4.0
+    result.weights[2] = 6.0
+    result.weights[3] = -4.0
+    result.weights[4] = 1.0
+
+    return result
+
+proc math_derivative_stencil_valid(stencil: DerivativeStencil) -> Bool
+    if stencil.status != MATH_DERIVATIVE_OK
+        return false
+
+    if stencil.count <= 0 or stencil.count > MATH_DERIVATIVE_MAX_STENCIL
+        return false
+
+    if not math_derivative_valid_order(stencil.order)
+        return false
+
+    if stencil.order >= stencil.count
+        return false
+
+    mut index: i32 = 0
+
+    while index < stencil.count
+        if not math_derivative_is_finite(stencil.offsets[index])
+            return false
+
+        if not math_derivative_is_finite(stencil.weights[index])
+            return false
+
+        mut other = index + 1
+
+        while other < stencil.count
+            if stencil.offsets[index] == stencil.offsets[other]
+                return false
+
+            other += 1
+
+        index += 1
+
+    return true
+
+# ============================================================================
+# Fornberg finite-difference weights
+#
+# Generates weights for arbitrary distinct dimensionless offsets.
+# The derivative is evaluated at offset zero.
+# ============================================================================
+
+proc math_derivative_stencil_generate(offsets: f64[], order: i32) -> DerivativeStencil
+    mut result = math_derivative_stencil_create()
+
+    const length = core_slice_length(offsets)
+
+    if length == 0 or length > 33
+        result.status = MATH_DERIVATIVE_INVALID
+        return result
+
+    if not math_derivative_valid_order(order)
+        result.status = MATH_DERIVATIVE_INVALID_ORDER
+        return result
+
+    const count: i32 = (length) as i32
+
+    if order >= count
+        result.status = MATH_DERIVATIVE_INVALID_ORDER
+        return result
+
+    mut coefficients: f64[561]
+
+    mut index: i32 = 0
+
+    while index < 561
+        coefficients[index] = 0.0
+        index += 1
+
+    index = 0
+
+    while index < count
+        if not math_derivative_is_finite(offsets[index])
+            result.status = MATH_DERIVATIVE_NON_FINITE
+            return result
+
+        result.offsets[index] = offsets[index]
+        index += 1
+
+    coefficients[0] = 1.0
+
+    mut c1: f64 = 1.0
+    mut c4 = offsets[0]
+
+    mut i: i32 = 1
+
+    while i < count
+        mut maximum = order
+
+        if i < maximum
+            maximum = i
+
+        mut c2: f64 = 1.0
+
+        const c5 = c4
+
+        c4 = offsets[i]
+
+        mut j: i32 = 0
+
+        while j < i
+            const c3 = offsets[i] - offsets[j]
+
+            if c3 == 0.0
+                result.status = MATH_DERIVATIVE_DUPLICATE_POINT
+                return result
+
+            c2 *= c3
+
+            if not math_derivative_is_finite(c2) or c2 == 0.0
+                result.status = MATH_DERIVATIVE_SINGULAR
+                return result
+
+            if j == i - 1
+                mut k = maximum
+
+                while k >= 1
+                    const degree: f64 = (k) as f64
+
+                    const previous = coefficients[(i - 1) * 17 + k - 1]
+                    const current = coefficients[(i - 1) * 17 + k]
+
+                    coefficients[i * 17 + k] = c1 * (degree * previous - c5 * current) / c2
+
+                    k -= 1
+
+                coefficients[i * 17] = -c1 * c5 * coefficients[(i - 1) * 17] / c2
+
+            mut k = maximum
+
+            while k >= 1
+                const degree: f64 = (k) as f64
+
+                const current = coefficients[j * 17 + k]
+                const previous = coefficients[j * 17 + k - 1]
+
+                coefficients[j * 17 + k] = (c4 * current - degree * previous) / c3
+
+                k -= 1
+
+            coefficients[j * 17] = c4 * coefficients[j * 17] / c3
+
+            j += 1
+
+        c1 = c2
+
+        i += 1
+
+    index = 0
+
+    while index < count
+        const weight = coefficients[index * 17 + order]
+
+        if not math_derivative_is_finite(weight)
+            result.status = MATH_DERIVATIVE_OVERFLOW
+            return result
+
+        result.weights[index] = weight
+
+        index += 1
+
+    result.count = count
+    result.order = order
+
+    return result
+
+# ============================================================================
+# Apply a finite-difference stencil
+#
+# Samples must correspond to:
+#
+#     f(x + offsets[i] * step)
+# ============================================================================
+
+proc math_derivative_stencil_apply(stencil: DerivativeStencil, samples: f64[], step: f64) -> DerivativeResult
+    if not math_derivative_stencil_valid(stencil)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID)
+
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    const required: size = (stencil.count) as size
+
+    if core_slice_length(samples) < required
+        return math_derivative_failure(MATH_DERIVATIVE_BUFFER_SMALL)
+
+    mut sum: f64 = 0.0
+    mut compensation: f64 = 0.0
+
+    mut index: i32 = 0
+
+    while index < stencil.count
+        if not math_derivative_is_finite(samples[index])
+            return math_derivative_failure(MATH_DERIVATIVE_NON_FINITE)
+
+        const term = stencil.weights[index] * samples[index]
+
+        const adjusted = term - compensation
+        const next = sum + adjusted
+
+        compensation = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    index = 0
+
+    while index < stencil.order
+        sum /= step
+        index += 1
+
+    return math_derivative_success(sum, step, stencil.order)
+
+# ============================================================================
+# Derivative of uniformly sampled data
+#
+# Uses one-sided differences at the boundaries and central
+# differences in the interior.
+# ============================================================================
+
+proc math_derivative_samples(source: f64[], step: f64, destination: f64[]) -> i32
+    if not math_derivative_valid_step(step)
+        return MATH_DERIVATIVE_INVALID_STEP
+
+    const count = core_slice_length(source)
+
+    if count < 2
+        return MATH_DERIVATIVE_INVALID
+
+    if core_slice_length(destination) < count
+        return MATH_DERIVATIVE_BUFFER_SMALL
+
+    if count == 2
+        const result = math_derivative_forward(source[0], source[1], step)
+
+        if result.status != MATH_DERIVATIVE_OK
+            return result.status
+
+        destination[0] = result.value
+        destination[1] = result.value
+
+        return MATH_DERIVATIVE_OK
+
+    const first = math_derivative_forward_three(source[0], source[1], source[2], step)
+
+    if first.status != MATH_DERIVATIVE_OK
+        return first.status
+
+    destination[0] = first.value
+
+    mut index: size = 1
+
+    while index < count - 1
+        const result = math_derivative_central(source[index - 1], source[index + 1], step)
+
+        if result.status != MATH_DERIVATIVE_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    const last = math_derivative_backward_three(source[count - 1], source[count - 2], source[count - 3], step)
+
+    if last.status != MATH_DERIVATIVE_OK
+        return last.status
+
+    destination[count - 1] = last.value
+
+    return MATH_DERIVATIVE_OK
+
+# ============================================================================
+# Second derivative of uniformly sampled data
+# ============================================================================
+
+proc math_derivative_samples_second(source: f64[], step: f64, destination: f64[]) -> i32
+    if not math_derivative_valid_step(step)
+        return MATH_DERIVATIVE_INVALID_STEP
+
+    const count = core_slice_length(source)
+
+    if count < 4
+        return MATH_DERIVATIVE_INVALID
+
+    if core_slice_length(destination) < count
+        return MATH_DERIVATIVE_BUFFER_SMALL
+
+    const a = source[1] - source[0]
+    const b = source[2] - source[1]
+    const c = source[3] - source[2]
+
+    const first = (2.0 * (b - a) - (c - b)) / step / step
+
+    if not math_derivative_is_finite(first)
+        return MATH_DERIVATIVE_NON_FINITE
+
+    destination[0] = first
+
+    mut index: size = 1
+
+    while index < count - 1
+        const result = math_derivative_second_central(source[index - 1], source[index], source[index + 1], step)
+
+        if result.status != MATH_DERIVATIVE_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    const x = source[count - 2] - source[count - 1]
+    const y = source[count - 3] - source[count - 2]
+    const z = source[count - 4] - source[count - 3]
+
+    const last = (2.0 * (y - x) - (z - y)) / step / step
+
+    if not math_derivative_is_finite(last)
+        return MATH_DERIVATIVE_NON_FINITE
+
+    destination[count - 1] = last
+
+    return MATH_DERIVATIVE_OK
+
+# ============================================================================
+# Taylor series construction
+# ============================================================================
+
+proc math_derivative_taylor_create(center: f64) -> DerivativeTaylor
+    mut result: DerivativeTaylor
+
+    result.center = center
+    result.order = 0
+    result.status = MATH_DERIVATIVE_OK
+
+    mut index: i32 = 0
+
+    while index <= MATH_DERIVATIVE_MAX_ORDER
+        result.coefficients[index] = 0.0
+        index += 1
+
+    return result
+
+proc math_derivative_taylor_from_derivatives(center: f64, derivatives: f64[]) -> DerivativeTaylor
+    mut result = math_derivative_taylor_create(center)
+
+    const count = core_slice_length(derivatives)
+
+    if count == 0 or count > 17
+        result.status = MATH_DERIVATIVE_INVALID_ORDER
+        return result
+
+    const order: i32 = (count - 1) as i32
+
+    result.order = order
+
+    mut index: i32 = 0
+
+    while index <= order
+        if not math_derivative_is_finite(derivatives[index])
+            result.status = MATH_DERIVATIVE_NON_FINITE
+            return result
+
+        result.coefficients[index] = derivatives[index] / math_derivative_factorial(index)
+
+        index += 1
+
+    return result
+
+proc math_derivative_taylor_evaluate(series: DerivativeTaylor, x: f64) -> DerivativeResult
+    if series.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(series.status)
+
+    if not math_derivative_valid_order(series.order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const offset = x - series.center
+
+    mut index = series.order
+    mut value = series.coefficients[index]
+
+    while index > 0
+        index -= 1
+
+        value = value * offset + series.coefficients[index]
+
+    return math_derivative_success(value, 0.0, 0)
+
+proc math_derivative_taylor_evaluate_first(series: DerivativeTaylor, x: f64) -> DerivativeResult
+    if series.status != MATH_DERIVATIVE_OK
+        return math_derivative_failure(series.status)
+
+    if not math_derivative_valid_order(series.order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const offset = x - series.center
+
+    mut index = series.order
+    mut value: f64 = 0.0
+
+    while index > 0
+        const degree: f64 = (index) as f64
+
+        value = value * offset + degree * series.coefficients[index]
+
+        index -= 1
+
+    return math_derivative_success(value, 0.0, 1)
+
+# ============================================================================
+# Geometric applications
+# ============================================================================
+
+proc math_derivative_tangent_line(x0: f64, y0: f64, slope: f64, x: f64) -> DerivativeResult
+    return math_derivative_success(y0 + slope * (x - x0), 0.0, 0)
+
+proc math_derivative_normal_slope(slope: f64) -> DerivativeResult
+    if slope == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(-1.0 / slope, 0.0, 1)
+
+proc math_derivative_normal_line(x0: f64, y0: f64, slope: f64, x: f64) -> DerivativeResult
+    const normal = math_derivative_normal_slope(slope)
+
+    if normal.status != MATH_DERIVATIVE_OK
+        return normal
+
+    return math_derivative_tangent_line(x0, y0, normal.value, x)
+
+proc math_derivative_curvature(first: f64, second: f64) -> DerivativeResult
+    const magnitude = math_derivative_abs(first)
+
+    if magnitude <= 1.0
+        const base = 1.0 + first * first
+        const root = math_approx_sqrt(base)
+
+        if root.status != 0
+            return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+        return math_derivative_success(math_derivative_abs(second) / base / root.value, 0.0, 2)
+
+    const inverse = 1.0 / magnitude
+    const base = 1.0 + inverse * inverse
+
+    const root = math_approx_sqrt(base)
+
+    if root.status != 0
+        return math_derivative_failure(MATH_DERIVATIVE_DOMAIN_ERROR)
+
+    const scaled = math_derivative_abs(second) / magnitude / magnitude / magnitude
+
+    return math_derivative_success(scaled / base / root.value, 0.0, 2)
+
+proc math_derivative_radius_of_curvature(first: f64, second: f64) -> DerivativeResult
+    const curvature = math_derivative_curvature(first, second)
+
+    if curvature.status != MATH_DERIVATIVE_OK
+        return curvature
+
+    if curvature.value == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(1.0 / curvature.value, 0.0, 2)
+
+# ============================================================================
+# Optimization utilities
+# ============================================================================
+
+const MATH_DERIVATIVE_CRITICAL_UNKNOWN: i32 = 0
+const MATH_DERIVATIVE_CRITICAL_MINIMUM: i32 = 1
+const MATH_DERIVATIVE_CRITICAL_MAXIMUM: i32 = 2
+const MATH_DERIVATIVE_CRITICAL_INCONCLUSIVE: i32 = 3
+const MATH_DERIVATIVE_NOT_CRITICAL: i32 = 4
+
+proc math_derivative_is_stationary(first: f64, tolerance: f64) -> Bool
+    if not math_derivative_is_finite(first) or tolerance < 0.0
+        return false
+
+    return math_derivative_abs(first) <= tolerance
+
+proc math_derivative_classify_critical(first: f64, second: f64, tolerance: f64) -> i32
+    if not math_derivative_is_finite(first) or not math_derivative_is_finite(second)
+        return MATH_DERIVATIVE_CRITICAL_UNKNOWN
+
+    if not math_derivative_is_finite(tolerance) or tolerance < 0.0
+        return MATH_DERIVATIVE_CRITICAL_UNKNOWN
+
+    if not math_derivative_is_stationary(first, tolerance)
+        return MATH_DERIVATIVE_NOT_CRITICAL
+
+    if second > tolerance
+        return MATH_DERIVATIVE_CRITICAL_MINIMUM
+
+    if second < -tolerance
+        return MATH_DERIVATIVE_CRITICAL_MAXIMUM
+
+    return MATH_DERIVATIVE_CRITICAL_INCONCLUSIVE
+
+proc math_derivative_newton_step(x: f64, value: f64, derivative: f64) -> DerivativeResult
+    if derivative == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(x - value / derivative, 0.0, 0)
+
+proc math_derivative_halley_step(x: f64, value: f64, first: f64, second: f64) -> DerivativeResult
+    if first == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    const ratio = value / first
+
+    const denominator = 1.0 - 0.5 * ratio * (second / first)
+
+    if denominator == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_SINGULAR)
+
+    return math_derivative_success(x - ratio / denominator, 0.0, 0)
+
+proc math_derivative_gradient_descent_step(x: f64, derivative: f64, learning_rate: f64) -> DerivativeResult
+    if not math_derivative_valid_step(learning_rate)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    return math_derivative_success(x - learning_rate * derivative, 0.0, 0)
+
+proc math_derivative_gradient_ascent_step(x: f64, derivative: f64, learning_rate: f64) -> DerivativeResult
+    if not math_derivative_valid_step(learning_rate)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    return math_derivative_success(x + learning_rate * derivative, 0.0, 0)
+
+# ============================================================================
+# Error analysis
+# ============================================================================
+
+proc math_derivative_absolute_error(expected: f64, actual: f64) -> f64
+    return math_derivative_abs(expected - actual)
+
+proc math_derivative_relative_error(expected: f64, actual: f64) -> DerivativeResult
+    if expected == 0.0
+        return math_derivative_failure(MATH_DERIVATIVE_DIVISION_BY_ZERO)
+
+    return math_derivative_success(math_derivative_abs((actual - expected) / expected), 0.0, 0)
+
+proc math_derivative_roundoff_estimate(function_scale: f64, step: f64, order: i32) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    if not math_derivative_valid_order(order)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    mut value = MATH_DERIVATIVE_EPSILON * math_derivative_abs(function_scale)
+
+    mut index: i32 = 0
+
+    while index < order
+        value /= step
+        index += 1
+
+    return math_derivative_success(value, step, order)
+
+proc math_derivative_truncation_estimate(derivative_bound: f64, step: f64, accuracy_order: i32, coefficient: f64) -> DerivativeResult
+    if not math_derivative_valid_step(step)
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_STEP)
+
+    if accuracy_order <= 0 or accuracy_order > 16
+        return math_derivative_failure(MATH_DERIVATIVE_INVALID_ORDER)
+
+    const exponent: u64 = (accuracy_order) as u64
+
+    const power = math_derivative_power_unsigned(step, exponent)
+
+    const value = math_derivative_abs(coefficient) * math_derivative_abs(derivative_bound) * power
+
+    return math_derivative_success(value, step, accuracy_order)
+
+# ============================================================================
+# Statistics
+# ============================================================================
+
+proc math_derivative_statistics_create() -> DerivativeStatistics
+    mut result: DerivativeStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.maximum_error = 0.0
+    result.status = MATH_DERIVATIVE_OK
+
+    return result
+
+proc math_derivative_statistics_update(statistics: DerivativeStatistics, sample: DerivativeResult) -> DerivativeStatistics
+    mut result = statistics
+
+    if result.status != MATH_DERIVATIVE_OK
+        return result
+
+    if sample.status != MATH_DERIVATIVE_OK
+        result.status = sample.status
+        return result
+
+    if not math_derivative_is_finite(sample.value)
+        result.status = MATH_DERIVATIVE_NON_FINITE
+        return result
+
+    if result.count == 18446744073709551615
+        result.status = MATH_DERIVATIVE_OVERFLOW
+        return result
+
+    const sum = result.sum + sample.value
+
+    if not math_derivative_is_finite(sum)
+        result.status = MATH_DERIVATIVE_OVERFLOW
+        return result
+
+    result.count += 1
+    result.sum = sum
+
+    if result.count == 1
+        result.minimum = sample.value
+        result.maximum = sample.value
+    else
+        result.minimum = math_derivative_min(result.minimum, sample.value)
+        result.maximum = math_derivative_max(result.maximum, sample.value)
+
+    const count: f64 = (result.count) as f64
+
+    result.mean = result.sum / count
+
+    if math_derivative_has_error_estimate(sample)
+        result.maximum_error = math_derivative_max(result.maximum_error, sample.error)
+
+    return result
+
+# ============================================================================
+# Status metadata
+# ============================================================================
+
+proc math_derivative_status_name(status: i32) -> String
+    if status == MATH_DERIVATIVE_OK
+        return "ok"
+
+    if status == MATH_DERIVATIVE_INVALID
+        return "invalid"
+
+    if status == MATH_DERIVATIVE_INVALID_STEP
+        return "invalid_step"
+
+    if status == MATH_DERIVATIVE_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_DERIVATIVE_NON_FINITE
+        return "non_finite"
+
+    if status == MATH_DERIVATIVE_OVERFLOW
+        return "overflow"
+
+    if status == MATH_DERIVATIVE_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_DERIVATIVE_INVALID_ORDER
+        return "invalid_order"
+
+    if status == MATH_DERIVATIVE_NOT_CONVERGED
+        return "not_converged"
+
+    if status == MATH_DERIVATIVE_BUFFER_SMALL
+        return "buffer_small"
+
+    if status == MATH_DERIVATIVE_DUPLICATE_POINT
+        return "duplicate_point"
+
+    if status == MATH_DERIVATIVE_SINGULAR
+        return "singular"
+
+    if status == MATH_DERIVATIVE_EMPTY
+        return "empty"
+
+    return "unknown"
+
+proc math_derivative_method_name(method: i32) -> String
+    if method == MATH_DERIVATIVE_FORWARD
+        return "forward"
+
+    if method == MATH_DERIVATIVE_BACKWARD
+        return "backward"
+
+    if method == MATH_DERIVATIVE_CENTRAL
+        return "central"
+
+    if method == MATH_DERIVATIVE_FIVE_POINT
+        return "five_point"
+
+    if method == MATH_DERIVATIVE_SEVEN_POINT
+        return "seven_point"
+
+    if method == MATH_DERIVATIVE_RICHARDSON
+        return "richardson"
+
+    if method == MATH_DERIVATIVE_AUTOMATIC
+        return "automatic"
+
+    if method == MATH_DERIVATIVE_ANALYTICAL
+        return "analytical"
+
+    return "unknown"
+
+# ============================================================================
+# Self-test utilities
+# ============================================================================
+
+proc math_derivative_test_near(actual: f64, expected: f64, tolerance: f64) -> Bool
+    if not math_derivative_is_finite(actual)
+        return false
+
+    return math_derivative_abs(actual - expected) <= tolerance
+
+proc math_derivative_test_result(result: DerivativeResult, expected: f64, tolerance: f64) -> Bool
+    if result.status != MATH_DERIVATIVE_OK
+        return false
+
+    return math_derivative_test_near(result.value, expected, tolerance)
+
+# ============================================================================
+# Self-test: first derivatives
+# ============================================================================
+
+proc math_derivative_test_first() -> Bool
+    const forward = math_derivative_forward(4.0, 4.41, 0.1)
+
+    if not math_derivative_test_result(forward, 4.1, 1.0e-10)
+        return false
+
+    const backward = math_derivative_backward(4.0, 3.61, 0.1)
+
+    if not math_derivative_test_result(backward, 3.9, 1.0e-10)
+        return false
+
+    const central = math_derivative_central(3.61, 4.41, 0.1)
+
+    return math_derivative_test_result(central, 4.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: high-accuracy formulas
+# ============================================================================
+
+proc math_derivative_test_high_accuracy() -> Bool
+    const five = math_derivative_five_point(1.0, 8.0, 64.0, 125.0, 1.0)
+
+    if not math_derivative_test_result(five, 27.0, 1.0e-10)
+        return false
+
+    const seven = math_derivative_seven_point(-27.0, -8.0, -1.0, 1.0, 8.0, 27.0, 1.0)
+
+    return math_derivative_test_result(seven, 0.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: higher derivatives
+# ============================================================================
+
+proc math_derivative_test_higher() -> Bool
+    const second = math_derivative_second_central(1.0, 4.0, 9.0, 1.0)
+
+    if not math_derivative_test_result(second, 2.0, 1.0e-10)
+        return false
+
+    const third = math_derivative_third_central(-8.0, -1.0, 1.0, 8.0, 1.0)
+
+    if not math_derivative_test_result(third, 6.0, 1.0e-10)
+        return false
+
+    const fourth = math_derivative_fourth_central(16.0, 1.0, 0.0, 1.0, 16.0, 1.0)
+
+    return math_derivative_test_result(fourth, 24.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: non-uniform differentiation
+# ============================================================================
+
+proc math_derivative_test_nonuniform() -> Bool
+    const first = math_derivative_nonuniform(1.0, 2.0, 4.0, 1.0, 4.0, 16.0)
+
+    if not math_derivative_test_result(first, 4.0, 1.0e-10)
+        return false
+
+    const second = math_derivative_second_nonuniform(1.0, 2.0, 4.0, 1.0, 4.0, 16.0)
+
+    return math_derivative_test_result(second, 2.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: analytical differentiation
+# ============================================================================
+
+proc math_derivative_test_analytical() -> Bool
+    if math_derivative_constant(42.0) != 0.0
+        return false
+
+    if math_derivative_identity(42.0) != 1.0
+        return false
+
+    if math_derivative_quadratic(1.0, 0.0, 3.0) != 6.0
+        return false
+
+    if math_derivative_cubic(1.0, 0.0, 0.0, 3.0) != 27.0
+        return false
+
+    if math_derivative_product(4.0, 4.0, 2.0, 1.0) != 12.0
+        return false
+
+    return math_derivative_chain(3.0, 4.0) == 12.0
+
+# ============================================================================
+# Self-test: polynomials
+# ============================================================================
+
+proc math_derivative_test_polynomial() -> Bool
+    mut coefficients: f64[4] = [1.0, 2.0, 3.0, 4.0]
+
+    const first = math_derivative_polynomial(coefficients, 2.0)
+
+    if not math_derivative_test_result(first, 62.0, 1.0e-10)
+        return false
+
+    const second = math_derivative_polynomial_nth(coefficients, 2.0, 2)
+
+    if not math_derivative_test_result(second, 54.0, 1.0e-10)
+        return false
+
+    const third = math_derivative_polynomial_nth(coefficients, 2.0, 3)
+
+    return math_derivative_test_result(third, 24.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: Richardson extrapolation
+# ============================================================================
+
+proc math_derivative_test_richardson() -> Bool
+    const result = math_derivative_richardson_second(4.04, 4.01)
+
+    return math_derivative_test_result(result, 4.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: logarithmic derivatives
+# ============================================================================
+
+proc math_derivative_test_logarithms() -> Bool
+    if not math_derivative_test_result(math_derivative_ln(2.0), 0.5, 1.0e-10)
+        return false
+
+    if not math_derivative_test_result(math_derivative_ln(1.0), 1.0, 1.0e-10)
+        return false
+
+    const invalid = math_derivative_ln(0.0)
+
+    return invalid.status == MATH_DERIVATIVE_DOMAIN_ERROR
+
+# ============================================================================
+# Self-test: trigonometric derivatives
+# ============================================================================
+
+proc math_derivative_test_trigonometry() -> Bool
+    if not math_derivative_test_result(math_derivative_sin(0.0), 1.0, 1.0e-8)
+        return false
+
+    if not math_derivative_test_result(math_derivative_cos(0.0), 0.0, 1.0e-8)
+        return false
+
+    if not math_derivative_test_result(math_derivative_tan(0.0), 1.0, 1.0e-8)
+        return false
+
+    return math_derivative_test_result(math_derivative_atan(1.0), 0.5, 1.0e-10)
+
+# ============================================================================
+# Self-test: dual numbers
+# ============================================================================
+
+proc math_derivative_test_dual() -> Bool
+    const x = math_derivative_dual_variable(3.0)
+
+    const square = math_derivative_dual_square(x)
+
+    if square.value != 9.0
+        return false
+
+    if square.derivative != 6.0
+        return false
+
+    const cube = math_derivative_dual_cube(x)
+
+    if cube.value != 27.0
+        return false
+
+    if cube.derivative != 27.0
+        return false
+
+    const result = math_derivative_dual_divide(square, x)
+
+    if result.status != MATH_DERIVATIVE_OK
+        return false
+
+    return math_derivative_test_near(result.value.derivative, 1.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: second-order automatic differentiation
+# ============================================================================
+
+proc math_derivative_test_jet() -> Bool
+    const x = math_derivative_jet_variable(3.0)
+
+    const cube = math_derivative_jet_cube(x)
+
+    if cube.value != 27.0
+        return false
+
+    if cube.first != 27.0
+        return false
+
+    if cube.second != 18.0
+        return false
+
+    const square = math_derivative_jet_square(x)
+
+    return square.second == 2.0
+
+# ============================================================================
+# Self-test: mixed derivatives
+# ============================================================================
+
+proc math_derivative_test_mixed() -> Bool
+    const result = math_derivative_mixed(1.0, -1.0, -1.0, 1.0, 1.0, 1.0)
+
+    return math_derivative_test_result(result, 1.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: gradients
+# ============================================================================
+
+proc math_derivative_test_gradient() -> Bool
+    const gradient = math_derivative_gradient2_create(3.0, 4.0, MATH_DERIVATIVE_OK)
+
+    const norm = math_derivative_gradient2_norm(gradient)
+
+    if not math_derivative_test_result(norm, 5.0, 1.0e-8)
+        return false
+
+    const directional = math_derivative_directional2(gradient, 1.0, 0.0)
+
+    return math_derivative_test_result(directional, 3.0, 1.0e-8)
+
+# ============================================================================
+# Self-test: Hessian
+# ============================================================================
+
+proc math_derivative_test_hessian() -> Bool
+    const matrix = math_derivative_hessian2_symmetric(2.0, 1.0, 3.0)
+
+    if math_derivative_hessian2_trace(matrix) != 5.0
+        return false
+
+    if math_derivative_hessian2_determinant(matrix) != 5.0
+        return false
+
+    return math_derivative_hessian2_is_symmetric(matrix, 1.0e-10)
+
+# ============================================================================
+# Self-test: Jacobian
+# ============================================================================
+
+proc math_derivative_test_jacobian() -> Bool
+    const matrix = math_derivative_jacobian2_create(2.0, 0.0, 0.0, 4.0, MATH_DERIVATIVE_OK)
+
+    if math_derivative_jacobian2_determinant(matrix) != 8.0
+        return false
+
+    const inverse = math_derivative_jacobian2_inverse(matrix)
+
+    if inverse.status != MATH_DERIVATIVE_OK
+        return false
+
+    if inverse.xx != 0.5 or inverse.yy != 0.25
+        return false
+
+    const identity = math_derivative_jacobian2_multiply(matrix, inverse)
+
+    return identity.xx == 1.0 and identity.yy == 1.0
+
+# ============================================================================
+# Self-test: divergence and curl
+# ============================================================================
+
+proc math_derivative_test_vector_calculus() -> Bool
+    const matrix = math_derivative_jacobian2_create(0.0, -1.0, 1.0, 0.0, MATH_DERIVATIVE_OK)
+
+    const divergence = math_derivative_divergence2(matrix)
+
+    if not math_derivative_test_result(divergence, 0.0, 1.0e-10)
+        return false
+
+    const curl = math_derivative_curl2(matrix)
+
+    return math_derivative_test_result(curl, 2.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: stencil
+# ============================================================================
+
+proc math_derivative_test_stencil() -> Bool
+    const stencil = math_derivative_stencil_central()
+
+    mut samples: f64[3] = [1.0, 4.0, 9.0]
+
+    const result = math_derivative_stencil_apply(stencil, samples, 1.0)
+
+    return math_derivative_test_result(result, 4.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: generated finite-difference weights
+# ============================================================================
+
+proc math_derivative_test_fornberg() -> Bool
+    mut offsets: f64[3] = [-1.0, 0.0, 1.0]
+
+    const stencil = math_derivative_stencil_generate(offsets, 1)
+
+    if stencil.status != MATH_DERIVATIVE_OK
+        return false
+
+    if not math_derivative_test_near(stencil.weights[0], -0.5, 1.0e-10)
+        return false
+
+    if not math_derivative_test_near(stencil.weights[1], 0.0, 1.0e-10)
+        return false
+
+    return math_derivative_test_near(stencil.weights[2], 0.5, 1.0e-10)
+
+# ============================================================================
+# Self-test: Taylor series
+# ============================================================================
+
+proc math_derivative_test_taylor() -> Bool
+    mut derivatives: f64[3] = [0.0, 0.0, 2.0]
+
+    const series = math_derivative_taylor_from_derivatives(0.0, derivatives)
+
+    const value = math_derivative_taylor_evaluate(series, 3.0)
+
+    if not math_derivative_test_result(value, 9.0, 1.0e-10)
+        return false
+
+    const first = math_derivative_taylor_evaluate_first(series, 3.0)
+
+    return math_derivative_test_result(first, 6.0, 1.0e-10)
+
+# ============================================================================
+# Self-test: sampled data
+# ============================================================================
+
+proc math_derivative_test_samples() -> Bool
+    mut source: f64[5] = [0.0, 1.0, 4.0, 9.0, 16.0]
+
+    mut destination: f64[5]
+
+    const status = math_derivative_samples(source, 1.0, destination)
+
+    if status != MATH_DERIVATIVE_OK
+        return false
+
+    mut index: i32 = 0
+
+    while index < 5
+        const expected: f64 = (index * 2) as f64
+
+        if not math_derivative_test_near(destination[index], expected, 1.0e-10)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================================
+# Self-test: optimization
+# ============================================================================
+
+proc math_derivative_test_optimization() -> Bool
+    const step = math_derivative_newton_step(3.0, 5.0, 6.0)
+
+    if not math_derivative_test_result(step, 2.1666666666666667, 1.0e-10)
+        return false
+
+    const minimum = math_derivative_classify_critical(0.0, 2.0, 1.0e-10)
+
+    if minimum != MATH_DERIVATIVE_CRITICAL_MINIMUM
+        return false
+
+    const maximum = math_derivative_classify_critical(0.0, -2.0, 1.0e-10)
+
+    return maximum == MATH_DERIVATIVE_CRITICAL_MAXIMUM
+
+# ============================================================================
+# Self-test: activation functions
+# ============================================================================
+
+proc math_derivative_test_activation() -> Bool
+    if not math_derivative_test_result(math_derivative_relu(1.0), 1.0, 1.0e-10)
+        return false
+
+    if not math_derivative_test_result(math_derivative_relu(-1.0), 0.0, 1.0e-10)
+        return false
+
+    return math_derivative_test_result(math_derivative_sigmoid(0.0), 0.25, 1.0e-8)
+
+# ============================================================================
+# Self-test: error handling
+# ============================================================================
+
+proc math_derivative_test_errors() -> Bool
+    const step = math_derivative_central(1.0, 2.0, 0.0)
+
+    if step.status != MATH_DERIVATIVE_INVALID_STEP
+        return false
+
+    const division = math_derivative_reciprocal(0.0)
+
+    if division.status != MATH_DERIVATIVE_DIVISION_BY_ZERO
+        return false
+
+    const absolute = math_derivative_absolute(0.0)
+
+    if absolute.status != MATH_DERIVATIVE_DOMAIN_ERROR
+        return false
+
+    const duplicate = math_derivative_secant(1.0, 2.0, 1.0, 3.0)
+
+    return duplicate.status == MATH_DERIVATIVE_DUPLICATE_POINT
+
+# ============================================================================
+# Complete self-test suite
+# ============================================================================
+
+proc math_derivative_self_test_count() -> i32
+    return 23
+
+proc math_derivative_self_test() -> Bool
+    if not math_derivative_test_first()
+        return false
+
+    if not math_derivative_test_high_accuracy()
+        return false
+
+    if not math_derivative_test_higher()
+        return false
+
+    if not math_derivative_test_nonuniform()
+        return false
+
+    if not math_derivative_test_analytical()
+        return false
+
+    if not math_derivative_test_polynomial()
+        return false
+
+    if not math_derivative_test_richardson()
+        return false
+
+    if not math_derivative_test_logarithms()
+        return false
+
+    if not math_derivative_test_trigonometry()
+        return false
+
+    if not math_derivative_test_dual()
+        return false
+
+    if not math_derivative_test_jet()
+        return false
+
+    if not math_derivative_test_mixed()
+        return false
+
+    if not math_derivative_test_gradient()
+        return false
+
+    if not math_derivative_test_hessian()
+        return false
+
+    if not math_derivative_test_jacobian()
+        return false
+
+    if not math_derivative_test_vector_calculus()
+        return false
+
+    if not math_derivative_test_stencil()
+        return false
+
+    if not math_derivative_test_fornberg()
+        return false
+
+    if not math_derivative_test_taylor()
+        return false
+
+    if not math_derivative_test_samples()
+        return false
+
+    if not math_derivative_test_optimization()
+        return false
+
+    if not math_derivative_test_activation()
+        return false
+
+    if not math_derivative_test_errors()
+        return false
+
+    return true
+
+# ============================================================================
+# Module information
+# ============================================================================
+
+proc math_derivative_name() -> String
+    return "math/derivative"
+
+proc math_derivative_version() -> String
+    return "1.0.0"
+
+proc math_derivative_version_major() -> i32
+    return MATH_DERIVATIVE_VERSION_MAJOR
+
+proc math_derivative_version_minor() -> i32
+    return MATH_DERIVATIVE_VERSION_MINOR
+
+proc math_derivative_version_patch() -> i32
+    return MATH_DERIVATIVE_VERSION_PATCH
+
+proc math_derivative_maximum_order() -> i32
+    return MATH_DERIVATIVE_MAX_ORDER
+
+proc math_derivative_maximum_stencil() -> i32
+    return MATH_DERIVATIVE_MAX_STENCIL
+
+proc math_derivative_supports_automatic() -> Bool
+    return true
+
+proc math_derivative_supports_numerical() -> Bool
+    return true
+
+proc math_derivative_supports_analytical() -> Bool
+    return true
+
+proc math_derivative_supports_second_order_automatic() -> Bool
+    return true

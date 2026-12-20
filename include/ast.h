@@ -112,6 +112,10 @@ struct ast_expression_access {
 			struct ast_expression *array;
 			struct ast_expression *index;
 		};
+		struct {
+			struct ast_expression *_struct;
+			struct ident *field;
+		};
 	};
 };
 
@@ -150,6 +154,11 @@ struct ast_expression_call {
 	struct ast_expression *lvalue;
 	struct ast_expression_list *args;
 	bool variadic; // last argument is a variadic argument list
+};
+
+struct ast_expression_cast {
+	struct ast_expression *value;
+	struct ast_type *target;
 };
 
 struct ast_expression_literal {
@@ -216,6 +225,7 @@ struct ast_expression {
 		struct ast_expression_binarithm binarithm;
 		struct ast_expression_binding binding;
 		struct ast_expression_call call;
+		struct ast_expression_cast cast;
 		struct ast_expression_compound compound;
 		struct ast_expression_control control;
 		struct ast_expression_for _for;

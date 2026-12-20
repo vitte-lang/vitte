@@ -86,6 +86,8 @@ def split_parameters(value: str) -> list[str]:
 
 def source_inventory(path: Path) -> tuple[list[dict], list[str]]:
     lines = path.read_text(encoding="utf-8").splitlines()
+    source_path = path.relative_to(CORE).as_posix()
+    module = path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::")
     symbols: list[dict] = []
     imports: list[str] = []
     for number, line in enumerate(lines, 1):
@@ -107,7 +109,7 @@ def source_inventory(path: Path) -> tuple[list[dict], list[str]]:
                 if field and not field.startswith("#"):
                     fields.append(field)
                 cursor += 1
-        symbols.append({"module": path.stem, "name": match.group("name"), "kind": kind,
+        symbols.append({"module": module, "source": source_path, "name": match.group("name"), "kind": kind,
                         "extern": bool(match.group("extern")), "line": number,
                         "signature": exact, "fields": fields, "body": lines[number: min(len(lines), number + 80)]})
     return symbols, sorted(set(imports))
@@ -147,8 +149,8 @@ def symbol_description(symbol: dict) -> str:
 
 
 def render() -> str:
-    files = sorted(CORE.glob("*.vitl"))
-    inventories = {path.stem: source_inventory(path) for path in files}
+    files = sorted(path for path in CORE.rglob("*") if path.is_file() and path.suffix in (".vitl", ".vit"))
+    inventories = {path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::"): source_inventory(path) for path in files}
     symbols = [symbol for name in sorted(inventories) for symbol in inventories[name][0]]
     lines = [
         "VITTE CORE PACKAGE — TECHNICAL REFERENCE",
@@ -195,7 +197,7 @@ def render() -> str:
         "  package/core/README.md           Package overview and build instructions",
         "  package/core/documentation.txt   This reference",
         "",
-        f"The source audit found {len(files)} `.vitl` modules and {len(symbols)} top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, and module-level mutable declarations. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.",
+        f"The source audit found {sum(path.suffix == '.vitl' for path in files)} `.vitl` modules, {sum(path.suffix == '.vit' for path in files)} `.vit` source files, and {len(symbols)} top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, module-level mutable declarations, and declarations in test programs. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.",
         "",
         "4. TYPE AND VALUE MODEL",
         "Core uses the compiler's built-in scalar types (including `Bool`, signed and unsigned integers, floating-point values, and `size`) and declares the structures shown in the API reference. Generic parameters are written with the grammar used by the source, for example `NumericResult<T>`. Nullability is explicit in pointer types such as `*u8?`; it is not a guarantee that every operation accepts null.",
@@ -233,9 +235,10 @@ def render() -> str:
     ))
     for name in sorted(inventories):
         symbols_for_module, imports = inventories[name]
+        source = symbols_for_module[0]["source"] if symbols_for_module else name.replace("::", "/") + ".vitl"
         lines.extend(("", f"12.{len([n for n in sorted(inventories) if n < name]) + 1} MODULE core::{name}",
                       f"PURPOSE: {MODULES.get(name, 'Core source module.')}",
-                      "SOURCE: package/core/" + name + ".vitl",
+                      "SOURCE: package/core/" + source,
                       "IMPORTS: " + (", ".join("core::" + value for value in imports) if imports else "none"),
                       f"DECLARATIONS: {len(symbols_for_module)}"))
         if name in MODULE_EXAMPLES:
@@ -246,7 +249,7 @@ def render() -> str:
                           "  Advanced: " + advanced.replace("\n", "\n           ")))
         for symbol in symbols_for_module:
             lines.extend(("", f"SYMBOL {symbol['name']}", f"KIND: {'foreign procedure' if symbol['extern'] else symbol['kind']}",
-                          f"SOURCE LOCATION: package/core/{name}.vitl:{symbol['line']}",
+                          f"SOURCE LOCATION: package/core/{symbol['source']}:{symbol['line']}",
                           f"SIGNATURE: {symbol['signature']}",
                           "DESCRIPTION: " + symbol_description(symbol)))
             if symbol["kind"] == "proc":
@@ -293,7 +296,7 @@ def render() -> str:
         "14. ALPHABETICAL SYMBOL INDEX",
     ))
     for symbol in sorted(symbols, key=lambda item: (item["name"].casefold(), item["module"])):
-        lines.append(f"  {symbol['name']} — core::{symbol['module']} — {symbol['kind']} — package/core/{symbol['module']}.vitl:{symbol['line']}")
+        lines.append(f"  {symbol['name']} — core::{symbol['module']} — {symbol['kind']} — package/core/{symbol['source']}:{symbol['line']}")
     lines.extend(("", "END OF VITTE CORE REFERENCE", ""))
     return "\n".join(lines)
 

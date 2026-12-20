@@ -1,7 +1,7 @@
 !ifndef VITTE_COMPONENTS_NSH
 !define VITTE_COMPONENTS_NSH
 
-Section "Vitte compiler, runtime, QBE and standard modules" SEC_CORE
+Section "Vitte compiler, runtime and QBE" SEC_CORE
     SectionIn RO
 SectionEnd
 

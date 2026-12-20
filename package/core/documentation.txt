@@ -52,6 +52,7 @@ MODULE IMPORT GRAPH
   core::pool -> memory
   core::result -> no Core module imports
   core::slice -> no Core module imports
+  core::tests::core -> allocation, arithmetic, array, assert, atomic, bits, boolean, comparison, conversion, error, iterator, limits, memory, nullable, numeric, option, pointer, result, slice, types
   core::types -> no Core module imports
 
 3. SOURCE TREE
@@ -61,7 +62,7 @@ MODULE IMPORT GRAPH
   package/core/README.md           Package overview and build instructions
   package/core/documentation.txt   This reference
 
-The source audit found 24 `.vitl` modules and 3555 top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, and module-level mutable declarations. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.
+The source audit found 24 `.vitl` modules, 1 `.vit` source files, and 3556 top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, module-level mutable declarations, and declarations in test programs. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.
 
 4. TYPE AND VALUE MODEL
 Core uses the compiler's built-in scalar types (including `Bool`, signed and unsigned integers, floating-point values, and `size`) and declares the structures shown in the API reference. Generic parameters are written with the grammar used by the source, for example `NumericResult<T>`. Nullability is explicit in pointer types such as `*u8?`; it is not a guarantee that every operation accepts null.
@@ -49115,7 +49116,28 @@ COMPLEXITY: No independent asymptotic contract is stated here. Inspect the imple
 MEMORY: No ownership transfer is implied by the signature. Pointer-backed storage remains caller-managed unless the named allocation/release operation explicitly changes an owner pointer.
 PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.
 
-12.24 MODULE core::types
+12.24 MODULE core::tests::core
+PURPOSE: Core source module.
+SOURCE: package/core/tests/core.vit
+IMPORTS: core::allocation, core::arithmetic, core::array, core::assert, core::atomic, core::bits, core::boolean, core::comparison, core::conversion, core::error, core::iterator, core::limits, core::memory, core::nullable, core::numeric, core::option, core::pointer, core::result, core::slice, core::types
+DECLARATIONS: 1
+
+SYMBOL main
+KIND: proc
+SOURCE LOCATION: package/core/tests/core.vit:22
+SIGNATURE: proc main()
+DESCRIPTION: Procedure implemented by the tests::core module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+PARAMETERS:
+  None.
+RETURN: Unit.
+PRECONDITIONS: Pointer validity, mutability, alignment, count bounds, and value-domain requirements follow the parameter types and this procedure's source body. Do not pass an invalid non-null pointer or an extent larger than its backing storage.
+POSTCONDITIONS: The declared return value is the only guaranteed result. Output parameters must be treated as unspecified on failure unless the implementation explicitly writes them before returning.
+ERRORS AND EDGE CASES: Follow the procedure's boolean/status result and the error constants declared in this module. Zero counts, overflow boundaries, null values, and invalid domains are handled only where the implementation checks them.
+COMPLEXITY: No independent asymptotic contract is stated here. Inspect the implementation's loops and calls before depending on a bound.
+MEMORY: No ownership transfer is implied by the signature. Pointer-backed storage remains caller-managed unless the named allocation/release operation explicitly changes an owner pointer.
+PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.
+
+12.25 MODULE core::types
 PURPOSE: Core type aliases, classification, identity, and layout-related helpers.
 SOURCE: package/core/types.vitl
 IMPORTS: none
@@ -55276,6 +55298,7 @@ Advanced — compose imported algorithms, explicit storage, and status checks:
   limits_validate_integer_constants — core::limits — proc — package/core/limits.vitl:1495
   limits_validate_unicode_constants — core::limits — proc — package/core/limits.vitl:1547
   LinearAllocator — core::allocator — struct — package/core/allocator.vitl:116
+  main — core::tests::core — proc — package/core/tests/core.vit:22
   memory_align_down — core::memory — proc — package/core/memory.vitl:458
   memory_align_up — core::memory — proc — package/core/memory.vitl:448
   MEMORY_ALIGNMENT_1024 — core::memory — const — package/core/memory.vitl:128

@@ -26,7 +26,7 @@ The exact file boundaries can change with compiler development. The [source tree
 
 The current grammar has significant indentation with exactly four spaces per increased block level. The parser accepts procedures and external procedures, imports, globals, structures with zero or one type parameter, bindings, assignment, return, output, conditionals, loops, calls, indexing, arrays, operators, and pointer forms.
 
-Parsing does not imply full support in the rest of the pipeline. For example, reserved keywords do not create syntax productions. The grammar also has no generic procedures, enum declarations, field-selection expressions, explicit casts, or qualified identifiers. Read the [language reference]({{ '/language/reference/' | relative_url }}) before relying on a form.
+Parsing does not imply full support in the rest of the pipeline. For example, reserved keywords do not create syntax productions. The grammar supports structure field selection and explicit numeric casts; generic procedures, enum declarations, and qualified identifiers remain unavailable. Read the [language reference]({{ '/language/reference/' | relative_url }}) before relying on a form.
 
 ## Diagnostics and outputs
 
@@ -40,4 +40,4 @@ From a source checkout, select `configs/macos.mk` or `configs/linux.mk`, then ru
 
 ## Known gaps
 
-Generic procedures, explicit cast expressions, enum/match syntax, general aggregate construction, module-qualified identifiers, import aliases, a language-wide ownership/lifetime system, incremental compilation, and a compiler cache are absent. Some AST or backend structures inherited from the compiler base are not reachable through Vitte's grammar. The current driver does not provide a complete Windows-native pipeline.
+Generic procedures, enum/match syntax, general aggregate construction, module-qualified identifiers, import aliases, a language-wide ownership/lifetime system, incremental compilation, and a compiler cache are absent. Some AST or backend structures inherited from the compiler base are not reachable through Vitte's grammar. The current driver does not provide a complete Windows-native pipeline.

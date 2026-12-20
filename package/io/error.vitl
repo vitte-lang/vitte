@@ -23,6 +23,8 @@ const IO_SEVERITY_WARNING: i32 = 2
 const IO_SEVERITY_ERROR: i32 = 3
 
 extern proc vitte_io_last_error() -> i32
+extern proc vitte_io_write_string(descriptor: i32, value: String) -> i64
+extern proc vitte_io_write_byte(descriptor: i32, value: u8) -> i64
 
 
 struct IoError
@@ -1001,16 +1003,20 @@ proc io_error_info_is_consistent(info: IoErrorInfo) -> Bool
 
 # Diagnostic output
 
+proc io_error_write_line(value: String)
+    vitte_io_write_string(1, value)
+    vitte_io_write_byte(1, 10)
+
 proc io_error_print_status(status: i32)
-    print(io_status_name(status))
-    print(": ")
-    println(io_status_message(status))
+    vitte_io_write_string(1, io_status_name(status))
+    vitte_io_write_string(1, ": ")
+    io_error_write_line(io_status_message(status))
 
 proc io_error_print_category(status: i32)
-    println(io_error_category_name(io_status_category(status)))
+    io_error_write_line(io_error_category_name(io_status_category(status)))
 
 proc io_error_print_severity(status: i32)
-    println(io_severity_name(io_status_severity(status)))
+    io_error_write_line(io_severity_name(io_status_severity(status)))
 
 proc io_error_print_if_failed(status: i32)
     if io_status_is_failure(status)

@@ -524,7 +524,7 @@ proc io_seek_size_status(descriptor: i32, output: *i64) -> i32
 proc io_seek_size(descriptor: i32) -> i64
     mut size: i64 = 0
 
-    if io_seek_size_status(descriptor, &size) != IO_SEEK_STATUS_OK
+    if io_seek_size_status(descriptor, &mut size) != IO_SEEK_STATUS_OK
         return IO_SEEK_FAILURE
 
     return size
@@ -1640,8 +1640,8 @@ proc io_seek_progress_ratio(descriptor: i32) -> f64
     if size == 0 or position >= size
         return 1.0
 
-    const numerator: f64 = position
-    const denominator: f64 = size
+    const numerator: f64 = (position) as f64
+    const denominator: f64 = (size) as f64
 
     return numerator / denominator
 
@@ -1945,7 +1945,7 @@ proc io_seek_execute_result(descriptor: i32, distance: i64, origin: i32, output:
 
     mut position: i64 = IO_SEEK_FAILURE
 
-    const status = io_seek_execute_status(descriptor, distance, origin, &position)
+    const status = io_seek_execute_status(descriptor, distance, origin, &mut position)
 
     (*output).status = status
     (*output).position = position
@@ -2008,8 +2008,8 @@ proc io_seek_statistics_success_rate(statistics: IoSeekStatistics) -> f64
     if statistics.attempts == 0
         return 0.0
 
-    const successful: f64 = statistics.successful
-    const attempts: f64 = statistics.attempts
+    const successful: f64 = (statistics.successful) as f64
+    const attempts: f64 = (statistics.attempts) as f64
 
     return successful / attempts * 100.0
 
@@ -2017,8 +2017,8 @@ proc io_seek_statistics_failure_rate(statistics: IoSeekStatistics) -> f64
     if statistics.attempts == 0
         return 0.0
 
-    const failed: f64 = statistics.failed
-    const attempts: f64 = statistics.attempts
+    const failed: f64 = (statistics.failed) as f64
+    const attempts: f64 = (statistics.attempts) as f64
 
     return failed / attempts * 100.0
 
@@ -2389,7 +2389,7 @@ proc io_seek_test_percentage_large() -> Bool
 proc io_seek_test_range() -> Bool
     mut range: IoSeekRange
 
-    if not io_seek_range_initialize(100, 200, &range)
+    if not io_seek_range_initialize(100, 200, &mut range)
         return false
 
     if io_seek_range_length(range) != 100
@@ -2408,13 +2408,13 @@ proc io_seek_test_range_intersection() -> Bool
     mut right: IoSeekRange
     mut result: IoSeekRange
 
-    if not io_seek_range_initialize(0, 100, &left)
+    if not io_seek_range_initialize(0, 100, &mut left)
         return false
 
-    if not io_seek_range_initialize(50, 150, &right)
+    if not io_seek_range_initialize(50, 150, &mut right)
         return false
 
-    if not io_seek_range_intersection(left, right, &result)
+    if not io_seek_range_intersection(left, right, &mut result)
         return false
 
     return result.start == 50 and result.end == 100
@@ -2424,13 +2424,13 @@ proc io_seek_test_range_union() -> Bool
     mut right: IoSeekRange
     mut result: IoSeekRange
 
-    if not io_seek_range_initialize(0, 100, &left)
+    if not io_seek_range_initialize(0, 100, &mut left)
         return false
 
-    if not io_seek_range_initialize(100, 200, &right)
+    if not io_seek_range_initialize(100, 200, &mut right)
         return false
 
-    if not io_seek_range_union(left, right, &result)
+    if not io_seek_range_union(left, right, &mut result)
         return false
 
     return result.start == 0 and result.end == 200

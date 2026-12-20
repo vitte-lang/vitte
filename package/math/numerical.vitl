@@ -1,0 +1,3598 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/numerical
+# ============================================================
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_NUMERICAL_OK: i32 = 0
+const MATH_NUMERICAL_INVALID: i32 = -1
+const MATH_NUMERICAL_OVERFLOW: i32 = -2
+const MATH_NUMERICAL_UNDERFLOW: i32 = -3
+const MATH_NUMERICAL_DIVISION_BY_ZERO: i32 = -4
+const MATH_NUMERICAL_NOT_CONVERGED: i32 = -5
+const MATH_NUMERICAL_SINGULAR: i32 = -6
+const MATH_NUMERICAL_NON_FINITE: i32 = -7
+const MATH_NUMERICAL_BUFFER_SMALL: i32 = -8
+const MATH_NUMERICAL_DOMAIN: i32 = -9
+const MATH_NUMERICAL_NOT_BRACKETED: i32 = -10
+const MATH_NUMERICAL_EMPTY: i32 = -11
+
+const MATH_NUMERICAL_EPSILON_F32: f32 = 1.1920928955078125e-7
+const MATH_NUMERICAL_EPSILON_F64: f64 = 2.220446049250313e-16
+
+const MATH_NUMERICAL_MAX_F64: f64 = 1.7976931348623157e308
+const MATH_NUMERICAL_MIN_NORMAL_F64: f64 = 2.2250738585072014e-308
+
+const MATH_NUMERICAL_DEFAULT_TOLERANCE: f64 = 1.0e-12
+const MATH_NUMERICAL_DEFAULT_ITERATIONS: i32 = 256
+const MATH_NUMERICAL_MAX_ITERATIONS: i32 = 65536
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct NumericalResult
+    value: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct NumericalOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    residual_tolerance: f64
+    maximum_iterations: i32
+
+struct NumericalInterval
+    lower: f64
+    upper: f64
+
+struct NumericalPair
+    first: f64
+    second: f64
+
+struct NumericalError
+    absolute: f64
+    relative: f64
+    squared: f64
+    percentage: f64
+    status: i32
+
+struct NumericalAccumulator
+    sum: f64
+    correction: f64
+    count: u64
+
+struct NumericalProduct
+    mantissa: f64
+    exponent: i32
+    status: i32
+
+struct NumericalConvergence
+    previous: f64
+    current: f64
+    difference: f64
+    residual: f64
+    iterations: i32
+    converged: Bool
+
+struct NumericalStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    status: i32
+
+struct NumericalMoments
+    count: u64
+    mean: f64
+    m2: f64
+    m3: f64
+    m4: f64
+
+struct NumericalRegression
+    slope: f64
+    intercept: f64
+    correlation: f64
+    determination: f64
+    status: i32
+
+struct NumericalPolynomial
+    value: f64
+    derivative: f64
+    second_derivative: f64
+    status: i32
+
+struct NumericalSystem2
+    x: f64
+    y: f64
+    determinant: f64
+    status: i32
+
+struct NumericalSystem3
+    x: f64
+    y: f64
+    z: f64
+    determinant: f64
+    status: i32
+
+struct NumericalMatrixResult
+    determinant: f64
+    rank: u64
+    status: i32
+
+struct NumericalNorms
+    l1: f64
+    l2: f64
+    infinity: f64
+    status: i32
+
+struct NumericalIteration
+    iterations: i32
+    residual: f64
+    difference: f64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_numerical_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_numerical_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_numerical_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_numerical_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_numerical_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_NUMERICAL_MAX_F64 and value >= -MATH_NUMERICAL_MAX_F64
+
+proc math_numerical_is_infinite(value: f64) -> Bool
+    if math_numerical_is_nan(value)
+        return false
+
+    return not math_numerical_is_finite(value)
+
+proc math_numerical_is_normal(value: f64) -> Bool
+    if not math_numerical_is_finite(value)
+        return false
+
+    return math_numerical_abs(value) >= MATH_NUMERICAL_MIN_NORMAL_F64
+
+proc math_numerical_is_subnormal(value: f64) -> Bool
+    if not math_numerical_is_finite(value)
+        return false
+
+    const magnitude = math_numerical_abs(value)
+
+    return magnitude > 0.0 and magnitude < MATH_NUMERICAL_MIN_NORMAL_F64
+
+proc math_numerical_sign(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_numerical_same_sign(a: f64, b: f64) -> Bool
+    return (a < 0.0 and b < 0.0) or (a > 0.0 and b > 0.0)
+
+proc math_numerical_opposite_sign(a: f64, b: f64) -> Bool
+    return (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0)
+
+proc math_numerical_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_numerical_midpoint(a: f64, b: f64) -> f64
+    if math_numerical_opposite_sign(a, b)
+        return (a + b) * 0.5
+
+    return a + (b - a) * 0.5
+
+proc math_numerical_square(value: f64) -> f64
+    return value * value
+
+proc math_numerical_cube(value: f64) -> f64
+    return value * value * value
+
+proc math_numerical_sqrt(value: f64) -> f64
+    const result = math_approx_sqrt(value)
+
+    return result.value
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_numerical_result(value: f64, error: f64, iterations: i32, status: i32) -> NumericalResult
+    mut result: NumericalResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_numerical_success(value: f64) -> NumericalResult
+    return math_numerical_result(value, 0.0, 0, MATH_NUMERICAL_OK)
+
+proc math_numerical_failure(status: i32) -> NumericalResult
+    return math_numerical_result(0.0, 0.0, 0, status)
+
+proc math_numerical_checked(value: f64) -> NumericalResult
+    if math_numerical_is_nan(value)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    if math_numerical_is_infinite(value)
+        return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+    return math_numerical_success(value)
+
+proc math_numerical_result_ok(result: NumericalResult) -> Bool
+    return result.status == MATH_NUMERICAL_OK
+
+proc math_numerical_result_or(result: NumericalResult, fallback: f64) -> f64
+    if result.status == MATH_NUMERICAL_OK
+        return result.value
+
+    return fallback
+
+# ============================================================
+# Numerical options
+# ============================================================
+
+proc math_numerical_options_default() -> NumericalOptions
+    mut options: NumericalOptions
+
+    options.absolute_tolerance = MATH_NUMERICAL_DEFAULT_TOLERANCE
+    options.relative_tolerance = MATH_NUMERICAL_DEFAULT_TOLERANCE
+    options.residual_tolerance = MATH_NUMERICAL_DEFAULT_TOLERANCE
+    options.maximum_iterations = MATH_NUMERICAL_DEFAULT_ITERATIONS
+
+    return options
+
+proc math_numerical_options_create(absolute: f64, relative: f64, residual: f64, iterations: i32) -> NumericalOptions
+    mut options: NumericalOptions
+
+    options.absolute_tolerance = absolute
+    options.relative_tolerance = relative
+    options.residual_tolerance = residual
+    options.maximum_iterations = iterations
+
+    return options
+
+proc math_numerical_options_valid(options: NumericalOptions) -> Bool
+    if not math_numerical_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_numerical_is_finite(options.relative_tolerance)
+        return false
+
+    if not math_numerical_is_finite(options.residual_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.residual_tolerance < 0.0
+        return false
+
+    if options.absolute_tolerance == 0.0 and options.relative_tolerance == 0.0
+        return false
+
+    return options.maximum_iterations > 0 and options.maximum_iterations <= MATH_NUMERICAL_MAX_ITERATIONS
+
+# ============================================================
+# Floating-point comparison
+# ============================================================
+
+proc math_numerical_equal_absolute(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return false
+
+    if not math_numerical_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    return math_numerical_abs(a - b) <= tolerance
+
+proc math_numerical_equal_relative(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return false
+
+    if not math_numerical_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    if a == b
+        return true
+
+    const scale = math_numerical_max(
+        math_numerical_abs(a),
+        math_numerical_abs(b)
+    )
+
+    if scale == 0.0
+        return true
+
+    return math_numerical_abs(a / scale - b / scale) <= tolerance
+
+proc math_numerical_equal(a: f64, b: f64, absolute: f64, relative: f64) -> Bool
+    return math_numerical_equal_absolute(a, b, absolute) or math_numerical_equal_relative(a, b, relative)
+
+proc math_numerical_near_zero(value: f64, tolerance: f64) -> Bool
+    return math_numerical_equal_absolute(value, 0.0, tolerance)
+
+proc math_numerical_converged(previous: f64, current: f64, options: NumericalOptions) -> Bool
+    return math_numerical_equal(
+        previous,
+        current,
+        options.absolute_tolerance,
+        options.relative_tolerance
+    )
+
+# ============================================================
+# Checked floating-point arithmetic
+# ============================================================
+
+proc math_numerical_add(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    return math_numerical_checked(a + b)
+
+proc math_numerical_subtract(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    return math_numerical_checked(a - b)
+
+proc math_numerical_multiply(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    const value = a * b
+
+    if value == 0.0 and a != 0.0 and b != 0.0
+        return math_numerical_failure(MATH_NUMERICAL_UNDERFLOW)
+
+    return math_numerical_checked(value)
+
+proc math_numerical_divide(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    if b == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_DIVISION_BY_ZERO)
+
+    const value = a / b
+
+    if value == 0.0 and a != 0.0
+        return math_numerical_failure(MATH_NUMERICAL_UNDERFLOW)
+
+    return math_numerical_checked(value)
+
+proc math_numerical_reciprocal(value: f64) -> NumericalResult
+    return math_numerical_divide(1.0, value)
+
+proc math_numerical_hypot(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    const x = math_numerical_abs(a)
+    const y = math_numerical_abs(b)
+
+    const maximum = math_numerical_max(x, y)
+    const minimum = math_numerical_min(x, y)
+
+    if maximum == 0.0
+        return math_numerical_success(0.0)
+
+    const ratio = minimum / maximum
+    const root = math_approx_sqrt(1.0 + ratio * ratio)
+
+    if root.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(maximum * root.value)
+
+# ============================================================
+# Numerical error analysis
+# ============================================================
+
+proc math_numerical_absolute_error(expected: f64, actual: f64) -> f64
+    return math_numerical_abs(expected - actual)
+
+proc math_numerical_relative_error(expected: f64, actual: f64) -> NumericalResult
+    if not math_numerical_is_finite(expected) or not math_numerical_is_finite(actual)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    if expected == 0.0
+        if actual == 0.0
+            return math_numerical_success(0.0)
+
+        return math_numerical_failure(MATH_NUMERICAL_DIVISION_BY_ZERO)
+
+    return math_numerical_checked(
+        math_numerical_abs(1.0 - actual / expected)
+    )
+
+proc math_numerical_squared_error(expected: f64, actual: f64) -> f64
+    const difference = expected - actual
+
+    return difference * difference
+
+proc math_numerical_percentage_error(expected: f64, actual: f64) -> NumericalResult
+    const result = math_numerical_relative_error(expected, actual)
+
+    if result.status != MATH_NUMERICAL_OK
+        return result
+
+    return math_numerical_checked(result.value * 100.0)
+
+proc math_numerical_symmetric_error(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    const scale = math_numerical_max(
+        math_numerical_abs(a),
+        math_numerical_abs(b)
+    )
+
+    if scale == 0.0
+        return math_numerical_success(0.0)
+
+    const x = a / scale
+    const y = b / scale
+
+    return math_numerical_success(
+        2.0 * math_numerical_abs(x - y) /
+        (math_numerical_abs(x) + math_numerical_abs(y))
+    )
+
+proc math_numerical_error(expected: f64, actual: f64) -> NumericalError
+    mut result: NumericalError
+
+    result.absolute = 0.0
+    result.relative = 0.0
+    result.squared = 0.0
+    result.percentage = 0.0
+    result.status = MATH_NUMERICAL_OK
+
+    if not math_numerical_is_finite(expected) or not math_numerical_is_finite(actual)
+        result.status = MATH_NUMERICAL_NON_FINITE
+        return result
+
+    result.absolute = math_numerical_absolute_error(expected, actual)
+    result.squared = result.absolute * result.absolute
+
+    const relative = math_numerical_relative_error(expected, actual)
+
+    if relative.status != MATH_NUMERICAL_OK
+        result.status = relative.status
+        return result
+
+    result.relative = relative.value
+    result.percentage = relative.value * 100.0
+
+    if not math_numerical_is_finite(result.squared) or not math_numerical_is_finite(result.percentage)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    return result
+
+# ============================================================
+# Machine epsilon and conditioning
+# ============================================================
+
+proc math_numerical_machine_epsilon() -> f64
+    mut epsilon: f64 = 1.0
+
+    while 1.0 + epsilon * 0.5 != 1.0
+        epsilon *= 0.5
+
+    return epsilon
+
+proc math_numerical_condition_add(a: f64, b: f64) -> NumericalResult
+    if not math_numerical_is_finite(a) or not math_numerical_is_finite(b)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    const scale = math_numerical_max(
+        math_numerical_abs(a),
+        math_numerical_abs(b)
+    )
+
+    if scale == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+    const x = a / scale
+    const y = b / scale
+
+    const denominator = math_numerical_abs(x + y)
+
+    if denominator == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+    return math_numerical_checked(
+        (math_numerical_abs(x) + math_numerical_abs(y)) /
+        denominator
+    )
+
+proc math_numerical_condition_subtract(a: f64, b: f64) -> NumericalResult
+    return math_numerical_condition_add(a, -b)
+
+proc math_numerical_condition_scalar(x: f64, value: f64, derivative: f64) -> NumericalResult
+    if value == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+    return math_numerical_checked(
+        math_numerical_abs((x / value) * derivative)
+    )
+
+# ============================================================
+# Kahan compensated summation
+# ============================================================
+
+proc math_numerical_accumulator_init() -> NumericalAccumulator
+    mut result: NumericalAccumulator
+
+    result.sum = 0.0
+    result.correction = 0.0
+    result.count = 0
+
+    return result
+
+proc math_numerical_accumulator_add(accumulator: NumericalAccumulator, value: f64) -> NumericalAccumulator
+    mut result = accumulator
+
+    const corrected = value - result.correction
+    const next = result.sum + corrected
+
+    result.correction = (next - result.sum) - corrected
+    result.sum = next
+    result.count += 1
+
+    return result
+
+proc math_numerical_accumulator_value(accumulator: NumericalAccumulator) -> f64
+    return accumulator.sum
+
+proc math_numerical_accumulator_mean(accumulator: NumericalAccumulator) -> NumericalResult
+    if accumulator.count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    const count: f64 = (accumulator.count) as f64
+
+    return math_numerical_checked(accumulator.sum / count)
+
+# ============================================================
+# Array summation
+# ============================================================
+
+proc math_numerical_array_valid(values: *const f64, count: u64) -> Bool
+    if values == null and count != 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_numerical_is_finite(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_numerical_sum(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            values[index]
+        )
+
+        index += 1
+
+    return math_numerical_checked(accumulator.sum)
+
+proc math_numerical_sum_naive(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        sum += values[index]
+        index += 1
+
+    return math_numerical_checked(sum)
+
+proc math_numerical_sum_neumaier(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+        const next = sum + value
+
+        if math_numerical_abs(sum) >= math_numerical_abs(value)
+            correction += (sum - next) + value
+        else
+            correction += (value - next) + sum
+
+        sum = next
+        index += 1
+
+    return math_numerical_checked(sum + correction)
+
+proc math_numerical_sum_absolute(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            math_numerical_abs(values[index])
+        )
+
+        index += 1
+
+    return math_numerical_checked(accumulator.sum)
+
+proc math_numerical_product(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut result: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        if values[index] == 0.0
+            return math_numerical_success(0.0)
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const next = math_numerical_multiply(
+            result,
+            values[index]
+        )
+
+        if next.status != MATH_NUMERICAL_OK
+            return next
+
+        result = next.value
+        index += 1
+
+    return math_numerical_success(result)
+
+# ============================================================
+# Vector operations
+# ============================================================
+
+proc math_numerical_dot(a: *const f64, b: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(a, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(b, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        const product = a[index] * b[index]
+
+        if not math_numerical_is_finite(product)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            product
+        )
+
+        index += 1
+
+    return math_numerical_checked(accumulator.sum)
+
+proc math_numerical_norm_l1(values: *const f64, count: u64) -> NumericalResult
+    return math_numerical_sum_absolute(values, count)
+
+proc math_numerical_norm_l2(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut scale: f64 = 0.0
+    mut sum: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const magnitude = math_numerical_abs(values[index])
+
+        if magnitude != 0.0
+            if scale < magnitude
+                const ratio = scale / magnitude
+
+                sum = 1.0 + sum * ratio * ratio
+                scale = magnitude
+            else
+                const ratio = magnitude / scale
+
+                sum += ratio * ratio
+
+        index += 1
+
+    if scale == 0.0
+        return math_numerical_success(0.0)
+
+    const root = math_approx_sqrt(sum)
+
+    if root.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(scale * root.value)
+
+proc math_numerical_norm_infinity(values: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const magnitude = math_numerical_abs(values[index])
+
+        if magnitude > maximum
+            maximum = magnitude
+
+        index += 1
+
+    return math_numerical_success(maximum)
+
+proc math_numerical_norms(values: *const f64, count: u64) -> NumericalNorms
+    mut result: NumericalNorms
+
+    const l1 = math_numerical_norm_l1(values, count)
+    const l2 = math_numerical_norm_l2(values, count)
+    const infinity = math_numerical_norm_infinity(values, count)
+
+    result.l1 = l1.value
+    result.l2 = l2.value
+    result.infinity = infinity.value
+    result.status = MATH_NUMERICAL_OK
+
+    if l1.status != MATH_NUMERICAL_OK
+        result.status = l1.status
+    elif l2.status != MATH_NUMERICAL_OK
+        result.status = l2.status
+    elif infinity.status != MATH_NUMERICAL_OK
+        result.status = infinity.status
+
+    return result
+
+proc math_numerical_normalize(values: *const f64, destination: *f64, count: u64) -> i32
+    if destination == null
+        return MATH_NUMERICAL_INVALID
+
+    const norm = math_numerical_norm_l2(values, count)
+
+    if norm.status != MATH_NUMERICAL_OK
+        return norm.status
+
+    if norm.value == 0.0
+        return MATH_NUMERICAL_DIVISION_BY_ZERO
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = values[index] / norm.value
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+proc math_numerical_axpy(alpha: f64, x: *const f64, y: *f64, count: u64) -> i32
+    if not math_numerical_is_finite(alpha)
+        return MATH_NUMERICAL_NON_FINITE
+
+    if not math_numerical_array_valid(x, count)
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(y, count)
+        return MATH_NUMERICAL_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = alpha * x[index] + y[index]
+
+        if not math_numerical_is_finite(value)
+            return MATH_NUMERICAL_OVERFLOW
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        y[index] = alpha * x[index] + y[index]
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+proc math_numerical_scale(values: *f64, count: u64, factor: f64) -> i32
+    if not math_numerical_array_valid(values, count)
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_is_finite(factor)
+        return MATH_NUMERICAL_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_numerical_is_finite(values[index] * factor)
+            return MATH_NUMERICAL_OVERFLOW
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        values[index] *= factor
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Distance metrics
+# ============================================================
+
+proc math_numerical_distance_l1(a: *const f64, b: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(a, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(b, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        const difference = math_numerical_abs(a[index] - b[index])
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            difference
+        )
+
+        index += 1
+
+    return math_numerical_checked(accumulator.sum)
+
+proc math_numerical_distance_l2(a: *const f64, b: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(a, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(b, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut scale: f64 = 0.0
+    mut sum: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const difference = math_numerical_abs(a[index] - b[index])
+
+        if not math_numerical_is_finite(difference)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        if difference != 0.0
+            if scale < difference
+                const ratio = scale / difference
+
+                sum = 1.0 + sum * ratio * ratio
+                scale = difference
+            else
+                const ratio = difference / scale
+
+                sum += ratio * ratio
+
+        index += 1
+
+    if scale == 0.0
+        return math_numerical_success(0.0)
+
+    const root = math_approx_sqrt(sum)
+
+    if root.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(scale * root.value)
+
+proc math_numerical_distance_infinity(a: *const f64, b: *const f64, count: u64) -> NumericalResult
+    if not math_numerical_array_valid(a, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(b, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const difference = math_numerical_abs(a[index] - b[index])
+
+        if difference > maximum
+            maximum = difference
+
+        index += 1
+
+    return math_numerical_checked(maximum)
+
+proc math_numerical_cosine_similarity(a: *const f64, b: *const f64, count: u64) -> NumericalResult
+    const norm_a = math_numerical_norm_l2(a, count)
+    const norm_b = math_numerical_norm_l2(b, count)
+
+    if norm_a.status != MATH_NUMERICAL_OK
+        return norm_a
+
+    if norm_b.status != MATH_NUMERICAL_OK
+        return norm_b
+
+    if norm_a.value == 0.0 or norm_b.value == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_DIVISION_BY_ZERO)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        const x = a[index] / norm_a.value
+        const y = b[index] / norm_b.value
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            x * y
+        )
+
+        index += 1
+
+    return math_numerical_success(
+        math_numerical_clamp(accumulator.sum, -1.0, 1.0)
+    )
+
+# ============================================================
+# Online statistical moments
+# ============================================================
+
+proc math_numerical_moments_init() -> NumericalMoments
+    mut result: NumericalMoments
+
+    result.count = 0
+    result.mean = 0.0
+    result.m2 = 0.0
+    result.m3 = 0.0
+    result.m4 = 0.0
+
+    return result
+
+proc math_numerical_moments_add(moments: NumericalMoments, value: f64) -> NumericalMoments
+    mut result = moments
+
+    const previous_count: f64 = (result.count) as f64
+
+    result.count += 1
+
+    const count: f64 = (result.count) as f64
+    const delta = value - result.mean
+    const delta_n = delta / count
+    const delta_n2 = delta_n * delta_n
+    const term = delta * delta_n * previous_count
+
+    result.m4 += term * delta_n2 * (count * count - 3.0 * count + 3.0)
+    result.m4 += 6.0 * delta_n2 * result.m2
+    result.m4 -= 4.0 * delta_n * result.m3
+
+    result.m3 += term * delta_n * (count - 2.0)
+    result.m3 -= 3.0 * delta_n * result.m2
+
+    result.m2 += term
+    result.mean += delta_n
+
+    return result
+
+proc math_numerical_moments_population_variance(moments: NumericalMoments) -> NumericalResult
+    if moments.count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    const count: f64 = (moments.count) as f64
+
+    return math_numerical_checked(
+        math_numerical_max(0.0, moments.m2 / count)
+    )
+
+proc math_numerical_moments_sample_variance(moments: NumericalMoments) -> NumericalResult
+    if moments.count < 2
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    const count: f64 = (moments.count - 1) as f64
+
+    return math_numerical_checked(
+        math_numerical_max(0.0, moments.m2 / count)
+    )
+
+proc math_numerical_moments_skewness(moments: NumericalMoments) -> NumericalResult
+    if moments.count < 2 or moments.m2 <= 0.0
+        return math_numerical_failure(MATH_NUMERICAL_DOMAIN)
+
+    const count: f64 = (moments.count) as f64
+
+    const root_count = math_approx_sqrt(count)
+    const root_m2 = math_approx_sqrt(moments.m2)
+
+    if root_count.status != 0 or root_m2.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(
+        root_count.value *
+        (moments.m3 / moments.m2) /
+        root_m2.value
+    )
+
+proc math_numerical_moments_kurtosis(moments: NumericalMoments) -> NumericalResult
+    if moments.count < 2 or moments.m2 <= 0.0
+        return math_numerical_failure(MATH_NUMERICAL_DOMAIN)
+
+    const count: f64 = (moments.count) as f64
+
+    return math_numerical_checked(
+        count * (moments.m4 / moments.m2) /
+        moments.m2 - 3.0
+    )
+
+# ============================================================
+# Descriptive statistics
+# ============================================================
+
+proc math_numerical_statistics(values: *const f64, count: u64) -> NumericalStatistics
+    mut result: NumericalStatistics
+
+    result.count = count
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.standard_deviation = 0.0
+    result.status = MATH_NUMERICAL_OK
+
+    if count == 0
+        result.status = MATH_NUMERICAL_EMPTY
+        return result
+
+    if not math_numerical_array_valid(values, count)
+        result.status = MATH_NUMERICAL_INVALID
+        return result
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut moments = math_numerical_moments_init()
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        moments = math_numerical_moments_add(moments, value)
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            value
+        )
+
+        if value < result.minimum
+            result.minimum = value
+
+        if value > result.maximum
+            result.maximum = value
+
+        index += 1
+
+    result.sum = accumulator.sum
+    result.mean = moments.mean
+
+    const variance = math_numerical_moments_population_variance(moments)
+
+    if variance.status != MATH_NUMERICAL_OK
+        result.status = variance.status
+        return result
+
+    result.variance = variance.value
+
+    const deviation = math_approx_sqrt(result.variance)
+
+    if deviation.status != 0
+        result.status = MATH_NUMERICAL_NOT_CONVERGED
+        return result
+
+    result.standard_deviation = deviation.value
+
+    if not math_numerical_is_finite(result.sum) or not math_numerical_is_finite(result.mean)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    return result
+
+proc math_numerical_mean(values: *const f64, count: u64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    const denominator: f64 = (count) as f64
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            values[index] / denominator
+        )
+
+        index += 1
+
+    return math_numerical_checked(accumulator.sum)
+
+proc math_numerical_rms(values: *const f64, count: u64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    const norm = math_numerical_norm_l2(values, count)
+
+    if norm.status != MATH_NUMERICAL_OK
+        return norm
+
+    const length: f64 = (count) as f64
+    const root = math_approx_sqrt(length)
+
+    if root.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(norm.value / root.value)
+
+# ============================================================
+# Prediction error metrics
+# ============================================================
+
+proc math_numerical_mae(expected: *const f64, actual: *const f64, count: u64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    const distance = math_numerical_distance_l1(
+        expected,
+        actual,
+        count
+    )
+
+    if distance.status != MATH_NUMERICAL_OK
+        return distance
+
+    const length: f64 = (count) as f64
+
+    return math_numerical_checked(distance.value / length)
+
+proc math_numerical_rmse(expected: *const f64, actual: *const f64, count: u64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    const distance = math_numerical_distance_l2(
+        expected,
+        actual,
+        count
+    )
+
+    if distance.status != MATH_NUMERICAL_OK
+        return distance
+
+    const length: f64 = (count) as f64
+    const root = math_approx_sqrt(length)
+
+    if root.status != 0
+        return math_numerical_failure(MATH_NUMERICAL_NOT_CONVERGED)
+
+    return math_numerical_checked(distance.value / root.value)
+
+proc math_numerical_mse(expected: *const f64, actual: *const f64, count: u64) -> NumericalResult
+    const result = math_numerical_rmse(expected, actual, count)
+
+    if result.status != MATH_NUMERICAL_OK
+        return result
+
+    return math_numerical_checked(result.value * result.value)
+
+proc math_numerical_mape(expected: *const f64, actual: *const f64, count: u64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    if not math_numerical_array_valid(expected, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(actual, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut accumulator = math_numerical_accumulator_init()
+    mut index: u64 = 0
+
+    while index < count
+        const error = math_numerical_relative_error(
+            expected[index],
+            actual[index]
+        )
+
+        if error.status != MATH_NUMERICAL_OK
+            return error
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            error.value
+        )
+
+        index += 1
+
+    const length: f64 = (count) as f64
+
+    return math_numerical_checked(
+        accumulator.sum / length * 100.0
+    )
+
+# ============================================================
+# Polynomial evaluation
+#
+# Coefficients in descending degree order.
+# [a, b, c] represents a*x*x + b*x + c.
+# ============================================================
+
+proc math_numerical_horner(coefficients: *const f64, count: u64, x: f64) -> NumericalResult
+    if count == 0
+        return math_numerical_failure(MATH_NUMERICAL_EMPTY)
+
+    if not math_numerical_array_valid(coefficients, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_is_finite(x)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    mut result = coefficients[0]
+    mut index: u64 = 1
+
+    while index < count
+        result = result * x + coefficients[index]
+
+        if not math_numerical_is_finite(result)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        index += 1
+
+    return math_numerical_success(result)
+
+proc math_numerical_polynomial(coefficients: *const f64, count: u64, x: f64) -> NumericalPolynomial
+    mut result: NumericalPolynomial
+
+    result.value = 0.0
+    result.derivative = 0.0
+    result.second_derivative = 0.0
+    result.status = MATH_NUMERICAL_OK
+
+    if count == 0
+        result.status = MATH_NUMERICAL_EMPTY
+        return result
+
+    if not math_numerical_array_valid(coefficients, count)
+        result.status = MATH_NUMERICAL_INVALID
+        return result
+
+    if not math_numerical_is_finite(x)
+        result.status = MATH_NUMERICAL_NON_FINITE
+        return result
+
+    result.value = coefficients[0]
+
+    mut index: u64 = 1
+
+    while index < count
+        result.second_derivative = result.second_derivative * x + 2.0 * result.derivative
+        result.derivative = result.derivative * x + result.value
+        result.value = result.value * x + coefficients[index]
+
+        index += 1
+
+    if not math_numerical_is_finite(result.value)
+        result.status = MATH_NUMERICAL_OVERFLOW
+    elif not math_numerical_is_finite(result.derivative)
+        result.status = MATH_NUMERICAL_OVERFLOW
+    elif not math_numerical_is_finite(result.second_derivative)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    return result
+
+# ============================================================
+# Newton-Raphson method
+# ============================================================
+
+proc math_numerical_newton(coefficients: *const f64, count: u64, initial: f64, options: NumericalOptions) -> NumericalResult
+    if not math_numerical_options_valid(options)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if count < 2
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut current = initial
+    mut difference: f64 = 0.0
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_numerical_polynomial(
+            coefficients,
+            count,
+            current
+        )
+
+        if evaluation.status != MATH_NUMERICAL_OK
+            return math_numerical_failure(evaluation.status)
+
+        if math_numerical_abs(evaluation.value) <= options.residual_tolerance
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_OK
+            )
+
+        if evaluation.derivative == 0.0
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_SINGULAR
+            )
+
+        const next = current - evaluation.value / evaluation.derivative
+
+        if not math_numerical_is_finite(next)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        difference = math_numerical_abs(next - current)
+        iteration += 1
+
+        if math_numerical_converged(current, next, options)
+            const residual = math_numerical_horner(
+                coefficients,
+                count,
+                next
+            )
+
+            if residual.status != MATH_NUMERICAL_OK
+                return residual
+
+            if math_numerical_abs(residual.value) <= options.residual_tolerance
+                return math_numerical_result(
+                    next,
+                    difference,
+                    iteration,
+                    MATH_NUMERICAL_OK
+                )
+
+            if next == current
+                return math_numerical_result(
+                    next,
+                    difference,
+                    iteration,
+                    MATH_NUMERICAL_NOT_CONVERGED
+                )
+
+        current = next
+
+    return math_numerical_result(
+        current,
+        difference,
+        iteration,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+# ============================================================
+# Bisection method
+# ============================================================
+
+proc math_numerical_bisection(coefficients: *const f64, count: u64, lower: f64, upper: f64, options: NumericalOptions) -> NumericalResult
+    if not math_numerical_options_valid(options)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if lower >= upper or count < 2
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut left = lower
+    mut right = upper
+
+    const initial_left = math_numerical_horner(
+        coefficients,
+        count,
+        left
+    )
+
+    const initial_right = math_numerical_horner(
+        coefficients,
+        count,
+        right
+    )
+
+    if initial_left.status != MATH_NUMERICAL_OK
+        return initial_left
+
+    if initial_right.status != MATH_NUMERICAL_OK
+        return initial_right
+
+    mut f_left = initial_left.value
+    const f_right = initial_right.value
+
+    if f_left == 0.0
+        return math_numerical_success(left)
+
+    if f_right == 0.0
+        return math_numerical_success(right)
+
+    if not math_numerical_opposite_sign(f_left, f_right)
+        return math_numerical_failure(MATH_NUMERICAL_NOT_BRACKETED)
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        const middle = math_numerical_midpoint(left, right)
+
+        const evaluation = math_numerical_horner(
+            coefficients,
+            count,
+            middle
+        )
+
+        if evaluation.status != MATH_NUMERICAL_OK
+            return evaluation
+
+        const error = math_numerical_max(
+            middle - left,
+            right - middle
+        )
+
+        iteration += 1
+
+        if evaluation.value == 0.0
+            return math_numerical_result(
+                middle,
+                0.0,
+                iteration,
+                MATH_NUMERICAL_OK
+            )
+
+        if math_numerical_converged(left, right, options)
+            return math_numerical_result(
+                middle,
+                error,
+                iteration,
+                MATH_NUMERICAL_OK
+            )
+
+        if middle == left or middle == right
+            return math_numerical_result(
+                middle,
+                error,
+                iteration,
+                MATH_NUMERICAL_NOT_CONVERGED
+            )
+
+        if math_numerical_same_sign(f_left, evaluation.value)
+            left = middle
+            f_left = evaluation.value
+        else
+            right = middle
+
+    const middle = math_numerical_midpoint(left, right)
+
+    return math_numerical_result(
+        middle,
+        math_numerical_max(middle - left, right - middle),
+        iteration,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+# ============================================================
+# Secant method
+# ============================================================
+
+proc math_numerical_secant(coefficients: *const f64, count: u64, first: f64, second: f64, options: NumericalOptions) -> NumericalResult
+    if not math_numerical_options_valid(options)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if count < 2 or first == second
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut previous = first
+    mut current = second
+
+    const initial = math_numerical_horner(
+        coefficients,
+        count,
+        previous
+    )
+
+    if initial.status != MATH_NUMERICAL_OK
+        return initial
+
+    mut f_previous = initial.value
+
+    if math_numerical_abs(f_previous) <= options.residual_tolerance
+        return math_numerical_success(previous)
+
+    mut iteration: i32 = 0
+    mut difference = math_numerical_abs(current - previous)
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_numerical_horner(
+            coefficients,
+            count,
+            current
+        )
+
+        if evaluation.status != MATH_NUMERICAL_OK
+            return evaluation
+
+        const f_current = evaluation.value
+
+        if math_numerical_abs(f_current) <= options.residual_tolerance
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_OK
+            )
+
+        const denominator = f_current - f_previous
+
+        if denominator == 0.0
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_SINGULAR
+            )
+
+        const next = current - (f_current / denominator) * (current - previous)
+
+        if not math_numerical_is_finite(next)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        difference = math_numerical_abs(next - current)
+        iteration += 1
+
+        if next == current
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_NOT_CONVERGED
+            )
+
+        previous = current
+        current = next
+        f_previous = f_current
+
+    return math_numerical_result(
+        current,
+        difference,
+        iteration,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+# ============================================================
+# Halley's method
+# ============================================================
+
+proc math_numerical_halley(coefficients: *const f64, count: u64, initial: f64, options: NumericalOptions) -> NumericalResult
+    if not math_numerical_options_valid(options)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if count < 2
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut current = initial
+    mut difference: f64 = 0.0
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_numerical_polynomial(
+            coefficients,
+            count,
+            current
+        )
+
+        if evaluation.status != MATH_NUMERICAL_OK
+            return math_numerical_failure(evaluation.status)
+
+        if math_numerical_abs(evaluation.value) <= options.residual_tolerance
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_OK
+            )
+
+        if evaluation.derivative == 0.0
+            return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+        const ratio = evaluation.value / evaluation.derivative
+
+        const correction = (
+            1.0 - 0.5 * ratio *
+            (evaluation.second_derivative / evaluation.derivative)
+        )
+
+        if correction == 0.0
+            return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+        const next = current - ratio / correction
+
+        if not math_numerical_is_finite(next)
+            return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+        difference = math_numerical_abs(next - current)
+        iteration += 1
+
+        if next == current
+            return math_numerical_result(
+                current,
+                difference,
+                iteration,
+                MATH_NUMERICAL_NOT_CONVERGED
+            )
+
+        current = next
+
+    return math_numerical_result(
+        current,
+        difference,
+        iteration,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+# ============================================================
+# Finite differences
+# ============================================================
+
+proc math_numerical_derivative_forward(fx: f64, fxh: f64, step: f64) -> NumericalResult
+    if step == 0.0 or not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    return math_numerical_checked((fxh - fx) / step)
+
+proc math_numerical_derivative_backward(fx: f64, fxh: f64, step: f64) -> NumericalResult
+    if step == 0.0 or not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    return math_numerical_checked((fx - fxh) / step)
+
+proc math_numerical_derivative_central(left: f64, right: f64, step: f64) -> NumericalResult
+    if step == 0.0 or not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    return math_numerical_checked(
+        (right * 0.5 - left * 0.5) / step
+    )
+
+proc math_numerical_derivative_second(left: f64, center: f64, right: f64, step: f64) -> NumericalResult
+    if step == 0.0 or not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    const forward = (right - center) / step
+    const backward = (center - left) / step
+
+    return math_numerical_checked(
+        (forward - backward) / step
+    )
+
+proc math_numerical_derivative_five_point(left2: f64, left1: f64, right1: f64, right2: f64, step: f64) -> NumericalResult
+    if step == 0.0 or not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    const inner = (right1 - left1) / step
+    const outer = (right2 - left2) / step
+
+    return math_numerical_checked(
+        inner * (2.0 / 3.0) - outer / 12.0
+    )
+
+proc math_numerical_derivative_step(x: f64) -> f64
+    const scale = math_numerical_max(
+        1.0,
+        math_numerical_abs(x)
+    )
+
+    return 6.055454452393343e-6 * scale
+
+# ============================================================
+# Richardson extrapolation
+# ============================================================
+
+proc math_numerical_richardson(coarse: f64, fine: f64, order: i32) -> NumericalResult
+    if order <= 0 or order > 52
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    mut factor: f64 = 1.0
+    mut index: i32 = 0
+
+    while index < order
+        factor *= 2.0
+        index += 1
+
+    const correction = (fine - coarse) / (factor - 1.0)
+    const value = fine + correction
+
+    if not math_numerical_is_finite(value)
+        return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+    return math_numerical_result(
+        value,
+        math_numerical_abs(correction),
+        1,
+        MATH_NUMERICAL_OK
+    )
+
+# ============================================================
+# Aitken delta-squared acceleration
+# ============================================================
+
+proc math_numerical_aitken(first: f64, second: f64, third: f64) -> NumericalResult
+    const delta1 = second - first
+    const delta2 = third - second
+    const denominator = delta2 - delta1
+
+    if denominator == 0.0
+        if delta1 == 0.0
+            return math_numerical_success(third)
+
+        return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+    const value = first - delta1 * (delta1 / denominator)
+
+    if not math_numerical_is_finite(value)
+        return math_numerical_failure(MATH_NUMERICAL_OVERFLOW)
+
+    return math_numerical_result(
+        value,
+        math_numerical_abs(value - third),
+        1,
+        MATH_NUMERICAL_OK
+    )
+
+# ============================================================
+# Linear interpolation
+# ============================================================
+
+proc math_numerical_lerp(a: f64, b: f64, t: f64) -> f64
+    if t == 0.0
+        return a
+
+    if t == 1.0
+        return b
+
+    if math_numerical_opposite_sign(a, b)
+        return (1.0 - t) * a + t * b
+
+    return a + t * (b - a)
+
+proc math_numerical_lerp_clamped(a: f64, b: f64, t: f64) -> f64
+    return math_numerical_lerp(
+        a,
+        b,
+        math_numerical_clamp(t, 0.0, 1.0)
+    )
+
+proc math_numerical_inverse_lerp(a: f64, b: f64, value: f64) -> NumericalResult
+    if a == b
+        return math_numerical_failure(MATH_NUMERICAL_DIVISION_BY_ZERO)
+
+    const scale = math_numerical_max(
+        math_numerical_abs(a),
+        math_numerical_abs(b)
+    )
+
+    if scale == 0.0
+        return math_numerical_failure(MATH_NUMERICAL_SINGULAR)
+
+    return math_numerical_checked(
+        (value / scale - a / scale) /
+        (b / scale - a / scale)
+    )
+
+proc math_numerical_remap(value: f64, source_min: f64, source_max: f64, target_min: f64, target_max: f64) -> NumericalResult
+    const position = math_numerical_inverse_lerp(
+        source_min,
+        source_max,
+        value
+    )
+
+    if position.status != MATH_NUMERICAL_OK
+        return position
+
+    return math_numerical_checked(
+        math_numerical_lerp(
+            target_min,
+            target_max,
+            position.value
+        )
+    )
+
+# ============================================================
+# Numerical integration
+# ============================================================
+
+proc math_numerical_integrate_trapezoid(values: *const f64, count: u64, step: f64) -> NumericalResult
+    if count < 2
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    mut accumulator = math_numerical_accumulator_init()
+
+    accumulator = math_numerical_accumulator_add(
+        accumulator,
+        values[0] * 0.5
+    )
+
+    mut index: u64 = 1
+
+    while index < count - 1
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            values[index]
+        )
+
+        index += 1
+
+    accumulator = math_numerical_accumulator_add(
+        accumulator,
+        values[count - 1] * 0.5
+    )
+
+    return math_numerical_checked(accumulator.sum * step)
+
+proc math_numerical_integrate_simpson(values: *const f64, count: u64, step: f64) -> NumericalResult
+    if count < 3 or count % 2 == 0
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(values, count)
+        return math_numerical_failure(MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_is_finite(step)
+        return math_numerical_failure(MATH_NUMERICAL_NON_FINITE)
+
+    mut accumulator = math_numerical_accumulator_init()
+
+    accumulator = math_numerical_accumulator_add(
+        accumulator,
+        values[0] / 3.0
+    )
+
+    mut index: u64 = 1
+
+    while index < count - 1
+        mut weight: f64 = 2.0 / 3.0
+
+        if index % 2 != 0
+            weight = 4.0 / 3.0
+
+        accumulator = math_numerical_accumulator_add(
+            accumulator,
+            weight * values[index]
+        )
+
+        index += 1
+
+    accumulator = math_numerical_accumulator_add(
+        accumulator,
+        values[count - 1] / 3.0
+    )
+
+    return math_numerical_checked(accumulator.sum * step)
+
+# ============================================================
+# Linear systems: 2x2
+# ============================================================
+
+proc math_numerical_system2(a11: f64, a12: f64, a21: f64, a22: f64, b1: f64, b2: f64) -> NumericalSystem2
+    mut result: NumericalSystem2
+
+    result.x = 0.0
+    result.y = 0.0
+    result.determinant = 0.0
+    result.status = MATH_NUMERICAL_OK
+
+    if not math_numerical_is_finite(a11) or not math_numerical_is_finite(a12)
+        result.status = MATH_NUMERICAL_NON_FINITE
+        return result
+
+    if not math_numerical_is_finite(a21) or not math_numerical_is_finite(a22)
+        result.status = MATH_NUMERICAL_NON_FINITE
+        return result
+
+    if not math_numerical_is_finite(b1) or not math_numerical_is_finite(b2)
+        result.status = MATH_NUMERICAL_NON_FINITE
+        return result
+
+    const scale = math_numerical_max(
+        math_numerical_max(math_numerical_abs(a11), math_numerical_abs(a12)),
+        math_numerical_max(math_numerical_abs(a21), math_numerical_abs(a22))
+    )
+
+    if scale == 0.0
+        result.status = MATH_NUMERICAL_SINGULAR
+        return result
+
+    const p = a11 / scale
+    const q = a12 / scale
+    const r = a21 / scale
+    const s = a22 / scale
+
+    const u = b1 / scale
+    const v = b2 / scale
+
+    const determinant = p * s - q * r
+
+    if math_numerical_abs(determinant) <= MATH_NUMERICAL_EPSILON_F64
+        result.status = MATH_NUMERICAL_SINGULAR
+        return result
+
+    result.x = (u * s - q * v) / determinant
+    result.y = (p * v - u * r) / determinant
+    result.determinant = determinant * scale * scale
+
+    if not math_numerical_is_finite(result.x) or not math_numerical_is_finite(result.y)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    if not math_numerical_is_finite(result.determinant)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    return result
+
+# ============================================================
+# Gaussian elimination with partial pivoting
+#
+# Matrix storage: row-major.
+# Matrix and right-hand side are modified in place.
+# ============================================================
+
+proc math_numerical_matrix_result(determinant: f64, rank: u64, status: i32) -> NumericalMatrixResult
+    mut result: NumericalMatrixResult
+
+    result.determinant = determinant
+    result.rank = rank
+    result.status = status
+
+    return result
+
+proc math_numerical_gaussian(matrix: *f64, rhs: *f64, solution: *f64, size: u64, tolerance: f64) -> NumericalMatrixResult
+    if matrix == null or rhs == null or solution == null
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_INVALID)
+
+    if size == 0 or size > 65536
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_INVALID)
+
+    if tolerance < 0.0 or not math_numerical_is_finite(tolerance)
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_NON_FINITE)
+
+    if not math_numerical_array_valid(rhs, size)
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_NON_FINITE)
+
+    const norm = math_numerical_norm_infinity(matrix, size * size)
+
+    if norm.value == 0.0
+        return math_numerical_matrix_result(0.0, 0, MATH_NUMERICAL_SINGULAR)
+
+    const threshold = tolerance * norm.value
+
+    mut determinant: f64 = 1.0
+    mut column: u64 = 0
+
+    while column < size
+        mut pivot = column
+
+        mut maximum = math_numerical_abs(
+            matrix[column * size + column]
+        )
+
+        mut row = column + 1
+
+        while row < size
+            const magnitude = math_numerical_abs(
+                matrix[row * size + column]
+            )
+
+            if magnitude > maximum
+                maximum = magnitude
+                pivot = row
+
+            row += 1
+
+        if maximum <= threshold
+            return math_numerical_matrix_result(
+                0.0,
+                column,
+                MATH_NUMERICAL_SINGULAR
+            )
+
+        if pivot != column
+            mut index: u64 = 0
+
+            while index < size
+                const temporary = matrix[column * size + index]
+
+                matrix[column * size + index] = matrix[pivot * size + index]
+                matrix[pivot * size + index] = temporary
+
+                index += 1
+
+            const temporary = rhs[column]
+
+            rhs[column] = rhs[pivot]
+            rhs[pivot] = temporary
+
+            determinant = -determinant
+
+        const diagonal = matrix[column * size + column]
+
+        determinant *= diagonal
+
+        row = column + 1
+
+        while row < size
+            const factor = matrix[row * size + column] / diagonal
+
+            matrix[row * size + column] = 0.0
+
+            mut index = column + 1
+
+            while index < size
+                matrix[row * size + index] -= factor * matrix[column * size + index]
+
+                if not math_numerical_is_finite(matrix[row * size + index])
+                    return math_numerical_matrix_result(
+                        determinant,
+                        column,
+                        MATH_NUMERICAL_OVERFLOW
+                    )
+
+                index += 1
+
+            rhs[row] -= factor * rhs[column]
+
+            if not math_numerical_is_finite(rhs[row])
+                return math_numerical_matrix_result(
+                    determinant,
+                    column,
+                    MATH_NUMERICAL_OVERFLOW
+                )
+
+            row += 1
+
+        column += 1
+
+    mut remaining = size
+
+    while remaining > 0
+        remaining -= 1
+
+        mut value = rhs[remaining]
+        mut index = remaining + 1
+
+        while index < size
+            value -= matrix[remaining * size + index] * solution[index]
+            index += 1
+
+        const diagonal = matrix[remaining * size + remaining]
+
+        if diagonal == 0.0
+            return math_numerical_matrix_result(
+                0.0,
+                remaining,
+                MATH_NUMERICAL_SINGULAR
+            )
+
+        solution[remaining] = value / diagonal
+
+        if not math_numerical_is_finite(solution[remaining])
+            return math_numerical_matrix_result(
+                determinant,
+                size,
+                MATH_NUMERICAL_OVERFLOW
+            )
+
+    if not math_numerical_is_finite(determinant)
+        return math_numerical_matrix_result(
+            determinant,
+            size,
+            MATH_NUMERICAL_OVERFLOW
+        )
+
+    return math_numerical_matrix_result(
+        determinant,
+        size,
+        MATH_NUMERICAL_OK
+    )
+
+# ============================================================
+# Linear system residual
+# ============================================================
+
+proc math_numerical_residual(matrix: *const f64, solution: *const f64, rhs: *const f64, size: u64, destination: *f64) -> i32
+    if matrix == null or solution == null or rhs == null or destination == null
+        return MATH_NUMERICAL_INVALID
+
+    if size == 0 or size > 65536
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return MATH_NUMERICAL_NON_FINITE
+
+    if not math_numerical_array_valid(solution, size)
+        return MATH_NUMERICAL_NON_FINITE
+
+    if not math_numerical_array_valid(rhs, size)
+        return MATH_NUMERICAL_NON_FINITE
+
+    mut row: u64 = 0
+
+    while row < size
+        mut accumulator = math_numerical_accumulator_init()
+        mut column: u64 = 0
+
+        while column < size
+            accumulator = math_numerical_accumulator_add(
+                accumulator,
+                matrix[row * size + column] * solution[column]
+            )
+
+            column += 1
+
+        destination[row] = rhs[row] - accumulator.sum
+
+        if not math_numerical_is_finite(destination[row])
+            return MATH_NUMERICAL_OVERFLOW
+
+        row += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Diagonal dominance
+# ============================================================
+
+proc math_numerical_is_diagonally_dominant(matrix: *const f64, size: u64) -> Bool
+    if matrix == null or size == 0 or size > 65536
+        return false
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return false
+
+    mut row: u64 = 0
+
+    while row < size
+        const diagonal = math_numerical_abs(
+            matrix[row * size + row]
+        )
+
+        mut sum: f64 = 0.0
+        mut column: u64 = 0
+
+        while column < size
+            if column != row
+                sum += math_numerical_abs(
+                    matrix[row * size + column]
+                )
+
+            column += 1
+
+        if diagonal < sum
+            return false
+
+        row += 1
+
+    return true
+
+# ============================================================
+# Iterative linear system solvers
+# ============================================================
+
+proc math_numerical_iteration_result(iterations: i32, residual: f64, difference: f64, status: i32) -> NumericalIteration
+    mut result: NumericalIteration
+
+    result.iterations = iterations
+    result.residual = residual
+    result.difference = difference
+    result.status = status
+
+    return result
+
+proc math_numerical_jacobi(matrix: *const f64, rhs: *const f64, solution: *f64, workspace: *f64, size: u64, options: NumericalOptions) -> NumericalIteration
+    if not math_numerical_options_valid(options)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if size == 0 or size > 65536 or workspace == null
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(rhs, size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(solution, size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+    mut residual: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        difference = 0.0
+
+        mut row: u64 = 0
+
+        while row < size
+            const diagonal = matrix[row * size + row]
+
+            if diagonal == 0.0
+                return math_numerical_iteration_result(
+                    iteration,
+                    residual,
+                    difference,
+                    MATH_NUMERICAL_SINGULAR
+                )
+
+            mut sum = rhs[row]
+            mut column: u64 = 0
+
+            while column < size
+                if column != row
+                    sum -= matrix[row * size + column] * solution[column]
+
+                column += 1
+
+            workspace[row] = sum / diagonal
+
+            if not math_numerical_is_finite(workspace[row])
+                return math_numerical_iteration_result(
+                    iteration,
+                    residual,
+                    difference,
+                    MATH_NUMERICAL_OVERFLOW
+                )
+
+            const change = math_numerical_abs(
+                workspace[row] - solution[row]
+            )
+
+            if change > difference
+                difference = change
+
+            row += 1
+
+        row = 0
+
+        while row < size
+            solution[row] = workspace[row]
+            row += 1
+
+        iteration += 1
+
+        const status = math_numerical_residual(
+            matrix,
+            solution,
+            rhs,
+            size,
+            workspace
+        )
+
+        if status != MATH_NUMERICAL_OK
+            return math_numerical_iteration_result(
+                iteration,
+                residual,
+                difference,
+                status
+            )
+
+        const norm = math_numerical_norm_infinity(workspace, size)
+
+        residual = norm.value
+
+        const solution_norm = math_numerical_norm_infinity(
+            solution,
+            size
+        )
+
+        const threshold = (
+            options.absolute_tolerance +
+            options.relative_tolerance * solution_norm.value
+        )
+
+        if difference <= threshold and residual <= options.residual_tolerance
+            return math_numerical_iteration_result(
+                iteration,
+                residual,
+                difference,
+                MATH_NUMERICAL_OK
+            )
+
+    return math_numerical_iteration_result(
+        iteration,
+        residual,
+        difference,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+# ============================================================
+# Successive over-relaxation
+#
+# omega = 1: Gauss-Seidel.
+# 0 < omega < 2: relaxation.
+# ============================================================
+
+proc math_numerical_sor(matrix: *const f64, rhs: *const f64, solution: *f64, workspace: *f64, size: u64, omega: f64, options: NumericalOptions) -> NumericalIteration
+    if not math_numerical_options_valid(options)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_is_finite(omega) or omega <= 0.0 or omega >= 2.0
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if size == 0 or size > 65536 or workspace == null
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(rhs, size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    if not math_numerical_array_valid(solution, size)
+        return math_numerical_iteration_result(0, 0.0, 0.0, MATH_NUMERICAL_INVALID)
+
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+    mut residual: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        difference = 0.0
+
+        mut row: u64 = 0
+
+        while row < size
+            const diagonal = matrix[row * size + row]
+
+            if diagonal == 0.0
+                return math_numerical_iteration_result(
+                    iteration,
+                    residual,
+                    difference,
+                    MATH_NUMERICAL_SINGULAR
+                )
+
+            mut sum = rhs[row]
+            mut column: u64 = 0
+
+            while column < size
+                if column != row
+                    sum -= matrix[row * size + column] * solution[column]
+
+                column += 1
+
+            const previous = solution[row]
+            const candidate = sum / diagonal
+
+            const next = previous + omega * (candidate - previous)
+
+            if not math_numerical_is_finite(next)
+                return math_numerical_iteration_result(
+                    iteration,
+                    residual,
+                    difference,
+                    MATH_NUMERICAL_OVERFLOW
+                )
+
+            solution[row] = next
+
+            const change = math_numerical_abs(next - previous)
+
+            if change > difference
+                difference = change
+
+            row += 1
+
+        iteration += 1
+
+        const status = math_numerical_residual(
+            matrix,
+            solution,
+            rhs,
+            size,
+            workspace
+        )
+
+        if status != MATH_NUMERICAL_OK
+            return math_numerical_iteration_result(
+                iteration,
+                residual,
+                difference,
+                status
+            )
+
+        const norm = math_numerical_norm_infinity(
+            workspace,
+            size
+        )
+
+        residual = norm.value
+
+        const solution_norm = math_numerical_norm_infinity(
+            solution,
+            size
+        )
+
+        const threshold = (
+            options.absolute_tolerance +
+            options.relative_tolerance * solution_norm.value
+        )
+
+        if difference <= threshold and residual <= options.residual_tolerance
+            return math_numerical_iteration_result(
+                iteration,
+                residual,
+                difference,
+                MATH_NUMERICAL_OK
+            )
+
+    return math_numerical_iteration_result(
+        iteration,
+        residual,
+        difference,
+        MATH_NUMERICAL_NOT_CONVERGED
+    )
+
+proc math_numerical_gauss_seidel(matrix: *const f64, rhs: *const f64, solution: *f64, workspace: *f64, size: u64, options: NumericalOptions) -> NumericalIteration
+    return math_numerical_sor(
+        matrix,
+        rhs,
+        solution,
+        workspace,
+        size,
+        1.0,
+        options
+    )
+
+# ============================================================
+# Matrix multiplication
+# ============================================================
+
+proc math_numerical_matrix_multiply(a: *const f64, b: *const f64, destination: *f64, rows: u64, shared: u64, columns: u64) -> i32
+    if a == null or b == null or destination == null
+        return MATH_NUMERICAL_INVALID
+
+    if rows == 0 or shared == 0 or columns == 0
+        return MATH_NUMERICAL_INVALID
+
+    if rows > 65536 or shared > 65536 or columns > 65536
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(a, rows * shared)
+        return MATH_NUMERICAL_NON_FINITE
+
+    if not math_numerical_array_valid(b, shared * columns)
+        return MATH_NUMERICAL_NON_FINITE
+
+    mut row: u64 = 0
+
+    while row < rows
+        mut column: u64 = 0
+
+        while column < columns
+            mut accumulator = math_numerical_accumulator_init()
+            mut index: u64 = 0
+
+            while index < shared
+                const product = (
+                    a[row * shared + index] *
+                    b[index * columns + column]
+                )
+
+                accumulator = math_numerical_accumulator_add(
+                    accumulator,
+                    product
+                )
+
+                index += 1
+
+            if not math_numerical_is_finite(accumulator.sum)
+                return MATH_NUMERICAL_OVERFLOW
+
+            destination[row * columns + column] = accumulator.sum
+
+            column += 1
+
+        row += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Matrix transpose
+# ============================================================
+
+proc math_numerical_matrix_transpose(source: *const f64, destination: *f64, rows: u64, columns: u64) -> i32
+    if source == null or destination == null
+        return MATH_NUMERICAL_INVALID
+
+    if rows == 0 or columns == 0
+        return MATH_NUMERICAL_INVALID
+
+    if rows > 65536 or columns > 65536
+        return MATH_NUMERICAL_INVALID
+
+    mut row: u64 = 0
+
+    while row < rows
+        mut column: u64 = 0
+
+        while column < columns
+            destination[column * rows + row] = source[row * columns + column]
+
+            column += 1
+
+        row += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Cholesky decomposition
+#
+# A = L * transpose(L)
+# A must be symmetric positive definite.
+# ============================================================
+
+proc math_numerical_cholesky(matrix: *const f64, lower: *f64, size: u64, tolerance: f64) -> i32
+    if matrix == null or lower == null
+        return MATH_NUMERICAL_INVALID
+
+    if size == 0 or size > 65536
+        return MATH_NUMERICAL_INVALID
+
+    if tolerance < 0.0 or not math_numerical_is_finite(tolerance)
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(matrix, size * size)
+        return MATH_NUMERICAL_NON_FINITE
+
+    mut row: u64 = 0
+
+    while row < size
+        mut column = row + 1
+
+        while column < size
+            if not math_numerical_equal(
+                matrix[row * size + column],
+                matrix[column * size + row],
+                tolerance,
+                tolerance
+            )
+                return MATH_NUMERICAL_DOMAIN
+
+            column += 1
+
+        row += 1
+
+    mut index: u64 = 0
+
+    while index < size * size
+        lower[index] = 0.0
+        index += 1
+
+    row = 0
+
+    while row < size
+        mut column: u64 = 0
+
+        while column <= row
+            mut sum = matrix[row * size + column]
+            mut k: u64 = 0
+
+            while k < column
+                sum -= lower[row * size + k] * lower[column * size + k]
+                k += 1
+
+            if not math_numerical_is_finite(sum)
+                return MATH_NUMERICAL_OVERFLOW
+
+            if row == column
+                if sum <= 0.0
+                    return MATH_NUMERICAL_DOMAIN
+
+                const root = math_approx_sqrt(sum)
+
+                if root.status != 0
+                    return MATH_NUMERICAL_NOT_CONVERGED
+
+                lower[row * size + column] = root.value
+            else
+                const diagonal = lower[column * size + column]
+
+                if diagonal == 0.0
+                    return MATH_NUMERICAL_SINGULAR
+
+                lower[row * size + column] = sum / diagonal
+
+                if not math_numerical_is_finite(lower[row * size + column])
+                    return MATH_NUMERICAL_OVERFLOW
+
+            column += 1
+
+        row += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Forward substitution
+# ============================================================
+
+proc math_numerical_forward_substitution(matrix: *const f64, rhs: *const f64, solution: *f64, size: u64) -> i32
+    if matrix == null or rhs == null or solution == null
+        return MATH_NUMERICAL_INVALID
+
+    if size == 0 or size > 65536
+        return MATH_NUMERICAL_INVALID
+
+    mut row: u64 = 0
+
+    while row < size
+        mut value = rhs[row]
+        mut column: u64 = 0
+
+        while column < row
+            value -= matrix[row * size + column] * solution[column]
+            column += 1
+
+        const diagonal = matrix[row * size + row]
+
+        if diagonal == 0.0
+            return MATH_NUMERICAL_SINGULAR
+
+        solution[row] = value / diagonal
+
+        if not math_numerical_is_finite(solution[row])
+            return MATH_NUMERICAL_OVERFLOW
+
+        row += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Backward substitution
+# ============================================================
+
+proc math_numerical_backward_substitution(matrix: *const f64, rhs: *const f64, solution: *f64, size: u64) -> i32
+    if matrix == null or rhs == null or solution == null
+        return MATH_NUMERICAL_INVALID
+
+    if size == 0 or size > 65536
+        return MATH_NUMERICAL_INVALID
+
+    mut remaining = size
+
+    while remaining > 0
+        remaining -= 1
+
+        mut value = rhs[remaining]
+        mut column = remaining + 1
+
+        while column < size
+            value -= matrix[remaining * size + column] * solution[column]
+            column += 1
+
+        const diagonal = matrix[remaining * size + remaining]
+
+        if diagonal == 0.0
+            return MATH_NUMERICAL_SINGULAR
+
+        solution[remaining] = value / diagonal
+
+        if not math_numerical_is_finite(solution[remaining])
+            return MATH_NUMERICAL_OVERFLOW
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Linear regression
+# ============================================================
+
+proc math_numerical_regression(x: *const f64, y: *const f64, count: u64) -> NumericalRegression
+    mut result: NumericalRegression
+
+    result.slope = 0.0
+    result.intercept = 0.0
+    result.correlation = 0.0
+    result.determination = 0.0
+    result.status = MATH_NUMERICAL_OK
+
+    if count < 2
+        result.status = MATH_NUMERICAL_INVALID
+        return result
+
+    if not math_numerical_array_valid(x, count)
+        result.status = MATH_NUMERICAL_INVALID
+        return result
+
+    if not math_numerical_array_valid(y, count)
+        result.status = MATH_NUMERICAL_INVALID
+        return result
+
+    mut mean_x: f64 = 0.0
+    mut mean_y: f64 = 0.0
+    mut sxx: f64 = 0.0
+    mut syy: f64 = 0.0
+    mut sxy: f64 = 0.0
+
+    mut index: u64 = 0
+
+    while index < count
+        const length: f64 = (index + 1) as f64
+
+        const dx = x[index] - mean_x
+        const dy = y[index] - mean_y
+
+        mean_x += dx / length
+        mean_y += dy / length
+
+        sxx += dx * (x[index] - mean_x)
+        syy += dy * (y[index] - mean_y)
+        sxy += dx * (y[index] - mean_y)
+
+        index += 1
+
+    if not math_numerical_is_finite(sxx) or not math_numerical_is_finite(syy) or not math_numerical_is_finite(sxy)
+        result.status = MATH_NUMERICAL_OVERFLOW
+        return result
+
+    if sxx <= 0.0
+        result.status = MATH_NUMERICAL_SINGULAR
+        return result
+
+    result.slope = sxy / sxx
+    result.intercept = mean_y - result.slope * mean_x
+
+    if syy > 0.0
+        const root_x = math_approx_sqrt(sxx)
+        const root_y = math_approx_sqrt(syy)
+
+        if root_x.status != 0 or root_y.status != 0
+            result.status = MATH_NUMERICAL_NOT_CONVERGED
+            return result
+
+        result.correlation = (sxy / root_x.value) / root_y.value
+
+        result.correlation = math_numerical_clamp(
+            result.correlation,
+            -1.0,
+            1.0
+        )
+
+        result.determination = result.correlation * result.correlation
+
+    if not math_numerical_is_finite(result.slope) or not math_numerical_is_finite(result.intercept)
+        result.status = MATH_NUMERICAL_OVERFLOW
+
+    return result
+
+proc math_numerical_regression_predict(regression: NumericalRegression, x: f64) -> NumericalResult
+    if regression.status != MATH_NUMERICAL_OK
+        return math_numerical_failure(regression.status)
+
+    return math_numerical_checked(
+        regression.slope * x + regression.intercept
+    )
+
+# ============================================================
+# Numerical data transformation
+# ============================================================
+
+proc math_numerical_center(source: *const f64, destination: *f64, count: u64) -> i32
+    if destination == null
+        return MATH_NUMERICAL_INVALID
+
+    const mean = math_numerical_mean(source, count)
+
+    if mean.status != MATH_NUMERICAL_OK
+        return mean.status
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = source[index] - mean.value
+
+        if not math_numerical_is_finite(destination[index])
+            return MATH_NUMERICAL_OVERFLOW
+
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+proc math_numerical_standardize(source: *const f64, destination: *f64, count: u64) -> i32
+    if destination == null
+        return MATH_NUMERICAL_INVALID
+
+    const statistics = math_numerical_statistics(
+        source,
+        count
+    )
+
+    if statistics.status != MATH_NUMERICAL_OK
+        return statistics.status
+
+    if statistics.standard_deviation == 0.0
+        return MATH_NUMERICAL_DIVISION_BY_ZERO
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = (
+            (source[index] - statistics.mean) /
+            statistics.standard_deviation
+        )
+
+        if not math_numerical_is_finite(destination[index])
+            return MATH_NUMERICAL_OVERFLOW
+
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+proc math_numerical_minmax_scale(source: *const f64, destination: *f64, count: u64) -> i32
+    if destination == null
+        return MATH_NUMERICAL_INVALID
+
+    if count == 0
+        return MATH_NUMERICAL_EMPTY
+
+    if not math_numerical_array_valid(source, count)
+        return MATH_NUMERICAL_INVALID
+
+    mut minimum = source[0]
+    mut maximum = source[0]
+    mut index: u64 = 1
+
+    while index < count
+        minimum = math_numerical_min(minimum, source[index])
+        maximum = math_numerical_max(maximum, source[index])
+
+        index += 1
+
+    if minimum == maximum
+        return MATH_NUMERICAL_DIVISION_BY_ZERO
+
+    index = 0
+
+    while index < count
+        const position = math_numerical_inverse_lerp(
+            minimum,
+            maximum,
+            source[index]
+        )
+
+        if position.status != MATH_NUMERICAL_OK
+            return position.status
+
+        destination[index] = position.value
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Exponential smoothing
+# ============================================================
+
+proc math_numerical_exponential_smoothing(source: *const f64, destination: *f64, count: u64, alpha: f64) -> i32
+    if count == 0 or destination == null
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(source, count)
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_is_finite(alpha) or alpha < 0.0 or alpha > 1.0
+        return MATH_NUMERICAL_DOMAIN
+
+    destination[0] = source[0]
+
+    mut index: u64 = 1
+
+    while index < count
+        destination[index] = math_numerical_lerp(
+            destination[index - 1],
+            source[index],
+            alpha
+        )
+
+        index += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Moving average
+#
+# Output length = count - window + 1.
+# ============================================================
+
+proc math_numerical_moving_average(source: *const f64, destination: *f64, count: u64, window: u64, capacity: u64) -> i32
+    if destination == null or window == 0 or window > count
+        return MATH_NUMERICAL_INVALID
+
+    if not math_numerical_array_valid(source, count)
+        return MATH_NUMERICAL_INVALID
+
+    const length = count - window + 1
+
+    if capacity < length
+        return MATH_NUMERICAL_BUFFER_SMALL
+
+    const divisor: f64 = (window) as f64
+
+    mut position: u64 = 0
+
+    while position < length
+        mut accumulator = math_numerical_accumulator_init()
+        mut index: u64 = 0
+
+        while index < window
+            accumulator = math_numerical_accumulator_add(
+                accumulator,
+                source[position + index] / divisor
+            )
+
+            index += 1
+
+        destination[position] = accumulator.sum
+
+        if not math_numerical_is_finite(destination[position])
+            return MATH_NUMERICAL_OVERFLOW
+
+        position += 1
+
+    return MATH_NUMERICAL_OK
+
+# ============================================================
+# Convergence tracking
+# ============================================================
+
+proc math_numerical_convergence_init(initial: f64) -> NumericalConvergence
+    mut result: NumericalConvergence
+
+    result.previous = initial
+    result.current = initial
+    result.difference = 0.0
+    result.residual = 0.0
+    result.iterations = 0
+    result.converged = false
+
+    return result
+
+proc math_numerical_convergence_update(state: NumericalConvergence, value: f64, residual: f64, options: NumericalOptions) -> NumericalConvergence
+    mut result = state
+
+    result.previous = result.current
+    result.current = value
+
+    result.difference = math_numerical_abs(
+        result.current - result.previous
+    )
+
+    result.residual = math_numerical_abs(residual)
+    result.iterations += 1
+
+    result.converged = math_numerical_converged(
+        result.previous,
+        result.current,
+        options
+    ) and result.residual <= options.residual_tolerance
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_numerical_status_name(status: i32) -> String
+    if status == MATH_NUMERICAL_OK
+        return "success"
+
+    if status == MATH_NUMERICAL_INVALID
+        return "invalid numerical argument"
+
+    if status == MATH_NUMERICAL_OVERFLOW
+        return "numerical overflow"
+
+    if status == MATH_NUMERICAL_UNDERFLOW
+        return "numerical underflow"
+
+    if status == MATH_NUMERICAL_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_NUMERICAL_NOT_CONVERGED
+        return "method did not converge"
+
+    if status == MATH_NUMERICAL_SINGULAR
+        return "singular or numerically singular system"
+
+    if status == MATH_NUMERICAL_NON_FINITE
+        return "non-finite numerical value"
+
+    if status == MATH_NUMERICAL_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_NUMERICAL_DOMAIN
+        return "numerical domain error"
+
+    if status == MATH_NUMERICAL_NOT_BRACKETED
+        return "root is not bracketed"
+
+    if status == MATH_NUMERICAL_EMPTY
+        return "empty numerical dataset"
+
+    return "unknown numerical status"
+
+proc math_numerical_status_ok(status: i32) -> Bool
+    return status == MATH_NUMERICAL_OK
+
+proc math_numerical_status_retryable(status: i32) -> Bool
+    return status == MATH_NUMERICAL_NOT_CONVERGED or status == MATH_NUMERICAL_BUFFER_SMALL
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_numerical_test_scalar() -> Bool
+    return math_numerical_abs(-42.0) == 42.0 and math_numerical_midpoint(10.0, 20.0) == 15.0
+
+proc math_numerical_test_comparison() -> Bool
+    return math_numerical_equal(
+        0.1 + 0.2,
+        0.3,
+        1.0e-12,
+        1.0e-12
+    )
+
+proc math_numerical_test_checked_arithmetic() -> Bool
+    const result = math_numerical_multiply(6.0, 7.0)
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 42.0
+
+proc math_numerical_test_division_zero() -> Bool
+    const result = math_numerical_divide(1.0, 0.0)
+
+    return result.status == MATH_NUMERICAL_DIVISION_BY_ZERO
+
+proc math_numerical_test_hypot() -> Bool
+    const result = math_numerical_hypot(3.0, 4.0)
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 5.0, 1.0e-10)
+
+proc math_numerical_test_epsilon() -> Bool
+    const epsilon = math_numerical_machine_epsilon()
+
+    return epsilon == MATH_NUMERICAL_EPSILON_F64
+
+proc math_numerical_test_error() -> Bool
+    const result = math_numerical_error(100.0, 90.0)
+
+    return result.status == MATH_NUMERICAL_OK and result.absolute == 10.0 and math_numerical_equal_absolute(result.percentage, 10.0, 1.0e-10)
+
+proc math_numerical_test_accumulator() -> Bool
+    mut accumulator = math_numerical_accumulator_init()
+
+    accumulator = math_numerical_accumulator_add(accumulator, 10.0)
+    accumulator = math_numerical_accumulator_add(accumulator, 20.0)
+    accumulator = math_numerical_accumulator_add(accumulator, 30.0)
+
+    return accumulator.sum == 60.0 and accumulator.count == 3
+
+proc math_numerical_test_sum() -> Bool
+    mut values: f64[4] = [1.0, 2.0, 3.0, 4.0]
+
+    const result = math_numerical_sum(&mut values[0], 4)
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 10.0
+
+proc math_numerical_test_neumaier() -> Bool
+    mut values: f64[3] = [1.0e16, 1.0, -1.0e16]
+
+    const result = math_numerical_sum_neumaier(
+        &mut values[0],
+        3
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 1.0
+
+proc math_numerical_test_norm() -> Bool
+    mut values: f64[2] = [3.0, 4.0]
+
+    const result = math_numerical_norm_l2(
+        &mut values[0],
+        2
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 5.0, 1.0e-10)
+
+proc math_numerical_test_dot() -> Bool
+    mut a: f64[3] = [1.0, 2.0, 3.0]
+    mut b: f64[3] = [4.0, 5.0, 6.0]
+
+    const result = math_numerical_dot(
+        &mut a[0],
+        &mut b[0],
+        3
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 32.0
+
+proc math_numerical_test_statistics() -> Bool
+    mut values: f64[5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+
+    const result = math_numerical_statistics(
+        &mut values[0],
+        5
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.mean == 3.0 and result.variance == 2.0
+
+proc math_numerical_test_horner() -> Bool
+    mut coefficients: f64[3] = [2.0, 3.0, 4.0]
+
+    const result = math_numerical_horner(
+        &mut coefficients[0],
+        3,
+        2.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 18.0
+
+proc math_numerical_test_polynomial_derivative() -> Bool
+    mut coefficients: f64[3] = [2.0, 3.0, 4.0]
+
+    const result = math_numerical_polynomial(
+        &mut coefficients[0],
+        3,
+        2.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.derivative == 11.0 and result.second_derivative == 4.0
+
+proc math_numerical_test_newton() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, -2.0]
+
+    const result = math_numerical_newton(
+        &mut coefficients[0],
+        3,
+        1.0,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_numerical_test_bisection() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, -2.0]
+
+    const result = math_numerical_bisection(
+        &mut coefficients[0],
+        3,
+        1.0,
+        2.0,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_numerical_test_secant() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, -2.0]
+
+    const result = math_numerical_secant(
+        &mut coefficients[0],
+        3,
+        1.0,
+        2.0,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_numerical_test_halley() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, -2.0]
+
+    const result = math_numerical_halley(
+        &mut coefficients[0],
+        3,
+        1.0,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_numerical_test_derivative() -> Bool
+    const result = math_numerical_derivative_central(
+        0.81,
+        1.21,
+        0.1
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 2.0, 1.0e-10)
+
+proc math_numerical_test_richardson() -> Bool
+    const result = math_numerical_richardson(
+        1.1,
+        1.025,
+        2
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.0, 1.0e-10)
+
+proc math_numerical_test_aitken() -> Bool
+    const result = math_numerical_aitken(
+        1.5,
+        1.25,
+        1.125
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 1.0, 1.0e-10)
+
+proc math_numerical_test_lerp() -> Bool
+    return math_numerical_lerp(10.0, 20.0, 0.5) == 15.0
+
+proc math_numerical_test_remap() -> Bool
+    const result = math_numerical_remap(
+        5.0,
+        0.0,
+        10.0,
+        0.0,
+        100.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 50.0
+
+proc math_numerical_test_trapezoid() -> Bool
+    mut values: f64[3] = [0.0, 1.0, 2.0]
+
+    const result = math_numerical_integrate_trapezoid(
+        &mut values[0],
+        3,
+        1.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and result.value == 2.0
+
+proc math_numerical_test_simpson() -> Bool
+    mut values: f64[3] = [0.0, 1.0, 4.0]
+
+    const result = math_numerical_integrate_simpson(
+        &mut values[0],
+        3,
+        1.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.value, 8.0 / 3.0, 1.0e-10)
+
+proc math_numerical_test_system2() -> Bool
+    const result = math_numerical_system2(
+        2.0,
+        1.0,
+        1.0,
+        -1.0,
+        5.0,
+        1.0
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.x, 2.0, 1.0e-10) and math_numerical_equal_absolute(result.y, 1.0, 1.0e-10)
+
+proc math_numerical_test_gaussian() -> Bool
+    mut matrix: f64[4] = [2.0, 1.0, 1.0, -1.0]
+    mut rhs: f64[2] = [5.0, 1.0]
+    mut solution: f64[2] = [0.0, 0.0]
+
+    const result = math_numerical_gaussian(
+        &mut matrix[0],
+        &mut rhs[0],
+        &mut solution[0],
+        2,
+        1.0e-12
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(solution[0], 2.0, 1.0e-10) and math_numerical_equal_absolute(solution[1], 1.0, 1.0e-10)
+
+proc math_numerical_test_jacobi() -> Bool
+    mut matrix: f64[4] = [4.0, 1.0, 1.0, 3.0]
+    mut rhs: f64[2] = [6.0, 7.0]
+    mut solution: f64[2] = [0.0, 0.0]
+    mut workspace: f64[2] = [0.0, 0.0]
+
+    const result = math_numerical_jacobi(
+        &mut matrix[0],
+        &mut rhs[0],
+        &mut solution[0],
+        &mut workspace[0],
+        2,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(solution[0], 1.0, 1.0e-10) and math_numerical_equal_absolute(solution[1], 2.0, 1.0e-10)
+
+proc math_numerical_test_gauss_seidel() -> Bool
+    mut matrix: f64[4] = [4.0, 1.0, 1.0, 3.0]
+    mut rhs: f64[2] = [6.0, 7.0]
+    mut solution: f64[2] = [0.0, 0.0]
+    mut workspace: f64[2] = [0.0, 0.0]
+
+    const result = math_numerical_gauss_seidel(
+        &mut matrix[0],
+        &mut rhs[0],
+        &mut solution[0],
+        &mut workspace[0],
+        2,
+        math_numerical_options_default()
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(solution[0], 1.0, 1.0e-10) and math_numerical_equal_absolute(solution[1], 2.0, 1.0e-10)
+
+proc math_numerical_test_cholesky() -> Bool
+    mut matrix: f64[4] = [4.0, 2.0, 2.0, 3.0]
+    mut lower: f64[4] = [0.0, 0.0, 0.0, 0.0]
+
+    const status = math_numerical_cholesky(
+        &mut matrix[0],
+        &mut lower[0],
+        2,
+        1.0e-12
+    )
+
+    return status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(lower[0], 2.0, 1.0e-10) and math_numerical_equal_absolute(lower[2], 1.0, 1.0e-10) and math_numerical_equal_absolute(lower[3], 1.4142135623730951, 1.0e-10)
+
+proc math_numerical_test_regression() -> Bool
+    mut x: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut y: f64[4] = [3.0, 5.0, 7.0, 9.0]
+
+    const result = math_numerical_regression(
+        &mut x[0],
+        &mut y[0],
+        4
+    )
+
+    return result.status == MATH_NUMERICAL_OK and math_numerical_equal_absolute(result.slope, 2.0, 1.0e-10) and math_numerical_equal_absolute(result.intercept, 1.0, 1.0e-10)
+
+proc math_numerical_test_moving_average() -> Bool
+    mut source: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut destination: f64[3] = [0.0, 0.0, 0.0]
+
+    const status = math_numerical_moving_average(
+        &mut source[0],
+        &mut destination[0],
+        4,
+        2,
+        3
+    )
+
+    return status == MATH_NUMERICAL_OK and destination[0] == 1.5 and destination[1] == 2.5 and destination[2] == 3.5
+
+proc math_numerical_test_smoothing() -> Bool
+    mut source: f64[3] = [0.0, 10.0, 10.0]
+    mut destination: f64[3] = [0.0, 0.0, 0.0]
+
+    const status = math_numerical_exponential_smoothing(
+        &mut source[0],
+        &mut destination[0],
+        3,
+        0.5
+    )
+
+    return status == MATH_NUMERICAL_OK and destination[1] == 5.0 and destination[2] == 7.5
+
+# ============================================================
+# Self-test suite
+# ============================================================
+
+proc math_numerical_self_test_count() -> i32
+    return 34
+
+proc math_numerical_self_test() -> Bool
+    if not math_numerical_test_scalar()
+        return false
+
+    if not math_numerical_test_comparison()
+        return false
+
+    if not math_numerical_test_checked_arithmetic()
+        return false
+
+    if not math_numerical_test_division_zero()
+        return false
+
+    if not math_numerical_test_hypot()
+        return false
+
+    if not math_numerical_test_epsilon()
+        return false
+
+    if not math_numerical_test_error()
+        return false
+
+    if not math_numerical_test_accumulator()
+        return false
+
+    if not math_numerical_test_sum()
+        return false
+
+    if not math_numerical_test_neumaier()
+        return false
+
+    if not math_numerical_test_norm()
+        return false
+
+    if not math_numerical_test_dot()
+        return false
+
+    if not math_numerical_test_statistics()
+        return false
+
+    if not math_numerical_test_horner()
+        return false
+
+    if not math_numerical_test_polynomial_derivative()
+        return false
+
+    if not math_numerical_test_newton()
+        return false
+
+    if not math_numerical_test_bisection()
+        return false
+
+    if not math_numerical_test_secant()
+        return false
+
+    if not math_numerical_test_halley()
+        return false
+
+    if not math_numerical_test_derivative()
+        return false
+
+    if not math_numerical_test_richardson()
+        return false
+
+    if not math_numerical_test_aitken()
+        return false
+
+    if not math_numerical_test_lerp()
+        return false
+
+    if not math_numerical_test_remap()
+        return false
+
+    if not math_numerical_test_trapezoid()
+        return false
+
+    if not math_numerical_test_simpson()
+        return false
+
+    if not math_numerical_test_system2()
+        return false
+
+    if not math_numerical_test_gaussian()
+        return false
+
+    if not math_numerical_test_jacobi()
+        return false
+
+    if not math_numerical_test_gauss_seidel()
+        return false
+
+    if not math_numerical_test_cholesky()
+        return false
+
+    if not math_numerical_test_regression()
+        return false
+
+    if not math_numerical_test_moving_average()
+        return false
+
+    if not math_numerical_test_smoothing()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_numerical_version() -> String
+    return "1.0.0"
+
+proc math_numerical_module_name() -> String
+    return "math/numerical"
+
+proc math_numerical_precision_bits() -> i32
+    return 53
+
+proc math_numerical_storage_bits() -> i32
+    return 64
+
+proc math_numerical_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_numerical_has_native_dependency() -> Bool
+    return false
+
+proc math_numerical_has_simd() -> Bool
+    return false
+
+proc math_numerical_has_parallel_execution() -> Bool
+    return false
+
+proc math_numerical_has_arbitrary_precision() -> Bool
+    return false

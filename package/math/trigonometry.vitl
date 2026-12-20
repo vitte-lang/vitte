@@ -1,0 +1,4235 @@
+# Vitte Standard Library
+# Module: math/trigonometry
+
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_TRIG_PI: f64 = 3.14159265358979323846
+const MATH_TRIG_TAU: f64 = 6.28318530717958647692
+const MATH_TRIG_HALF_PI: f64 = 1.57079632679489661923
+const MATH_TRIG_QUARTER_PI: f64 = 0.78539816339744830962
+const MATH_TRIG_SIXTH_PI: f64 = 0.52359877559829887308
+const MATH_TRIG_THIRD_PI: f64 = 1.04719755119659774615
+const MATH_TRIG_INV_PI: f64 = 0.31830988618379067154
+const MATH_TRIG_INV_TAU: f64 = 0.15915494309189533577
+const MATH_TRIG_SQRT2: f64 = 1.41421356237309504880
+const MATH_TRIG_SQRT3: f64 = 1.73205080756887729353
+const MATH_TRIG_DEG_TO_RAD: f64 = 0.01745329251994329577
+const MATH_TRIG_RAD_TO_DEG: f64 = 57.2957795130823208768
+const MATH_TRIG_GRAD_TO_RAD: f64 = 0.01570796326794896619
+const MATH_TRIG_RAD_TO_GRAD: f64 = 63.6619772367581343076
+const MATH_TRIG_EPSILON: f64 = 2.220446049250313e-16
+const MATH_TRIG_TOLERANCE: f64 = 1.0e-12
+const MATH_TRIG_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_TRIG_MAX_ANGLE: f64 = 1000000.0
+const MATH_TRIG_MAX_TERMS: i32 = 64
+const MATH_TRIG_DEFAULT_TERMS: i32 = 20
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const MATH_TRIG_OK: i32 = 0
+const MATH_TRIG_INVALID: i32 = -1
+const MATH_TRIG_DOMAIN: i32 = -2
+const MATH_TRIG_OVERFLOW: i32 = -3
+const MATH_TRIG_UNDERFLOW: i32 = -4
+const MATH_TRIG_DIVISION_BY_ZERO: i32 = -5
+const MATH_TRIG_NON_FINITE: i32 = -6
+const MATH_TRIG_NOT_CONVERGED: i32 = -7
+const MATH_TRIG_BUFFER_SMALL: i32 = -8
+const MATH_TRIG_INVALID_TRIANGLE: i32 = -9
+const MATH_TRIG_ANGLE_TOO_LARGE: i32 = -10
+const MATH_TRIG_UNDEFINED: i32 = -11
+
+# ============================================================
+# Angle units
+# ============================================================
+
+const MATH_TRIG_RADIANS: i32 = 0
+const MATH_TRIG_DEGREES: i32 = 1
+const MATH_TRIG_GRADIANS: i32 = 2
+const MATH_TRIG_TURNS: i32 = 3
+const MATH_TRIG_ARCMINUTES: i32 = 4
+const MATH_TRIG_ARCSECONDS: i32 = 5
+const MATH_TRIG_MILLIRADIANS: i32 = 6
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathTrigResult
+    value: f64
+    status: i32
+
+struct MathTrigF32Result
+    value: f32
+    status: i32
+
+struct MathTrigSinCos
+    sine: f64
+    cosine: f64
+    status: i32
+
+struct MathTrigVector2
+    x: f64
+    y: f64
+
+struct MathTrigVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct MathTrigVector2Result
+    value: MathTrigVector2
+    status: i32
+
+struct MathTrigVector3Result
+    value: MathTrigVector3
+    status: i32
+
+struct MathTrigPolar
+    radius: f64
+    angle: f64
+    status: i32
+
+struct MathTrigTriangle
+    a: f64
+    b: f64
+    c: f64
+    alpha: f64
+    beta: f64
+    gamma: f64
+    area: f64
+    perimeter: f64
+    status: i32
+
+struct MathTrigTrianglePair
+    first: MathTrigTriangle
+    second: MathTrigTriangle
+    count: i32
+    status: i32
+
+struct MathTrigSphericalTriangle
+    a: f64
+    b: f64
+    c: f64
+    alpha: f64
+    beta: f64
+    gamma: f64
+    excess: f64
+    status: i32
+
+struct MathTrigDMS
+    degrees: u64
+    minutes: u32
+    seconds: f64
+    negative: Bool
+    status: i32
+
+struct MathTrigArrayResult
+    processed: u64
+    failed_index: u64
+    status: i32
+
+struct MathTrigCircularStatistics
+    count: u64
+    mean: f64
+    resultant_length: f64
+    variance: f64
+    deviation: f64
+    status: i32
+
+struct MathTrigRotation2
+    cosine: f64
+    sine: f64
+    status: i32
+
+struct MathTrigGeoPoint
+    latitude: f64
+    longitude: f64
+
+struct MathTrigGeoResult
+    value: MathTrigGeoPoint
+    status: i32
+
+# ============================================================
+# Numeric utilities
+# ============================================================
+
+proc math_trig_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_trig_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_trig_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_trig_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_trig_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_TRIG_F64_MAX and value >= -MATH_TRIG_F64_MAX
+
+proc math_trig_clamp(value: f64, minimum: f64, maximum: f64) -> f64
+    if value < minimum
+        return minimum
+
+    if value > maximum
+        return maximum
+
+    return value
+
+proc math_trig_clamp_unit(value: f64) -> f64
+    return math_trig_clamp(value, -1.0, 1.0)
+
+proc math_trig_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_trig_is_finite(a)
+        return false
+
+    if not math_trig_is_finite(b)
+        return false
+
+    if not math_trig_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    return math_trig_abs(a - b) <= tolerance
+
+proc math_trig_result(value: f64, status: i32) -> MathTrigResult
+    mut result: MathTrigResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_trig_success(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_result(0.0, MATH_TRIG_OVERFLOW)
+
+    return math_trig_result(value, MATH_TRIG_OK)
+
+proc math_trig_failure(status: i32) -> MathTrigResult
+    return math_trig_result(0.0, status)
+
+proc math_trig_sincos_result(sine: f64, cosine: f64, status: i32) -> MathTrigSinCos
+    mut result: MathTrigSinCos
+
+    result.sine = sine
+    result.cosine = cosine
+    result.status = status
+
+    return result
+
+proc math_trig_array_result(processed: u64, failed_index: u64, status: i32) -> MathTrigArrayResult
+    mut result: MathTrigArrayResult
+
+    result.processed = processed
+    result.failed_index = failed_index
+    result.status = status
+
+    return result
+
+proc math_trig_sqrt(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value < 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const result = math_approx_sqrt(value)
+
+    if result.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    return math_trig_success(result.value)
+
+proc math_trig_ln(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value <= 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const result = math_approx_ln(value)
+
+    if result.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    return math_trig_success(result.value)
+
+proc math_trig_hypot(x: f64, y: f64) -> MathTrigResult
+    if not math_trig_is_finite(x) or not math_trig_is_finite(y)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    const scale = math_trig_max(math_trig_abs(x), math_trig_abs(y))
+
+    if scale == 0.0
+        return math_trig_success(0.0)
+
+    const a = x / scale
+    const b = y / scale
+
+    const root = math_trig_sqrt(a * a + b * b)
+
+    if root.status != MATH_TRIG_OK
+        return root
+
+    return math_trig_success(scale * root.value)
+
+# ============================================================
+# Angle conversions
+# ============================================================
+
+proc math_trig_degrees_to_radians(value: f64) -> f64
+    return value * MATH_TRIG_DEG_TO_RAD
+
+proc math_trig_radians_to_degrees(value: f64) -> f64
+    return value * MATH_TRIG_RAD_TO_DEG
+
+proc math_trig_gradians_to_radians(value: f64) -> f64
+    return value * MATH_TRIG_GRAD_TO_RAD
+
+proc math_trig_radians_to_gradians(value: f64) -> f64
+    return value * MATH_TRIG_RAD_TO_GRAD
+
+proc math_trig_turns_to_radians(value: f64) -> f64
+    return value * MATH_TRIG_TAU
+
+proc math_trig_radians_to_turns(value: f64) -> f64
+    return value * MATH_TRIG_INV_TAU
+
+proc math_trig_degrees_to_gradians(value: f64) -> f64
+    return value * (10.0 / 9.0)
+
+proc math_trig_gradians_to_degrees(value: f64) -> f64
+    return value * 0.9
+
+proc math_trig_degrees_to_turns(value: f64) -> f64
+    return value / 360.0
+
+proc math_trig_turns_to_degrees(value: f64) -> f64
+    return value * 360.0
+
+proc math_trig_gradians_to_turns(value: f64) -> f64
+    return value / 400.0
+
+proc math_trig_turns_to_gradians(value: f64) -> f64
+    return value * 400.0
+
+proc math_trig_arcminutes_to_degrees(value: f64) -> f64
+    return value / 60.0
+
+proc math_trig_degrees_to_arcminutes(value: f64) -> f64
+    return value * 60.0
+
+proc math_trig_arcseconds_to_degrees(value: f64) -> f64
+    return value / 3600.0
+
+proc math_trig_degrees_to_arcseconds(value: f64) -> f64
+    return value * 3600.0
+
+proc math_trig_arcseconds_to_radians(value: f64) -> f64
+    return value * (MATH_TRIG_DEG_TO_RAD / 3600.0)
+
+proc math_trig_radians_to_arcseconds(value: f64) -> f64
+    return value * (MATH_TRIG_RAD_TO_DEG * 3600.0)
+
+proc math_trig_milliradians_to_radians(value: f64) -> f64
+    return value / 1000.0
+
+proc math_trig_radians_to_milliradians(value: f64) -> f64
+    return value * 1000.0
+
+proc math_trig_unit_valid(unit: i32) -> Bool
+    return unit >= MATH_TRIG_RADIANS and unit <= MATH_TRIG_MILLIRADIANS
+
+proc math_trig_to_radians(value: f64, unit: i32) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if unit == MATH_TRIG_RADIANS
+        return math_trig_success(value)
+
+    if unit == MATH_TRIG_DEGREES
+        return math_trig_success(math_trig_degrees_to_radians(value))
+
+    if unit == MATH_TRIG_GRADIANS
+        return math_trig_success(math_trig_gradians_to_radians(value))
+
+    if unit == MATH_TRIG_TURNS
+        return math_trig_success(math_trig_turns_to_radians(value))
+
+    if unit == MATH_TRIG_ARCMINUTES
+        return math_trig_success(math_trig_degrees_to_radians(value / 60.0))
+
+    if unit == MATH_TRIG_ARCSECONDS
+        return math_trig_success(math_trig_arcseconds_to_radians(value))
+
+    if unit == MATH_TRIG_MILLIRADIANS
+        return math_trig_success(value / 1000.0)
+
+    return math_trig_failure(MATH_TRIG_INVALID)
+
+proc math_trig_from_radians(value: f64, unit: i32) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if unit == MATH_TRIG_RADIANS
+        return math_trig_success(value)
+
+    if unit == MATH_TRIG_DEGREES
+        return math_trig_success(math_trig_radians_to_degrees(value))
+
+    if unit == MATH_TRIG_GRADIANS
+        return math_trig_success(math_trig_radians_to_gradians(value))
+
+    if unit == MATH_TRIG_TURNS
+        return math_trig_success(math_trig_radians_to_turns(value))
+
+    if unit == MATH_TRIG_ARCMINUTES
+        return math_trig_success(math_trig_radians_to_degrees(value) * 60.0)
+
+    if unit == MATH_TRIG_ARCSECONDS
+        return math_trig_success(math_trig_radians_to_arcseconds(value))
+
+    if unit == MATH_TRIG_MILLIRADIANS
+        return math_trig_success(value * 1000.0)
+
+    return math_trig_failure(MATH_TRIG_INVALID)
+
+proc math_trig_convert(value: f64, source: i32, destination: i32) -> MathTrigResult
+    if not math_trig_unit_valid(source)
+        return math_trig_failure(MATH_TRIG_INVALID)
+
+    if not math_trig_unit_valid(destination)
+        return math_trig_failure(MATH_TRIG_INVALID)
+
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if source == destination
+        return math_trig_success(value)
+
+    const radians = math_trig_to_radians(value, source)
+
+    if radians.status != MATH_TRIG_OK
+        return radians
+
+    return math_trig_from_radians(radians.value, destination)
+
+# ============================================================
+# Angle normalization
+# ============================================================
+
+proc math_trig_wrap(value: f64, period: f64) -> MathTrigResult
+    if not math_trig_is_finite(value) or not math_trig_is_finite(period)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if period <= 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    mut result = math_trig_abs(value)
+    mut step = period
+
+    while step <= result / 2.0
+        step *= 2.0
+
+    while step >= period
+        if result >= step
+            result -= step
+
+        step *= 0.5
+
+    if value < 0.0 and result != 0.0
+        result = period - result
+
+    if result >= period
+        result = 0.0
+
+    return math_trig_success(result)
+
+proc math_trig_normalize_positive(angle: f64) -> MathTrigResult
+    if math_trig_abs(angle) > MATH_TRIG_MAX_ANGLE
+        return math_trig_failure(MATH_TRIG_ANGLE_TOO_LARGE)
+
+    return math_trig_wrap(angle, MATH_TRIG_TAU)
+
+proc math_trig_normalize_signed(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    if result.value >= MATH_TRIG_PI
+        return math_trig_success(result.value - MATH_TRIG_TAU)
+
+    return result
+
+proc math_trig_normalize_degrees(angle: f64) -> MathTrigResult
+    return math_trig_wrap(angle, 360.0)
+
+proc math_trig_normalize_gradians(angle: f64) -> MathTrigResult
+    return math_trig_wrap(angle, 400.0)
+
+proc math_trig_normalize_turns(angle: f64) -> MathTrigResult
+    return math_trig_wrap(angle, 1.0)
+
+proc math_trig_normalize_degrees_signed(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_degrees(angle)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    if result.value >= 180.0
+        return math_trig_success(result.value - 360.0)
+
+    return result
+
+proc math_trig_complement(angle: f64) -> f64
+    return MATH_TRIG_HALF_PI - angle
+
+proc math_trig_supplement(angle: f64) -> f64
+    return MATH_TRIG_PI - angle
+
+proc math_trig_explement(angle: f64) -> f64
+    return MATH_TRIG_TAU - angle
+
+proc math_trig_opposite(angle: f64) -> MathTrigResult
+    return math_trig_normalize_positive(angle + MATH_TRIG_PI)
+
+proc math_trig_quadrant(angle: f64) -> i32
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != MATH_TRIG_OK
+        return -1
+
+    if result.value < MATH_TRIG_HALF_PI
+        return 1
+
+    if result.value < MATH_TRIG_PI
+        return 2
+
+    if result.value < MATH_TRIG_PI + MATH_TRIG_HALF_PI
+        return 3
+
+    return 4
+
+proc math_trig_reference_angle(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    const x = result.value
+
+    if x <= MATH_TRIG_HALF_PI
+        return math_trig_success(x)
+
+    if x <= MATH_TRIG_PI
+        return math_trig_success(MATH_TRIG_PI - x)
+
+    if x <= MATH_TRIG_PI + MATH_TRIG_HALF_PI
+        return math_trig_success(x - MATH_TRIG_PI)
+
+    return math_trig_success(MATH_TRIG_TAU - x)
+
+# ============================================================
+# Taylor series
+# ============================================================
+
+proc math_trig_sin_series(value: f64, terms: i32) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) > MATH_TRIG_HALF_PI
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if terms <= 0 or terms > MATH_TRIG_MAX_TERMS
+        return math_trig_failure(MATH_TRIG_INVALID)
+
+    const square = value * value
+
+    mut term = value
+    mut sum = value
+    mut compensation: f64 = 0.0
+    mut index: i32 = 1
+
+    while index < terms
+        const a: f64 = (2 * index) as f64
+        const b: f64 = (2 * index + 1) as f64
+
+        term *= -square / (a * b)
+
+        const adjusted = term - compensation
+        const next = sum + adjusted
+
+        compensation = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_trig_success(sum)
+
+proc math_trig_cos_series(value: f64, terms: i32) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) > MATH_TRIG_HALF_PI
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if terms <= 0 or terms > MATH_TRIG_MAX_TERMS
+        return math_trig_failure(MATH_TRIG_INVALID)
+
+    const square = value * value
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut compensation: f64 = 0.0
+    mut index: i32 = 1
+
+    while index < terms
+        const a: f64 = (2 * index - 1) as f64
+        const b: f64 = (2 * index) as f64
+
+        term *= -square / (a * b)
+
+        const adjusted = term - compensation
+        const next = sum + adjusted
+
+        compensation = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_trig_success(sum)
+
+# ============================================================
+# Sine and cosine
+# ============================================================
+
+proc math_trig_sincos(angle: f64) -> MathTrigSinCos
+    const reduced = math_trig_normalize_signed(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return math_trig_sincos_result(0.0, 0.0, reduced.status)
+
+    mut x = reduced.value
+    mut cosine_sign: f64 = 1.0
+
+    if x > MATH_TRIG_HALF_PI
+        x = MATH_TRIG_PI - x
+        cosine_sign = -1.0
+    elif x < -MATH_TRIG_HALF_PI
+        x = -MATH_TRIG_PI - x
+        cosine_sign = -1.0
+
+    if x == 0.0
+        return math_trig_sincos_result(x, cosine_sign, MATH_TRIG_OK)
+
+    if x == MATH_TRIG_HALF_PI
+        return math_trig_sincos_result(1.0, 0.0, MATH_TRIG_OK)
+
+    if x == -MATH_TRIG_HALF_PI
+        return math_trig_sincos_result(-1.0, 0.0, MATH_TRIG_OK)
+
+    mut sine: f64 = 0.0
+    mut cosine: f64 = 0.0
+
+    if math_trig_abs(x) > MATH_TRIG_QUARTER_PI
+        const complement = MATH_TRIG_HALF_PI - math_trig_abs(x)
+
+        const s = math_trig_sin_series(complement, MATH_TRIG_DEFAULT_TERMS)
+        const c = math_trig_cos_series(complement, MATH_TRIG_DEFAULT_TERMS)
+
+        if s.status != 0 or c.status != 0
+            return math_trig_sincos_result(0.0, 0.0, MATH_TRIG_NOT_CONVERGED)
+
+        sine = c.value
+        cosine = s.value
+
+        if x < 0.0
+            sine = -sine
+    else
+        const s = math_trig_sin_series(x, MATH_TRIG_DEFAULT_TERMS)
+        const c = math_trig_cos_series(x, MATH_TRIG_DEFAULT_TERMS)
+
+        if s.status != 0 or c.status != 0
+            return math_trig_sincos_result(0.0, 0.0, MATH_TRIG_NOT_CONVERGED)
+
+        sine = s.value
+        cosine = c.value
+
+    cosine *= cosine_sign
+
+    return math_trig_sincos_result(math_trig_clamp_unit(sine), math_trig_clamp_unit(cosine), MATH_TRIG_OK)
+
+proc math_trig_sin(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    return math_trig_result(result.sine, result.status)
+
+proc math_trig_cos(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    return math_trig_result(result.cosine, result.status)
+
+proc math_trig_tan(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    if result.status != MATH_TRIG_OK
+        return math_trig_failure(result.status)
+
+    if result.cosine == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(result.sine / result.cosine)
+
+proc math_trig_cot(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    if result.status != MATH_TRIG_OK
+        return math_trig_failure(result.status)
+
+    if result.sine == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(result.cosine / result.sine)
+
+proc math_trig_sec(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    if result.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(1.0 / result.value)
+
+proc math_trig_csc(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    if result.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(1.0 / result.value)
+
+# ============================================================
+# Degree-based trigonometry
+# ============================================================
+
+proc math_trig_sind(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_sin(math_trig_degrees_to_radians(reduced.value))
+
+proc math_trig_cosd(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_cos(math_trig_degrees_to_radians(reduced.value))
+
+proc math_trig_tand(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_tan(math_trig_degrees_to_radians(reduced.value))
+
+proc math_trig_cotd(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_cot(math_trig_degrees_to_radians(reduced.value))
+
+proc math_trig_secd(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_sec(math_trig_degrees_to_radians(reduced.value))
+
+proc math_trig_cscd(angle: f64) -> MathTrigResult
+    const reduced = math_trig_normalize_degrees(angle)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_csc(math_trig_degrees_to_radians(reduced.value))
+
+# ============================================================
+# Pi-scaled functions
+# ============================================================
+
+proc math_trig_sinpi(value: f64) -> MathTrigResult
+    const reduced = math_trig_wrap(value, 2.0)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_sin(reduced.value * MATH_TRIG_PI)
+
+proc math_trig_cospi(value: f64) -> MathTrigResult
+    const reduced = math_trig_wrap(value, 2.0)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_cos(reduced.value * MATH_TRIG_PI)
+
+proc math_trig_tanpi(value: f64) -> MathTrigResult
+    const reduced = math_trig_wrap(value, 1.0)
+
+    if reduced.status != MATH_TRIG_OK
+        return reduced
+
+    return math_trig_tan(reduced.value * MATH_TRIG_PI)
+
+# ============================================================
+# Inverse trigonometric functions
+# ============================================================
+
+proc math_trig_atan_series(value: f64, terms: i32) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) > 0.5
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if terms <= 0 or terms > MATH_TRIG_MAX_TERMS
+        return math_trig_failure(MATH_TRIG_INVALID)
+
+    const square = value * value
+
+    mut power = value
+    mut sum = value
+    mut index: i32 = 1
+
+    while index < terms
+        power *= -square
+
+        const denominator: f64 = (2 * index + 1) as f64
+
+        sum += power / denominator
+        index += 1
+
+    return math_trig_success(sum)
+
+proc math_trig_atan(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    mut x = math_trig_abs(value)
+    mut reciprocal = false
+
+    if x > 1.0
+        x = 1.0 / x
+        reciprocal = true
+
+    mut offset: f64 = 0.0
+
+    if x > 0.41421356237309504880
+        x = (x - 1.0) / (x + 1.0)
+        offset = MATH_TRIG_QUARTER_PI
+
+    const result = math_trig_atan_series(x, 32)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    mut angle = offset + result.value
+
+    if reciprocal
+        angle = MATH_TRIG_HALF_PI - angle
+
+    if value < 0.0
+        angle = -angle
+
+    return math_trig_success(angle)
+
+proc math_trig_atan2(y: f64, x: f64) -> MathTrigResult
+    if not math_trig_is_finite(x) or not math_trig_is_finite(y)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if x == 0.0
+        if y > 0.0
+            return math_trig_success(MATH_TRIG_HALF_PI)
+
+        if y < 0.0
+            return math_trig_success(-MATH_TRIG_HALF_PI)
+
+        return math_trig_failure(MATH_TRIG_UNDEFINED)
+
+    const ax = math_trig_abs(x)
+    const ay = math_trig_abs(y)
+
+    mut angle: f64 = 0.0
+
+    if ay > ax
+        const result = math_trig_atan(ax / ay)
+
+        if result.status != MATH_TRIG_OK
+            return result
+
+        angle = MATH_TRIG_HALF_PI - result.value
+    else
+        const result = math_trig_atan(ay / ax)
+
+        if result.status != MATH_TRIG_OK
+            return result
+
+        angle = result.value
+
+    if x < 0.0
+        angle = MATH_TRIG_PI - angle
+
+    if y < 0.0
+        angle = -angle
+
+    return math_trig_success(angle)
+
+proc math_trig_asin(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value < -1.0 or value > 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if value == 1.0
+        return math_trig_success(MATH_TRIG_HALF_PI)
+
+    if value == -1.0
+        return math_trig_success(-MATH_TRIG_HALF_PI)
+
+    const root = math_trig_sqrt((1.0 - value) * (1.0 + value))
+
+    if root.status != MATH_TRIG_OK
+        return root
+
+    return math_trig_atan2(value, root.value)
+
+proc math_trig_acos(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value < -1.0 or value > 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if value == 1.0
+        return math_trig_success(0.0)
+
+    if value == -1.0
+        return math_trig_success(MATH_TRIG_PI)
+
+    const root = math_trig_sqrt((1.0 - value) * (1.0 + value))
+
+    if root.status != MATH_TRIG_OK
+        return root
+
+    return math_trig_atan2(root.value, value)
+
+proc math_trig_acot(value: f64) -> MathTrigResult
+    return math_trig_atan2(1.0, value)
+
+proc math_trig_asec(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) < 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_acos(1.0 / value)
+
+proc math_trig_acsc(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) < 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_asin(1.0 / value)
+
+proc math_trig_asin_clamped(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    return math_trig_asin(math_trig_clamp_unit(value))
+
+proc math_trig_acos_clamped(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    return math_trig_acos(math_trig_clamp_unit(value))
+
+proc math_trig_asind(value: f64) -> MathTrigResult
+    const result = math_trig_asin(value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(math_trig_radians_to_degrees(result.value))
+
+proc math_trig_acosd(value: f64) -> MathTrigResult
+    const result = math_trig_acos(value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(math_trig_radians_to_degrees(result.value))
+
+proc math_trig_atand(value: f64) -> MathTrigResult
+    const result = math_trig_atan(value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(math_trig_radians_to_degrees(result.value))
+
+proc math_trig_atan2d(y: f64, x: f64) -> MathTrigResult
+    const result = math_trig_atan2(y, x)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(math_trig_radians_to_degrees(result.value))
+
+# ============================================================
+# Special trigonometric functions
+# ============================================================
+
+proc math_trig_sinc(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value == 0.0
+        return math_trig_success(1.0)
+
+    if math_trig_abs(value) < 1.0e-4
+        const square = value * value
+
+        return math_trig_success(1.0 - square / 6.0 + square * square / 120.0)
+
+    const result = math_trig_sin(value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(result.value / value)
+
+proc math_trig_sinc_normalized(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value == 0.0
+        return math_trig_success(1.0)
+
+    if math_trig_abs(value) < 1.0e-4
+        return math_trig_sinc(value * MATH_TRIG_PI)
+
+    const result = math_trig_sinpi(value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success((result.value / value) * MATH_TRIG_INV_PI)
+
+proc math_trig_versine(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle / 2.0)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(2.0 * result.value * result.value)
+
+proc math_trig_coversine(angle: f64) -> MathTrigResult
+    return math_trig_versine(MATH_TRIG_HALF_PI - angle)
+
+proc math_trig_haversine(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle / 2.0)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_hacoversine(angle: f64) -> MathTrigResult
+    return math_trig_haversine(MATH_TRIG_HALF_PI - angle)
+
+proc math_trig_vercosine(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle / 2.0)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(2.0 * result.value * result.value)
+
+proc math_trig_havercosine(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle / 2.0)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_exsecant(angle: f64) -> MathTrigResult
+    const versine = math_trig_versine(angle)
+    const cosine = math_trig_cos(angle)
+
+    if versine.status != MATH_TRIG_OK
+        return versine
+
+    if cosine.status != MATH_TRIG_OK
+        return cosine
+
+    if cosine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(versine.value / cosine.value)
+
+proc math_trig_excosecant(angle: f64) -> MathTrigResult
+    return math_trig_exsecant(MATH_TRIG_HALF_PI - angle)
+
+proc math_trig_inverse_haversine(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value < 0.0 or value > 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const root = math_trig_sqrt(value)
+
+    if root.status != MATH_TRIG_OK
+        return root
+
+    const result = math_trig_asin(root.value)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(2.0 * result.value)
+
+proc math_trig_chord(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle / 2.0)
+
+    if result.status != MATH_TRIG_OK
+        return result
+
+    return math_trig_success(2.0 * result.value)
+
+# ============================================================
+# Trigonometric identities
+# ============================================================
+
+proc math_trig_sin_add(a: f64, b: f64) -> MathTrigResult
+    const x = math_trig_sincos(a)
+    const y = math_trig_sincos(b)
+
+    if x.status != 0
+        return math_trig_failure(x.status)
+
+    if y.status != 0
+        return math_trig_failure(y.status)
+
+    return math_trig_success(x.sine * y.cosine + x.cosine * y.sine)
+
+proc math_trig_sin_subtract(a: f64, b: f64) -> MathTrigResult
+    return math_trig_sin_add(a, -b)
+
+proc math_trig_cos_add(a: f64, b: f64) -> MathTrigResult
+    const x = math_trig_sincos(a)
+    const y = math_trig_sincos(b)
+
+    if x.status != 0
+        return math_trig_failure(x.status)
+
+    if y.status != 0
+        return math_trig_failure(y.status)
+
+    return math_trig_success(x.cosine * y.cosine - x.sine * y.sine)
+
+proc math_trig_cos_subtract(a: f64, b: f64) -> MathTrigResult
+    return math_trig_cos_add(a, -b)
+
+proc math_trig_tan_add(a: f64, b: f64) -> MathTrigResult
+    const sine = math_trig_sin_add(a, b)
+    const cosine = math_trig_cos_add(a, b)
+
+    if sine.status != 0
+        return sine
+
+    if cosine.status != 0
+        return cosine
+
+    if cosine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(sine.value / cosine.value)
+
+proc math_trig_tan_subtract(a: f64, b: f64) -> MathTrigResult
+    return math_trig_tan_add(a, -b)
+
+proc math_trig_sin_double(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    if result.status != 0
+        return math_trig_failure(result.status)
+
+    return math_trig_success(2.0 * result.sine * result.cosine)
+
+proc math_trig_cos_double(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    if result.status != 0
+        return math_trig_failure(result.status)
+
+    return math_trig_success(result.cosine * result.cosine - result.sine * result.sine)
+
+proc math_trig_tan_double(angle: f64) -> MathTrigResult
+    return math_trig_tan_add(angle, angle)
+
+proc math_trig_sin_triple(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle)
+
+    if result.status != 0
+        return result
+
+    const s = result.value
+
+    return math_trig_success(3.0 * s - 4.0 * s * s * s)
+
+proc math_trig_cos_triple(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle)
+
+    if result.status != 0
+        return result
+
+    const c = result.value
+
+    return math_trig_success(4.0 * c * c * c - 3.0 * c)
+
+proc math_trig_sin_half(angle: f64) -> MathTrigResult
+    return math_trig_sin(angle / 2.0)
+
+proc math_trig_cos_half(angle: f64) -> MathTrigResult
+    return math_trig_cos(angle / 2.0)
+
+proc math_trig_tan_half(angle: f64) -> MathTrigResult
+    return math_trig_tan(angle / 2.0)
+
+proc math_trig_sin_squared(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_cos_squared(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_tan_squared(angle: f64) -> MathTrigResult
+    const result = math_trig_tan(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_pythagorean(angle: f64) -> MathTrigResult
+    const result = math_trig_sincos(angle)
+
+    if result.status != 0
+        return math_trig_failure(result.status)
+
+    return math_trig_success(result.sine * result.sine + result.cosine * result.cosine)
+
+# ============================================================
+# Product-to-sum identities
+# ============================================================
+
+proc math_trig_product_sin_sin(a: f64, b: f64) -> MathTrigResult
+    const difference = math_trig_cos_subtract(a, b)
+    const sum = math_trig_cos_add(a, b)
+
+    if difference.status != 0
+        return difference
+
+    if sum.status != 0
+        return sum
+
+    return math_trig_success((difference.value - sum.value) * 0.5)
+
+proc math_trig_product_cos_cos(a: f64, b: f64) -> MathTrigResult
+    const difference = math_trig_cos_subtract(a, b)
+    const sum = math_trig_cos_add(a, b)
+
+    if difference.status != 0
+        return difference
+
+    if sum.status != 0
+        return sum
+
+    return math_trig_success((difference.value + sum.value) * 0.5)
+
+proc math_trig_product_sin_cos(a: f64, b: f64) -> MathTrigResult
+    const difference = math_trig_sin_subtract(a, b)
+    const sum = math_trig_sin_add(a, b)
+
+    if difference.status != 0
+        return difference
+
+    if sum.status != 0
+        return sum
+
+    return math_trig_success((difference.value + sum.value) * 0.5)
+
+# ============================================================
+# Integer multiple angles
+# ============================================================
+
+proc math_trig_multiple(angle: f64, multiple: u64) -> MathTrigSinCos
+    const base = math_trig_sincos(angle)
+
+    if base.status != MATH_TRIG_OK
+        return base
+
+    mut sine: f64 = 0.0
+    mut cosine: f64 = 1.0
+
+    mut bs = base.sine
+    mut bc = base.cosine
+
+    mut exponent = multiple
+
+    while exponent > 0
+        if exponent % 2 == 1
+            const next_sine = sine * bc + cosine * bs
+            const next_cosine = cosine * bc - sine * bs
+
+            sine = next_sine
+            cosine = next_cosine
+
+            const norm = math_trig_hypot(sine, cosine)
+
+            if norm.status != 0 or norm.value == 0.0
+                return math_trig_sincos_result(0.0, 0.0, MATH_TRIG_NOT_CONVERGED)
+
+            sine /= norm.value
+            cosine /= norm.value
+
+        exponent /= 2
+
+        if exponent > 0
+            const next_sine = 2.0 * bs * bc
+            const next_cosine = bc * bc - bs * bs
+
+            bs = next_sine
+            bc = next_cosine
+
+            const norm = math_trig_hypot(bs, bc)
+
+            if norm.status != 0 or norm.value == 0.0
+                return math_trig_sincos_result(0.0, 0.0, MATH_TRIG_NOT_CONVERGED)
+
+            bs /= norm.value
+            bc /= norm.value
+
+    return math_trig_sincos_result(sine, cosine, MATH_TRIG_OK)
+
+# ============================================================
+# Angular distance and interpolation
+# ============================================================
+
+proc math_trig_angle_difference(a: f64, b: f64) -> MathTrigResult
+    const x = math_trig_normalize_signed(a)
+    const y = math_trig_normalize_signed(b)
+
+    if x.status != 0
+        return x
+
+    if y.status != 0
+        return y
+
+    return math_trig_normalize_signed(y.value - x.value)
+
+proc math_trig_angle_distance(a: f64, b: f64) -> MathTrigResult
+    const result = math_trig_angle_difference(a, b)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(math_trig_abs(result.value))
+
+proc math_trig_angle_equal(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_trig_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    const result = math_trig_angle_distance(a, b)
+
+    return result.status == 0 and result.value <= tolerance
+
+proc math_trig_angle_lerp(a: f64, b: f64, t: f64) -> MathTrigResult
+    if not math_trig_is_finite(t)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    const start = math_trig_normalize_signed(a)
+    const difference = math_trig_angle_difference(a, b)
+
+    if start.status != 0
+        return start
+
+    if difference.status != 0
+        return difference
+
+    return math_trig_normalize_signed(start.value + difference.value * t)
+
+proc math_trig_angle_lerp_clamped(a: f64, b: f64, t: f64) -> MathTrigResult
+    if not math_trig_is_finite(t)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    return math_trig_angle_lerp(a, b, math_trig_clamp(t, 0.0, 1.0))
+
+proc math_trig_angle_midpoint(a: f64, b: f64) -> MathTrigResult
+    return math_trig_angle_lerp(a, b, 0.5)
+
+proc math_trig_angle_move_toward(current: f64, target: f64, maximum_delta: f64) -> MathTrigResult
+    if not math_trig_is_finite(maximum_delta)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if maximum_delta < 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const difference = math_trig_angle_difference(current, target)
+
+    if difference.status != 0
+        return difference
+
+    if math_trig_abs(difference.value) <= maximum_delta
+        return math_trig_normalize_signed(target)
+
+    mut step = maximum_delta
+
+    if difference.value < 0.0
+        step = -step
+
+    return math_trig_normalize_signed(current + step)
+
+proc math_trig_angle_unwrap(previous: f64, current: f64) -> MathTrigResult
+    const difference = math_trig_angle_difference(previous, current)
+
+    if difference.status != 0
+        return difference
+
+    return math_trig_success(previous + difference.value)
+
+# ============================================================
+# Angle classification
+# ============================================================
+
+proc math_trig_is_acute(angle: f64) -> Bool
+    return angle > 0.0 and angle < MATH_TRIG_HALF_PI
+
+proc math_trig_is_right(angle: f64) -> Bool
+    return math_trig_near(angle, MATH_TRIG_HALF_PI, MATH_TRIG_TOLERANCE)
+
+proc math_trig_is_obtuse(angle: f64) -> Bool
+    return angle > MATH_TRIG_HALF_PI and angle < MATH_TRIG_PI
+
+proc math_trig_is_straight(angle: f64) -> Bool
+    return math_trig_near(angle, MATH_TRIG_PI, MATH_TRIG_TOLERANCE)
+
+proc math_trig_is_reflex(angle: f64) -> Bool
+    return angle > MATH_TRIG_PI and angle < MATH_TRIG_TAU
+
+proc math_trig_is_full_turn(angle: f64) -> Bool
+    return math_trig_near(angle, MATH_TRIG_TAU, MATH_TRIG_TOLERANCE)
+
+proc math_trig_are_complementary(a: f64, b: f64) -> Bool
+    return math_trig_near(a + b, MATH_TRIG_HALF_PI, MATH_TRIG_TOLERANCE)
+
+proc math_trig_are_supplementary(a: f64, b: f64) -> Bool
+    return math_trig_near(a + b, MATH_TRIG_PI, MATH_TRIG_TOLERANCE)
+
+proc math_trig_are_coterminal(a: f64, b: f64) -> Bool
+    return math_trig_angle_equal(a, b, MATH_TRIG_TOLERANCE)
+
+# ============================================================
+# Right triangle operations
+# ============================================================
+
+proc math_trig_right_triangle_valid(opposite: f64, adjacent: f64) -> Bool
+    if not math_trig_is_finite(opposite)
+        return false
+
+    if not math_trig_is_finite(adjacent)
+        return false
+
+    return opposite > 0.0 and adjacent > 0.0
+
+proc math_trig_hypotenuse(a: f64, b: f64) -> MathTrigResult
+    if not math_trig_right_triangle_valid(a, b)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_hypot(a, b)
+
+proc math_trig_missing_leg(hypotenuse: f64, leg: f64) -> MathTrigResult
+    if not math_trig_is_finite(hypotenuse) or not math_trig_is_finite(leg)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if hypotenuse <= 0.0 or leg <= 0.0 or leg >= hypotenuse
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const ratio = leg / hypotenuse
+    const root = math_trig_sqrt((1.0 - ratio) * (1.0 + ratio))
+
+    if root.status != 0
+        return root
+
+    return math_trig_success(hypotenuse * root.value)
+
+proc math_trig_opposite_from_hypotenuse(hypotenuse: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(hypotenuse)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if hypotenuse <= 0.0 or not math_trig_is_acute(angle)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const sine = math_trig_sin(angle)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success(hypotenuse * sine.value)
+
+proc math_trig_adjacent_from_hypotenuse(hypotenuse: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(hypotenuse)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if hypotenuse <= 0.0 or not math_trig_is_acute(angle)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const cosine = math_trig_cos(angle)
+
+    if cosine.status != 0
+        return cosine
+
+    return math_trig_success(hypotenuse * cosine.value)
+
+proc math_trig_opposite_from_adjacent(adjacent: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(adjacent)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if adjacent <= 0.0 or not math_trig_is_acute(angle)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const tangent = math_trig_tan(angle)
+
+    if tangent.status != 0
+        return tangent
+
+    return math_trig_success(adjacent * tangent.value)
+
+proc math_trig_adjacent_from_opposite(opposite: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(opposite)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if opposite <= 0.0 or not math_trig_is_acute(angle)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const cotangent = math_trig_cot(angle)
+
+    if cotangent.status != 0
+        return cotangent
+
+    return math_trig_success(opposite * cotangent.value)
+
+proc math_trig_angle_from_legs(opposite: f64, adjacent: f64) -> MathTrigResult
+    if not math_trig_right_triangle_valid(opposite, adjacent)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_atan2(opposite, adjacent)
+
+# ============================================================
+# General triangle geometry
+# ============================================================
+
+proc math_trig_triangle_valid(a: f64, b: f64, c: f64) -> Bool
+    if not math_trig_is_finite(a)
+        return false
+
+    if not math_trig_is_finite(b)
+        return false
+
+    if not math_trig_is_finite(c)
+        return false
+
+    if a <= 0.0 or b <= 0.0 or c <= 0.0
+        return false
+
+    const largest = math_trig_max(a, math_trig_max(b, c))
+    const smallest = math_trig_min(a, math_trig_min(b, c))
+
+    mut middle = a
+
+    if a >= b and a >= c
+        middle = math_trig_max(b, c)
+    elif b >= a and b >= c
+        middle = math_trig_max(a, c)
+    else
+        middle = math_trig_max(a, b)
+
+    return largest - middle < smallest
+
+proc math_trig_triangle_angles_valid(alpha: f64, beta: f64, gamma: f64) -> Bool
+    if not math_trig_is_finite(alpha)
+        return false
+
+    if not math_trig_is_finite(beta)
+        return false
+
+    if not math_trig_is_finite(gamma)
+        return false
+
+    if alpha <= 0.0 or beta <= 0.0 or gamma <= 0.0
+        return false
+
+    return math_trig_near(alpha + beta + gamma, MATH_TRIG_PI, MATH_TRIG_TOLERANCE)
+
+proc math_trig_triangle_empty(status: i32) -> MathTrigTriangle
+    mut result: MathTrigTriangle
+
+    result.a = 0.0
+    result.b = 0.0
+    result.c = 0.0
+    result.alpha = 0.0
+    result.beta = 0.0
+    result.gamma = 0.0
+    result.area = 0.0
+    result.perimeter = 0.0
+    result.status = status
+
+    return result
+
+proc math_trig_triangle_area_heron(a: f64, b: f64, c: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, c)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    mut x = a
+    mut y = b
+    mut z = c
+
+    if x < y
+        const temporary = x
+        x = y
+        y = temporary
+
+    if y < z
+        const temporary = y
+        y = z
+        z = temporary
+
+    if x < y
+        const temporary = x
+        x = y
+        y = temporary
+
+    const p = y / x
+    const q = z / x
+
+    const t1 = 1.0 + (p + q)
+    const t2 = (z - (x - y)) / x
+    const t3 = (z + (x - y)) / x
+    const t4 = 1.0 + (p - q)
+
+    const r1 = math_trig_sqrt(t1)
+    const r2 = math_trig_sqrt(t2)
+    const r3 = math_trig_sqrt(t3)
+    const r4 = math_trig_sqrt(t4)
+
+    if r1.status != 0 or r2.status != 0 or r3.status != 0 or r4.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    const normalized = 0.25 * r1.value * r2.value * r3.value * r4.value
+
+    return math_trig_success((normalized * x) * x)
+
+proc math_trig_triangle_area_sas(a: f64, b: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(a) or not math_trig_is_finite(b)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if a <= 0.0 or b <= 0.0 or angle <= 0.0 or angle >= MATH_TRIG_PI
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const sine = math_trig_sin(angle)
+
+    if sine.status != 0
+        return sine
+
+    const smaller = math_trig_min(a, b)
+    const larger = math_trig_max(a, b)
+
+    return math_trig_success((0.5 * sine.value * larger) * smaller)
+
+proc math_trig_triangle_perimeter(a: f64, b: f64, c: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, c)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_success(a + b + c)
+
+proc math_trig_triangle_semiperimeter(a: f64, b: f64, c: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, c)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_success(a * 0.5 + b * 0.5 + c * 0.5)
+
+# ============================================================
+# Law of cosines
+# ============================================================
+
+proc math_trig_cosine_law_side(a: f64, b: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(a) or not math_trig_is_finite(b)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if not math_trig_is_finite(angle)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if a <= 0.0 or b <= 0.0
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    if angle <= 0.0 or angle >= MATH_TRIG_PI
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const scale = math_trig_max(a, b)
+    const x = a / scale
+    const y = b / scale
+
+    const sine = math_trig_sin(angle / 2.0)
+
+    if sine.status != 0
+        return sine
+
+    const difference = (a - b) / scale
+
+    const square = difference * difference + 4.0 * x * y * sine.value * sine.value
+
+    const root = math_trig_sqrt(square)
+
+    if root.status != 0
+        return root
+
+    return math_trig_success(scale * root.value)
+
+proc math_trig_cosine_law_angle(a: f64, b: f64, opposite: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, opposite)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const scale = math_trig_max(a, math_trig_max(b, opposite))
+
+    const x = a / scale
+    const y = b / scale
+    const z = opposite / scale
+
+    const denominator = 2.0 * x * y
+
+    if denominator == 0.0
+        return math_trig_failure(MATH_TRIG_UNDERFLOW)
+
+    const cosine = (x * x + y * y - z * z) / denominator
+
+    return math_trig_acos_clamped(cosine)
+
+# ============================================================
+# Law of sines
+# ============================================================
+
+proc math_trig_sine_law_side(known_side: f64, known_angle: f64, target_angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(known_side)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if known_side <= 0.0
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    if known_angle <= 0.0 or target_angle <= 0.0
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    if known_angle + target_angle >= MATH_TRIG_PI
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const a = math_trig_sin(known_angle)
+    const b = math_trig_sin(target_angle)
+
+    if a.status != 0
+        return a
+
+    if b.status != 0
+        return b
+
+    if a.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(known_side * (b.value / a.value))
+
+proc math_trig_sine_law_angle(known_side: f64, known_angle: f64, target_side: f64) -> MathTrigResult
+    if not math_trig_is_finite(known_side) or not math_trig_is_finite(target_side)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if known_side <= 0.0 or target_side <= 0.0
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    if known_angle <= 0.0 or known_angle >= MATH_TRIG_PI
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const sine = math_trig_sin(known_angle)
+
+    if sine.status != 0
+        return sine
+
+    const ratio = (target_side * sine.value) / known_side
+
+    if ratio > 1.0 + MATH_TRIG_TOLERANCE
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_asin_clamped(ratio)
+
+# ============================================================
+# Triangle solvers
+# ============================================================
+
+proc math_trig_triangle_sss(a: f64, b: f64, c: f64) -> MathTrigTriangle
+    mut result = math_trig_triangle_empty(MATH_TRIG_OK)
+
+    if not math_trig_triangle_valid(a, b, c)
+        result.status = MATH_TRIG_INVALID_TRIANGLE
+        return result
+
+    const alpha = math_trig_cosine_law_angle(b, c, a)
+    const beta = math_trig_cosine_law_angle(a, c, b)
+    const gamma = math_trig_cosine_law_angle(a, b, c)
+    const area = math_trig_triangle_area_heron(a, b, c)
+    const perimeter = math_trig_triangle_perimeter(a, b, c)
+
+    if alpha.status != 0 or beta.status != 0 or gamma.status != 0
+        result.status = MATH_TRIG_NOT_CONVERGED
+        return result
+
+    if area.status != 0
+        result.status = area.status
+        return result
+
+    if perimeter.status != 0
+        result.status = perimeter.status
+        return result
+
+    result.a = a
+    result.b = b
+    result.c = c
+
+    result.alpha = alpha.value
+    result.beta = beta.value
+    result.gamma = gamma.value
+
+    result.area = area.value
+    result.perimeter = perimeter.value
+
+    return result
+
+proc math_trig_triangle_sas(a: f64, b: f64, gamma: f64) -> MathTrigTriangle
+    const c = math_trig_cosine_law_side(a, b, gamma)
+
+    if c.status != 0
+        return math_trig_triangle_empty(c.status)
+
+    return math_trig_triangle_sss(a, b, c.value)
+
+proc math_trig_triangle_aas(a: f64, alpha: f64, beta: f64) -> MathTrigTriangle
+    if not math_trig_is_finite(a)
+        return math_trig_triangle_empty(MATH_TRIG_NON_FINITE)
+
+    if a <= 0.0 or alpha <= 0.0 or beta <= 0.0
+        return math_trig_triangle_empty(MATH_TRIG_INVALID_TRIANGLE)
+
+    const gamma = MATH_TRIG_PI - alpha - beta
+
+    if gamma <= 0.0
+        return math_trig_triangle_empty(MATH_TRIG_INVALID_TRIANGLE)
+
+    const b = math_trig_sine_law_side(a, alpha, beta)
+    const c = math_trig_sine_law_side(a, alpha, gamma)
+
+    if b.status != 0
+        return math_trig_triangle_empty(b.status)
+
+    if c.status != 0
+        return math_trig_triangle_empty(c.status)
+
+    return math_trig_triangle_sss(a, b.value, c.value)
+
+proc math_trig_triangle_asa(alpha: f64, c: f64, beta: f64) -> MathTrigTriangle
+    const gamma = MATH_TRIG_PI - alpha - beta
+
+    if gamma <= 0.0
+        return math_trig_triangle_empty(MATH_TRIG_INVALID_TRIANGLE)
+
+    const a = math_trig_sine_law_side(c, gamma, alpha)
+
+    if a.status != 0
+        return math_trig_triangle_empty(a.status)
+
+    return math_trig_triangle_aas(a.value, alpha, beta)
+
+proc math_trig_triangle_ssa(a: f64, b: f64, alpha: f64) -> MathTrigTrianglePair
+    mut result: MathTrigTrianglePair
+
+    result.first = math_trig_triangle_empty(MATH_TRIG_INVALID_TRIANGLE)
+    result.second = math_trig_triangle_empty(MATH_TRIG_INVALID_TRIANGLE)
+    result.count = 0
+    result.status = MATH_TRIG_INVALID_TRIANGLE
+
+    const beta = math_trig_sine_law_angle(a, alpha, b)
+
+    if beta.status != 0
+        result.status = beta.status
+        return result
+
+    const first_beta = beta.value
+    const second_beta = MATH_TRIG_PI - first_beta
+
+    if alpha + first_beta < MATH_TRIG_PI
+        const first = math_trig_triangle_aas(a, alpha, first_beta)
+
+        if first.status == 0
+            result.first = first
+            result.count = 1
+
+    if math_trig_abs(second_beta - first_beta) > MATH_TRIG_TOLERANCE
+        if alpha + second_beta < MATH_TRIG_PI
+            const second = math_trig_triangle_aas(a, alpha, second_beta)
+
+            if second.status == 0
+                if result.count == 0
+                    result.first = second
+                    result.count = 1
+                else
+                    result.second = second
+                    result.count = 2
+
+    if result.count > 0
+        result.status = MATH_TRIG_OK
+
+    return result
+
+proc math_trig_triangle_right(a: f64, b: f64) -> MathTrigTriangle
+    const c = math_trig_hypotenuse(a, b)
+
+    if c.status != 0
+        return math_trig_triangle_empty(c.status)
+
+    return math_trig_triangle_sss(a, b, c.value)
+
+proc math_trig_triangle_equilateral(side: f64) -> MathTrigTriangle
+    return math_trig_triangle_sss(side, side, side)
+
+proc math_trig_triangle_isosceles(side: f64, base: f64) -> MathTrigTriangle
+    return math_trig_triangle_sss(side, side, base)
+
+# ============================================================
+# Triangle measurements
+# ============================================================
+
+proc math_trig_triangle_inradius(a: f64, b: f64, c: f64) -> MathTrigResult
+    const area = math_trig_triangle_area_heron(a, b, c)
+    const semiperimeter = math_trig_triangle_semiperimeter(a, b, c)
+
+    if area.status != 0
+        return area
+
+    if semiperimeter.status != 0
+        return semiperimeter
+
+    if semiperimeter.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(area.value / semiperimeter.value)
+
+proc math_trig_triangle_circumradius(a: f64, b: f64, c: f64) -> MathTrigResult
+    const angle = math_trig_cosine_law_angle(b, c, a)
+
+    if angle.status != 0
+        return angle
+
+    const sine = math_trig_sin(angle.value)
+
+    if sine.status != 0
+        return sine
+
+    if sine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success((a * 0.5) / sine.value)
+
+proc math_trig_triangle_altitude(a: f64, b: f64, c: f64) -> MathTrigResult
+    const area = math_trig_triangle_area_heron(a, b, c)
+
+    if area.status != 0
+        return area
+
+    return math_trig_success((area.value / a) * 2.0)
+
+proc math_trig_triangle_median(a: f64, b: f64, c: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, c)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const scale = math_trig_max(a, math_trig_max(b, c))
+
+    const x = a / scale
+    const y = b / scale
+    const z = c / scale
+
+    const square = 2.0 * y * y + 2.0 * z * z - x * x
+
+    const root = math_trig_sqrt(math_trig_max(0.0, square))
+
+    if root.status != 0
+        return root
+
+    return math_trig_success(scale * (root.value * 0.5))
+
+proc math_trig_triangle_angle_bisector(a: f64, b: f64, c: f64) -> MathTrigResult
+    if not math_trig_triangle_valid(a, b, c)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const scale = math_trig_max(a, math_trig_max(b, c))
+
+    const x = a / scale
+    const y = b / scale
+    const z = c / scale
+
+    const sum = y + z
+    const ratio = x / sum
+
+    const root = math_trig_sqrt(y * z * (1.0 - ratio) * (1.0 + ratio))
+
+    if root.status != 0
+        return root
+
+    return math_trig_success(scale * root.value)
+
+# ============================================================
+# Circular geometry
+# ============================================================
+
+proc math_trig_arc_length(radius: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius) or not math_trig_is_finite(angle)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or angle < 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success(radius * angle)
+
+proc math_trig_sector_area(radius: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius) or not math_trig_is_finite(angle)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or angle < 0.0 or angle > MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success((radius * angle * 0.5) * radius)
+
+proc math_trig_circle_chord(radius: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or angle < 0.0 or angle > MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const sine = math_trig_sin(angle / 2.0)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success((radius * sine.value) * 2.0)
+
+proc math_trig_circle_segment_area(radius: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius) or not math_trig_is_finite(angle)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or angle < 0.0 or angle > MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    mut difference: f64 = 0.0
+
+    if angle < 1.0e-3
+        const square = angle * angle
+
+        difference = angle * square * (1.0 / 6.0 - square / 120.0 + square * square / 5040.0)
+    else
+        const sine = math_trig_sin(angle)
+
+        if sine.status != 0
+            return sine
+
+        difference = angle - sine.value
+
+    return math_trig_success((radius * difference * 0.5) * radius)
+
+proc math_trig_circle_sagitta(radius: f64, angle: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or angle < 0.0 or angle > MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const sine = math_trig_sin(angle / 4.0)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success((radius * sine.value) * (2.0 * sine.value))
+
+# ============================================================
+# Regular polygons
+# ============================================================
+
+proc math_trig_polygon_interior_angle(sides: u64) -> MathTrigResult
+    if sides < 3
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const n: f64 = (sides) as f64
+
+    return math_trig_success(MATH_TRIG_PI - MATH_TRIG_TAU / n)
+
+proc math_trig_polygon_exterior_angle(sides: u64) -> MathTrigResult
+    if sides < 3
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const n: f64 = (sides) as f64
+
+    return math_trig_success(MATH_TRIG_TAU / n)
+
+proc math_trig_polygon_circumradius(side: f64, sides: u64) -> MathTrigResult
+    if not math_trig_is_finite(side)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if side <= 0.0 or sides < 3
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const n: f64 = (sides) as f64
+
+    const sine = math_trig_sin(MATH_TRIG_PI / n)
+
+    if sine.status != 0
+        return sine
+
+    if sine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success((side * 0.5) / sine.value)
+
+proc math_trig_polygon_apothem(side: f64, sides: u64) -> MathTrigResult
+    if not math_trig_is_finite(side)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if side <= 0.0 or sides < 3
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const n: f64 = (sides) as f64
+
+    const tangent = math_trig_tan(MATH_TRIG_PI / n)
+
+    if tangent.status != 0
+        return tangent
+
+    if tangent.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success((side * 0.5) / tangent.value)
+
+proc math_trig_polygon_area(side: f64, sides: u64) -> MathTrigResult
+    const apothem = math_trig_polygon_apothem(side, sides)
+
+    if apothem.status != 0
+        return apothem
+
+    const n: f64 = (sides) as f64
+
+    return math_trig_success((side * apothem.value * 0.5) * n)
+
+# ============================================================
+# Vector constructors
+# ============================================================
+
+proc math_trig_vector2(x: f64, y: f64) -> MathTrigVector2
+    mut result: MathTrigVector2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_trig_vector3(x: f64, y: f64, z: f64) -> MathTrigVector3
+    mut result: MathTrigVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_trig_vector2_result(value: MathTrigVector2, status: i32) -> MathTrigVector2Result
+    mut result: MathTrigVector2Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_trig_vector3_result(value: MathTrigVector3, status: i32) -> MathTrigVector3Result
+    mut result: MathTrigVector3Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_trig_vector2_finite(value: MathTrigVector2) -> Bool
+    return math_trig_is_finite(value.x) and math_trig_is_finite(value.y)
+
+proc math_trig_vector3_finite(value: MathTrigVector3) -> Bool
+    return math_trig_is_finite(value.x) and math_trig_is_finite(value.y) and math_trig_is_finite(value.z)
+
+proc math_trig_vector2_dot(a: MathTrigVector2, b: MathTrigVector2) -> f64
+    return a.x * b.x + a.y * b.y
+
+proc math_trig_vector2_cross(a: MathTrigVector2, b: MathTrigVector2) -> f64
+    return a.x * b.y - a.y * b.x
+
+proc math_trig_vector3_dot(a: MathTrigVector3, b: MathTrigVector3) -> f64
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+proc math_trig_vector3_cross(a: MathTrigVector3, b: MathTrigVector3) -> MathTrigVector3
+    return math_trig_vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+
+proc math_trig_vector2_normalize(value: MathTrigVector2) -> MathTrigVector2Result
+    const zero = math_trig_vector2(0.0, 0.0)
+
+    if not math_trig_vector2_finite(value)
+        return math_trig_vector2_result(zero, MATH_TRIG_NON_FINITE)
+
+    const scale = math_trig_max(math_trig_abs(value.x), math_trig_abs(value.y))
+
+    if scale == 0.0
+        return math_trig_vector2_result(zero, MATH_TRIG_UNDEFINED)
+
+    const x = value.x / scale
+    const y = value.y / scale
+
+    const norm = math_trig_sqrt(x * x + y * y)
+
+    if norm.status != 0
+        return math_trig_vector2_result(zero, norm.status)
+
+    return math_trig_vector2_result(math_trig_vector2(x / norm.value, y / norm.value), MATH_TRIG_OK)
+
+proc math_trig_vector3_normalize(value: MathTrigVector3) -> MathTrigVector3Result
+    const zero = math_trig_vector3(0.0, 0.0, 0.0)
+
+    if not math_trig_vector3_finite(value)
+        return math_trig_vector3_result(zero, MATH_TRIG_NON_FINITE)
+
+    const scale = math_trig_max(math_trig_abs(value.x), math_trig_max(math_trig_abs(value.y), math_trig_abs(value.z)))
+
+    if scale == 0.0
+        return math_trig_vector3_result(zero, MATH_TRIG_UNDEFINED)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    const norm = math_trig_sqrt(x * x + y * y + z * z)
+
+    if norm.status != 0
+        return math_trig_vector3_result(zero, norm.status)
+
+    return math_trig_vector3_result(math_trig_vector3(x / norm.value, y / norm.value, z / norm.value), MATH_TRIG_OK)
+
+# ============================================================
+# Vector angles
+# ============================================================
+
+proc math_trig_vector2_angle(value: MathTrigVector2) -> MathTrigResult
+    return math_trig_atan2(value.y, value.x)
+
+proc math_trig_vector2_signed_angle(a: MathTrigVector2, b: MathTrigVector2) -> MathTrigResult
+    const x = math_trig_vector2_normalize(a)
+    const y = math_trig_vector2_normalize(b)
+
+    if x.status != 0
+        return math_trig_failure(x.status)
+
+    if y.status != 0
+        return math_trig_failure(y.status)
+
+    const cross = math_trig_vector2_cross(x.value, y.value)
+    const dot = math_trig_vector2_dot(x.value, y.value)
+
+    return math_trig_atan2(cross, dot)
+
+proc math_trig_vector2_angle_between(a: MathTrigVector2, b: MathTrigVector2) -> MathTrigResult
+    const result = math_trig_vector2_signed_angle(a, b)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(math_trig_abs(result.value))
+
+proc math_trig_vector3_angle_between(a: MathTrigVector3, b: MathTrigVector3) -> MathTrigResult
+    const x = math_trig_vector3_normalize(a)
+    const y = math_trig_vector3_normalize(b)
+
+    if x.status != 0
+        return math_trig_failure(x.status)
+
+    if y.status != 0
+        return math_trig_failure(y.status)
+
+    const cross = math_trig_vector3_cross(x.value, y.value)
+    const dot = math_trig_vector3_dot(x.value, y.value)
+
+    const norm = math_trig_sqrt(cross.x * cross.x + cross.y * cross.y + cross.z * cross.z)
+
+    if norm.status != 0
+        return norm
+
+    return math_trig_atan2(norm.value, dot)
+
+proc math_trig_unit_vector(angle: f64) -> MathTrigVector2Result
+    const result = math_trig_sincos(angle)
+
+    return math_trig_vector2_result(math_trig_vector2(result.cosine, result.sine), result.status)
+
+# ============================================================
+# Vector rotations
+# ============================================================
+
+proc math_trig_rotation2_create(angle: f64) -> MathTrigRotation2
+    const values = math_trig_sincos(angle)
+
+    mut result: MathTrigRotation2
+
+    result.cosine = values.cosine
+    result.sine = values.sine
+    result.status = values.status
+
+    return result
+
+proc math_trig_rotation2_apply(rotation: MathTrigRotation2, value: MathTrigVector2) -> MathTrigVector2Result
+    const zero = math_trig_vector2(0.0, 0.0)
+
+    if rotation.status != 0
+        return math_trig_vector2_result(zero, rotation.status)
+
+    if not math_trig_vector2_finite(value)
+        return math_trig_vector2_result(zero, MATH_TRIG_NON_FINITE)
+
+    const x = value.x * rotation.cosine - value.y * rotation.sine
+    const y = value.x * rotation.sine + value.y * rotation.cosine
+
+    const result = math_trig_vector2(x, y)
+
+    if not math_trig_vector2_finite(result)
+        return math_trig_vector2_result(zero, MATH_TRIG_OVERFLOW)
+
+    return math_trig_vector2_result(result, MATH_TRIG_OK)
+
+proc math_trig_rotate2(value: MathTrigVector2, angle: f64) -> MathTrigVector2Result
+    return math_trig_rotation2_apply(math_trig_rotation2_create(angle), value)
+
+proc math_trig_rotate3_x(value: MathTrigVector3, angle: f64) -> MathTrigVector3Result
+    const zero = math_trig_vector3(0.0, 0.0, 0.0)
+
+    if not math_trig_vector3_finite(value)
+        return math_trig_vector3_result(zero, MATH_TRIG_NON_FINITE)
+
+    const rotated = math_trig_rotate2(math_trig_vector2(value.y, value.z), angle)
+
+    if rotated.status != 0
+        return math_trig_vector3_result(zero, rotated.status)
+
+    return math_trig_vector3_result(math_trig_vector3(value.x, rotated.value.x, rotated.value.y), MATH_TRIG_OK)
+
+proc math_trig_rotate3_y(value: MathTrigVector3, angle: f64) -> MathTrigVector3Result
+    const zero = math_trig_vector3(0.0, 0.0, 0.0)
+
+    if not math_trig_vector3_finite(value)
+        return math_trig_vector3_result(zero, MATH_TRIG_NON_FINITE)
+
+    const rotated = math_trig_rotate2(math_trig_vector2(value.z, value.x), angle)
+
+    if rotated.status != 0
+        return math_trig_vector3_result(zero, rotated.status)
+
+    return math_trig_vector3_result(math_trig_vector3(rotated.value.y, value.y, rotated.value.x), MATH_TRIG_OK)
+
+proc math_trig_rotate3_z(value: MathTrigVector3, angle: f64) -> MathTrigVector3Result
+    const zero = math_trig_vector3(0.0, 0.0, 0.0)
+
+    if not math_trig_vector3_finite(value)
+        return math_trig_vector3_result(zero, MATH_TRIG_NON_FINITE)
+
+    const rotated = math_trig_rotate2(math_trig_vector2(value.x, value.y), angle)
+
+    if rotated.status != 0
+        return math_trig_vector3_result(zero, rotated.status)
+
+    return math_trig_vector3_result(math_trig_vector3(rotated.value.x, rotated.value.y, value.z), MATH_TRIG_OK)
+
+proc math_trig_rotate3_axis(value: MathTrigVector3, axis: MathTrigVector3, angle: f64) -> MathTrigVector3Result
+    const zero = math_trig_vector3(0.0, 0.0, 0.0)
+
+    if not math_trig_vector3_finite(value)
+        return math_trig_vector3_result(zero, MATH_TRIG_NON_FINITE)
+
+    const normalized = math_trig_vector3_normalize(axis)
+
+    if normalized.status != 0
+        return math_trig_vector3_result(zero, normalized.status)
+
+    const rotation = math_trig_sincos(angle)
+
+    if rotation.status != 0
+        return math_trig_vector3_result(zero, rotation.status)
+
+    const k = normalized.value
+    const cross = math_trig_vector3_cross(k, value)
+    const dot = math_trig_vector3_dot(k, value)
+
+    const c = rotation.cosine
+    const s = rotation.sine
+    const t = 1.0 - c
+
+    const x = value.x * c + cross.x * s + k.x * dot * t
+    const y = value.y * c + cross.y * s + k.y * dot * t
+    const z = value.z * c + cross.z * s + k.z * dot * t
+
+    const result = math_trig_vector3(x, y, z)
+
+    if not math_trig_vector3_finite(result)
+        return math_trig_vector3_result(zero, MATH_TRIG_OVERFLOW)
+
+    return math_trig_vector3_result(result, MATH_TRIG_OK)
+
+# ============================================================
+# Polar coordinates
+# ============================================================
+
+proc math_trig_cartesian_to_polar(x: f64, y: f64) -> MathTrigPolar
+    mut result: MathTrigPolar
+
+    result.radius = 0.0
+    result.angle = 0.0
+    result.status = MATH_TRIG_OK
+
+    const radius = math_trig_hypot(x, y)
+
+    if radius.status != 0
+        result.status = radius.status
+        return result
+
+    result.radius = radius.value
+
+    if radius.value == 0.0
+        return result
+
+    const angle = math_trig_atan2(y, x)
+
+    result.angle = angle.value
+    result.status = angle.status
+
+    return result
+
+proc math_trig_polar_to_cartesian(radius: f64, angle: f64) -> MathTrigVector2Result
+    const zero = math_trig_vector2(0.0, 0.0)
+
+    if not math_trig_is_finite(radius)
+        return math_trig_vector2_result(zero, MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0
+        return math_trig_vector2_result(zero, MATH_TRIG_DOMAIN)
+
+    const result = math_trig_sincos(angle)
+
+    if result.status != 0
+        return math_trig_vector2_result(zero, result.status)
+
+    const value = math_trig_vector2(radius * result.cosine, radius * result.sine)
+
+    if not math_trig_vector2_finite(value)
+        return math_trig_vector2_result(zero, MATH_TRIG_OVERFLOW)
+
+    return math_trig_vector2_result(value, MATH_TRIG_OK)
+
+# ============================================================
+# Spherical trigonometry
+# ============================================================
+
+proc math_trig_spherical_side_valid(value: f64) -> Bool
+    return math_trig_is_finite(value) and value > 0.0 and value < MATH_TRIG_PI
+
+proc math_trig_spherical_triangle_valid(a: f64, b: f64, c: f64) -> Bool
+    if not math_trig_spherical_side_valid(a)
+        return false
+
+    if not math_trig_spherical_side_valid(b)
+        return false
+
+    if not math_trig_spherical_side_valid(c)
+        return false
+
+    if a + b <= c or a + c <= b or b + c <= a
+        return false
+
+    return a + b + c < MATH_TRIG_TAU
+
+proc math_trig_spherical_cosine_side(a: f64, b: f64, angle: f64) -> MathTrigResult
+    if not math_trig_spherical_side_valid(a)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if not math_trig_spherical_side_valid(b)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if not math_trig_spherical_side_valid(angle)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const x = math_trig_sincos(a)
+    const y = math_trig_sincos(b)
+    const z = math_trig_cos(angle)
+
+    if x.status != 0 or y.status != 0 or z.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    const cosine = x.cosine * y.cosine + x.sine * y.sine * z.value
+
+    return math_trig_acos_clamped(cosine)
+
+proc math_trig_spherical_cosine_angle(a: f64, b: f64, opposite: f64) -> MathTrigResult
+    if not math_trig_spherical_triangle_valid(a, b, opposite)
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    const x = math_trig_sincos(a)
+    const y = math_trig_sincos(b)
+    const z = math_trig_cos(opposite)
+
+    if x.status != 0 or y.status != 0 or z.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    const denominator = x.sine * y.sine
+
+    if denominator == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    const cosine = (z.value - x.cosine * y.cosine) / denominator
+
+    return math_trig_acos_clamped(cosine)
+
+proc math_trig_spherical_excess(alpha: f64, beta: f64, gamma: f64) -> MathTrigResult
+    if not math_trig_spherical_side_valid(alpha)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if not math_trig_spherical_side_valid(beta)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    if not math_trig_spherical_side_valid(gamma)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const excess = alpha + beta + gamma - MATH_TRIG_PI
+
+    if excess <= 0.0 or excess >= MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_INVALID_TRIANGLE)
+
+    return math_trig_success(excess)
+
+proc math_trig_spherical_triangle_sss(a: f64, b: f64, c: f64) -> MathTrigSphericalTriangle
+    mut result: MathTrigSphericalTriangle
+
+    result.a = a
+    result.b = b
+    result.c = c
+    result.alpha = 0.0
+    result.beta = 0.0
+    result.gamma = 0.0
+    result.excess = 0.0
+    result.status = MATH_TRIG_OK
+
+    if not math_trig_spherical_triangle_valid(a, b, c)
+        result.status = MATH_TRIG_INVALID_TRIANGLE
+        return result
+
+    const alpha = math_trig_spherical_cosine_angle(b, c, a)
+    const beta = math_trig_spherical_cosine_angle(a, c, b)
+    const gamma = math_trig_spherical_cosine_angle(a, b, c)
+
+    if alpha.status != 0 or beta.status != 0 or gamma.status != 0
+        result.status = MATH_TRIG_NOT_CONVERGED
+        return result
+
+    const excess = math_trig_spherical_excess(alpha.value, beta.value, gamma.value)
+
+    if excess.status != 0
+        result.status = excess.status
+        return result
+
+    result.alpha = alpha.value
+    result.beta = beta.value
+    result.gamma = gamma.value
+    result.excess = excess.value
+
+    return result
+
+proc math_trig_spherical_area(radius: f64, excess: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius) or not math_trig_is_finite(excess)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius < 0.0 or excess < 0.0 or excess > MATH_TRIG_TAU
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success((radius * excess) * radius)
+
+# ============================================================
+# Geographic trigonometry
+# Spherical Earth model
+# ============================================================
+
+const MATH_TRIG_EARTH_MEAN_RADIUS: f64 = 6371008.8
+
+proc math_trig_geo_point(latitude: f64, longitude: f64) -> MathTrigGeoPoint
+    mut result: MathTrigGeoPoint
+
+    result.latitude = latitude
+    result.longitude = longitude
+
+    return result
+
+proc math_trig_geo_valid(point: MathTrigGeoPoint) -> Bool
+    if not math_trig_is_finite(point.latitude)
+        return false
+
+    if not math_trig_is_finite(point.longitude)
+        return false
+
+    if point.latitude < -MATH_TRIG_HALF_PI or point.latitude > MATH_TRIG_HALF_PI
+        return false
+
+    return math_trig_abs(point.longitude) <= MATH_TRIG_PI
+
+proc math_trig_great_circle_angle(a: MathTrigGeoPoint, b: MathTrigGeoPoint) -> MathTrigResult
+    if not math_trig_geo_valid(a) or not math_trig_geo_valid(b)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const latitude = b.latitude - a.latitude
+    const longitude = b.longitude - a.longitude
+
+    const h1 = math_trig_haversine(latitude)
+    const h2 = math_trig_haversine(longitude)
+
+    const c1 = math_trig_cos(a.latitude)
+    const c2 = math_trig_cos(b.latitude)
+
+    if h1.status != 0 or h2.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    if c1.status != 0 or c2.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    const h = math_trig_clamp(h1.value + c1.value * c2.value * h2.value, 0.0, 1.0)
+
+    return math_trig_inverse_haversine(h)
+
+proc math_trig_great_circle_distance(a: MathTrigGeoPoint, b: MathTrigGeoPoint, radius: f64) -> MathTrigResult
+    if not math_trig_is_finite(radius)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if radius <= 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const angle = math_trig_great_circle_angle(a, b)
+
+    if angle.status != 0
+        return angle
+
+    return math_trig_success(radius * angle.value)
+
+proc math_trig_earth_distance(latitude1: f64, longitude1: f64, latitude2: f64, longitude2: f64) -> MathTrigResult
+    const a = math_trig_geo_point(math_trig_degrees_to_radians(latitude1), math_trig_degrees_to_radians(longitude1))
+
+    const b = math_trig_geo_point(math_trig_degrees_to_radians(latitude2), math_trig_degrees_to_radians(longitude2))
+
+    return math_trig_great_circle_distance(a, b, MATH_TRIG_EARTH_MEAN_RADIUS)
+
+proc math_trig_initial_bearing(a: MathTrigGeoPoint, b: MathTrigGeoPoint) -> MathTrigResult
+    if not math_trig_geo_valid(a) or not math_trig_geo_valid(b)
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const distance = math_trig_great_circle_angle(a, b)
+
+    if distance.status != 0
+        return distance
+
+    if distance.value <= MATH_TRIG_TOLERANCE
+        return math_trig_failure(MATH_TRIG_UNDEFINED)
+
+    if MATH_TRIG_PI - distance.value <= MATH_TRIG_TOLERANCE
+        return math_trig_failure(MATH_TRIG_UNDEFINED)
+
+    const delta = b.longitude - a.longitude
+
+    const first = math_trig_sincos(a.latitude)
+    const second = math_trig_sincos(b.latitude)
+    const difference = math_trig_sincos(delta)
+
+    if first.status != 0 or second.status != 0 or difference.status != 0
+        return math_trig_failure(MATH_TRIG_NOT_CONVERGED)
+
+    const y = difference.sine * second.cosine
+
+    const x = first.cosine * second.sine - first.sine * second.cosine * difference.cosine
+
+    const bearing = math_trig_atan2(y, x)
+
+    if bearing.status != 0
+        return bearing
+
+    return math_trig_normalize_positive(bearing.value)
+
+proc math_trig_final_bearing(a: MathTrigGeoPoint, b: MathTrigGeoPoint) -> MathTrigResult
+    const reverse = math_trig_initial_bearing(b, a)
+
+    if reverse.status != 0
+        return reverse
+
+    return math_trig_normalize_positive(reverse.value + MATH_TRIG_PI)
+
+proc math_trig_geo_destination(start: MathTrigGeoPoint, bearing: f64, distance: f64, radius: f64) -> MathTrigGeoResult
+    mut result: MathTrigGeoResult
+
+    result.value = start
+    result.status = MATH_TRIG_OK
+
+    if not math_trig_geo_valid(start)
+        result.status = MATH_TRIG_DOMAIN
+        return result
+
+    if not math_trig_is_finite(distance) or not math_trig_is_finite(radius)
+        result.status = MATH_TRIG_NON_FINITE
+        return result
+
+    if distance < 0.0 or radius <= 0.0
+        result.status = MATH_TRIG_DOMAIN
+        return result
+
+    const angular = distance / radius
+
+    const p = math_trig_sincos(start.latitude)
+    const d = math_trig_sincos(angular)
+    const b = math_trig_sincos(bearing)
+
+    if p.status != 0 or d.status != 0 or b.status != 0
+        result.status = MATH_TRIG_NOT_CONVERGED
+        return result
+
+    const latitude = math_trig_asin_clamped(p.sine * d.cosine + p.cosine * d.sine * b.cosine)
+
+    if latitude.status != 0
+        result.status = latitude.status
+        return result
+
+    const latitude_sine = math_trig_sin(latitude.value)
+
+    if latitude_sine.status != 0
+        result.status = latitude_sine.status
+        return result
+
+    const y = b.sine * d.sine * p.cosine
+    const x = d.cosine - p.sine * latitude_sine.value
+
+    const delta = math_trig_atan2(y, x)
+
+    if delta.status != 0
+        result.status = delta.status
+        return result
+
+    const longitude = math_trig_normalize_signed(start.longitude + delta.value)
+
+    if longitude.status != 0
+        result.status = longitude.status
+        return result
+
+    result.value.latitude = latitude.value
+    result.value.longitude = longitude.value
+
+    return result
+
+# ============================================================
+# Trigonometric derivatives
+# ============================================================
+
+proc math_trig_sin_derivative(angle: f64) -> MathTrigResult
+    return math_trig_cos(angle)
+
+proc math_trig_cos_derivative(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_tan_derivative(angle: f64) -> MathTrigResult
+    const result = math_trig_sec(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(result.value * result.value)
+
+proc math_trig_cot_derivative(angle: f64) -> MathTrigResult
+    const result = math_trig_csc(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value * result.value)
+
+proc math_trig_sec_derivative(angle: f64) -> MathTrigResult
+    const secant = math_trig_sec(angle)
+    const tangent = math_trig_tan(angle)
+
+    if secant.status != 0
+        return secant
+
+    if tangent.status != 0
+        return tangent
+
+    return math_trig_success(secant.value * tangent.value)
+
+proc math_trig_csc_derivative(angle: f64) -> MathTrigResult
+    const cosecant = math_trig_csc(angle)
+    const cotangent = math_trig_cot(angle)
+
+    if cosecant.status != 0
+        return cosecant
+
+    if cotangent.status != 0
+        return cotangent
+
+    return math_trig_success(-cosecant.value * cotangent.value)
+
+proc math_trig_asin_derivative(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value <= -1.0 or value >= 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const root = math_trig_sqrt((1.0 - value) * (1.0 + value))
+
+    if root.status != 0
+        return root
+
+    if root.value == 0.0
+        return math_trig_failure(MATH_TRIG_DIVISION_BY_ZERO)
+
+    return math_trig_success(1.0 / root.value)
+
+proc math_trig_acos_derivative(value: f64) -> MathTrigResult
+    const result = math_trig_asin_derivative(value)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_atan_derivative(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if math_trig_abs(value) > 1.0
+        const inverse = 1.0 / value
+        const square = inverse * inverse
+
+        return math_trig_success(square / (1.0 + square))
+
+    return math_trig_success(1.0 / (1.0 + value * value))
+
+proc math_trig_acot_derivative(value: f64) -> MathTrigResult
+    const result = math_trig_atan_derivative(value)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_sin_second_derivative(angle: f64) -> MathTrigResult
+    const result = math_trig_sin(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_cos_second_derivative(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_tan_second_derivative(angle: f64) -> MathTrigResult
+    const tangent = math_trig_tan(angle)
+    const derivative = math_trig_tan_derivative(angle)
+
+    if tangent.status != 0
+        return tangent
+
+    if derivative.status != 0
+        return derivative
+
+    return math_trig_success(2.0 * tangent.value * derivative.value)
+
+# ============================================================
+# Trigonometric antiderivatives
+# Integration constant omitted
+# ============================================================
+
+proc math_trig_sin_antiderivative(angle: f64) -> MathTrigResult
+    const result = math_trig_cos(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_cos_antiderivative(angle: f64) -> MathTrigResult
+    return math_trig_sin(angle)
+
+proc math_trig_tan_antiderivative(angle: f64) -> MathTrigResult
+    const cosine = math_trig_cos(angle)
+
+    if cosine.status != 0
+        return cosine
+
+    if cosine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const logarithm = math_trig_ln(math_trig_abs(cosine.value))
+
+    if logarithm.status != 0
+        return logarithm
+
+    return math_trig_success(-logarithm.value)
+
+proc math_trig_cot_antiderivative(angle: f64) -> MathTrigResult
+    const sine = math_trig_sin(angle)
+
+    if sine.status != 0
+        return sine
+
+    if sine.value == 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_ln(math_trig_abs(sine.value))
+
+proc math_trig_sec_squared_antiderivative(angle: f64) -> MathTrigResult
+    return math_trig_tan(angle)
+
+proc math_trig_csc_squared_antiderivative(angle: f64) -> MathTrigResult
+    const result = math_trig_cot(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(-result.value)
+
+proc math_trig_sin_squared_antiderivative(angle: f64) -> MathTrigResult
+    const sine = math_trig_sin_double(angle)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success(angle * 0.5 - sine.value * 0.25)
+
+proc math_trig_cos_squared_antiderivative(angle: f64) -> MathTrigResult
+    const sine = math_trig_sin_double(angle)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success(angle * 0.5 + sine.value * 0.25)
+
+proc math_trig_sin_integral(lower: f64, upper: f64) -> MathTrigResult
+    const a = math_trig_sin_antiderivative(lower)
+    const b = math_trig_sin_antiderivative(upper)
+
+    if a.status != 0
+        return a
+
+    if b.status != 0
+        return b
+
+    return math_trig_success(b.value - a.value)
+
+proc math_trig_cos_integral(lower: f64, upper: f64) -> MathTrigResult
+    const a = math_trig_cos_antiderivative(lower)
+    const b = math_trig_cos_antiderivative(upper)
+
+    if a.status != 0
+        return a
+
+    if b.status != 0
+        return b
+
+    return math_trig_success(b.value - a.value)
+
+# ============================================================
+# Periodic signals
+# ============================================================
+
+proc math_trig_angular_frequency(frequency: f64) -> MathTrigResult
+    if not math_trig_is_finite(frequency)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if frequency < 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success(MATH_TRIG_TAU * frequency)
+
+proc math_trig_frequency_from_angular(value: f64) -> MathTrigResult
+    if not math_trig_is_finite(value)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if value < 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success(value / MATH_TRIG_TAU)
+
+proc math_trig_period(frequency: f64) -> MathTrigResult
+    if not math_trig_is_finite(frequency)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if frequency <= 0.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    return math_trig_success(1.0 / frequency)
+
+proc math_trig_frequency(period: f64) -> MathTrigResult
+    return math_trig_period(period)
+
+proc math_trig_phase(frequency: f64, time: f64, offset: f64) -> MathTrigResult
+    if not math_trig_is_finite(frequency)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if not math_trig_is_finite(time) or not math_trig_is_finite(offset)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    const cycles = frequency * time
+
+    if not math_trig_is_finite(cycles)
+        return math_trig_failure(MATH_TRIG_OVERFLOW)
+
+    const reduced = math_trig_wrap(cycles, 1.0)
+    const phase_offset = math_trig_normalize_signed(offset)
+
+    if reduced.status != 0
+        return reduced
+
+    if phase_offset.status != 0
+        return phase_offset
+
+    return math_trig_normalize_signed(reduced.value * MATH_TRIG_TAU + phase_offset.value)
+
+proc math_trig_sine_wave(amplitude: f64, frequency: f64, time: f64, phase: f64, offset: f64) -> MathTrigResult
+    if not math_trig_is_finite(amplitude) or not math_trig_is_finite(offset)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    const angle = math_trig_phase(frequency, time, phase)
+
+    if angle.status != 0
+        return angle
+
+    const sine = math_trig_sin(angle.value)
+
+    if sine.status != 0
+        return sine
+
+    return math_trig_success(amplitude * sine.value + offset)
+
+proc math_trig_cosine_wave(amplitude: f64, frequency: f64, time: f64, phase: f64, offset: f64) -> MathTrigResult
+    if not math_trig_is_finite(amplitude) or not math_trig_is_finite(offset)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    const angle = math_trig_phase(frequency, time, phase)
+
+    if angle.status != 0
+        return angle
+
+    const cosine = math_trig_cos(angle.value)
+
+    if cosine.status != 0
+        return cosine
+
+    return math_trig_success(amplitude * cosine.value + offset)
+
+proc math_trig_square_wave(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != 0
+        return result
+
+    if result.value < MATH_TRIG_PI
+        return math_trig_success(1.0)
+
+    return math_trig_success(-1.0)
+
+proc math_trig_triangle_wave(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != 0
+        return result
+
+    const phase = result.value / MATH_TRIG_TAU
+
+    return math_trig_success(1.0 - 4.0 * math_trig_abs(phase - 0.5))
+
+proc math_trig_sawtooth_wave(angle: f64) -> MathTrigResult
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(2.0 * result.value / MATH_TRIG_TAU - 1.0)
+
+proc math_trig_pulse_wave(angle: f64, duty_cycle: f64) -> MathTrigResult
+    if not math_trig_is_finite(duty_cycle)
+        return math_trig_failure(MATH_TRIG_NON_FINITE)
+
+    if duty_cycle < 0.0 or duty_cycle > 1.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const result = math_trig_normalize_positive(angle)
+
+    if result.status != 0
+        return result
+
+    if result.value / MATH_TRIG_TAU < duty_cycle
+        return math_trig_success(1.0)
+
+    return math_trig_success(-1.0)
+
+# ============================================================
+# Circular statistics
+# ============================================================
+
+proc math_trig_circular_statistics(angles: *f64, length: u64) -> MathTrigCircularStatistics
+    mut result: MathTrigCircularStatistics
+
+    result.count = 0
+    result.mean = 0.0
+    result.resultant_length = 0.0
+    result.variance = 0.0
+    result.deviation = 0.0
+    result.status = MATH_TRIG_OK
+
+    if angles == null or length == 0
+        result.status = MATH_TRIG_INVALID
+        return result
+
+    const count: f64 = (length) as f64
+
+    mut sine: f64 = 0.0
+    mut cosine: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < length
+        const value = math_trig_sincos(angles[index])
+
+        if value.status != 0
+            result.status = value.status
+            return result
+
+        sine += value.sine / count
+        cosine += value.cosine / count
+
+        result.count += 1
+        index += 1
+
+    const magnitude = math_trig_hypot(sine, cosine)
+
+    if magnitude.status != 0
+        result.status = magnitude.status
+        return result
+
+    const r = math_trig_clamp(magnitude.value, 0.0, 1.0)
+
+    result.resultant_length = r
+    result.variance = 1.0 - r
+
+    if r <= MATH_TRIG_TOLERANCE
+        result.status = MATH_TRIG_UNDEFINED
+        return result
+
+    const mean = math_trig_atan2(sine, cosine)
+
+    if mean.status != 0
+        result.status = mean.status
+        return result
+
+    const logarithm = math_trig_ln(r)
+
+    if logarithm.status != 0
+        result.status = logarithm.status
+        return result
+
+    const deviation = math_trig_sqrt(math_trig_max(0.0, -2.0 * logarithm.value))
+
+    if deviation.status != 0
+        result.status = deviation.status
+        return result
+
+    result.mean = mean.value
+    result.deviation = deviation.value
+
+    return result
+
+proc math_trig_circular_mean(angles: *f64, length: u64) -> MathTrigResult
+    const result = math_trig_circular_statistics(angles, length)
+
+    return math_trig_result(result.mean, result.status)
+
+proc math_trig_circular_variance(angles: *f64, length: u64) -> MathTrigResult
+    const result = math_trig_circular_statistics(angles, length)
+
+    if result.status == MATH_TRIG_UNDEFINED
+        return math_trig_success(result.variance)
+
+    return math_trig_result(result.variance, result.status)
+
+proc math_trig_circular_deviation(angles: *f64, length: u64) -> MathTrigResult
+    const result = math_trig_circular_statistics(angles, length)
+
+    return math_trig_result(result.deviation, result.status)
+
+# ============================================================
+# Bulk array operations
+# ============================================================
+
+proc math_trig_array_sin(input: *f64, output: *f64, length: u64, capacity: u64) -> MathTrigArrayResult
+    if capacity < length
+        return math_trig_array_result(0, 0, MATH_TRIG_BUFFER_SMALL)
+
+    if length > 0 and (input == null or output == null)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        const result = math_trig_sin(input[index])
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        output[index] = result.value
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_cos(input: *f64, output: *f64, length: u64, capacity: u64) -> MathTrigArrayResult
+    if capacity < length
+        return math_trig_array_result(0, 0, MATH_TRIG_BUFFER_SMALL)
+
+    if length > 0 and (input == null or output == null)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        const result = math_trig_cos(input[index])
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        output[index] = result.value
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_tan(input: *f64, output: *f64, length: u64, capacity: u64) -> MathTrigArrayResult
+    if capacity < length
+        return math_trig_array_result(0, 0, MATH_TRIG_BUFFER_SMALL)
+
+    if length > 0 and (input == null or output == null)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        const result = math_trig_tan(input[index])
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        output[index] = result.value
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_sincos(input: *f64, sine: *f64, cosine: *f64, length: u64, capacity: u64) -> MathTrigArrayResult
+    if capacity < length
+        return math_trig_array_result(0, 0, MATH_TRIG_BUFFER_SMALL)
+
+    if length > 0 and (input == null or sine == null or cosine == null)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    if length > 0 and sine == cosine
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        const result = math_trig_sincos(input[index])
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        sine[index] = result.sine
+        cosine[index] = result.cosine
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_convert(input: *f64, output: *f64, length: u64, capacity: u64, source: i32, destination: i32) -> MathTrigArrayResult
+    if capacity < length
+        return math_trig_array_result(0, 0, MATH_TRIG_BUFFER_SMALL)
+
+    if not math_trig_unit_valid(source) or not math_trig_unit_valid(destination)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    if length > 0 and (input == null or output == null)
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        const result = math_trig_convert(input[index], source, destination)
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        output[index] = result.value
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_normalize(data: *f64, length: u64, signed: Bool) -> MathTrigArrayResult
+    if length > 0 and data == null
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    mut index: u64 = 0
+
+    while index < length
+        mut result = math_trig_normalize_positive(data[index])
+
+        if signed
+            result = math_trig_normalize_signed(data[index])
+
+        if result.status != 0
+            return math_trig_array_result(index, index, result.status)
+
+        data[index] = result.value
+
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+proc math_trig_array_unwrap(data: *f64, length: u64) -> MathTrigArrayResult
+    if length == 0
+        return math_trig_array_result(0, 0, MATH_TRIG_OK)
+
+    if data == null
+        return math_trig_array_result(0, 0, MATH_TRIG_INVALID)
+
+    const first = math_trig_normalize_signed(data[0])
+
+    if first.status != 0
+        return math_trig_array_result(0, 0, first.status)
+
+    mut previous = first.value
+    mut accumulated = data[0]
+
+    mut index: u64 = 1
+
+    while index < length
+        const current = math_trig_normalize_signed(data[index])
+
+        if current.status != 0
+            return math_trig_array_result(index, index, current.status)
+
+        const delta = math_trig_angle_difference(previous, current.value)
+
+        if delta.status != 0
+            return math_trig_array_result(index, index, delta.status)
+
+        accumulated += delta.value
+
+        if not math_trig_is_finite(accumulated)
+            return math_trig_array_result(index, index, MATH_TRIG_OVERFLOW)
+
+        data[index] = accumulated
+
+        previous = current.value
+        index += 1
+
+    return math_trig_array_result(length, length, MATH_TRIG_OK)
+
+# ============================================================
+# Trigonometric lookup tables
+# ============================================================
+
+proc math_trig_generate_sine_table(output: *f64, length: u64) -> i32
+    if output == null or length == 0
+        return MATH_TRIG_INVALID
+
+    const count: f64 = (length) as f64
+
+    mut index: u64 = 0
+
+    while index < length
+        const position: f64 = (index) as f64
+
+        const result = math_trig_sin(MATH_TRIG_TAU * (position / count))
+
+        if result.status != 0
+            return result.status
+
+        output[index] = result.value
+
+        index += 1
+
+    return MATH_TRIG_OK
+
+proc math_trig_generate_cosine_table(output: *f64, length: u64) -> i32
+    if output == null or length == 0
+        return MATH_TRIG_INVALID
+
+    const count: f64 = (length) as f64
+
+    mut index: u64 = 0
+
+    while index < length
+        const position: f64 = (index) as f64
+
+        const result = math_trig_cos(MATH_TRIG_TAU * (position / count))
+
+        if result.status != 0
+            return result.status
+
+        output[index] = result.value
+
+        index += 1
+
+    return MATH_TRIG_OK
+
+proc math_trig_generate_sincos_table(sine: *f64, cosine: *f64, length: u64) -> i32
+    if sine == null or cosine == null or length == 0
+        return MATH_TRIG_INVALID
+
+    if sine == cosine
+        return MATH_TRIG_INVALID
+
+    const count: f64 = (length) as f64
+
+    mut index: u64 = 0
+
+    while index < length
+        const position: f64 = (index) as f64
+
+        const result = math_trig_sincos(MATH_TRIG_TAU * (position / count))
+
+        if result.status != 0
+            return result.status
+
+        sine[index] = result.sine
+        cosine[index] = result.cosine
+
+        index += 1
+
+    return MATH_TRIG_OK
+
+# ============================================================
+# Degrees, minutes and seconds
+# ============================================================
+
+proc math_trig_dms_create(degrees: u64, minutes: u32, seconds: f64, negative: Bool) -> MathTrigDMS
+    mut result: MathTrigDMS
+
+    result.degrees = degrees
+    result.minutes = minutes
+    result.seconds = seconds
+    result.negative = negative
+    result.status = MATH_TRIG_OK
+
+    if not math_trig_is_finite(seconds)
+        result.status = MATH_TRIG_NON_FINITE
+        return result
+
+    if minutes >= 60 or seconds < 0.0 or seconds >= 60.0
+        result.status = MATH_TRIG_DOMAIN
+
+    return result
+
+proc math_trig_dms_to_degrees(value: MathTrigDMS) -> MathTrigResult
+    if value.status != 0
+        return math_trig_failure(value.status)
+
+    if value.minutes >= 60 or value.seconds < 0.0 or value.seconds >= 60.0
+        return math_trig_failure(MATH_TRIG_DOMAIN)
+
+    const degrees: f64 = (value.degrees) as f64
+    const minutes: f64 = (value.minutes) as f64
+
+    mut result = degrees + minutes / 60.0 + value.seconds / 3600.0
+
+    if value.negative
+        result = -result
+
+    return math_trig_success(result)
+
+proc math_trig_dms_to_radians(value: MathTrigDMS) -> MathTrigResult
+    const result = math_trig_dms_to_degrees(value)
+
+    if result.status != 0
+        return result
+
+    return math_trig_success(math_trig_degrees_to_radians(result.value))
+
+# ============================================================
+# Single precision interface
+# ============================================================
+
+proc math_trig_f32_result(value: f32, status: i32) -> MathTrigF32Result
+    mut result: MathTrigF32Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_trig_to_f32_result(value: MathTrigResult) -> MathTrigF32Result
+    if value.status != 0
+        return math_trig_f32_result(0.0, value.status)
+
+    if math_trig_abs(value.value) > 3.4028234663852886e38
+        return math_trig_f32_result(0.0, MATH_TRIG_OVERFLOW)
+
+    const converted: f32 = (value.value) as f32
+
+    return math_trig_f32_result(converted, MATH_TRIG_OK)
+
+proc math_trig_sin_f32(angle: f32) -> MathTrigF32Result
+    const value: f64 = angle
+
+    return math_trig_to_f32_result(math_trig_sin(value))
+
+proc math_trig_cos_f32(angle: f32) -> MathTrigF32Result
+    const value: f64 = angle
+
+    return math_trig_to_f32_result(math_trig_cos(value))
+
+proc math_trig_tan_f32(angle: f32) -> MathTrigF32Result
+    const value: f64 = angle
+
+    return math_trig_to_f32_result(math_trig_tan(value))
+
+proc math_trig_asin_f32(value: f32) -> MathTrigF32Result
+    const converted: f64 = value
+
+    return math_trig_to_f32_result(math_trig_asin(converted))
+
+proc math_trig_acos_f32(value: f32) -> MathTrigF32Result
+    const converted: f64 = value
+
+    return math_trig_to_f32_result(math_trig_acos(converted))
+
+proc math_trig_atan_f32(value: f32) -> MathTrigF32Result
+    const converted: f64 = value
+
+    return math_trig_to_f32_result(math_trig_atan(converted))
+
+proc math_trig_atan2_f32(y: f32, x: f32) -> MathTrigF32Result
+    const a: f64 = y
+    const b: f64 = x
+
+    return math_trig_to_f32_result(math_trig_atan2(a, b))
+
+# ============================================================
+# Status handling
+# ============================================================
+
+proc math_trig_status_ok(status: i32) -> Bool
+    return status == MATH_TRIG_OK
+
+proc math_trig_status_name(status: i32) -> String
+    if status == MATH_TRIG_OK
+        return "success"
+
+    if status == MATH_TRIG_INVALID
+        return "invalid argument"
+
+    if status == MATH_TRIG_DOMAIN
+        return "domain error"
+
+    if status == MATH_TRIG_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_TRIG_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_TRIG_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_TRIG_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_TRIG_NOT_CONVERGED
+        return "approximation failed"
+
+    if status == MATH_TRIG_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_TRIG_INVALID_TRIANGLE
+        return "invalid triangle"
+
+    if status == MATH_TRIG_ANGLE_TOO_LARGE
+        return "angle exceeds reduction range"
+
+    if status == MATH_TRIG_UNDEFINED
+        return "undefined mathematical result"
+
+    return "unknown trigonometric status"
+
+proc math_trig_unit_name(unit: i32) -> String
+    if unit == MATH_TRIG_RADIANS
+        return "radians"
+
+    if unit == MATH_TRIG_DEGREES
+        return "degrees"
+
+    if unit == MATH_TRIG_GRADIANS
+        return "gradians"
+
+    if unit == MATH_TRIG_TURNS
+        return "turns"
+
+    if unit == MATH_TRIG_ARCMINUTES
+        return "arcminutes"
+
+    if unit == MATH_TRIG_ARCSECONDS
+        return "arcseconds"
+
+    if unit == MATH_TRIG_MILLIRADIANS
+        return "milliradians"
+
+    return "unknown"
+
+# ============================================================
+# Self-tests: angle conversions
+# ============================================================
+
+proc math_trig_test_conversions() -> Bool
+    if not math_trig_near(math_trig_degrees_to_radians(180.0), MATH_TRIG_PI, 1.0e-12)
+        return false
+
+    if not math_trig_near(math_trig_radians_to_degrees(MATH_TRIG_PI), 180.0, 1.0e-12)
+        return false
+
+    if not math_trig_near(math_trig_gradians_to_radians(200.0), MATH_TRIG_PI, 1.0e-12)
+        return false
+
+    if not math_trig_near(math_trig_turns_to_radians(1.0), MATH_TRIG_TAU, 1.0e-12)
+        return false
+
+    if math_trig_arcseconds_to_degrees(3600.0) != 1.0
+        return false
+
+    return true
+
+proc math_trig_test_normalization() -> Bool
+    const a = math_trig_normalize_degrees(450.0)
+    const b = math_trig_normalize_degrees(-90.0)
+    const c = math_trig_normalize_signed(MATH_TRIG_PI)
+    const d = math_trig_normalize_turns(2.25)
+
+    if a.status != 0 or a.value != 90.0
+        return false
+
+    if b.status != 0 or b.value != 270.0
+        return false
+
+    if c.status != 0 or c.value != -MATH_TRIG_PI
+        return false
+
+    return d.status == 0 and d.value == 0.25
+
+# ============================================================
+# Self-tests: elementary functions
+# ============================================================
+
+proc math_trig_test_sine() -> Bool
+    const a = math_trig_sin(0.0)
+    const b = math_trig_sin(MATH_TRIG_HALF_PI)
+    const c = math_trig_sin(MATH_TRIG_SIXTH_PI)
+
+    return a.status == 0 and b.status == 0 and c.status == 0 and math_trig_near(a.value, 0.0, 1.0e-12) and math_trig_near(b.value, 1.0, 1.0e-12) and math_trig_near(c.value, 0.5, 1.0e-12)
+
+proc math_trig_test_cosine() -> Bool
+    const a = math_trig_cos(0.0)
+    const b = math_trig_cos(MATH_TRIG_PI)
+    const c = math_trig_cos(MATH_TRIG_THIRD_PI)
+
+    return a.status == 0 and b.status == 0 and c.status == 0 and math_trig_near(a.value, 1.0, 1.0e-12) and math_trig_near(b.value, -1.0, 1.0e-12) and math_trig_near(c.value, 0.5, 1.0e-12)
+
+proc math_trig_test_tangent() -> Bool
+    const result = math_trig_tan(MATH_TRIG_QUARTER_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+proc math_trig_test_cotangent() -> Bool
+    const result = math_trig_cot(MATH_TRIG_QUARTER_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+proc math_trig_test_secant() -> Bool
+    const result = math_trig_sec(MATH_TRIG_THIRD_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0, 1.0e-12)
+
+proc math_trig_test_cosecant() -> Bool
+    const result = math_trig_csc(MATH_TRIG_SIXTH_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0, 1.0e-12)
+
+proc math_trig_test_singularities() -> Bool
+    const tangent = math_trig_tan(MATH_TRIG_HALF_PI)
+    const cotangent = math_trig_cot(0.0)
+
+    return tangent.status == MATH_TRIG_DIVISION_BY_ZERO and cotangent.status == MATH_TRIG_DIVISION_BY_ZERO
+
+proc math_trig_test_pythagorean() -> Bool
+    const result = math_trig_pythagorean(0.723)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+# ============================================================
+# Self-tests: inverse functions
+# ============================================================
+
+proc math_trig_test_asin() -> Bool
+    const result = math_trig_asin(0.5)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_SIXTH_PI, 1.0e-10)
+
+proc math_trig_test_acos() -> Bool
+    const result = math_trig_acos(0.5)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_THIRD_PI, 1.0e-10)
+
+proc math_trig_test_atan() -> Bool
+    const result = math_trig_atan(1.0)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_QUARTER_PI, 1.0e-12)
+
+proc math_trig_test_atan2() -> Bool
+    const a = math_trig_atan2(1.0, 1.0)
+    const b = math_trig_atan2(1.0, -1.0)
+    const c = math_trig_atan2(-1.0, -1.0)
+    const d = math_trig_atan2(-1.0, 1.0)
+
+    if a.status != 0 or b.status != 0 or c.status != 0 or d.status != 0
+        return false
+
+    if not math_trig_near(a.value, MATH_TRIG_QUARTER_PI, 1.0e-12)
+        return false
+
+    if not math_trig_near(b.value, 3.0 * MATH_TRIG_QUARTER_PI, 1.0e-12)
+        return false
+
+    if not math_trig_near(c.value, -3.0 * MATH_TRIG_QUARTER_PI, 1.0e-12)
+        return false
+
+    return math_trig_near(d.value, -MATH_TRIG_QUARTER_PI, 1.0e-12)
+
+proc math_trig_test_inverse_domains() -> Bool
+    const a = math_trig_asin(2.0)
+    const b = math_trig_acos(-2.0)
+    const c = math_trig_atan2(0.0, 0.0)
+
+    return a.status == MATH_TRIG_DOMAIN and b.status == MATH_TRIG_DOMAIN and c.status == MATH_TRIG_UNDEFINED
+
+# ============================================================
+# Self-tests: special functions
+# ============================================================
+
+proc math_trig_test_sinc() -> Bool
+    const result = math_trig_sinc(0.0)
+
+    return result.status == 0 and result.value == 1.0
+
+proc math_trig_test_sinc_normalized() -> Bool
+    const result = math_trig_sinc_normalized(1.0)
+
+    return result.status == 0 and math_trig_near(result.value, 0.0, 1.0e-12)
+
+proc math_trig_test_haversine() -> Bool
+    const result = math_trig_haversine(MATH_TRIG_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+proc math_trig_test_versine() -> Bool
+    const result = math_trig_versine(MATH_TRIG_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0, 1.0e-12)
+
+proc math_trig_test_double_angle() -> Bool
+    const result = math_trig_sin_double(MATH_TRIG_QUARTER_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+proc math_trig_test_triple_angle() -> Bool
+    const result = math_trig_sin_triple(MATH_TRIG_SIXTH_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-12)
+
+proc math_trig_test_multiple_angle() -> Bool
+    const result = math_trig_multiple(MATH_TRIG_SIXTH_PI, 3)
+
+    return result.status == 0 and math_trig_near(result.sine, 1.0, 1.0e-12) and math_trig_near(result.cosine, 0.0, 1.0e-12)
+
+# ============================================================
+# Self-tests: geometry
+# ============================================================
+
+proc math_trig_test_hypotenuse() -> Bool
+    const result = math_trig_hypotenuse(3.0, 4.0)
+
+    return result.status == 0 and math_trig_near(result.value, 5.0, 1.0e-10)
+
+proc math_trig_test_missing_leg() -> Bool
+    const result = math_trig_missing_leg(5.0, 3.0)
+
+    return result.status == 0 and math_trig_near(result.value, 4.0, 1.0e-10)
+
+proc math_trig_test_triangle_sss() -> Bool
+    const result = math_trig_triangle_sss(3.0, 4.0, 5.0)
+
+    if result.status != 0
+        return false
+
+    if not math_trig_near(result.area, 6.0, 1.0e-10)
+        return false
+
+    if not math_trig_near(result.gamma, MATH_TRIG_HALF_PI, 1.0e-10)
+        return false
+
+    return result.perimeter == 12.0
+
+proc math_trig_test_triangle_sas() -> Bool
+    const result = math_trig_triangle_sas(3.0, 4.0, MATH_TRIG_HALF_PI)
+
+    return result.status == 0 and math_trig_near(result.c, 5.0, 1.0e-10)
+
+proc math_trig_test_equilateral() -> Bool
+    const result = math_trig_triangle_equilateral(2.0)
+
+    return result.status == 0 and math_trig_near(result.area, MATH_TRIG_SQRT3, 1.0e-10)
+
+proc math_trig_test_invalid_triangle() -> Bool
+    return not math_trig_triangle_valid(1.0, 2.0, 3.0)
+
+proc math_trig_test_inradius() -> Bool
+    const result = math_trig_triangle_inradius(3.0, 4.0, 5.0)
+
+    return result.status == 0 and math_trig_near(result.value, 1.0, 1.0e-10)
+
+proc math_trig_test_circumradius() -> Bool
+    const result = math_trig_triangle_circumradius(3.0, 4.0, 5.0)
+
+    return result.status == 0 and math_trig_near(result.value, 2.5, 1.0e-10)
+
+proc math_trig_test_circle_chord() -> Bool
+    const result = math_trig_circle_chord(5.0, MATH_TRIG_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 10.0, 1.0e-12)
+
+proc math_trig_test_sector_area() -> Bool
+    const result = math_trig_sector_area(2.0, MATH_TRIG_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0 * MATH_TRIG_PI, 1.0e-12)
+
+proc math_trig_test_polygon() -> Bool
+    const result = math_trig_polygon_area(2.0, 4)
+
+    return result.status == 0 and math_trig_near(result.value, 4.0, 1.0e-10)
+
+# ============================================================
+# Self-tests: vectors
+# ============================================================
+
+proc math_trig_test_vector2_angle() -> Bool
+    const a = math_trig_vector2(1.0, 0.0)
+    const b = math_trig_vector2(0.0, 1.0)
+
+    const result = math_trig_vector2_angle_between(a, b)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_HALF_PI, 1.0e-12)
+
+proc math_trig_test_vector3_angle() -> Bool
+    const a = math_trig_vector3(1.0, 0.0, 0.0)
+    const b = math_trig_vector3(0.0, 0.0, 1.0)
+
+    const result = math_trig_vector3_angle_between(a, b)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_HALF_PI, 1.0e-12)
+
+proc math_trig_test_rotate2() -> Bool
+    const result = math_trig_rotate2(math_trig_vector2(1.0, 0.0), MATH_TRIG_HALF_PI)
+
+    return result.status == 0 and math_trig_near(result.value.x, 0.0, 1.0e-12) and math_trig_near(result.value.y, 1.0, 1.0e-12)
+
+proc math_trig_test_rotate3() -> Bool
+    const value = math_trig_vector3(1.0, 0.0, 0.0)
+    const axis = math_trig_vector3(0.0, 0.0, 1.0)
+
+    const result = math_trig_rotate3_axis(value, axis, MATH_TRIG_HALF_PI)
+
+    return result.status == 0 and math_trig_near(result.value.x, 0.0, 1.0e-12) and math_trig_near(result.value.y, 1.0, 1.0e-12) and math_trig_near(result.value.z, 0.0, 1.0e-12)
+
+proc math_trig_test_polar() -> Bool
+    const result = math_trig_cartesian_to_polar(3.0, 4.0)
+
+    return result.status == 0 and math_trig_near(result.radius, 5.0, 1.0e-10)
+
+# ============================================================
+# Self-tests: spherical geometry
+# ============================================================
+
+proc math_trig_test_spherical_triangle() -> Bool
+    const result = math_trig_spherical_triangle_sss(MATH_TRIG_HALF_PI, MATH_TRIG_HALF_PI, MATH_TRIG_HALF_PI)
+
+    if result.status != 0
+        return false
+
+    return math_trig_near(result.excess, MATH_TRIG_HALF_PI, 1.0e-10)
+
+proc math_trig_test_great_circle() -> Bool
+    const a = math_trig_geo_point(0.0, 0.0)
+    const b = math_trig_geo_point(0.0, MATH_TRIG_HALF_PI)
+
+    const result = math_trig_great_circle_angle(a, b)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_HALF_PI, 1.0e-10)
+
+proc math_trig_test_bearing() -> Bool
+    const a = math_trig_geo_point(0.0, 0.0)
+    const b = math_trig_geo_point(0.0, MATH_TRIG_QUARTER_PI)
+
+    const result = math_trig_initial_bearing(a, b)
+
+    return result.status == 0 and math_trig_near(result.value, MATH_TRIG_HALF_PI, 1.0e-10)
+
+# ============================================================
+# Self-tests: angular interpolation
+# ============================================================
+
+proc math_trig_test_angle_difference() -> Bool
+    const a = math_trig_degrees_to_radians(350.0)
+    const b = math_trig_degrees_to_radians(10.0)
+
+    const result = math_trig_angle_difference(a, b)
+
+    return result.status == 0 and math_trig_near(math_trig_radians_to_degrees(result.value), 20.0, 1.0e-10)
+
+proc math_trig_test_angle_lerp() -> Bool
+    const a = math_trig_degrees_to_radians(350.0)
+    const b = math_trig_degrees_to_radians(10.0)
+
+    const result = math_trig_angle_lerp(a, b, 0.5)
+
+    return result.status == 0 and math_trig_near(result.value, 0.0, 1.0e-12)
+
+# ============================================================
+# Self-tests: calculus and signals
+# ============================================================
+
+proc math_trig_test_sin_derivative() -> Bool
+    const result = math_trig_sin_derivative(0.0)
+
+    return result.status == 0 and result.value == 1.0
+
+proc math_trig_test_cos_derivative() -> Bool
+    const result = math_trig_cos_derivative(MATH_TRIG_HALF_PI)
+
+    return result.status == 0 and math_trig_near(result.value, -1.0, 1.0e-12)
+
+proc math_trig_test_sin_integral() -> Bool
+    const result = math_trig_sin_integral(0.0, MATH_TRIG_PI)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0, 1.0e-12)
+
+proc math_trig_test_sine_wave() -> Bool
+    const result = math_trig_sine_wave(2.0, 1.0, 0.25, 0.0, 0.0)
+
+    return result.status == 0 and math_trig_near(result.value, 2.0, 1.0e-12)
+
+proc math_trig_test_period() -> Bool
+    const result = math_trig_period(50.0)
+
+    return result.status == 0 and math_trig_near(result.value, 0.02, 1.0e-12)
+
+proc math_trig_test_dms() -> Bool
+    const value = math_trig_dms_create(45, 30, 0.0, false)
+    const result = math_trig_dms_to_degrees(value)
+
+    return result.status == 0 and result.value == 45.5
+
+# ============================================================
+# Global self-test
+# ============================================================
+
+proc math_trig_self_test() -> Bool
+    if not math_trig_test_conversions()
+        return false
+
+    if not math_trig_test_normalization()
+        return false
+
+    if not math_trig_test_sine()
+        return false
+
+    if not math_trig_test_cosine()
+        return false
+
+    if not math_trig_test_tangent()
+        return false
+
+    if not math_trig_test_cotangent()
+        return false
+
+    if not math_trig_test_secant()
+        return false
+
+    if not math_trig_test_cosecant()
+        return false
+
+    if not math_trig_test_singularities()
+        return false
+
+    if not math_trig_test_pythagorean()
+        return false
+
+    if not math_trig_test_asin()
+        return false
+
+    if not math_trig_test_acos()
+        return false
+
+    if not math_trig_test_atan()
+        return false
+
+    if not math_trig_test_atan2()
+        return false
+
+    if not math_trig_test_inverse_domains()
+        return false
+
+    if not math_trig_test_sinc()
+        return false
+
+    if not math_trig_test_sinc_normalized()
+        return false
+
+    if not math_trig_test_haversine()
+        return false
+
+    if not math_trig_test_versine()
+        return false
+
+    if not math_trig_test_double_angle()
+        return false
+
+    if not math_trig_test_triple_angle()
+        return false
+
+    if not math_trig_test_multiple_angle()
+        return false
+
+    if not math_trig_test_hypotenuse()
+        return false
+
+    if not math_trig_test_missing_leg()
+        return false
+
+    if not math_trig_test_triangle_sss()
+        return false
+
+    if not math_trig_test_triangle_sas()
+        return false
+
+    if not math_trig_test_equilateral()
+        return false
+
+    if not math_trig_test_invalid_triangle()
+        return false
+
+    if not math_trig_test_inradius()
+        return false
+
+    if not math_trig_test_circumradius()
+        return false
+
+    if not math_trig_test_circle_chord()
+        return false
+
+    if not math_trig_test_sector_area()
+        return false
+
+    if not math_trig_test_polygon()
+        return false
+
+    if not math_trig_test_vector2_angle()
+        return false
+
+    if not math_trig_test_vector3_angle()
+        return false
+
+    if not math_trig_test_rotate2()
+        return false
+
+    if not math_trig_test_rotate3()
+        return false
+
+    if not math_trig_test_polar()
+        return false
+
+    if not math_trig_test_spherical_triangle()
+        return false
+
+    if not math_trig_test_great_circle()
+        return false
+
+    if not math_trig_test_bearing()
+        return false
+
+    if not math_trig_test_angle_difference()
+        return false
+
+    if not math_trig_test_angle_lerp()
+        return false
+
+    if not math_trig_test_sin_derivative()
+        return false
+
+    if not math_trig_test_cos_derivative()
+        return false
+
+    if not math_trig_test_sin_integral()
+        return false
+
+    if not math_trig_test_sine_wave()
+        return false
+
+    if not math_trig_test_period()
+        return false
+
+    if not math_trig_test_dms()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_trig_module_name() -> String
+    return "math/trigonometry"
+
+proc math_trig_module_version() -> String
+    return "1.0.0"
+
+proc math_trig_self_test_count() -> i32
+    return 49
+
+proc math_trig_has_native_dependency() -> Bool
+    return false
+
+proc math_trig_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_trig_supports_f32() -> Bool
+    return true
+
+proc math_trig_supports_f64() -> Bool
+    return true
+
+proc math_trig_supports_spherical() -> Bool
+    return true
+
+proc math_trig_supports_geographic() -> Bool
+    return true
+
+proc math_trig_supports_vector_rotation() -> Bool
+    return true
+
+proc math_trig_supports_circular_statistics() -> Bool
+    return true
+
+proc math_trig_supports_simd() -> Bool
+    return false
+
+proc math_trig_supports_gpu() -> Bool
+    return false

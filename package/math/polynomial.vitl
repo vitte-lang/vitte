@@ -1,0 +1,3538 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/polynomial
+# ============================================================
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_POLY_OK: i32 = 0
+const MATH_POLY_INVALID: i32 = -1
+const MATH_POLY_OVERFLOW: i32 = -2
+const MATH_POLY_DIVISION_BY_ZERO: i32 = -3
+const MATH_POLY_BUFFER_SMALL: i32 = -4
+const MATH_POLY_NON_FINITE: i32 = -5
+const MATH_POLY_NOT_CONVERGED: i32 = -6
+const MATH_POLY_NO_ROOT: i32 = -7
+const MATH_POLY_INFINITE_ROOTS: i32 = -8
+const MATH_POLY_DUPLICATE_POINT: i32 = -9
+const MATH_POLY_SINGULAR: i32 = -10
+const MATH_POLY_NOT_BRACKETED: i32 = -11
+const MATH_POLY_DOMAIN: i32 = -12
+const MATH_POLY_STAGNATION: i32 = -13
+
+const MATH_POLY_EPSILON: f64 = 1.0e-12
+const MATH_POLY_MAX_F64: f64 = 1.7976931348623157e308
+const MATH_POLY_MAX_DEGREE: u64 = 65535
+const MATH_POLY_MAX_ITERATIONS: i32 = 4096
+const MATH_POLY_DEFAULT_ITERATIONS: i32 = 128
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct Polynomial
+    coefficients: *f64
+    length: u64
+    capacity: u64
+
+struct MathPolynomialResult
+    value: f64
+    status: i32
+
+struct MathPolynomialDegree
+    degree: i64
+    status: i32
+
+struct MathPolynomialEvaluation
+    value: f64
+    derivative: f64
+    second_derivative: f64
+    status: i32
+
+struct MathPolynomialOperation
+    length: u64
+    status: i32
+
+struct MathPolynomialDivision
+    quotient_length: u64
+    remainder_length: u64
+    status: i32
+
+struct MathPolynomialRoot
+    value: f64
+    residual: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathPolynomialRoots
+    first: f64
+    second: f64
+    count: i32
+    status: i32
+
+struct MathPolynomialComplexRoots
+    first_real: f64
+    first_imaginary: f64
+    second_real: f64
+    second_imaginary: f64
+    count: i32
+    status: i32
+
+struct MathPolynomialOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    residual_tolerance: f64
+    maximum_iterations: i32
+
+struct MathPolynomialInterval
+    lower: f64
+    upper: f64
+
+struct MathPolynomialPoint
+    x: f64
+    y: f64
+
+struct MathPolynomialStatistics
+    degree: i64
+    length: u64
+    nonzero_count: u64
+    leading_coefficient: f64
+    constant_coefficient: f64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    norm_l1: f64
+    norm_l2: f64
+    norm_infinity: f64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_poly_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_poly_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_poly_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_poly_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_poly_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_POLY_MAX_F64 and value >= -MATH_POLY_MAX_F64
+
+proc math_poly_sign(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_poly_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_poly_is_finite(a)
+        return false
+
+    if not math_poly_is_finite(b)
+        return false
+
+    if not math_poly_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    return math_poly_abs(a - b) <= tolerance
+
+proc math_poly_midpoint(a: f64, b: f64) -> f64
+    if (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0)
+        return a * 0.5 + b * 0.5
+
+    return a + (b - a) * 0.5
+
+proc math_poly_power(base: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+    return result
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_poly_result(value: f64, status: i32) -> MathPolynomialResult
+    mut result: MathPolynomialResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_poly_success(value: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(value)
+        return math_poly_result(0.0, MATH_POLY_OVERFLOW)
+
+    return math_poly_result(value, MATH_POLY_OK)
+
+proc math_poly_failure(status: i32) -> MathPolynomialResult
+    return math_poly_result(0.0, status)
+
+proc math_poly_operation(length: u64, status: i32) -> MathPolynomialOperation
+    mut result: MathPolynomialOperation
+
+    result.length = length
+    result.status = status
+
+    return result
+
+proc math_poly_root_result(value: f64, residual: f64, error: f64, iterations: i32, status: i32) -> MathPolynomialRoot
+    mut result: MathPolynomialRoot
+
+    result.value = value
+    result.residual = residual
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_poly_root_failure(status: i32) -> MathPolynomialRoot
+    return math_poly_root_result(
+        0.0,
+        0.0,
+        0.0,
+        0,
+        status
+    )
+
+proc math_poly_roots_result(first: f64, second: f64, count: i32, status: i32) -> MathPolynomialRoots
+    mut result: MathPolynomialRoots
+
+    result.first = first
+    result.second = second
+    result.count = count
+    result.status = status
+
+    return result
+
+proc math_poly_division_result(quotient: u64, remainder: u64, status: i32) -> MathPolynomialDivision
+    mut result: MathPolynomialDivision
+
+    result.quotient_length = quotient
+    result.remainder_length = remainder
+    result.status = status
+
+    return result
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_poly_options_default() -> MathPolynomialOptions
+    mut options: MathPolynomialOptions
+
+    options.absolute_tolerance = MATH_POLY_EPSILON
+    options.relative_tolerance = MATH_POLY_EPSILON
+    options.residual_tolerance = MATH_POLY_EPSILON
+    options.maximum_iterations = MATH_POLY_DEFAULT_ITERATIONS
+
+    return options
+
+proc math_poly_options_create(absolute: f64, relative: f64, residual: f64, iterations: i32) -> MathPolynomialOptions
+    mut options: MathPolynomialOptions
+
+    options.absolute_tolerance = absolute
+    options.relative_tolerance = relative
+    options.residual_tolerance = residual
+    options.maximum_iterations = iterations
+
+    return options
+
+proc math_poly_options_valid(options: MathPolynomialOptions) -> Bool
+    if not math_poly_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_poly_is_finite(options.relative_tolerance)
+        return false
+
+    if not math_poly_is_finite(options.residual_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.residual_tolerance < 0.0
+        return false
+
+    return options.maximum_iterations > 0 and options.maximum_iterations <= MATH_POLY_MAX_ITERATIONS
+
+# ============================================================
+# Validation and representation
+# ============================================================
+
+proc math_poly_array_valid(coefficients: *const f64, length: u64) -> Bool
+    if coefficients == null
+        return false
+
+    if length == 0 or length > MATH_POLY_MAX_DEGREE + 1
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if not math_poly_is_finite(coefficients[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_poly_create(coefficients: *f64, length: u64, capacity: u64) -> Polynomial
+    mut result: Polynomial
+
+    result.coefficients = coefficients
+    result.length = length
+    result.capacity = capacity
+
+    return result
+
+proc math_poly_valid(polynomial: Polynomial) -> Bool
+    if polynomial.length > polynomial.capacity
+        return false
+
+    return math_poly_array_valid(
+        polynomial.coefficients,
+        polynomial.length
+    )
+
+proc math_poly_effective_length(coefficients: *const f64, length: u64) -> u64
+    if length == 0
+        return 0
+
+    mut result = length
+
+    while result > 1
+        if coefficients[result - 1] != 0.0
+            break
+
+        result -= 1
+
+    return result
+
+proc math_poly_degree(coefficients: *const f64, length: u64) -> MathPolynomialDegree
+    mut result: MathPolynomialDegree
+
+    result.degree = -1
+    result.status = MATH_POLY_OK
+
+    if not math_poly_array_valid(coefficients, length)
+        result.status = MATH_POLY_INVALID
+        return result
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    if effective == 1 and coefficients[0] == 0.0
+        return result
+
+    result.degree = (effective - 1) as i64
+
+    return result
+
+proc math_poly_is_zero(coefficients: *const f64, length: u64) -> Bool
+    if not math_poly_array_valid(coefficients, length)
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if coefficients[index] != 0.0
+            return false
+
+        index += 1
+
+    return true
+
+proc math_poly_is_constant(coefficients: *const f64, length: u64) -> Bool
+    if not math_poly_array_valid(coefficients, length)
+        return false
+
+    return math_poly_effective_length(
+        coefficients,
+        length
+    ) == 1
+
+proc math_poly_is_linear(coefficients: *const f64, length: u64) -> Bool
+    const result = math_poly_degree(coefficients, length)
+
+    return result.status == MATH_POLY_OK and result.degree == 1
+
+proc math_poly_is_quadratic(coefficients: *const f64, length: u64) -> Bool
+    const result = math_poly_degree(coefficients, length)
+
+    return result.status == MATH_POLY_OK and result.degree == 2
+
+proc math_poly_is_cubic(coefficients: *const f64, length: u64) -> Bool
+    const result = math_poly_degree(coefficients, length)
+
+    return result.status == MATH_POLY_OK and result.degree == 3
+
+proc math_poly_is_monic(coefficients: *const f64, length: u64) -> Bool
+    if not math_poly_array_valid(coefficients, length)
+        return false
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    return coefficients[effective - 1] == 1.0
+
+proc math_poly_is_even(coefficients: *const f64, length: u64) -> Bool
+    if not math_poly_array_valid(coefficients, length)
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if coefficients[index] != 0.0
+            return false
+
+        index += 2
+
+    return true
+
+proc math_poly_is_odd(coefficients: *const f64, length: u64) -> Bool
+    if not math_poly_array_valid(coefficients, length)
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if coefficients[index] != 0.0
+            return false
+
+        index += 2
+
+    return true
+
+proc math_poly_coefficient(coefficients: *const f64, length: u64, degree: u64) -> f64
+    if degree >= length
+        return 0.0
+
+    return coefficients[degree]
+
+proc math_poly_leading_coefficient(coefficients: *const f64, length: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    return math_poly_success(coefficients[effective - 1])
+
+# ============================================================
+# Initialization and copying
+# ============================================================
+
+proc math_poly_zero(destination: *f64, length: u64) -> i32
+    if destination == null or length == 0
+        return MATH_POLY_INVALID
+
+    mut index: u64 = 0
+
+    while index < length
+        destination[index] = 0.0
+        index += 1
+
+    return MATH_POLY_OK
+
+proc math_poly_copy(source: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(source, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        destination[index] = source[index]
+        index += 1
+
+    return math_poly_operation(length, MATH_POLY_OK)
+
+proc math_poly_constant(value: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_is_finite(value)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < 1
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    destination[0] = value
+
+    return math_poly_operation(1, MATH_POLY_OK)
+
+proc math_poly_monomial(coefficient: f64, degree: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if degree > MATH_POLY_MAX_DEGREE
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(coefficient)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < degree + 1
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    math_poly_zero(destination, degree + 1)
+
+    destination[degree] = coefficient
+
+    if coefficient == 0.0
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    return math_poly_operation(degree + 1, MATH_POLY_OK)
+
+proc math_poly_normalize(polynomial: Polynomial) -> Polynomial
+    mut result = polynomial
+
+    if math_poly_valid(polynomial)
+        result.length = math_poly_effective_length(
+            polynomial.coefficients,
+            polynomial.length
+        )
+
+    return result
+
+# ============================================================
+# Evaluation: Horner
+# ============================================================
+
+proc math_poly_evaluate(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    mut index = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    mut result = coefficients[index - 1]
+
+    index -= 1
+
+    while index > 0
+        index -= 1
+
+        result = result * x + coefficients[index]
+
+        if not math_poly_is_finite(result)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+    return math_poly_success(result)
+
+proc math_poly_horner(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialResult
+    return math_poly_evaluate(
+        coefficients,
+        length,
+        x
+    )
+
+proc math_poly_evaluate_full(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialEvaluation
+    mut result: MathPolynomialEvaluation
+
+    result.value = 0.0
+    result.derivative = 0.0
+    result.second_derivative = 0.0
+    result.status = MATH_POLY_OK
+
+    if not math_poly_array_valid(coefficients, length)
+        result.status = MATH_POLY_INVALID
+        return result
+
+    if not math_poly_is_finite(x)
+        result.status = MATH_POLY_NON_FINITE
+        return result
+
+    mut index = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    result.value = coefficients[index - 1]
+
+    index -= 1
+
+    while index > 0
+        index -= 1
+
+        result.second_derivative = result.second_derivative * x + 2.0 * result.derivative
+
+        result.derivative = result.derivative * x + result.value
+
+        result.value = result.value * x + coefficients[index]
+
+        if not math_poly_is_finite(result.value)
+            result.status = MATH_POLY_OVERFLOW
+            return result
+
+        if not math_poly_is_finite(result.derivative)
+            result.status = MATH_POLY_OVERFLOW
+            return result
+
+        if not math_poly_is_finite(result.second_derivative)
+            result.status = MATH_POLY_OVERFLOW
+            return result
+
+    return result
+
+proc math_poly_evaluate_derivative(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialResult
+    const result = math_poly_evaluate_full(
+        coefficients,
+        length,
+        x
+    )
+
+    return math_poly_result(
+        result.derivative,
+        result.status
+    )
+
+proc math_poly_evaluate_second_derivative(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialResult
+    const result = math_poly_evaluate_full(
+        coefficients,
+        length,
+        x
+    )
+
+    return math_poly_result(
+        result.second_derivative,
+        result.status
+    )
+
+proc math_poly_evaluate_many(coefficients: *const f64, length: u64, points: *const f64, count: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if points == null or destination == null
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if capacity < count
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_poly_evaluate(
+            coefficients,
+            length,
+            points[index]
+        )
+
+        if result.status != MATH_POLY_OK
+            return math_poly_operation(index, result.status)
+
+        destination[index] = result.value
+
+        index += 1
+
+    return math_poly_operation(count, MATH_POLY_OK)
+
+# ============================================================
+# Arithmetic
+# ============================================================
+
+proc math_poly_add(left: *const f64, left_length: u64, right: *const f64, right_length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(left, left_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(right, right_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    mut length = left_length
+
+    if right_length > length
+        length = right_length
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        const a = math_poly_coefficient(
+            left,
+            left_length,
+            index
+        )
+
+        const b = math_poly_coefficient(
+            right,
+            right_length,
+            index
+        )
+
+        const value = a + b
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_subtract(left: *const f64, left_length: u64, right: *const f64, right_length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(left, left_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(right, right_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    mut length = left_length
+
+    if right_length > length
+        length = right_length
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        const a = math_poly_coefficient(
+            left,
+            left_length,
+            index
+        )
+
+        const b = math_poly_coefficient(
+            right,
+            right_length,
+            index
+        )
+
+        const value = a - b
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_scale(coefficients: *const f64, length: u64, factor: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(factor)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        const value = coefficients[index] * factor
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_negate(coefficients: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    return math_poly_scale(
+        coefficients,
+        length,
+        -1.0,
+        destination,
+        capacity
+    )
+
+proc math_poly_divide_scalar(coefficients: *const f64, length: u64, divisor: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(divisor)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if divisor == 0.0
+        return math_poly_operation(0, MATH_POLY_DIVISION_BY_ZERO)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        const value = coefficients[index] / divisor
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_make_monic(coefficients: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    const leading = coefficients[effective - 1]
+
+    if leading == 0.0
+        return math_poly_operation(0, MATH_POLY_DIVISION_BY_ZERO)
+
+    return math_poly_divide_scalar(
+        coefficients,
+        effective,
+        leading,
+        destination,
+        capacity
+    )
+
+# ============================================================
+# Multiplication and convolution
+#
+# Destination must not overlap either input.
+# ============================================================
+
+proc math_poly_multiply(left: *const f64, left_length: u64, right: *const f64, right_length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(left, left_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(right, right_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    const a_length = math_poly_effective_length(
+        left,
+        left_length
+    )
+
+    const b_length = math_poly_effective_length(
+        right,
+        right_length
+    )
+
+    const length = a_length + b_length - 1
+
+    if length > MATH_POLY_MAX_DEGREE + 1
+        return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    math_poly_zero(destination, length)
+
+    mut i: u64 = 0
+
+    while i < a_length
+        mut j: u64 = 0
+
+        while j < b_length
+            const value = destination[i + j] + left[i] * right[j]
+
+            if not math_poly_is_finite(value)
+                return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+            destination[i + j] = value
+
+            j += 1
+
+        i += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_square(coefficients: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    return math_poly_multiply(
+        coefficients,
+        length,
+        coefficients,
+        length,
+        destination,
+        capacity
+    )
+
+proc math_poly_multiply_monomial(coefficients: *const f64, length: u64, factor: f64, degree: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if degree > MATH_POLY_MAX_DEGREE
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(factor)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    const required = length + degree
+
+    if required > MATH_POLY_MAX_DEGREE + 1
+        return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+    if destination == null or capacity < required
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        const value = coefficients[index] * factor
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+        destination[index + degree] = value
+
+    index = 0
+
+    while index < degree
+        destination[index] = 0.0
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, required),
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Integer polynomial powers
+#
+# Destination and workspace must be independent.
+# ============================================================
+
+proc math_poly_pow(coefficients: *const f64, length: u64, exponent: u64, destination: *f64, workspace: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or workspace == null or capacity == 0
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    if exponent == 0
+        destination[0] = 1.0
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    if effective == 1
+        const value = math_poly_power(
+            coefficients[0],
+            exponent
+        )
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+        destination[0] = value
+
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    const degree = effective - 1
+
+    if exponent > MATH_POLY_MAX_DEGREE / degree
+        return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+    const required = degree * exponent + 1
+
+    if capacity < required
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    destination[0] = 1.0
+
+    mut current_length: u64 = 1
+    mut iteration: u64 = 0
+
+    while iteration < exponent
+        const product = math_poly_multiply(
+            destination,
+            current_length,
+            coefficients,
+            effective,
+            workspace,
+            capacity
+        )
+
+        if product.status != MATH_POLY_OK
+            return product
+
+        const copied = math_poly_copy(
+            workspace,
+            product.length,
+            destination,
+            capacity
+        )
+
+        if copied.status != MATH_POLY_OK
+            return copied
+
+        current_length = copied.length
+
+        iteration += 1
+
+    return math_poly_operation(current_length, MATH_POLY_OK)
+
+# ============================================================
+# Differentiation
+# ============================================================
+
+proc math_poly_derivative(coefficients: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity == 0
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    if length == 1
+        destination[0] = 0.0
+
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    if capacity < length - 1
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 1
+
+    while index < length
+        const factor: f64 = (index) as f64
+        const value = coefficients[index] * factor
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index - 1, MATH_POLY_OVERFLOW)
+
+        destination[index - 1] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length - 1),
+        MATH_POLY_OK
+    )
+
+proc math_poly_nth_derivative(coefficients: *const f64, length: u64, order: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity == 0
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    if order == 0
+        return math_poly_copy(
+            coefficients,
+            length,
+            destination,
+            capacity
+        )
+
+    if order >= length
+        destination[0] = 0.0
+
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    const required = length - order
+
+    if capacity < required
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index = order
+
+    while index < length
+        mut value = coefficients[index]
+        mut factor_index: u64 = 0
+
+        while factor_index < order
+            const factor: f64 = (index - factor_index) as f64
+
+            value *= factor
+
+            if not math_poly_is_finite(value)
+                return math_poly_operation(index - order, MATH_POLY_OVERFLOW)
+
+            factor_index += 1
+
+        destination[index - order] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, required),
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Integration
+# ============================================================
+
+proc math_poly_integral(coefficients: *const f64, length: u64, constant: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(constant)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if length > MATH_POLY_MAX_DEGREE
+        return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+    if destination == null or capacity < length + 1
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index = length
+
+    while index > 0
+        const divisor: f64 = (index) as f64
+
+        destination[index] = coefficients[index - 1] / divisor
+
+        index -= 1
+
+    destination[0] = constant
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length + 1),
+        MATH_POLY_OK
+    )
+
+proc math_poly_primitive_value(coefficients: *const f64, length: u64, x: f64, constant: f64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x) or not math_poly_is_finite(constant)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    mut result: f64 = 0.0
+    mut index = length
+
+    while index > 0
+        const divisor: f64 = (index) as f64
+
+        result = result * x + coefficients[index - 1] / divisor
+
+        if not math_poly_is_finite(result)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        index -= 1
+
+    return math_poly_success(
+        result * x + constant
+    )
+
+proc math_poly_definite_integral(coefficients: *const f64, length: u64, lower: f64, upper: f64) -> MathPolynomialResult
+    const a = math_poly_primitive_value(
+        coefficients,
+        length,
+        lower,
+        0.0
+    )
+
+    const b = math_poly_primitive_value(
+        coefficients,
+        length,
+        upper,
+        0.0
+    )
+
+    if a.status != MATH_POLY_OK
+        return a
+
+    if b.status != MATH_POLY_OK
+        return b
+
+    return math_poly_success(
+        b.value - a.value
+    )
+
+# ============================================================
+# Euclidean division
+#
+# dividend = divisor * quotient + remainder
+#
+# All output buffers must be independent.
+# ============================================================
+
+proc math_poly_divide(dividend: *const f64, dividend_length: u64, divisor: *const f64, divisor_length: u64, quotient: *f64, quotient_capacity: u64, remainder: *f64, remainder_capacity: u64) -> MathPolynomialDivision
+    if not math_poly_array_valid(dividend, dividend_length)
+        return math_poly_division_result(0, 0, MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(divisor, divisor_length)
+        return math_poly_division_result(0, 0, MATH_POLY_INVALID)
+
+    const n = math_poly_effective_length(
+        dividend,
+        dividend_length
+    )
+
+    const m = math_poly_effective_length(
+        divisor,
+        divisor_length
+    )
+
+    if m == 1 and divisor[0] == 0.0
+        return math_poly_division_result(0, 0, MATH_POLY_DIVISION_BY_ZERO)
+
+    if quotient == null or remainder == null
+        return math_poly_division_result(0, 0, MATH_POLY_INVALID)
+
+    if remainder_capacity < n or quotient_capacity == 0
+        return math_poly_division_result(0, 0, MATH_POLY_BUFFER_SMALL)
+
+    mut quotient_length: u64 = 1
+
+    if n >= m
+        quotient_length = n - m + 1
+
+    if quotient_capacity < quotient_length
+        return math_poly_division_result(0, 0, MATH_POLY_BUFFER_SMALL)
+
+    math_poly_zero(quotient, quotient_length)
+
+    const copied = math_poly_copy(
+        dividend,
+        n,
+        remainder,
+        remainder_capacity
+    )
+
+    if copied.status != MATH_POLY_OK
+        return math_poly_division_result(0, 0, copied.status)
+
+    if n < m
+        return math_poly_division_result(1, n, MATH_POLY_OK)
+
+    const leading = divisor[m - 1]
+
+    mut position = quotient_length
+
+    while position > 0
+        position -= 1
+
+        const factor = remainder[position + m - 1] / leading
+
+        if not math_poly_is_finite(factor)
+            return math_poly_division_result(0, 0, MATH_POLY_OVERFLOW)
+
+        quotient[position] = factor
+
+        mut index: u64 = 0
+
+        while index < m - 1
+            const value = remainder[position + index] - factor * divisor[index]
+
+            if not math_poly_is_finite(value)
+                return math_poly_division_result(0, 0, MATH_POLY_OVERFLOW)
+
+            remainder[position + index] = value
+
+            index += 1
+
+        remainder[position + m - 1] = 0.0
+
+    mut remainder_length: u64 = 1
+
+    if m > 1
+        remainder_length = math_poly_effective_length(
+            remainder,
+            m - 1
+        )
+
+    return math_poly_division_result(
+        math_poly_effective_length(quotient, quotient_length),
+        remainder_length,
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Synthetic division
+#
+# Division by (x - root).
+# ============================================================
+
+proc math_poly_synthetic_divide(coefficients: *const f64, length: u64, root: f64, destination: *f64, capacity: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(root)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity == 0
+        return math_poly_failure(MATH_POLY_BUFFER_SMALL)
+
+    if length == 1
+        destination[0] = 0.0
+
+        return math_poly_success(coefficients[0])
+
+    if capacity < length - 1
+        return math_poly_failure(MATH_POLY_BUFFER_SMALL)
+
+    mut index = length - 1
+    mut carry = coefficients[index]
+
+    while index > 0
+        destination[index - 1] = carry
+
+        index -= 1
+
+        carry = coefficients[index] + root * carry
+
+        if not math_poly_is_finite(carry)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+    return math_poly_success(carry)
+
+# ============================================================
+# Construction from roots
+# ============================================================
+
+proc math_poly_from_roots(roots: *const f64, count: u64, leading: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if count > MATH_POLY_MAX_DEGREE
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if roots == null and count > 0
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(leading)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < count + 1
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_poly_is_finite(roots[index])
+            return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+        index += 1
+
+    math_poly_zero(destination, count + 1)
+
+    destination[0] = leading
+
+    index = 0
+
+    while index < count
+        const root = roots[index]
+
+        destination[index + 1] = destination[index]
+
+        mut j = index
+
+        while j > 0
+            const value = destination[j - 1] - root * destination[j]
+
+            if not math_poly_is_finite(value)
+                return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+            destination[j] = value
+
+            j -= 1
+
+        destination[0] *= -root
+
+        if not math_poly_is_finite(destination[0])
+            return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, count + 1),
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Transformations
+# ============================================================
+
+proc math_poly_reverse(coefficients: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < length
+        destination[index] = coefficients[length - index - 1]
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_scale_argument(coefficients: *const f64, length: u64, factor: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(factor)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut power: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < length
+        const value = coefficients[index] * power
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+        if index < length
+            power *= factor
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+# P(x + shift)
+
+proc math_poly_translate(coefficients: *const f64, length: u64, shift: f64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(shift)
+        return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    math_poly_zero(destination, length)
+
+    destination[0] = coefficients[length - 1]
+
+    mut degree: u64 = 0
+    mut index = length - 1
+
+    while index > 0
+        index -= 1
+
+        destination[degree + 1] = destination[degree]
+
+        mut j = degree
+
+        while j > 0
+            const value = destination[j - 1] + shift * destination[j]
+
+            if not math_poly_is_finite(value)
+                return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+            destination[j] = value
+
+            j -= 1
+
+        destination[0] = shift * destination[0] + coefficients[index]
+
+        if not math_poly_is_finite(destination[0])
+            return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+        degree += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Composition
+#
+# Result = outer(inner(x))
+# ============================================================
+
+proc math_poly_compose(outer: *const f64, outer_length: u64, inner: *const f64, inner_length: u64, destination: *f64, workspace: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(outer, outer_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(inner, inner_length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or workspace == null or capacity == 0
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    const a = math_poly_effective_length(
+        outer,
+        outer_length
+    )
+
+    const b = math_poly_effective_length(
+        inner,
+        inner_length
+    )
+
+    if b == 1
+        const evaluation = math_poly_evaluate(
+            outer,
+            a,
+            inner[0]
+        )
+
+        if evaluation.status != MATH_POLY_OK
+            return math_poly_operation(0, evaluation.status)
+
+        destination[0] = evaluation.value
+
+        return math_poly_operation(1, MATH_POLY_OK)
+
+    if a - 1 > MATH_POLY_MAX_DEGREE / (b - 1)
+        return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+    const required = (a - 1) * (b - 1) + 1
+
+    if capacity < required
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    destination[0] = outer[a - 1]
+
+    mut current_length: u64 = 1
+    mut index = a - 1
+
+    while index > 0
+        index -= 1
+
+        const product = math_poly_multiply(
+            destination,
+            current_length,
+            inner,
+            b,
+            workspace,
+            capacity
+        )
+
+        if product.status != MATH_POLY_OK
+            return product
+
+        workspace[0] += outer[index]
+
+        if not math_poly_is_finite(workspace[0])
+            return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+        const copied = math_poly_copy(
+            workspace,
+            product.length,
+            destination,
+            capacity
+        )
+
+        if copied.status != MATH_POLY_OK
+            return copied
+
+        current_length = math_poly_effective_length(
+            destination,
+            copied.length
+        )
+
+    return math_poly_operation(current_length, MATH_POLY_OK)
+
+# ============================================================
+# Comparison
+# ============================================================
+
+proc math_poly_equal(left: *const f64, left_length: u64, right: *const f64, right_length: u64) -> Bool
+    if not math_poly_array_valid(left, left_length)
+        return false
+
+    if not math_poly_array_valid(right, right_length)
+        return false
+
+    const a = math_poly_effective_length(
+        left,
+        left_length
+    )
+
+    const b = math_poly_effective_length(
+        right,
+        right_length
+    )
+
+    if a != b
+        return false
+
+    mut index: u64 = 0
+
+    while index < a
+        if left[index] != right[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_poly_almost_equal(left: *const f64, left_length: u64, right: *const f64, right_length: u64, tolerance: f64) -> Bool
+    if not math_poly_array_valid(left, left_length)
+        return false
+
+    if not math_poly_array_valid(right, right_length)
+        return false
+
+    if not math_poly_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    mut length = left_length
+
+    if right_length > length
+        length = right_length
+
+    mut index: u64 = 0
+
+    while index < length
+        const a = math_poly_coefficient(
+            left,
+            left_length,
+            index
+        )
+
+        const b = math_poly_coefficient(
+            right,
+            right_length,
+            index
+        )
+
+        if not math_poly_near(a, b, tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Norms
+# ============================================================
+
+proc math_poly_norm_l1(coefficients: *const f64, length: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < length
+        sum += math_poly_abs(coefficients[index])
+
+        index += 1
+
+    return math_poly_success(sum)
+
+proc math_poly_norm_infinity(coefficients: *const f64, length: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < length
+        maximum = math_poly_max(
+            maximum,
+            math_poly_abs(coefficients[index])
+        )
+
+        index += 1
+
+    return math_poly_success(maximum)
+
+proc math_poly_norm_l2(coefficients: *const f64, length: u64) -> MathPolynomialResult
+    const maximum = math_poly_norm_infinity(
+        coefficients,
+        length
+    )
+
+    if maximum.status != MATH_POLY_OK
+        return maximum
+
+    if maximum.value == 0.0
+        return math_poly_success(0.0)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < length
+        const ratio = coefficients[index] / maximum.value
+
+        sum += ratio * ratio
+
+        index += 1
+
+    const root = math_approx_sqrt(sum)
+
+    if root.status != 0
+        return math_poly_failure(MATH_POLY_NOT_CONVERGED)
+
+    return math_poly_success(
+        maximum.value * root.value
+    )
+
+# ============================================================
+# Linear equation
+#
+# a*x + b = 0
+# ============================================================
+
+proc math_poly_solve_linear(a: f64, b: f64) -> MathPolynomialRoots
+    if not math_poly_is_finite(a) or not math_poly_is_finite(b)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NON_FINITE)
+
+    if a == 0.0
+        if b == 0.0
+            return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_INFINITE_ROOTS)
+
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NO_ROOT)
+
+    const root = -b / a
+
+    if not math_poly_is_finite(root)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_OVERFLOW)
+
+    return math_poly_roots_result(
+        root,
+        root,
+        1,
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Quadratic equation
+#
+# a*x*x + b*x + c = 0
+# ============================================================
+
+proc math_poly_discriminant(a: f64, b: f64, c: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(a)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if not math_poly_is_finite(b)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if not math_poly_is_finite(c)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    return math_poly_success(
+        b * b - 4.0 * a * c
+    )
+
+proc math_poly_solve_quadratic(a: f64, b: f64, c: f64) -> MathPolynomialRoots
+    if not math_poly_is_finite(a)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NON_FINITE)
+
+    if not math_poly_is_finite(b)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NON_FINITE)
+
+    if not math_poly_is_finite(c)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NON_FINITE)
+
+    if a == 0.0
+        return math_poly_solve_linear(b, c)
+
+    const scale = math_poly_max(
+        math_poly_abs(a),
+        math_poly_max(
+            math_poly_abs(b),
+            math_poly_abs(c)
+        )
+    )
+
+    const aa = a / scale
+    const bb = b / scale
+    const cc = c / scale
+
+    if aa == 0.0
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_OVERFLOW)
+
+    const discriminant = bb * bb - 4.0 * aa * cc
+
+    if discriminant < 0.0
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NO_ROOT)
+
+    if discriminant == 0.0
+        const root = -(bb * 0.5) / aa
+
+        if not math_poly_is_finite(root)
+            return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_OVERFLOW)
+
+        return math_poly_roots_result(root, root, 1, MATH_POLY_OK)
+
+    const square_root = math_approx_sqrt(discriminant)
+
+    if square_root.status != 0
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_NOT_CONVERGED)
+
+    mut q = -0.5 * (bb + square_root.value)
+
+    if bb < 0.0
+        q = -0.5 * (bb - square_root.value)
+
+    if q == 0.0
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_SINGULAR)
+
+    const first = q / aa
+    const second = cc / q
+
+    if not math_poly_is_finite(first) or not math_poly_is_finite(second)
+        return math_poly_roots_result(0.0, 0.0, 0, MATH_POLY_OVERFLOW)
+
+    return math_poly_roots_result(
+        math_poly_min(first, second),
+        math_poly_max(first, second),
+        2,
+        MATH_POLY_OK
+    )
+
+# ============================================================
+# Complex quadratic roots
+# ============================================================
+
+proc math_poly_solve_quadratic_complex(a: f64, b: f64, c: f64) -> MathPolynomialComplexRoots
+    mut result: MathPolynomialComplexRoots
+
+    result.first_real = 0.0
+    result.first_imaginary = 0.0
+    result.second_real = 0.0
+    result.second_imaginary = 0.0
+    result.count = 0
+    result.status = MATH_POLY_OK
+
+    const real = math_poly_solve_quadratic(a, b, c)
+
+    if real.status == MATH_POLY_OK
+        result.first_real = real.first
+        result.second_real = real.second
+        result.count = real.count
+
+        return result
+
+    if real.status != MATH_POLY_NO_ROOT or a == 0.0
+        result.status = real.status
+        return result
+
+    const scale = math_poly_max(
+        math_poly_abs(a),
+        math_poly_max(
+            math_poly_abs(b),
+            math_poly_abs(c)
+        )
+    )
+
+    const aa = a / scale
+    const bb = b / scale
+    const cc = c / scale
+
+    if aa == 0.0
+        result.status = MATH_POLY_OVERFLOW
+        return result
+
+    const discriminant = bb * bb - 4.0 * aa * cc
+
+    const root = math_approx_sqrt(-discriminant)
+
+    if root.status != 0
+        result.status = MATH_POLY_NOT_CONVERGED
+        return result
+
+    const real_part = -(bb * 0.5) / aa
+
+    const imaginary = (root.value * 0.5) / math_poly_abs(aa)
+
+    if not math_poly_is_finite(real_part) or not math_poly_is_finite(imaginary)
+        result.status = MATH_POLY_OVERFLOW
+        return result
+
+    result.first_real = real_part
+    result.second_real = real_part
+    result.first_imaginary = imaginary
+    result.second_imaginary = -imaginary
+    result.count = 2
+
+    return result
+
+# ============================================================
+# Root convergence
+# ============================================================
+
+proc math_poly_root_converged(previous: f64, current: f64, options: MathPolynomialOptions) -> Bool
+    const difference = math_poly_abs(current - previous)
+
+    if difference <= options.absolute_tolerance
+        return true
+
+    const scale = math_poly_max(
+        math_poly_abs(previous),
+        math_poly_abs(current)
+    )
+
+    if scale == 0.0
+        return true
+
+    return math_poly_abs(current / scale - previous / scale) <= options.relative_tolerance
+
+# ============================================================
+# Newton-Raphson
+# ============================================================
+
+proc math_poly_root_newton(coefficients: *const f64, length: u64, initial: f64, options: MathPolynomialOptions) -> MathPolynomialRoot
+    if not math_poly_options_valid(options)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if math_poly_is_zero(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INFINITE_ROOTS)
+
+    if math_poly_is_constant(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_NO_ROOT)
+
+    mut position = initial
+    mut iteration: i32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_poly_evaluate_full(
+            coefficients,
+            length,
+            position
+        )
+
+        if evaluation.status != MATH_POLY_OK
+            return math_poly_root_failure(evaluation.status)
+
+        const residual = math_poly_abs(evaluation.value)
+
+        if residual <= options.residual_tolerance
+            return math_poly_root_result(
+                position,
+                residual,
+                error,
+                iteration,
+                MATH_POLY_OK
+            )
+
+        if evaluation.derivative == 0.0
+            return math_poly_root_result(
+                position,
+                residual,
+                error,
+                iteration,
+                MATH_POLY_SINGULAR
+            )
+
+        const next = position - evaluation.value / evaluation.derivative
+
+        if not math_poly_is_finite(next)
+            return math_poly_root_failure(MATH_POLY_OVERFLOW)
+
+        error = math_poly_abs(next - position)
+
+        if next == position
+            return math_poly_root_result(
+                position,
+                residual,
+                error,
+                iteration,
+                MATH_POLY_STAGNATION
+            )
+
+        position = next
+        iteration += 1
+
+    const evaluation = math_poly_evaluate(
+        coefficients,
+        length,
+        position
+    )
+
+    if evaluation.status != MATH_POLY_OK
+        return math_poly_root_failure(evaluation.status)
+
+    mut status = MATH_POLY_NOT_CONVERGED
+
+    if math_poly_abs(evaluation.value) <= options.residual_tolerance
+        status = MATH_POLY_OK
+
+    return math_poly_root_result(
+        position,
+        math_poly_abs(evaluation.value),
+        error,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Bisection
+# ============================================================
+
+proc math_poly_root_bisection(coefficients: *const f64, length: u64, lower: f64, upper: f64, options: MathPolynomialOptions) -> MathPolynomialRoot
+    if not math_poly_options_valid(options)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if math_poly_is_zero(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INFINITE_ROOTS)
+
+    if not math_poly_is_finite(lower) or not math_poly_is_finite(upper)
+        return math_poly_root_failure(MATH_POLY_NON_FINITE)
+
+    if lower >= upper
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    mut left = lower
+    mut right = upper
+
+    mut fl = math_poly_evaluate(
+        coefficients,
+        length,
+        left
+    )
+
+    const fr = math_poly_evaluate(
+        coefficients,
+        length,
+        right
+    )
+
+    if fl.status != MATH_POLY_OK
+        return math_poly_root_failure(fl.status)
+
+    if fr.status != MATH_POLY_OK
+        return math_poly_root_failure(fr.status)
+
+    if fl.value == 0.0
+        return math_poly_root_result(left, 0.0, 0.0, 0, MATH_POLY_OK)
+
+    if fr.value == 0.0
+        return math_poly_root_result(right, 0.0, 0.0, 0, MATH_POLY_OK)
+
+    if math_poly_sign(fl.value) == math_poly_sign(fr.value)
+        return math_poly_root_failure(MATH_POLY_NOT_BRACKETED)
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        const middle = math_poly_midpoint(left, right)
+
+        const fm = math_poly_evaluate(
+            coefficients,
+            length,
+            middle
+        )
+
+        if fm.status != MATH_POLY_OK
+            return math_poly_root_failure(fm.status)
+
+        const residual = math_poly_abs(fm.value)
+
+        const error = math_poly_abs(
+            right * 0.5 - left * 0.5
+        )
+
+        if fm.value == 0.0 or math_poly_root_converged(left, right, options)
+            return math_poly_root_result(
+                middle,
+                residual,
+                error,
+                iteration,
+                MATH_POLY_OK
+            )
+
+        if middle == left or middle == right
+            return math_poly_root_result(
+                middle,
+                residual,
+                error,
+                iteration,
+                MATH_POLY_STAGNATION
+            )
+
+        if math_poly_sign(fl.value) == math_poly_sign(fm.value)
+            left = middle
+            fl = fm
+        else
+            right = middle
+
+        iteration += 1
+
+    const middle = math_poly_midpoint(left, right)
+
+    const evaluation = math_poly_evaluate(
+        coefficients,
+        length,
+        middle
+    )
+
+    if evaluation.status != MATH_POLY_OK
+        return math_poly_root_failure(evaluation.status)
+
+    return math_poly_root_result(
+        middle,
+        math_poly_abs(evaluation.value),
+        math_poly_abs(right * 0.5 - left * 0.5),
+        iteration,
+        MATH_POLY_NOT_CONVERGED
+    )
+
+# ============================================================
+# Secant method
+# ============================================================
+
+proc math_poly_root_secant(coefficients: *const f64, length: u64, first: f64, second: f64, options: MathPolynomialOptions) -> MathPolynomialRoot
+    if not math_poly_options_valid(options)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    if math_poly_is_zero(coefficients, length)
+        return math_poly_root_failure(MATH_POLY_INFINITE_ROOTS)
+
+    if first == second
+        return math_poly_root_failure(MATH_POLY_INVALID)
+
+    mut a = first
+    mut b = second
+
+    mut fa = math_poly_evaluate(
+        coefficients,
+        length,
+        a
+    )
+
+    mut fb = math_poly_evaluate(
+        coefficients,
+        length,
+        b
+    )
+
+    if fa.status != MATH_POLY_OK
+        return math_poly_root_failure(fa.status)
+
+    if fb.status != MATH_POLY_OK
+        return math_poly_root_failure(fb.status)
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        if math_poly_abs(fb.value) <= options.residual_tolerance
+            return math_poly_root_result(
+                b,
+                math_poly_abs(fb.value),
+                math_poly_abs(b - a),
+                iteration,
+                MATH_POLY_OK
+            )
+
+        const scale = math_poly_max(
+            math_poly_abs(fa.value),
+            math_poly_abs(fb.value)
+        )
+
+        if scale == 0.0
+            return math_poly_root_failure(MATH_POLY_SINGULAR)
+
+        const va = fa.value / scale
+        const vb = fb.value / scale
+        const denominator = vb - va
+
+        if denominator == 0.0
+            return math_poly_root_failure(MATH_POLY_SINGULAR)
+
+        const next = b - (vb / denominator) * (b - a)
+
+        if not math_poly_is_finite(next)
+            return math_poly_root_failure(MATH_POLY_OVERFLOW)
+
+        if next == b
+            return math_poly_root_result(
+                b,
+                math_poly_abs(fb.value),
+                0.0,
+                iteration,
+                MATH_POLY_STAGNATION
+            )
+
+        a = b
+        fa = fb
+
+        b = next
+
+        fb = math_poly_evaluate(
+            coefficients,
+            length,
+            b
+        )
+
+        if fb.status != MATH_POLY_OK
+            return math_poly_root_failure(fb.status)
+
+        iteration += 1
+
+    mut status = MATH_POLY_NOT_CONVERGED
+
+    if math_poly_abs(fb.value) <= options.residual_tolerance
+        status = MATH_POLY_OK
+
+    return math_poly_root_result(
+        b,
+        math_poly_abs(fb.value),
+        math_poly_abs(b - a),
+        iteration,
+        status
+    )
+
+# ============================================================
+# Root bounds
+# ============================================================
+
+proc math_poly_cauchy_bound(coefficients: *const f64, length: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    if effective < 2
+        return math_poly_failure(MATH_POLY_DOMAIN)
+
+    const leading = math_poly_abs(
+        coefficients[effective - 1]
+    )
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < effective - 1
+        const ratio = math_poly_abs(
+            coefficients[index]
+        ) / leading
+
+        if not math_poly_is_finite(ratio)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        maximum = math_poly_max(maximum, ratio)
+
+        index += 1
+
+    return math_poly_success(1.0 + maximum)
+
+# ============================================================
+# Descartes rule of signs
+# ============================================================
+
+proc math_poly_sign_changes(coefficients: *const f64, length: u64) -> i64
+    if not math_poly_array_valid(coefficients, length)
+        return -1
+
+    mut previous: i32 = 0
+    mut changes: i64 = 0
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        const current = math_poly_sign(
+            coefficients[index]
+        )
+
+        if current != 0
+            if previous != 0 and previous != current
+                changes += 1
+
+            previous = current
+
+    return changes
+
+proc math_poly_positive_root_bound(coefficients: *const f64, length: u64) -> i64
+    return math_poly_sign_changes(
+        coefficients,
+        length
+    )
+
+proc math_poly_negative_root_bound(coefficients: *const f64, length: u64) -> i64
+    if not math_poly_array_valid(coefficients, length)
+        return -1
+
+    mut previous: i32 = 0
+    mut changes: i64 = 0
+    mut index = length
+
+    while index > 0
+        index -= 1
+
+        mut current = math_poly_sign(
+            coefficients[index]
+        )
+
+        if index % 2 != 0
+            current = -current
+
+        if current != 0
+            if previous != 0 and previous != current
+                changes += 1
+
+            previous = current
+
+    return changes
+
+# ============================================================
+# Lagrange interpolation
+# ============================================================
+
+proc math_poly_lagrange_evaluate(points: *const MathPolynomialPoint, count: u64, x: f64) -> MathPolynomialResult
+    if points == null or count == 0
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if count > MATH_POLY_MAX_DEGREE + 1
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    mut i: u64 = 0
+
+    while i < count
+        if not math_poly_is_finite(points[i].x)
+            return math_poly_failure(MATH_POLY_NON_FINITE)
+
+        if not math_poly_is_finite(points[i].y)
+            return math_poly_failure(MATH_POLY_NON_FINITE)
+
+        mut j = i + 1
+
+        while j < count
+            if points[i].x == points[j].x
+                return math_poly_failure(MATH_POLY_DUPLICATE_POINT)
+
+            j += 1
+
+        i += 1
+
+    i = 0
+
+    while i < count
+        if x == points[i].x
+            return math_poly_success(points[i].y)
+
+        i += 1
+
+    mut sum: f64 = 0.0
+    i = 0
+
+    while i < count
+        mut basis: f64 = 1.0
+        mut j: u64 = 0
+
+        while j < count
+            if i != j
+                const denominator = points[i].x - points[j].x
+
+                basis *= (x - points[j].x) / denominator
+
+                if not math_poly_is_finite(basis)
+                    return math_poly_failure(MATH_POLY_OVERFLOW)
+
+            j += 1
+
+        sum += points[i].y * basis
+
+        if not math_poly_is_finite(sum)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        i += 1
+
+    return math_poly_success(sum)
+
+# ============================================================
+# Newton divided differences
+# ============================================================
+
+proc math_poly_newton_coefficients(points: *const MathPolynomialPoint, count: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if points == null or count == 0
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if count > MATH_POLY_MAX_DEGREE + 1
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity < count
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_poly_is_finite(points[index].x)
+            return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+        if not math_poly_is_finite(points[index].y)
+            return math_poly_operation(0, MATH_POLY_NON_FINITE)
+
+        destination[index] = points[index].y
+
+        index += 1
+
+    mut order: u64 = 1
+
+    while order < count
+        index = count
+
+        while index > order
+            index -= 1
+
+            const denominator = points[index].x - points[index - order].x
+
+            if denominator == 0.0
+                return math_poly_operation(0, MATH_POLY_DUPLICATE_POINT)
+
+            const value = (destination[index] - destination[index - 1]) / denominator
+
+            if not math_poly_is_finite(value)
+                return math_poly_operation(0, MATH_POLY_OVERFLOW)
+
+            destination[index] = value
+
+        order += 1
+
+    return math_poly_operation(count, MATH_POLY_OK)
+
+proc math_poly_newton_evaluate(points: *const MathPolynomialPoint, coefficients: *const f64, count: u64, x: f64) -> MathPolynomialResult
+    if points == null
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_array_valid(coefficients, count)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    mut index = count - 1
+    mut value = coefficients[index]
+
+    while index > 0
+        index -= 1
+
+        value = value * (x - points[index].x) + coefficients[index]
+
+        if not math_poly_is_finite(value)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+    return math_poly_success(value)
+
+# ============================================================
+# Chebyshev polynomials
+#
+# T0(x) = 1
+# T1(x) = x
+# Tn(x) = 2*x*T(n-1) - T(n-2)
+# ============================================================
+
+proc math_poly_chebyshev_first(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    if order == 1
+        return math_poly_success(x)
+
+    mut previous: f64 = 1.0
+    mut current = x
+    mut index: u32 = 2
+
+    while index <= order
+        const next = 2.0 * x * current - previous
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+proc math_poly_chebyshev_second(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 2.0 * x
+    mut index: u32 = 2
+
+    while index <= order
+        const next = 2.0 * x * current - previous
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+# ============================================================
+# Clenshaw evaluation
+#
+# Sum of c[k] * T_k(x)
+# ============================================================
+
+proc math_poly_chebyshev_series(coefficients: *const f64, length: u64, x: f64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    mut b1: f64 = 0.0
+    mut b2: f64 = 0.0
+    mut index = length
+
+    while index > 1
+        index -= 1
+
+        const current = coefficients[index] + 2.0 * x * b1 - b2
+
+        if not math_poly_is_finite(current)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        b2 = b1
+        b1 = current
+
+    return math_poly_success(
+        coefficients[0] + x * b1 - b2
+    )
+
+# ============================================================
+# Legendre polynomials
+# ============================================================
+
+proc math_poly_legendre(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    if order == 1
+        return math_poly_success(x)
+
+    mut previous: f64 = 1.0
+    mut current = x
+    mut index: u32 = 2
+
+    while index <= order
+        const n: f64 = (index) as f64
+
+        const next = ((2.0 * n - 1.0) * x * current - (n - 1.0) * previous) / n
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+# ============================================================
+# Hermite polynomials
+#
+# Physicists' convention.
+# ============================================================
+
+proc math_poly_hermite(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 2.0 * x
+    mut index: u32 = 2
+
+    while index <= order
+        const n: f64 = (index - 1) as f64
+
+        const next = 2.0 * x * current - 2.0 * n * previous
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+# ============================================================
+# Probabilists' Hermite polynomials
+# ============================================================
+
+proc math_poly_hermite_probability(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = x
+    mut index: u32 = 2
+
+    while index <= order
+        const n: f64 = (index - 1) as f64
+
+        const next = x * current - n * previous
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+# ============================================================
+# Laguerre polynomials
+# ============================================================
+
+proc math_poly_laguerre(order: u32, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 1.0 - x
+    mut index: u32 = 2
+
+    while index <= order
+        const n: f64 = (index) as f64
+
+        const next = ((2.0 * n - 1.0 - x) * current - (n - 1.0) * previous) / n
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+proc math_poly_laguerre_associated(order: u32, alpha: f64, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(x) or not math_poly_is_finite(alpha)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if order > 65535 or alpha <= -1.0
+        return math_poly_failure(MATH_POLY_DOMAIN)
+
+    if order == 0
+        return math_poly_success(1.0)
+
+    mut previous: f64 = 1.0
+    mut current = 1.0 + alpha - x
+    mut index: u32 = 2
+
+    while index <= order
+        const n: f64 = (index) as f64
+
+        const next = ((2.0 * n - 1.0 + alpha - x) * current - (n - 1.0 + alpha) * previous) / n
+
+        if not math_poly_is_finite(next)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        previous = current
+        current = next
+
+        index += 1
+
+    return math_poly_success(current)
+
+# ============================================================
+# Bernstein basis
+# ============================================================
+
+proc math_poly_bernstein(degree: u32, index: u32, x: f64) -> MathPolynomialResult
+    if index > degree or degree > 65535
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if x < 0.0 or x > 1.0
+        return math_poly_failure(MATH_POLY_DOMAIN)
+
+    if x == 0.0
+        if index == 0
+            return math_poly_success(1.0)
+
+        return math_poly_success(0.0)
+
+    if x == 1.0
+        if index == degree
+            return math_poly_success(1.0)
+
+        return math_poly_success(0.0)
+
+    mut value: f64 = 1.0
+    mut remaining = degree
+    mut k: u32 = 1
+
+    while k <= index
+        const numerator: f64 = (remaining) as f64
+        const denominator: f64 = (k) as f64
+
+        value *= x * (numerator / denominator)
+
+        remaining -= 1
+        k += 1
+
+    mut j: u32 = 0
+
+    while j < degree - index
+        value *= 1.0 - x
+        j += 1
+
+    return math_poly_success(value)
+
+# ============================================================
+# Bernstein polynomial evaluation
+#
+# De Casteljau algorithm.
+# ============================================================
+
+proc math_poly_bernstein_evaluate(coefficients: *const f64, length: u64, x: f64, workspace: *f64, capacity: u64) -> MathPolynomialResult
+    if not math_poly_array_valid(coefficients, length)
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    if not math_poly_is_finite(x) or x < 0.0 or x > 1.0
+        return math_poly_failure(MATH_POLY_DOMAIN)
+
+    if workspace == null or capacity < length
+        return math_poly_failure(MATH_POLY_BUFFER_SMALL)
+
+    const copied = math_poly_copy(
+        coefficients,
+        length,
+        workspace,
+        capacity
+    )
+
+    if copied.status != MATH_POLY_OK
+        return math_poly_failure(copied.status)
+
+    mut remaining = length
+
+    while remaining > 1
+        mut index: u64 = 0
+
+        while index < remaining - 1
+            workspace[index] = (1.0 - x) * workspace[index] + x * workspace[index + 1]
+
+            if not math_poly_is_finite(workspace[index])
+                return math_poly_failure(MATH_POLY_OVERFLOW)
+
+            index += 1
+
+        remaining -= 1
+
+    return math_poly_success(workspace[0])
+
+# ============================================================
+# Taylor coefficients
+#
+# derivatives[k] = f^(k)(center)
+# output[k] = derivatives[k] / k!
+# ============================================================
+
+proc math_poly_taylor_coefficients(derivatives: *const f64, length: u64, destination: *f64, capacity: u64) -> MathPolynomialOperation
+    if not math_poly_array_valid(derivatives, length)
+        return math_poly_operation(0, MATH_POLY_INVALID)
+
+    if destination == null or capacity < length
+        return math_poly_operation(0, MATH_POLY_BUFFER_SMALL)
+
+    mut inverse_factorial: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < length
+        if index > 0
+            const divisor: f64 = (index) as f64
+
+            inverse_factorial /= divisor
+
+        const value = derivatives[index] * inverse_factorial
+
+        if not math_poly_is_finite(value)
+            return math_poly_operation(index, MATH_POLY_OVERFLOW)
+
+        destination[index] = value
+
+        index += 1
+
+    return math_poly_operation(
+        math_poly_effective_length(destination, length),
+        MATH_POLY_OK
+    )
+
+proc math_poly_taylor_evaluate(coefficients: *const f64, length: u64, center: f64, x: f64) -> MathPolynomialResult
+    if not math_poly_is_finite(center)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    return math_poly_evaluate(
+        coefficients,
+        length,
+        x - center
+    )
+
+# ============================================================
+# Geometric series
+# ============================================================
+
+proc math_poly_geometric_series(ratio: f64, terms: u64) -> MathPolynomialResult
+    if not math_poly_is_finite(ratio)
+        return math_poly_failure(MATH_POLY_NON_FINITE)
+
+    if terms == 0
+        return math_poly_success(0.0)
+
+    if terms > MATH_POLY_MAX_DEGREE + 1
+        return math_poly_failure(MATH_POLY_INVALID)
+
+    mut sum: f64 = 0.0
+    mut power: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < terms
+        sum += power
+
+        if not math_poly_is_finite(sum)
+            return math_poly_failure(MATH_POLY_OVERFLOW)
+
+        index += 1
+
+        if index < terms
+            power *= ratio
+
+    return math_poly_success(sum)
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc math_poly_statistics(coefficients: *const f64, length: u64) -> MathPolynomialStatistics
+    mut result: MathPolynomialStatistics
+
+    result.degree = -1
+    result.length = 0
+    result.nonzero_count = 0
+    result.leading_coefficient = 0.0
+    result.constant_coefficient = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.norm_l1 = 0.0
+    result.norm_l2 = 0.0
+    result.norm_infinity = 0.0
+    result.status = MATH_POLY_OK
+
+    if not math_poly_array_valid(coefficients, length)
+        result.status = MATH_POLY_INVALID
+        return result
+
+    const degree = math_poly_degree(
+        coefficients,
+        length
+    )
+
+    const effective = math_poly_effective_length(
+        coefficients,
+        length
+    )
+
+    result.degree = degree.degree
+    result.length = effective
+    result.leading_coefficient = coefficients[effective - 1]
+    result.constant_coefficient = coefficients[0]
+    result.minimum = coefficients[0]
+    result.maximum = coefficients[0]
+
+    mut index: u64 = 0
+
+    while index < effective
+        const value = coefficients[index]
+
+        if value != 0.0
+            result.nonzero_count += 1
+
+        result.minimum = math_poly_min(
+            result.minimum,
+            value
+        )
+
+        result.maximum = math_poly_max(
+            result.maximum,
+            value
+        )
+
+        result.sum += value
+
+        index += 1
+
+    const l1 = math_poly_norm_l1(
+        coefficients,
+        effective
+    )
+
+    const l2 = math_poly_norm_l2(
+        coefficients,
+        effective
+    )
+
+    const infinity = math_poly_norm_infinity(
+        coefficients,
+        effective
+    )
+
+    if l1.status != MATH_POLY_OK
+        result.status = l1.status
+        return result
+
+    if l2.status != MATH_POLY_OK
+        result.status = l2.status
+        return result
+
+    if infinity.status != MATH_POLY_OK
+        result.status = infinity.status
+        return result
+
+    result.norm_l1 = l1.value
+    result.norm_l2 = l2.value
+    result.norm_infinity = infinity.value
+
+    if not math_poly_is_finite(result.sum)
+        result.status = MATH_POLY_OVERFLOW
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_poly_status_name(status: i32) -> String
+    if status == MATH_POLY_OK
+        return "success"
+
+    if status == MATH_POLY_INVALID
+        return "invalid polynomial argument"
+
+    if status == MATH_POLY_OVERFLOW
+        return "polynomial numerical overflow"
+
+    if status == MATH_POLY_DIVISION_BY_ZERO
+        return "division by zero polynomial"
+
+    if status == MATH_POLY_BUFFER_SMALL
+        return "insufficient polynomial buffer"
+
+    if status == MATH_POLY_NON_FINITE
+        return "non-finite polynomial value"
+
+    if status == MATH_POLY_NOT_CONVERGED
+        return "polynomial algorithm did not converge"
+
+    if status == MATH_POLY_NO_ROOT
+        return "no real root"
+
+    if status == MATH_POLY_INFINITE_ROOTS
+        return "infinitely many roots"
+
+    if status == MATH_POLY_DUPLICATE_POINT
+        return "duplicate interpolation point"
+
+    if status == MATH_POLY_SINGULAR
+        return "singular polynomial operation"
+
+    if status == MATH_POLY_NOT_BRACKETED
+        return "root is not bracketed"
+
+    if status == MATH_POLY_DOMAIN
+        return "invalid polynomial domain"
+
+    if status == MATH_POLY_STAGNATION
+        return "polynomial numerical stagnation"
+
+    return "unknown polynomial status"
+
+proc math_poly_status_ok(status: i32) -> Bool
+    return status == MATH_POLY_OK
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_poly_test_evaluate() -> Bool
+    mut coefficients: f64[3] = [2.0, 3.0, 4.0]
+
+    const result = math_poly_evaluate(
+        &mut coefficients[0],
+        3,
+        2.0
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 24.0
+
+proc math_poly_test_degree() -> Bool
+    mut coefficients: f64[4] = [1.0, 2.0, 0.0, 0.0]
+
+    const result = math_poly_degree(
+        &mut coefficients[0],
+        4
+    )
+
+    return result.status == MATH_POLY_OK and result.degree == 1
+
+proc math_poly_test_zero() -> Bool
+    mut coefficients: f64[3] = [0.0, 0.0, 0.0]
+
+    const result = math_poly_degree(
+        &mut coefficients[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and result.degree == -1
+
+proc math_poly_test_add() -> Bool
+    mut a: f64[3] = [1.0, 2.0, 3.0]
+    mut b: f64[2] = [4.0, 5.0]
+    mut destination: f64[3]
+
+    const result = math_poly_add(
+        &mut a[0],
+        3,
+        &mut b[0],
+        2,
+        &mut destination[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 5.0 and destination[1] == 7.0 and destination[2] == 3.0
+
+proc math_poly_test_subtract() -> Bool
+    mut a: f64[2] = [4.0, 5.0]
+    mut b: f64[2] = [1.0, 2.0]
+    mut destination: f64[2]
+
+    const result = math_poly_subtract(
+        &mut a[0],
+        2,
+        &mut b[0],
+        2,
+        &mut destination[0],
+        2
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 3.0 and destination[1] == 3.0
+
+proc math_poly_test_multiply() -> Bool
+    mut a: f64[2] = [1.0, 1.0]
+    mut b: f64[2] = [1.0, 1.0]
+    mut destination: f64[3]
+
+    const result = math_poly_multiply(
+        &mut a[0],
+        2,
+        &mut b[0],
+        2,
+        &mut destination[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 1.0 and destination[1] == 2.0 and destination[2] == 1.0
+
+proc math_poly_test_derivative() -> Bool
+    mut coefficients: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut destination: f64[3]
+
+    const result = math_poly_derivative(
+        &mut coefficients[0],
+        4,
+        &mut destination[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 2.0 and destination[1] == 6.0 and destination[2] == 12.0
+
+proc math_poly_test_integral() -> Bool
+    mut coefficients: f64[3] = [1.0, 2.0, 3.0]
+    mut destination: f64[4]
+
+    const result = math_poly_integral(
+        &mut coefficients[0],
+        3,
+        0.0,
+        &mut destination[0],
+        4
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 0.0 and destination[1] == 1.0 and destination[2] == 1.0 and destination[3] == 1.0
+
+proc math_poly_test_definite_integral() -> Bool
+    mut coefficients: f64[3] = [0.0, 0.0, 3.0]
+
+    const result = math_poly_definite_integral(
+        &mut coefficients[0],
+        3,
+        0.0,
+        2.0
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 8.0
+
+proc math_poly_test_division() -> Bool
+    mut dividend: f64[3] = [-1.0, 0.0, 1.0]
+    mut divisor: f64[2] = [-1.0, 1.0]
+    mut quotient: f64[2]
+    mut remainder: f64[3]
+
+    const result = math_poly_divide(
+        &mut dividend[0],
+        3,
+        &mut divisor[0],
+        2,
+        &mut quotient[0],
+        2,
+        &mut remainder[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and quotient[0] == 1.0 and quotient[1] == 1.0 and remainder[0] == 0.0
+
+proc math_poly_test_synthetic_division() -> Bool
+    mut coefficients: f64[3] = [2.0, -3.0, 1.0]
+    mut destination: f64[2]
+
+    const result = math_poly_synthetic_divide(
+        &mut coefficients[0],
+        3,
+        1.0,
+        &mut destination[0],
+        2
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 0.0 and destination[0] == -2.0 and destination[1] == 1.0
+
+proc math_poly_test_from_roots() -> Bool
+    mut roots: f64[2] = [2.0, 3.0]
+    mut destination: f64[3]
+
+    const result = math_poly_from_roots(
+        &mut roots[0],
+        2,
+        1.0,
+        &mut destination[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 6.0 and destination[1] == -5.0 and destination[2] == 1.0
+
+proc math_poly_test_translate() -> Bool
+    mut coefficients: f64[3] = [0.0, 0.0, 1.0]
+    mut destination: f64[3]
+
+    const result = math_poly_translate(
+        &mut coefficients[0],
+        3,
+        2.0,
+        &mut destination[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 4.0 and destination[1] == 4.0 and destination[2] == 1.0
+
+proc math_poly_test_power() -> Bool
+    mut coefficients: f64[2] = [1.0, 1.0]
+    mut destination: f64[4]
+    mut workspace: f64[4]
+
+    const result = math_poly_pow(
+        &mut coefficients[0],
+        2,
+        3,
+        &mut destination[0],
+        &mut workspace[0],
+        4
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 1.0 and destination[1] == 3.0 and destination[2] == 3.0 and destination[3] == 1.0
+
+proc math_poly_test_compose() -> Bool
+    mut outer: f64[3] = [0.0, 0.0, 1.0]
+    mut inner: f64[2] = [1.0, 1.0]
+    mut destination: f64[3]
+    mut workspace: f64[3]
+
+    const result = math_poly_compose(
+        &mut outer[0],
+        3,
+        &mut inner[0],
+        2,
+        &mut destination[0],
+        &mut workspace[0],
+        3
+    )
+
+    return result.status == MATH_POLY_OK and destination[0] == 1.0 and destination[1] == 2.0 and destination[2] == 1.0
+
+proc math_poly_test_linear() -> Bool
+    const result = math_poly_solve_linear(
+        2.0,
+        -6.0
+    )
+
+    return result.status == MATH_POLY_OK and result.first == 3.0
+
+proc math_poly_test_quadratic() -> Bool
+    const result = math_poly_solve_quadratic(
+        1.0,
+        -5.0,
+        6.0
+    )
+
+    return result.status == MATH_POLY_OK and result.count == 2 and math_poly_near(result.first, 2.0, 1.0e-10) and math_poly_near(result.second, 3.0, 1.0e-10)
+
+proc math_poly_test_complex_roots() -> Bool
+    const result = math_poly_solve_quadratic_complex(
+        1.0,
+        0.0,
+        1.0
+    )
+
+    return result.status == MATH_POLY_OK and result.count == 2 and math_poly_near(result.first_imaginary, 1.0, 1.0e-10) and math_poly_near(result.second_imaginary, -1.0, 1.0e-10)
+
+proc math_poly_test_newton() -> Bool
+    mut coefficients: f64[3] = [-2.0, 0.0, 1.0]
+
+    const result = math_poly_root_newton(
+        &mut coefficients[0],
+        3,
+        1.0,
+        math_poly_options_default()
+    )
+
+    return result.status == MATH_POLY_OK and math_poly_near(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_poly_test_bisection() -> Bool
+    mut coefficients: f64[3] = [-2.0, 0.0, 1.0]
+
+    const result = math_poly_root_bisection(
+        &mut coefficients[0],
+        3,
+        1.0,
+        2.0,
+        math_poly_options_default()
+    )
+
+    return result.status == MATH_POLY_OK and math_poly_near(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_poly_test_secant() -> Bool
+    mut coefficients: f64[3] = [-2.0, 0.0, 1.0]
+
+    const result = math_poly_root_secant(
+        &mut coefficients[0],
+        3,
+        1.0,
+        2.0,
+        math_poly_options_default()
+    )
+
+    return result.status == MATH_POLY_OK and math_poly_near(result.value, 1.4142135623730951, 1.0e-10)
+
+proc math_poly_test_chebyshev() -> Bool
+    const result = math_poly_chebyshev_first(
+        2,
+        0.5
+    )
+
+    return result.status == MATH_POLY_OK and result.value == -0.5
+
+proc math_poly_test_legendre() -> Bool
+    const result = math_poly_legendre(
+        2,
+        0.0
+    )
+
+    return result.status == MATH_POLY_OK and result.value == -0.5
+
+proc math_poly_test_hermite() -> Bool
+    const result = math_poly_hermite(
+        2,
+        1.0
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 2.0
+
+proc math_poly_test_laguerre() -> Bool
+    const result = math_poly_laguerre(
+        2,
+        1.0
+    )
+
+    return result.status == MATH_POLY_OK and result.value == -0.5
+
+proc math_poly_test_bernstein() -> Bool
+    const result = math_poly_bernstein(
+        2,
+        1,
+        0.5
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 0.5
+
+proc math_poly_test_geometric() -> Bool
+    const result = math_poly_geometric_series(
+        2.0,
+        4
+    )
+
+    return result.status == MATH_POLY_OK and result.value == 15.0
+
+proc math_poly_test_norm() -> Bool
+    mut coefficients: f64[2] = [3.0, 4.0]
+
+    const result = math_poly_norm_l2(
+        &mut coefficients[0],
+        2
+    )
+
+    return result.status == MATH_POLY_OK and math_poly_near(result.value, 5.0, 1.0e-10)
+
+# ============================================================
+# Self-test suite
+# ============================================================
+
+proc math_poly_self_test_count() -> i32
+    return 28
+
+proc math_poly_self_test() -> Bool
+    if not math_poly_test_evaluate()
+        return false
+
+    if not math_poly_test_degree()
+        return false
+
+    if not math_poly_test_zero()
+        return false
+
+    if not math_poly_test_add()
+        return false
+
+    if not math_poly_test_subtract()
+        return false
+
+    if not math_poly_test_multiply()
+        return false
+
+    if not math_poly_test_derivative()
+        return false
+
+    if not math_poly_test_integral()
+        return false
+
+    if not math_poly_test_definite_integral()
+        return false
+
+    if not math_poly_test_division()
+        return false
+
+    if not math_poly_test_synthetic_division()
+        return false
+
+    if not math_poly_test_from_roots()
+        return false
+
+    if not math_poly_test_translate()
+        return false
+
+    if not math_poly_test_power()
+        return false
+
+    if not math_poly_test_compose()
+        return false
+
+    if not math_poly_test_linear()
+        return false
+
+    if not math_poly_test_quadratic()
+        return false
+
+    if not math_poly_test_complex_roots()
+        return false
+
+    if not math_poly_test_newton()
+        return false
+
+    if not math_poly_test_bisection()
+        return false
+
+    if not math_poly_test_secant()
+        return false
+
+    if not math_poly_test_chebyshev()
+        return false
+
+    if not math_poly_test_legendre()
+        return false
+
+    if not math_poly_test_hermite()
+        return false
+
+    if not math_poly_test_laguerre()
+        return false
+
+    if not math_poly_test_bernstein()
+        return false
+
+    if not math_poly_test_geometric()
+        return false
+
+    if not math_poly_test_norm()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_poly_version() -> String
+    return "1.0.0"
+
+proc math_poly_module_name() -> String
+    return "math/polynomial"
+
+proc math_poly_max_degree() -> u64
+    return MATH_POLY_MAX_DEGREE
+
+proc math_poly_precision_bits() -> i32
+    return 53
+
+proc math_poly_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_poly_has_native_dependency() -> Bool
+    return false
+
+proc math_poly_has_complex_quadratic_solver() -> Bool
+    return true
+
+proc math_poly_has_fft_multiplication() -> Bool
+    return false
+
+proc math_poly_has_arbitrary_precision() -> Bool
+    return false

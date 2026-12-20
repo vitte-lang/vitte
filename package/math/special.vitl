@@ -1,0 +1,2330 @@
+# Vitte Standard Library
+# Module: math/serie
+
+#import <math/approximation>
+
+const MATH_SERIE_OK: i32 = 0
+const MATH_SERIE_INVALID: i32 = -1
+const MATH_SERIE_OVERFLOW: i32 = -2
+const MATH_SERIE_UNDERFLOW: i32 = -3
+const MATH_SERIE_DOMAIN: i32 = -4
+const MATH_SERIE_NOT_CONVERGED: i32 = -5
+const MATH_SERIE_DIVERGENT: i32 = -6
+const MATH_SERIE_NON_FINITE: i32 = -7
+const MATH_SERIE_BUFFER_SMALL: i32 = -8
+const MATH_SERIE_EMPTY: i32 = -9
+const MATH_SERIE_SINGULAR: i32 = -10
+const MATH_SERIE_LIMIT_REACHED: i32 = -11
+
+const MATH_SERIE_PI: f64 = 3.14159265358979323846
+const MATH_SERIE_TAU: f64 = 6.28318530717958647692
+const MATH_SERIE_E: f64 = 2.71828182845904523536
+const MATH_SERIE_LN2: f64 = 0.69314718055994530942
+const MATH_SERIE_LN10: f64 = 2.30258509299404568402
+const MATH_SERIE_EULER_GAMMA: f64 = 0.57721566490153286060
+const MATH_SERIE_F64_MAX: f64 = 1.7976931348623157e308
+
+const MATH_SERIE_EPSILON: f64 = 1.0e-12
+const MATH_SERIE_DEFAULT_TOLERANCE: f64 = 1.0e-12
+const MATH_SERIE_DEFAULT_TERMS: u64 = 256
+const MATH_SERIE_MAX_TERMS: u64 = 1000000
+
+const MATH_SERIE_CONVERGENCE_UNKNOWN: i32 = 0
+const MATH_SERIE_CONVERGENCE_ABSOLUTE: i32 = 1
+const MATH_SERIE_CONVERGENCE_CONDITIONAL: i32 = 2
+const MATH_SERIE_CONVERGENCE_DIVERGENT: i32 = 3
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathSerieResult
+    value: f64
+    error: f64
+    terms: u64
+    status: i32
+
+struct MathSerieOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    maximum_terms: u64
+
+struct MathSerieAccumulator
+    sum: f64
+    correction: f64
+    count: u64
+    status: i32
+
+struct MathSerieComplex
+    real: f64
+    imaginary: f64
+
+struct MathSerieComplexResult
+    value: MathSerieComplex
+    terms: u64
+    status: i32
+
+struct MathSerieConvergence
+    classification: i32
+    ratio: f64
+    status: i32
+
+struct MathSerieInterval
+    lower: f64
+    upper: f64
+    status: i32
+
+struct MathSerieBufferResult
+    written: u64
+    status: i32
+
+struct MathSerieStatistics
+    count: u64
+    sum: f64
+    absolute_sum: f64
+    minimum: f64
+    maximum: f64
+    mean: f64
+    status: i32
+
+struct MathSerieFourierCoefficient
+    cosine: f64
+    sine: f64
+
+# ============================================================
+# Numeric utilities
+# ============================================================
+
+proc math_serie_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_serie_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_serie_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_serie_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_serie_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_SERIE_F64_MAX and value >= -MATH_SERIE_F64_MAX
+
+proc math_serie_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_serie_is_finite(a)
+        return false
+
+    if not math_serie_is_finite(b)
+        return false
+
+    if not math_serie_is_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    return math_serie_abs(a - b) <= tolerance
+
+proc math_serie_sign(index: u64) -> f64
+    if index % 2 == 0
+        return 1.0
+
+    return -1.0
+
+# ============================================================
+# Results
+# ============================================================
+
+proc math_serie_result(value: f64, error: f64, terms: u64, status: i32) -> MathSerieResult
+    mut result: MathSerieResult
+
+    result.value = value
+    result.error = error
+    result.terms = terms
+    result.status = status
+
+    return result
+
+proc math_serie_success(value: f64, terms: u64) -> MathSerieResult
+    return math_serie_result(value, 0.0, terms, MATH_SERIE_OK)
+
+proc math_serie_failure(status: i32) -> MathSerieResult
+    return math_serie_result(0.0, 0.0, 0, status)
+
+proc math_serie_checked(value: f64, terms: u64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_success(value, terms)
+
+proc math_serie_buffer_result(written: u64, status: i32) -> MathSerieBufferResult
+    mut result: MathSerieBufferResult
+
+    result.written = written
+    result.status = status
+
+    return result
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_serie_options_create(absolute_tolerance: f64, relative_tolerance: f64, maximum_terms: u64) -> MathSerieOptions
+    mut result: MathSerieOptions
+
+    result.absolute_tolerance = absolute_tolerance
+    result.relative_tolerance = relative_tolerance
+    result.maximum_terms = maximum_terms
+
+    return result
+
+proc math_serie_options_default() -> MathSerieOptions
+    return math_serie_options_create(MATH_SERIE_DEFAULT_TOLERANCE, MATH_SERIE_DEFAULT_TOLERANCE, MATH_SERIE_DEFAULT_TERMS)
+
+proc math_serie_options_valid(options: MathSerieOptions) -> Bool
+    if not math_serie_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_serie_is_finite(options.relative_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.absolute_tolerance == 0.0 and options.relative_tolerance == 0.0
+        return false
+
+    return options.maximum_terms > 0 and options.maximum_terms <= MATH_SERIE_MAX_TERMS
+
+proc math_serie_tolerance(value: f64, options: MathSerieOptions) -> f64
+    const relative = math_serie_abs(value) * options.relative_tolerance
+
+    return math_serie_max(options.absolute_tolerance, relative)
+
+# ============================================================
+# Compensated summation
+# ============================================================
+
+proc math_serie_accumulator_create() -> MathSerieAccumulator
+    mut result: MathSerieAccumulator
+
+    result.sum = 0.0
+    result.correction = 0.0
+    result.count = 0
+    result.status = MATH_SERIE_OK
+
+    return result
+
+proc math_serie_accumulator_add(accumulator: *MathSerieAccumulator, value: f64) -> i32
+    if accumulator == null
+        return MATH_SERIE_INVALID
+
+    if accumulator[0].status != MATH_SERIE_OK
+        return accumulator[0].status
+
+    if not math_serie_is_finite(value)
+        accumulator[0].status = MATH_SERIE_NON_FINITE
+        return MATH_SERIE_NON_FINITE
+
+    if accumulator[0].count == 18446744073709551615
+        accumulator[0].status = MATH_SERIE_OVERFLOW
+        return MATH_SERIE_OVERFLOW
+
+    const adjusted = value - accumulator[0].correction
+    const next = accumulator[0].sum + adjusted
+
+    if not math_serie_is_finite(next)
+        accumulator[0].status = MATH_SERIE_OVERFLOW
+        return MATH_SERIE_OVERFLOW
+
+    accumulator[0].correction = (next - accumulator[0].sum) - adjusted
+    accumulator[0].sum = next
+    accumulator[0].count += 1
+
+    return MATH_SERIE_OK
+
+proc math_serie_accumulator_value(accumulator: MathSerieAccumulator) -> MathSerieResult
+    return math_serie_result(accumulator.sum, 0.0, accumulator.count, accumulator.status)
+
+proc math_serie_accumulator_reset(accumulator: *MathSerieAccumulator) -> i32
+    if accumulator == null
+        return MATH_SERIE_INVALID
+
+    accumulator[0] = math_serie_accumulator_create()
+
+    return MATH_SERIE_OK
+
+# ============================================================
+# Finite sums
+# ============================================================
+
+proc math_serie_sum(values: *const f64, count: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if values == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_serie_accumulator_add(&mut accumulator, values[index])
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_sum_absolute(values: *const f64, count: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if values == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_serie_accumulator_add(&mut accumulator, math_serie_abs(values[index]))
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_sum_alternating(values: *const f64, count: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if values == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const term = values[index] * math_serie_sign(index)
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_sum_neumaier(values: *const f64, count: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if values == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if not math_serie_is_finite(value)
+            return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+        const next = sum + value
+
+        if not math_serie_is_finite(next)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        if math_serie_abs(sum) >= math_serie_abs(value)
+            correction += (sum - next) + value
+        else
+            correction += (value - next) + sum
+
+        sum = next
+        index += 1
+
+    return math_serie_checked(sum + correction, count)
+
+# ============================================================
+# Integer powers
+# ============================================================
+
+proc math_serie_power(base: f64, exponent: u64) -> MathSerieResult
+    if not math_serie_is_finite(base)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= factor
+
+            if not math_serie_is_finite(result)
+                return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+            if not math_serie_is_finite(factor)
+                return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_success(result, exponent)
+
+# ============================================================
+# Arithmetic series
+# ============================================================
+
+proc math_serie_arithmetic(first: f64, difference: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(first)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(difference)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    const length: f64 = (count) as f64
+    const position: f64 = (count - 1) as f64
+    const last = first + difference * position
+
+    if not math_serie_is_finite(last)
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_checked(length * (first / 2.0 + last / 2.0), count)
+
+proc math_serie_natural_sum(count: u64) -> MathSerieResult
+    return math_serie_arithmetic(1.0, 1.0, count)
+
+proc math_serie_even_sum(count: u64) -> MathSerieResult
+    return math_serie_arithmetic(2.0, 2.0, count)
+
+proc math_serie_odd_sum(count: u64) -> MathSerieResult
+    return math_serie_arithmetic(1.0, 2.0, count)
+
+proc math_serie_square_sum(count: u64) -> MathSerieResult
+    const n: f64 = (count) as f64
+
+    return math_serie_checked(n * (n + 1.0) * (2.0 * n + 1.0) / 6.0, count)
+
+proc math_serie_cube_sum(count: u64) -> MathSerieResult
+    const n: f64 = (count) as f64
+    const triangular = n * (n + 1.0) / 2.0
+
+    return math_serie_checked(triangular * triangular, count)
+
+proc math_serie_fourth_power_sum(count: u64) -> MathSerieResult
+    const n: f64 = (count) as f64
+
+    const result = n * (n + 1.0) * (2.0 * n + 1.0) * (3.0 * n * n + 3.0 * n - 1.0) / 30.0
+
+    return math_serie_checked(result, count)
+
+# ============================================================
+# Geometric series
+# ============================================================
+
+proc math_serie_geometric(first: f64, ratio: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(first)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(ratio)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count == 0 or first == 0.0
+        return math_serie_success(0.0, count)
+
+    if ratio == 1.0
+        const length: f64 = (count) as f64
+        return math_serie_checked(first * length, count)
+
+    if ratio == -1.0
+        if count % 2 == 0
+            return math_serie_success(0.0, count)
+
+        return math_serie_success(first, count)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term = first
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        if index < count
+            term *= ratio
+
+            if not math_serie_is_finite(term)
+                return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_geometric_infinite(first: f64, ratio: f64) -> MathSerieResult
+    if not math_serie_is_finite(first)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(ratio)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if first == 0.0
+        return math_serie_success(0.0, 0)
+
+    if math_serie_abs(ratio) >= 1.0
+        return math_serie_failure(MATH_SERIE_DIVERGENT)
+
+    return math_serie_checked(first / (1.0 - ratio), 0)
+
+proc math_serie_geometric_remainder(first: f64, ratio: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(first)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(ratio)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(ratio) >= 1.0
+        return math_serie_failure(MATH_SERIE_DIVERGENT)
+
+    const power = math_serie_power(ratio, count)
+
+    if power.status != MATH_SERIE_OK
+        return power
+
+    return math_serie_checked(first * power.value / (1.0 - ratio), count)
+
+# ============================================================
+# Harmonic series
+# ============================================================
+
+proc math_serie_harmonic(count: u64) -> MathSerieResult
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const status = math_serie_accumulator_add(&mut accumulator, 1.0 / denominator)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index -= 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_harmonic_alternating(count: u64) -> MathSerieResult
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const term = math_serie_sign(index - 1) / denominator
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index -= 1
+
+    const length: f64 = (count) as f64
+
+    return math_serie_result(accumulator.sum, 1.0 / (length + 1.0), count, MATH_SERIE_OK)
+
+proc math_serie_harmonic_generalized(count: u64, order: u64) -> MathSerieResult
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const term = math_serie_power(1.0 / denominator, order)
+
+        if term.status != MATH_SERIE_OK
+            return term
+
+        const status = math_serie_accumulator_add(&mut accumulator, term.value)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index -= 1
+
+    return math_serie_accumulator_value(accumulator)
+
+# ============================================================
+# Power series
+# Coefficients in ascending degree order
+# ============================================================
+
+proc math_serie_power_evaluate(coefficients: *const f64, count: u64, value: f64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if coefficients == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut result: f64 = 0.0
+    mut index = count
+
+    while index > 0
+        index -= 1
+
+        if not math_serie_is_finite(coefficients[index])
+            return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+        result = result * value + coefficients[index]
+
+        if not math_serie_is_finite(result)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_success(result, count)
+
+proc math_serie_power_centered(coefficients: *const f64, count: u64, center: f64, value: f64) -> MathSerieResult
+    if not math_serie_is_finite(center)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    const displacement = value - center
+
+    if not math_serie_is_finite(displacement)
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_power_evaluate(coefficients, count, displacement)
+
+proc math_serie_power_derivative(coefficients: *const f64, count: u64, value: f64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count < 2
+        return math_serie_success(0.0, 0)
+
+    if coefficients == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut result: f64 = 0.0
+    mut index = count - 1
+
+    while index > 0
+        const degree: f64 = (index) as f64
+
+        result = result * value + degree * coefficients[index]
+
+        if not math_serie_is_finite(result)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        index -= 1
+
+    return math_serie_success(result, count - 1)
+
+proc math_serie_power_integral(coefficients: *const f64, count: u64, value: f64, constant: f64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(constant)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count == 0
+        return math_serie_success(constant, 0)
+
+    if coefficients == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut result: f64 = 0.0
+    mut index = count
+
+    while index > 0
+        const degree: f64 = (index) as f64
+
+        result = result * value + coefficients[index - 1] / degree
+
+        if not math_serie_is_finite(result)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        index -= 1
+
+    return math_serie_checked(result * value + constant, count)
+
+# ============================================================
+# Taylor series
+# ============================================================
+
+proc math_serie_taylor(derivatives: *const f64, count: u64, center: f64, value: f64) -> MathSerieResult
+    if not math_serie_is_finite(center)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if derivatives == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    const displacement = value - center
+
+    if not math_serie_is_finite(displacement)
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut factor: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const term = derivatives[index] * factor
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        if index < count
+            const denominator: f64 = (index) as f64
+            factor *= displacement / denominator
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_maclaurin(derivatives: *const f64, count: u64, value: f64) -> MathSerieResult
+    return math_serie_taylor(derivatives, count, 0.0, value)
+
+proc math_serie_taylor_remainder_bound(derivative_bound: f64, displacement: f64, order: u64) -> MathSerieResult
+    if not math_serie_is_finite(derivative_bound)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(displacement)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if derivative_bound < 0.0
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if order >= MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut result = derivative_bound
+    mut index: u64 = 1
+
+    while index <= order + 1
+        const denominator: f64 = (index) as f64
+
+        result *= math_serie_abs(displacement) / denominator
+
+        if not math_serie_is_finite(result)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        index += 1
+
+    return math_serie_success(result, order + 1)
+
+# ============================================================
+# Exponential series
+# ============================================================
+
+proc math_serie_exp_with_options(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term: f64 = 1.0
+    mut index: u64 = 0
+    mut error: f64 = 1.0
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        const denominator: f64 = (index) as f64
+
+        term *= value / denominator
+
+        const ratio = math_serie_abs(value) / (denominator + 1.0)
+
+        error = math_serie_abs(term) / (1.0 - ratio)
+
+        if error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_exp(value: f64) -> MathSerieResult
+    return math_serie_exp_with_options(value, math_serie_options_default())
+
+proc math_serie_euler() -> MathSerieResult
+    return math_serie_exp(1.0)
+
+# ============================================================
+# Sine series
+# ============================================================
+
+proc math_serie_sin_with_options(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > MATH_SERIE_PI
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term = value
+    mut index: u64 = 0
+
+    const square = value * value
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        const n: f64 = (index) as f64
+        const denominator = 2.0 * n * (2.0 * n + 1.0)
+
+        term *= -square / denominator
+
+        const error = math_serie_abs(term)
+
+        if square <= denominator and error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, math_serie_abs(term), index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_sin(value: f64) -> MathSerieResult
+    return math_serie_sin_with_options(value, math_serie_options_default())
+
+# ============================================================
+# Cosine series
+# ============================================================
+
+proc math_serie_cos_with_options(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > MATH_SERIE_PI
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term: f64 = 1.0
+    mut index: u64 = 0
+
+    const square = value * value
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        const n: f64 = (index) as f64
+        const denominator = (2.0 * n - 1.0) * 2.0 * n
+
+        term *= -square / denominator
+
+        const error = math_serie_abs(term)
+
+        if square <= denominator and error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, math_serie_abs(term), index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_cos(value: f64) -> MathSerieResult
+    return math_serie_cos_with_options(value, math_serie_options_default())
+
+# ============================================================
+# Logarithmic series
+# ln(1 + x)
+# ============================================================
+
+proc math_serie_log1p_with_options(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if value <= -1.0 or value > 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    const transformed = value / (2.0 + value)
+    const square = transformed * transformed
+
+    mut accumulator = math_serie_accumulator_create()
+    mut power = transformed
+    mut index: u64 = 0
+    mut error: f64 = 0.0
+
+    while index < options.maximum_terms
+        const denominator: f64 = (2 * index + 1) as f64
+        const term = 2.0 * power / denominator
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+        power *= square
+
+        const next_denominator: f64 = (2 * index + 1) as f64
+
+        error = 2.0 * math_serie_abs(power) / (next_denominator * (1.0 - square))
+
+        if error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_log1p(value: f64) -> MathSerieResult
+    return math_serie_log1p_with_options(value, math_serie_options_default())
+
+proc math_serie_ln2() -> MathSerieResult
+    return math_serie_log1p(1.0)
+
+# ============================================================
+# Arctangent series
+# ============================================================
+
+proc math_serie_atan_with_options(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut reduced = math_serie_abs(value)
+    mut offset: f64 = 0.0
+
+    if reduced > 0.5
+        reduced = (reduced - 1.0) / (reduced + 1.0)
+        offset = MATH_SERIE_PI / 4.0
+
+    const square = reduced * reduced
+
+    mut accumulator = math_serie_accumulator_create()
+    mut power = reduced
+    mut index: u64 = 0
+    mut error: f64 = 0.0
+
+    while index < options.maximum_terms
+        const denominator: f64 = (2 * index + 1) as f64
+        const status = math_serie_accumulator_add(&mut accumulator, power / denominator)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+        power *= -square
+
+        const next_denominator: f64 = (2 * index + 1) as f64
+
+        error = math_serie_abs(power / next_denominator)
+
+        mut result = offset + accumulator.sum
+
+        if value < 0.0
+            result = -result
+
+        if error <= math_serie_tolerance(result, options)
+            return math_serie_result(result, error, index, MATH_SERIE_OK)
+
+    mut result = offset + accumulator.sum
+
+    if value < 0.0
+        result = -result
+
+    return math_serie_result(result, error, index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_atan(value: f64) -> MathSerieResult
+    return math_serie_atan_with_options(value, math_serie_options_default())
+
+# ============================================================
+# Pi approximations
+# ============================================================
+
+proc math_serie_pi_leibniz(count: u64) -> MathSerieResult
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const denominator: f64 = (2 * index + 1) as f64
+        const term = 4.0 * math_serie_sign(index) / denominator
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    const denominator: f64 = (2 * count + 1) as f64
+
+    return math_serie_result(accumulator.sum, 4.0 / denominator, count, MATH_SERIE_OK)
+
+proc math_serie_pi_nilakantha(count: u64) -> MathSerieResult
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+
+    const initial = math_serie_accumulator_add(&mut accumulator, 3.0)
+
+    if initial != MATH_SERIE_OK
+        return math_serie_accumulator_value(accumulator)
+
+    mut index: u64 = 0
+
+    while index < count
+        const n: f64 = (2 * index + 2) as f64
+        const denominator = n * (n + 1.0) * (n + 2.0)
+        const term = 4.0 * math_serie_sign(index) / denominator
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    const n: f64 = (2 * count + 2) as f64
+    const error = 4.0 / (n * (n + 1.0) * (n + 2.0))
+
+    return math_serie_result(accumulator.sum, error, count + 1, MATH_SERIE_OK)
+
+proc math_serie_pi_machin() -> MathSerieResult
+    const first = math_serie_atan(1.0 / 5.0)
+    const second = math_serie_atan(1.0 / 239.0)
+
+    if first.status != MATH_SERIE_OK
+        return first
+
+    if second.status != MATH_SERIE_OK
+        return second
+
+    const value = 16.0 * first.value - 4.0 * second.value
+    const error = 16.0 * first.error + 4.0 * second.error
+
+    return math_serie_result(value, error, first.terms + second.terms, MATH_SERIE_OK)
+
+# ============================================================
+# Riemann zeta series
+# Real domain s > 1
+# ============================================================
+
+proc math_serie_zeta(exponent: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(exponent)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if exponent <= 1.0
+        return math_serie_failure(MATH_SERIE_DIVERGENT)
+
+    if count == 0
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const power = math_approx_pow(denominator, -exponent)
+
+        if power.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const status = math_serie_accumulator_add(&mut accumulator, power.value)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index -= 1
+
+    const length: f64 = (count) as f64
+    const bound = math_approx_pow(length, 1.0 - exponent)
+
+    if bound.status != 0
+        return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+    const error = bound.value / (exponent - 1.0)
+
+    return math_serie_result(accumulator.sum, error, count, MATH_SERIE_OK)
+
+proc math_serie_zeta2() -> f64
+    return MATH_SERIE_PI * MATH_SERIE_PI / 6.0
+
+proc math_serie_zeta4() -> f64
+    const square = MATH_SERIE_PI * MATH_SERIE_PI
+
+    return square * square / 90.0
+
+proc math_serie_zeta6() -> f64
+    const square = MATH_SERIE_PI * MATH_SERIE_PI
+
+    return square * square * square / 945.0
+
+# ============================================================
+# Dirichlet eta and beta series
+# ============================================================
+
+proc math_serie_dirichlet_eta(exponent: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(exponent)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if exponent <= 0.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const power = math_approx_pow(denominator, -exponent)
+
+        if power.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = math_serie_sign(index - 1) * power.value
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index -= 1
+
+    const denominator: f64 = (count + 1) as f64
+    const bound = math_approx_pow(denominator, -exponent)
+
+    if bound.status != 0
+        return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+    return math_serie_result(accumulator.sum, bound.value, count, MATH_SERIE_OK)
+
+proc math_serie_dirichlet_beta(exponent: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(exponent)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if exponent <= 0.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const denominator: f64 = (2 * index + 1) as f64
+        const power = math_approx_pow(denominator, -exponent)
+
+        if power.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = math_serie_sign(index) * power.value
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    const denominator: f64 = (2 * count + 1) as f64
+    const bound = math_approx_pow(denominator, -exponent)
+
+    if bound.status != 0
+        return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+    return math_serie_result(accumulator.sum, bound.value, count, MATH_SERIE_OK)
+
+proc math_serie_catalan_constant(count: u64) -> MathSerieResult
+    return math_serie_dirichlet_beta(2.0, count)
+
+# ============================================================
+# Binomial series
+# (1 + x)^alpha
+# ============================================================
+
+proc math_serie_binomial(alpha: f64, value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(alpha)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) >= 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term: f64 = 1.0
+    mut index: u64 = 0
+    mut error: f64 = MATH_SERIE_F64_MAX
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        const n: f64 = (index) as f64
+
+        term *= (alpha - n) * value / (n + 1.0)
+
+        index += 1
+
+        if term == 0.0
+            return math_serie_success(accumulator.sum, index)
+
+        const position: f64 = (index) as f64
+
+        if position >= alpha
+            const ratio = math_serie_abs(value) * math_serie_max(1.0, (position - alpha) / (position + 1.0))
+
+            if ratio < 1.0
+                error = math_serie_abs(term) / (1.0 - ratio)
+
+                if error <= math_serie_tolerance(accumulator.sum, options)
+                    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_NOT_CONVERGED)
+
+# ============================================================
+# Hyperbolic series
+# ============================================================
+
+proc math_serie_sinh(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term = value
+    mut index: u64 = 0
+    mut error: f64 = 0.0
+
+    const square = value * value
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        const n: f64 = (index) as f64
+
+        term *= square / (2.0 * n * (2.0 * n + 1.0))
+
+        const ratio = square / ((2.0 * n + 2.0) * (2.0 * n + 3.0))
+
+        error = math_serie_abs(term) / (1.0 - ratio)
+
+        if error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_NOT_CONVERGED)
+
+proc math_serie_cosh(value: f64, options: MathSerieOptions) -> MathSerieResult
+    if not math_serie_options_valid(options)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if math_serie_abs(value) > 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut term: f64 = 1.0
+    mut index: u64 = 0
+    mut error: f64 = 0.0
+
+    const square = value * value
+
+    while index < options.maximum_terms
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+        const n: f64 = (index) as f64
+
+        term *= square / ((2.0 * n - 1.0) * 2.0 * n)
+
+        const ratio = square / ((2.0 * n + 1.0) * (2.0 * n + 2.0))
+
+        error = math_serie_abs(term) / (1.0 - ratio)
+
+        if error <= math_serie_tolerance(accumulator.sum, options)
+            return math_serie_result(accumulator.sum, error, index, MATH_SERIE_OK)
+
+    return math_serie_result(accumulator.sum, error, index, MATH_SERIE_NOT_CONVERGED)
+
+# ============================================================
+# Fourier series
+# f(x) = a0 / 2 + sum(an cos(nx) + bn sin(nx))
+# ============================================================
+
+proc math_serie_fourier(constant: f64, cosine: *const f64, sine: *const f64, count: u64, value: f64) -> MathSerieResult
+    if not math_serie_is_finite(constant)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    if count > 0 and (cosine == null or sine == null)
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+
+    const initial = math_serie_accumulator_add(&mut accumulator, constant / 2.0)
+
+    if initial != MATH_SERIE_OK
+        return math_serie_accumulator_value(accumulator)
+
+    mut index: u64 = 0
+
+    while index < count
+        const harmonic: f64 = (index + 1) as f64
+        const angle = harmonic * value
+
+        if not math_serie_is_finite(angle)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        const c = math_approx_cos(angle)
+        const s = math_approx_sin(angle)
+
+        if c.status != 0 or s.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = cosine[index] * c.value + sine[index] * s.value
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_fourier_square_wave(value: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const harmonic: f64 = (2 * index + 1) as f64
+        const sine = math_approx_sin(harmonic * value)
+
+        if sine.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = 4.0 * sine.value / (MATH_SERIE_PI * harmonic)
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_fourier_sawtooth(value: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const harmonic: f64 = (index + 1) as f64
+        const sine = math_approx_sin(harmonic * value)
+
+        if sine.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = 2.0 * math_serie_sign(index) * sine.value / harmonic
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_fourier_triangle_wave(value: f64, count: u64) -> MathSerieResult
+    if not math_serie_is_finite(value)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if count > MATH_SERIE_MAX_TERMS
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    const factor = 8.0 / (MATH_SERIE_PI * MATH_SERIE_PI)
+
+    while index < count
+        const harmonic: f64 = (2 * index + 1) as f64
+        const sine = math_approx_sin(harmonic * value)
+
+        if sine.status != 0
+            return math_serie_failure(MATH_SERIE_NOT_CONVERGED)
+
+        const term = factor * math_serie_sign(index) * sine.value / (harmonic * harmonic)
+
+        const status = math_serie_accumulator_add(&mut accumulator, term)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+# ============================================================
+# Complex power series
+# ============================================================
+
+proc math_serie_complex_create(real: f64, imaginary: f64) -> MathSerieComplex
+    mut result: MathSerieComplex
+
+    result.real = real
+    result.imaginary = imaginary
+
+    return result
+
+proc math_serie_complex_add(a: MathSerieComplex, b: MathSerieComplex) -> MathSerieComplex
+    return math_serie_complex_create(a.real + b.real, a.imaginary + b.imaginary)
+
+proc math_serie_complex_multiply(a: MathSerieComplex, b: MathSerieComplex) -> MathSerieComplex
+    const real = a.real * b.real - a.imaginary * b.imaginary
+    const imaginary = a.real * b.imaginary + a.imaginary * b.real
+
+    return math_serie_complex_create(real, imaginary)
+
+proc math_serie_complex_result(value: MathSerieComplex, terms: u64, status: i32) -> MathSerieComplexResult
+    mut result: MathSerieComplexResult
+
+    result.value = value
+    result.terms = terms
+    result.status = status
+
+    return result
+
+proc math_serie_complex_finite(value: MathSerieComplex) -> Bool
+    return math_serie_is_finite(value.real) and math_serie_is_finite(value.imaginary)
+
+proc math_serie_complex_power(coefficients: *const MathSerieComplex, count: u64, value: MathSerieComplex) -> MathSerieComplexResult
+    const zero = math_serie_complex_create(0.0, 0.0)
+
+    if not math_serie_complex_finite(value)
+        return math_serie_complex_result(zero, 0, MATH_SERIE_NON_FINITE)
+
+    if count == 0
+        return math_serie_complex_result(zero, 0, MATH_SERIE_OK)
+
+    if coefficients == null
+        return math_serie_complex_result(zero, 0, MATH_SERIE_INVALID)
+
+    mut result = zero
+    mut index = count
+
+    while index > 0
+        index -= 1
+
+        if not math_serie_complex_finite(coefficients[index])
+            return math_serie_complex_result(zero, count - index - 1, MATH_SERIE_NON_FINITE)
+
+        result = math_serie_complex_add(math_serie_complex_multiply(result, value), coefficients[index])
+
+        if not math_serie_complex_finite(result)
+            return math_serie_complex_result(zero, count - index, MATH_SERIE_OVERFLOW)
+
+    return math_serie_complex_result(result, count, MATH_SERIE_OK)
+
+# ============================================================
+# Convergence criteria
+# ============================================================
+
+proc math_serie_convergence_result(classification: i32, ratio: f64, status: i32) -> MathSerieConvergence
+    mut result: MathSerieConvergence
+
+    result.classification = classification
+    result.ratio = ratio
+    result.status = status
+
+    return result
+
+proc math_serie_ratio_test(limit: f64) -> MathSerieConvergence
+    if not math_serie_is_finite(limit)
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, 0.0, MATH_SERIE_NON_FINITE)
+
+    if limit < 0.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, limit, MATH_SERIE_INVALID)
+
+    if limit < 1.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_ABSOLUTE, limit, MATH_SERIE_OK)
+
+    if limit > 1.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_DIVERGENT, limit, MATH_SERIE_OK)
+
+    return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, limit, MATH_SERIE_OK)
+
+proc math_serie_root_test(limit: f64) -> MathSerieConvergence
+    return math_serie_ratio_test(limit)
+
+proc math_serie_p_test(exponent: f64) -> MathSerieConvergence
+    if not math_serie_is_finite(exponent)
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, 0.0, MATH_SERIE_NON_FINITE)
+
+    if exponent > 1.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_ABSOLUTE, exponent, MATH_SERIE_OK)
+
+    return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_DIVERGENT, exponent, MATH_SERIE_OK)
+
+proc math_serie_alternating_p_test(exponent: f64) -> MathSerieConvergence
+    if not math_serie_is_finite(exponent)
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, 0.0, MATH_SERIE_NON_FINITE)
+
+    if exponent > 1.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_ABSOLUTE, exponent, MATH_SERIE_OK)
+
+    if exponent > 0.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_CONDITIONAL, exponent, MATH_SERIE_OK)
+
+    return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_DIVERGENT, exponent, MATH_SERIE_OK)
+
+proc math_serie_geometric_test(ratio: f64) -> MathSerieConvergence
+    if not math_serie_is_finite(ratio)
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_UNKNOWN, 0.0, MATH_SERIE_NON_FINITE)
+
+    const magnitude = math_serie_abs(ratio)
+
+    if magnitude < 1.0
+        return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_ABSOLUTE, magnitude, MATH_SERIE_OK)
+
+    return math_serie_convergence_result(MATH_SERIE_CONVERGENCE_DIVERGENT, magnitude, MATH_SERIE_OK)
+
+# ============================================================
+# Radius of convergence
+# ============================================================
+
+proc math_serie_radius_from_root_limit(limit: f64) -> MathSerieResult
+    if not math_serie_is_finite(limit)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if limit < 0.0
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    if limit == 0.0
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_checked(1.0 / limit, 0)
+
+proc math_serie_coefficient_ratio(a: f64, b: f64) -> MathSerieResult
+    if not math_serie_is_finite(a)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(b)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if b == 0.0
+        return math_serie_failure(MATH_SERIE_SINGULAR)
+
+    return math_serie_checked(math_serie_abs(a / b), 2)
+
+# ============================================================
+# Convergence acceleration
+# ============================================================
+
+proc math_serie_aitken(first: f64, second: f64, third: f64) -> MathSerieResult
+    if not math_serie_is_finite(first)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(second)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(third)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    const delta = second - first
+    const denominator = (third - second) - delta
+
+    if denominator == 0.0
+        return math_serie_failure(MATH_SERIE_SINGULAR)
+
+    if not math_serie_is_finite(denominator)
+        return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+    return math_serie_checked(first - delta * (delta / denominator), 3)
+
+proc math_serie_shanks(previous: f64, current: f64, next: f64) -> MathSerieResult
+    return math_serie_aitken(previous, current, next)
+
+proc math_serie_richardson(coarse: f64, fine: f64, ratio: f64, order: u64) -> MathSerieResult
+    if not math_serie_is_finite(coarse)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(fine)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(ratio)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if ratio <= 1.0 or order == 0
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    const factor = math_serie_power(ratio, order)
+
+    if factor.status != MATH_SERIE_OK
+        return factor
+
+    const denominator = factor.value - 1.0
+
+    if denominator == 0.0
+        return math_serie_failure(MATH_SERIE_SINGULAR)
+
+    const correction = (fine - coarse) / denominator
+
+    return math_serie_checked(fine + correction, 2)
+
+proc math_serie_cesaro(partial_sums: *const f64, count: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_failure(MATH_SERIE_EMPTY)
+
+    if partial_sums == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = partial_sums[index]
+
+        if not math_serie_is_finite(value)
+            return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+        const length: f64 = (index + 1) as f64
+
+        mean = mean * ((length - 1.0) / length) + value / length
+
+        if not math_serie_is_finite(mean)
+            return math_serie_failure(MATH_SERIE_OVERFLOW)
+
+        index += 1
+
+    return math_serie_success(mean, count)
+
+# ============================================================
+# Euler transformation
+# Alternating series with positive coefficients
+# ============================================================
+
+proc math_serie_euler_transform(values: *const f64, count: u64, workspace: *f64, capacity: u64) -> MathSerieResult
+    if count == 0
+        return math_serie_success(0.0, 0)
+
+    if count > 1024
+        return math_serie_failure(MATH_SERIE_LIMIT_REACHED)
+
+    if capacity < count
+        return math_serie_failure(MATH_SERIE_BUFFER_SMALL)
+
+    if values == null or workspace == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_serie_is_finite(values[index])
+            return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+        if values[index] < 0.0
+            return math_serie_failure(MATH_SERIE_DOMAIN)
+
+        workspace[index] = values[index]
+        index += 1
+
+    mut accumulator = math_serie_accumulator_create()
+    mut weight: f64 = 0.5
+    mut remaining = count
+
+    while remaining > 0
+        const status = math_serie_accumulator_add(&mut accumulator, workspace[0] * weight)
+
+        if status != MATH_SERIE_OK
+            return math_serie_accumulator_value(accumulator)
+
+        remaining -= 1
+        index = 0
+
+        while index < remaining
+            workspace[index] -= workspace[index + 1]
+            index += 1
+
+        weight /= 2.0
+
+    return math_serie_accumulator_value(accumulator)
+
+# ============================================================
+# Partial sums
+# ============================================================
+
+proc math_serie_partial_sums(source: *const f64, count: u64, destination: *f64, capacity: u64) -> MathSerieBufferResult
+    if capacity < count
+        return math_serie_buffer_result(0, MATH_SERIE_BUFFER_SMALL)
+
+    if count == 0
+        return math_serie_buffer_result(0, MATH_SERIE_OK)
+
+    if source == null or destination == null
+        return math_serie_buffer_result(0, MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_serie_accumulator_add(&mut accumulator, source[index])
+
+        if status != MATH_SERIE_OK
+            return math_serie_buffer_result(index, status)
+
+        destination[index] = accumulator.sum
+        index += 1
+
+    return math_serie_buffer_result(count, MATH_SERIE_OK)
+
+proc math_serie_partial_sums_in_place(values: *f64, count: u64) -> MathSerieBufferResult
+    return math_serie_partial_sums(values, count, values, count)
+
+# ============================================================
+# Cauchy product
+# ============================================================
+
+proc math_serie_cauchy_coefficient(a: *const f64, count_a: u64, b: *const f64, count_b: u64, degree: u64) -> MathSerieResult
+    if count_a == 0 or count_b == 0
+        return math_serie_success(0.0, 0)
+
+    if a == null or b == null
+        return math_serie_failure(MATH_SERIE_INVALID)
+
+    mut accumulator = math_serie_accumulator_create()
+    mut index: u64 = 0
+
+    if degree >= count_b
+        index = degree - count_b + 1
+
+    while index < count_a and index <= degree
+        const other = degree - index
+
+        if other < count_b
+            const term = a[index] * b[other]
+            const status = math_serie_accumulator_add(&mut accumulator, term)
+
+            if status != MATH_SERIE_OK
+                return math_serie_accumulator_value(accumulator)
+
+        index += 1
+
+    return math_serie_accumulator_value(accumulator)
+
+proc math_serie_cauchy_product(a: *const f64, count_a: u64, b: *const f64, count_b: u64, destination: *f64, capacity: u64) -> MathSerieBufferResult
+    if count_a == 0 or count_b == 0
+        return math_serie_buffer_result(0, MATH_SERIE_OK)
+
+    if a == null or b == null or destination == null
+        return math_serie_buffer_result(0, MATH_SERIE_INVALID)
+
+    if destination == a or destination == b
+        return math_serie_buffer_result(0, MATH_SERIE_INVALID)
+
+    if count_a > 18446744073709551615 - (count_b - 1)
+        return math_serie_buffer_result(0, MATH_SERIE_OVERFLOW)
+
+    const required = count_a + (count_b - 1)
+
+    if capacity < required
+        return math_serie_buffer_result(0, MATH_SERIE_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < required
+        const result = math_serie_cauchy_coefficient(a, count_a, b, count_b, index)
+
+        if result.status != MATH_SERIE_OK
+            return math_serie_buffer_result(index, result.status)
+
+        destination[index] = result.value
+        index += 1
+
+    return math_serie_buffer_result(required, MATH_SERIE_OK)
+
+# ============================================================
+# Remainder bounds
+# ============================================================
+
+proc math_serie_alternating_remainder(next_term: f64) -> MathSerieResult
+    if not math_serie_is_finite(next_term)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    return math_serie_success(math_serie_abs(next_term), 0)
+
+proc math_serie_ratio_remainder(next_term: f64, ratio_bound: f64) -> MathSerieResult
+    if not math_serie_is_finite(next_term)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if not math_serie_is_finite(ratio_bound)
+        return math_serie_failure(MATH_SERIE_NON_FINITE)
+
+    if ratio_bound < 0.0 or ratio_bound >= 1.0
+        return math_serie_failure(MATH_SERIE_DOMAIN)
+
+    return math_serie_checked(math_serie_abs(next_term) / (1.0 - ratio_bound), 0)
+
+proc math_serie_interval(value: f64, error: f64) -> MathSerieInterval
+    mut result: MathSerieInterval
+
+    result.lower = 0.0
+    result.upper = 0.0
+    result.status = MATH_SERIE_OK
+
+    if not math_serie_is_finite(value) or not math_serie_is_finite(error)
+        result.status = MATH_SERIE_NON_FINITE
+        return result
+
+    if error < 0.0
+        result.status = MATH_SERIE_INVALID
+        return result
+
+    result.lower = value - error
+    result.upper = value + error
+
+    if not math_serie_is_finite(result.lower) or not math_serie_is_finite(result.upper)
+        result.status = MATH_SERIE_OVERFLOW
+
+    return result
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc math_serie_statistics_empty(status: i32) -> MathSerieStatistics
+    mut result: MathSerieStatistics
+
+    result.count = 0
+    result.sum = 0.0
+    result.absolute_sum = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.status = status
+
+    return result
+
+proc math_serie_statistics(values: *const f64, count: u64) -> MathSerieStatistics
+    if count == 0
+        return math_serie_statistics_empty(MATH_SERIE_EMPTY)
+
+    if values == null
+        return math_serie_statistics_empty(MATH_SERIE_INVALID)
+
+    mut result = math_serie_statistics_empty(MATH_SERIE_OK)
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut sum = math_serie_accumulator_create()
+    mut absolute_sum = math_serie_accumulator_create()
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if not math_serie_is_finite(value)
+            return math_serie_statistics_empty(MATH_SERIE_NON_FINITE)
+
+        const status = math_serie_accumulator_add(&mut sum, value)
+
+        if status != MATH_SERIE_OK
+            return math_serie_statistics_empty(status)
+
+        const absolute_status = math_serie_accumulator_add(&mut absolute_sum, math_serie_abs(value))
+
+        if absolute_status != MATH_SERIE_OK
+            return math_serie_statistics_empty(absolute_status)
+
+        result.minimum = math_serie_min(result.minimum, value)
+        result.maximum = math_serie_max(result.maximum, value)
+
+        index += 1
+
+    const length: f64 = (count) as f64
+
+    result.count = count
+    result.sum = sum.sum
+    result.absolute_sum = absolute_sum.sum
+    result.mean = sum.sum / length
+
+    return result
+
+# ============================================================
+# Status handling
+# ============================================================
+
+proc math_serie_status_ok(status: i32) -> Bool
+    return status == MATH_SERIE_OK
+
+proc math_serie_status_name(status: i32) -> String
+    if status == MATH_SERIE_OK
+        return "success"
+
+    if status == MATH_SERIE_INVALID
+        return "invalid argument"
+
+    if status == MATH_SERIE_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_SERIE_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_SERIE_DOMAIN
+        return "domain error"
+
+    if status == MATH_SERIE_NOT_CONVERGED
+        return "series not converged"
+
+    if status == MATH_SERIE_DIVERGENT
+        return "divergent series"
+
+    if status == MATH_SERIE_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_SERIE_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_SERIE_EMPTY
+        return "empty series"
+
+    if status == MATH_SERIE_SINGULAR
+        return "singular operation"
+
+    if status == MATH_SERIE_LIMIT_REACHED
+        return "iteration limit reached"
+
+    return "unknown status"
+
+proc math_serie_convergence_name(classification: i32) -> String
+    if classification == MATH_SERIE_CONVERGENCE_ABSOLUTE
+        return "absolute convergence"
+
+    if classification == MATH_SERIE_CONVERGENCE_CONDITIONAL
+        return "conditional convergence"
+
+    if classification == MATH_SERIE_CONVERGENCE_DIVERGENT
+        return "divergent"
+
+    return "undetermined"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_serie_test_arithmetic() -> Bool
+    const result = math_serie_arithmetic(1.0, 1.0, 100)
+
+    return result.status == MATH_SERIE_OK and result.value == 5050.0
+
+proc math_serie_test_geometric() -> Bool
+    const result = math_serie_geometric(1.0, 2.0, 5)
+
+    return result.status == MATH_SERIE_OK and result.value == 31.0
+
+proc math_serie_test_geometric_infinite() -> Bool
+    const result = math_serie_geometric_infinite(1.0, 0.5)
+
+    return result.status == MATH_SERIE_OK and result.value == 2.0
+
+proc math_serie_test_geometric_divergence() -> Bool
+    const result = math_serie_geometric_infinite(1.0, 2.0)
+
+    return result.status == MATH_SERIE_DIVERGENT
+
+proc math_serie_test_harmonic() -> Bool
+    const result = math_serie_harmonic(3)
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, 1.8333333333333333, MATH_SERIE_EPSILON)
+
+proc math_serie_test_square_sum() -> Bool
+    const result = math_serie_square_sum(10)
+
+    return result.status == MATH_SERIE_OK and result.value == 385.0
+
+proc math_serie_test_cube_sum() -> Bool
+    const result = math_serie_cube_sum(10)
+
+    return result.status == MATH_SERIE_OK and result.value == 3025.0
+
+proc math_serie_test_exp() -> Bool
+    const result = math_serie_exp(1.0)
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, MATH_SERIE_E, 1.0e-11)
+
+proc math_serie_test_sin() -> Bool
+    const result = math_serie_sin(MATH_SERIE_PI / 2.0)
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, 1.0, 1.0e-11)
+
+proc math_serie_test_cos() -> Bool
+    const result = math_serie_cos(MATH_SERIE_PI)
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, -1.0, 1.0e-11)
+
+proc math_serie_test_ln2() -> Bool
+    const result = math_serie_ln2()
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, MATH_SERIE_LN2, 1.0e-11)
+
+proc math_serie_test_atan() -> Bool
+    const result = math_serie_atan(1.0)
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, MATH_SERIE_PI / 4.0, 1.0e-11)
+
+proc math_serie_test_pi_machin() -> Bool
+    const result = math_serie_pi_machin()
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, MATH_SERIE_PI, 1.0e-10)
+
+proc math_serie_test_pi_nilakantha() -> Bool
+    const result = math_serie_pi_nilakantha(100)
+
+    return result.status == MATH_SERIE_OK and math_serie_abs(result.value - MATH_SERIE_PI) <= result.error + 1.0e-14
+
+proc math_serie_test_zeta2() -> Bool
+    return math_serie_near(math_serie_zeta2(), 1.6449340668482264, 1.0e-12)
+
+proc math_serie_test_aitken() -> Bool
+    const result = math_serie_aitken(0.5, 0.75, 0.875)
+
+    return result.status == MATH_SERIE_OK and result.value == 1.0
+
+proc math_serie_test_richardson() -> Bool
+    const result = math_serie_richardson(1.25, 1.0625, 2.0, 2)
+
+    return result.status == MATH_SERIE_OK and result.value == 1.0
+
+proc math_serie_test_ratio() -> Bool
+    const result = math_serie_ratio_test(0.5)
+
+    return result.classification == MATH_SERIE_CONVERGENCE_ABSOLUTE
+
+proc math_serie_test_conditional() -> Bool
+    const result = math_serie_alternating_p_test(1.0)
+
+    return result.classification == MATH_SERIE_CONVERGENCE_CONDITIONAL
+
+proc math_serie_test_divergent() -> Bool
+    const result = math_serie_p_test(1.0)
+
+    return result.classification == MATH_SERIE_CONVERGENCE_DIVERGENT
+
+proc math_serie_test_binomial() -> Bool
+    const result = math_serie_binomial(2.0, 0.5, math_serie_options_default())
+
+    return result.status == MATH_SERIE_OK and math_serie_near(result.value, 2.25, 1.0e-12)
+
+proc math_serie_test_sinh() -> Bool
+    const result = math_serie_sinh(0.0, math_serie_options_default())
+
+    return result.status == MATH_SERIE_OK and result.value == 0.0
+
+proc math_serie_test_cosh() -> Bool
+    const result = math_serie_cosh(0.0, math_serie_options_default())
+
+    return result.status == MATH_SERIE_OK and result.value == 1.0
+
+proc math_serie_test_power_series() -> Bool
+    mut coefficients: f64[3] = [1.0, 2.0, 3.0]
+
+    const result = math_serie_power_evaluate(&mut coefficients[0], 3, 2.0)
+
+    return result.status == MATH_SERIE_OK and result.value == 17.0
+
+proc math_serie_test_derivative() -> Bool
+    mut coefficients: f64[3] = [1.0, 2.0, 3.0]
+
+    const result = math_serie_power_derivative(&mut coefficients[0], 3, 2.0)
+
+    return result.status == MATH_SERIE_OK and result.value == 14.0
+
+proc math_serie_test_integral() -> Bool
+    mut coefficients: f64[2] = [1.0, 2.0]
+
+    const result = math_serie_power_integral(&mut coefficients[0], 2, 2.0, 0.0)
+
+    return result.status == MATH_SERIE_OK and result.value == 6.0
+
+proc math_serie_test_taylor() -> Bool
+    mut derivatives: f64[3] = [1.0, 2.0, 6.0]
+
+    const result = math_serie_maclaurin(&mut derivatives[0], 3, 2.0)
+
+    return result.status == MATH_SERIE_OK and result.value == 17.0
+
+proc math_serie_test_partial_sums() -> Bool
+    mut source: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut destination: f64[4]
+
+    const result = math_serie_partial_sums(&mut source[0], 4, &mut destination[0], 4)
+
+    return result.status == MATH_SERIE_OK and destination[3] == 10.0
+
+proc math_serie_test_cauchy_product() -> Bool
+    mut a: f64[2] = [1.0, 2.0]
+    mut b: f64[2] = [3.0, 4.0]
+    mut destination: f64[3]
+
+    const result = math_serie_cauchy_product(&mut a[0], 2, &mut b[0], 2, &mut destination[0], 3)
+
+    return result.status == MATH_SERIE_OK and destination[0] == 3.0 and destination[1] == 10.0 and destination[2] == 8.0
+
+proc math_serie_test_statistics() -> Bool
+    mut values: f64[4] = [-1.0, 2.0, -3.0, 4.0]
+
+    const result = math_serie_statistics(&mut values[0], 4)
+
+    return result.status == MATH_SERIE_OK and result.sum == 2.0 and result.absolute_sum == 10.0
+
+proc math_serie_test_complex() -> Bool
+    const a = math_serie_complex_create(1.0, 2.0)
+    const b = math_serie_complex_create(3.0, 4.0)
+
+    const result = math_serie_complex_multiply(a, b)
+
+    return result.real == -5.0 and result.imaginary == 10.0
+
+proc math_serie_test_remainder() -> Bool
+    const result = math_serie_ratio_remainder(0.125, 0.5)
+
+    return result.status == MATH_SERIE_OK and result.value == 0.25
+
+proc math_serie_test_neumaier() -> Bool
+    mut values: f64[3] = [1.0e16, 1.0, -1.0e16]
+
+    const result = math_serie_sum_neumaier(&mut values[0], 3)
+
+    return result.status == MATH_SERIE_OK and result.value == 1.0
+
+proc math_serie_self_test() -> Bool
+    if not math_serie_test_arithmetic()
+        return false
+
+    if not math_serie_test_geometric()
+        return false
+
+    if not math_serie_test_geometric_infinite()
+        return false
+
+    if not math_serie_test_geometric_divergence()
+        return false
+
+    if not math_serie_test_harmonic()
+        return false
+
+    if not math_serie_test_square_sum()
+        return false
+
+    if not math_serie_test_cube_sum()
+        return false
+
+    if not math_serie_test_exp()
+        return false
+
+    if not math_serie_test_sin()
+        return false
+
+    if not math_serie_test_cos()
+        return false
+
+    if not math_serie_test_ln2()
+        return false
+
+    if not math_serie_test_atan()
+        return false
+
+    if not math_serie_test_pi_machin()
+        return false
+
+    if not math_serie_test_pi_nilakantha()
+        return false
+
+    if not math_serie_test_zeta2()
+        return false
+
+    if not math_serie_test_aitken()
+        return false
+
+    if not math_serie_test_richardson()
+        return false
+
+    if not math_serie_test_ratio()
+        return false
+
+    if not math_serie_test_conditional()
+        return false
+
+    if not math_serie_test_divergent()
+        return false
+
+    if not math_serie_test_binomial()
+        return false
+
+    if not math_serie_test_sinh()
+        return false
+
+    if not math_serie_test_cosh()
+        return false
+
+    if not math_serie_test_power_series()
+        return false
+
+    if not math_serie_test_derivative()
+        return false
+
+    if not math_serie_test_integral()
+        return false
+
+    if not math_serie_test_taylor()
+        return false
+
+    if not math_serie_test_partial_sums()
+        return false
+
+    if not math_serie_test_cauchy_product()
+        return false
+
+    if not math_serie_test_statistics()
+        return false
+
+    if not math_serie_test_complex()
+        return false
+
+    if not math_serie_test_remainder()
+        return false
+
+    if not math_serie_test_neumaier()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_serie_module_name() -> String
+    return "math/serie"
+
+proc math_serie_version() -> String
+    return "1.0.0"
+
+proc math_serie_self_test_count() -> i32
+    return 33
+
+proc math_serie_has_native_dependency() -> Bool
+    return false
+
+proc math_serie_has_dynamic_allocation() -> Bool
+    return false

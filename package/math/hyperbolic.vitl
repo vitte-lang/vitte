@@ -1,0 +1,1555 @@
+#import <math/approximation>
+
+const MATH_HYPERBOLIC_EPSILON: f64 = 1.0e-12
+const MATH_HYPERBOLIC_LN2: f64 = 0.69314718055994530942
+const MATH_HYPERBOLIC_MAX: f64 = 1.7976931348623157e308
+const MATH_HYPERBOLIC_EXP_LIMIT: f64 = 710.4758600739439
+
+const MATH_HYPERBOLIC_OK: i32 = 0
+const MATH_HYPERBOLIC_INVALID: i32 = -1
+const MATH_HYPERBOLIC_DOMAIN: i32 = -2
+const MATH_HYPERBOLIC_OVERFLOW: i32 = -3
+const MATH_HYPERBOLIC_SINGULAR: i32 = -4
+
+struct MathHyperbolicResult
+    value: f64
+    status: i32
+
+struct MathHyperbolicPair
+    sinh: f64
+    cosh: f64
+
+struct MathHyperbolicValues
+    sinh: f64
+    cosh: f64
+    tanh: f64
+    coth: f64
+    sech: f64
+    csch: f64
+
+struct MathHyperbolicPoint
+    x: f64
+    y: f64
+
+proc math_hyperbolic_nan() -> f64
+    mut zero: f64 = 0.0
+    return zero / zero
+
+proc math_hyperbolic_infinity() -> f64
+    mut zero: f64 = 0.0
+    return 1.0 / zero
+
+proc math_hyperbolic_abs(x: f64) -> f64
+    if x < 0.0
+        return -x
+    return x
+
+proc math_hyperbolic_is_nan(x: f64) -> Bool
+    return x != x
+
+proc math_hyperbolic_is_finite(x: f64) -> Bool
+    return x == x and x <= MATH_HYPERBOLIC_MAX and x >= -MATH_HYPERBOLIC_MAX
+
+proc math_hyperbolic_is_infinite(x: f64) -> Bool
+    return x > MATH_HYPERBOLIC_MAX or x < -MATH_HYPERBOLIC_MAX
+
+proc math_hyperbolic_exp(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+    if x > 709.782712893384
+        return math_hyperbolic_infinity()
+    if x < -745.133219101941
+        return 0.0
+    const result = math_approx_exp(x)
+    return result.value
+
+proc math_hyperbolic_ln(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+    if x < 0.0
+        return math_hyperbolic_nan()
+    if x == 0.0
+        return -math_hyperbolic_infinity()
+    if math_hyperbolic_is_infinite(x)
+        return x
+    const result = math_approx_ln(x)
+    return result.value
+
+proc math_hyperbolic_sqrt(x: f64) -> f64
+    if x < 0.0
+        return math_hyperbolic_nan()
+    if math_hyperbolic_is_nan(x)
+        return x
+    if math_hyperbolic_is_infinite(x)
+        return x
+    const result = math_approx_sqrt(x)
+    return result.value
+
+proc math_hyperbolic_log1p(x: f64) -> f64
+    if x < -1.0
+        return math_hyperbolic_nan()
+    if x == -1.0
+        return -math_hyperbolic_infinity()
+    if math_hyperbolic_is_nan(x)
+        return x
+    if math_hyperbolic_is_infinite(x)
+        return x
+    const result = math_approx_log1p(x)
+    return result.value
+
+proc math_hyperbolic_expm1(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+    if x > 709.782712893384
+        return math_hyperbolic_infinity()
+    if x < -40.0
+        return -1.0
+    const result = math_approx_expm1(x)
+    return result.value
+
+proc math_hyperbolic_result(value: f64, status: i32) -> MathHyperbolicResult
+    mut result: MathHyperbolicResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_hyperbolic_success(value: f64) -> MathHyperbolicResult
+    return math_hyperbolic_result(value, MATH_HYPERBOLIC_OK)
+
+proc math_hyperbolic_failure(status: i32) -> MathHyperbolicResult
+    return math_hyperbolic_result(math_hyperbolic_nan(), status)
+
+proc math_hyperbolic_result_ok(result: MathHyperbolicResult) -> Bool
+    return result.status == MATH_HYPERBOLIC_OK
+
+proc math_hyperbolic_result_value_or(result: MathHyperbolicResult, fallback: f64) -> f64
+    if math_hyperbolic_result_ok(result)
+        return result.value
+    return fallback
+
+
+# ============================================================
+# Hyperbolic sine
+# ============================================================
+
+proc math_hyperbolic_sinh_series(x: f64) -> f64
+    const x2 = x * x
+    mut term: f64 = x
+    mut sum: f64 = x
+    mut n: f64 = 1.0
+
+    while n <= 16.0
+        term *= x2 / ((2.0 * n) * (2.0 * n + 1.0))
+        const next = sum + term
+        if next == sum
+            return sum
+        sum = next
+        n += 1.0
+
+    return sum
+
+proc math_hyperbolic_sinh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if x == 0.0
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0e-8
+        return x
+
+    if a < 0.5
+        return math_hyperbolic_sinh_series(x)
+
+    if a > MATH_HYPERBOLIC_EXP_LIMIT
+        if x < 0.0
+            return -math_hyperbolic_infinity()
+        return math_hyperbolic_infinity()
+
+    mut result: f64 = 0.0
+
+    if a > 20.0
+        result = math_hyperbolic_exp(a - MATH_HYPERBOLIC_LN2)
+    else
+        const t = math_hyperbolic_expm1(a)
+        result = 0.5 * (t + t / (1.0 + t))
+
+    if x < 0.0
+        return -result
+
+    return result
+
+
+# ============================================================
+# Hyperbolic cosine
+# ============================================================
+
+proc math_hyperbolic_cosh_series(x: f64) -> f64
+    const x2 = x * x
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut n: f64 = 1.0
+
+    while n <= 16.0
+        term *= x2 / ((2.0 * n - 1.0) * (2.0 * n))
+        const next = sum + term
+        if next == sum
+            return sum
+        sum = next
+        n += 1.0
+
+    return sum
+
+proc math_hyperbolic_cosh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0e-8
+        return 1.0
+
+    if a < 0.5
+        return math_hyperbolic_cosh_series(x)
+
+    if a > MATH_HYPERBOLIC_EXP_LIMIT
+        return math_hyperbolic_infinity()
+
+    if a > 20.0
+        return math_hyperbolic_exp(a - MATH_HYPERBOLIC_LN2)
+
+    const t = math_hyperbolic_expm1(a)
+    return 1.0 + 0.5 * t * (t / (1.0 + t))
+
+proc math_hyperbolic_coshm1(x: f64) -> f64
+    const s = math_hyperbolic_sinh(x * 0.5)
+    return (2.0 * s) * s
+
+
+# ============================================================
+# Hyperbolic tangent
+# ============================================================
+
+proc math_hyperbolic_tanh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if x == 0.0
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0e-8
+        return x
+
+    if a > 20.0
+        if x < 0.0
+            return -1.0
+        return 1.0
+
+    const t = math_hyperbolic_expm1(2.0 * a)
+    const result = t / (t + 2.0)
+
+    if x < 0.0
+        return -result
+
+    return result
+
+
+# ============================================================
+# Reciprocal hyperbolic functions
+# ============================================================
+
+proc math_hyperbolic_coth(x: f64) -> f64
+    return 1.0 / math_hyperbolic_tanh(x)
+
+proc math_hyperbolic_sech(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a > 746.0
+        return 0.0
+
+    const e = math_hyperbolic_exp(-a)
+    const numerator = math_hyperbolic_exp(MATH_HYPERBOLIC_LN2 - a)
+
+    return numerator / (1.0 + e * e)
+
+proc math_hyperbolic_csch(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if x == 0.0
+        return 1.0 / x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 0.5
+        return 1.0 / math_hyperbolic_sinh(x)
+
+    const numerator = math_hyperbolic_exp(MATH_HYPERBOLIC_LN2 - a)
+    const denominator = -math_hyperbolic_expm1(-2.0 * a)
+    const result = numerator / denominator
+
+    if x < 0.0
+        return -result
+
+    return result
+
+
+# ============================================================
+# Combined evaluation
+# ============================================================
+
+proc math_hyperbolic_sinhcosh(x: f64) -> MathHyperbolicPair
+    mut result: MathHyperbolicPair
+    result.sinh = math_hyperbolic_sinh(x)
+    result.cosh = math_hyperbolic_cosh(x)
+    return result
+
+proc math_hyperbolic_evaluate(x: f64) -> MathHyperbolicValues
+    mut result: MathHyperbolicValues
+    result.sinh = math_hyperbolic_sinh(x)
+    result.cosh = math_hyperbolic_cosh(x)
+    result.tanh = math_hyperbolic_tanh(x)
+    result.coth = math_hyperbolic_coth(x)
+    result.sech = math_hyperbolic_sech(x)
+    result.csch = math_hyperbolic_csch(x)
+    return result
+
+
+# ============================================================
+# Inverse hyperbolic sine
+# ============================================================
+
+proc math_hyperbolic_asinh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if math_hyperbolic_is_infinite(x)
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0e-8
+        return x
+
+    mut result: f64 = 0.0
+
+    if a > 1.0e8
+        result = math_hyperbolic_ln(a) + MATH_HYPERBOLIC_LN2
+    else
+        const root = math_hyperbolic_sqrt(1.0 + a * a)
+        result = math_hyperbolic_log1p(a + a * (a / (1.0 + root)))
+
+    if x < 0.0
+        return -result
+
+    return result
+
+
+# ============================================================
+# Inverse hyperbolic cosine
+# ============================================================
+
+proc math_hyperbolic_acosh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if x < 1.0
+        return math_hyperbolic_nan()
+
+    if x == 1.0
+        return 0.0
+
+    if math_hyperbolic_is_infinite(x)
+        return x
+
+    if x > 1.0e8
+        return math_hyperbolic_ln(x) + MATH_HYPERBOLIC_LN2
+
+    const t = x - 1.0
+    const root = math_hyperbolic_sqrt(t * (t + 2.0))
+
+    return math_hyperbolic_log1p(t + root)
+
+
+# ============================================================
+# Inverse hyperbolic tangent
+# ============================================================
+
+proc math_hyperbolic_atanh(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a > 1.0
+        return math_hyperbolic_nan()
+
+    if x == 1.0
+        return math_hyperbolic_infinity()
+
+    if x == -1.0
+        return -math_hyperbolic_infinity()
+
+    if a < 1.0e-8
+        return x
+
+    const result = 0.5 * math_hyperbolic_log1p((2.0 * a) / (1.0 - a))
+
+    if x < 0.0
+        return -result
+
+    return result
+
+
+# ============================================================
+# Inverse reciprocal functions
+# ============================================================
+
+proc math_hyperbolic_acoth(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0
+        return math_hyperbolic_nan()
+
+    return math_hyperbolic_atanh(1.0 / x)
+
+proc math_hyperbolic_asech(x: f64) -> f64
+    if x < 0.0 or x > 1.0
+        return math_hyperbolic_nan()
+
+    if x == 0.0
+        return math_hyperbolic_infinity()
+
+    if x < 1.0e-8
+        return MATH_HYPERBOLIC_LN2 - math_hyperbolic_ln(x)
+
+    return math_hyperbolic_acosh(1.0 / x)
+
+proc math_hyperbolic_acsch(x: f64) -> f64
+    if x == 0.0
+        return 1.0 / x
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0e-8
+        const result = MATH_HYPERBOLIC_LN2 - math_hyperbolic_ln(a)
+        if x < 0.0
+            return -result
+        return result
+
+    return math_hyperbolic_asinh(1.0 / x)
+
+
+# ============================================================
+# Normalized functions
+# ============================================================
+
+proc math_hyperbolic_sinhc(x: f64) -> f64
+    if x == 0.0
+        return 1.0
+
+    if math_hyperbolic_is_infinite(x)
+        return math_hyperbolic_infinity()
+
+    if math_hyperbolic_abs(x) < 1.0e-4
+        const x2 = x * x
+        return 1.0 + x2 / 6.0 + x2 * x2 / 120.0
+
+    const a = math_hyperbolic_abs(x)
+
+    if a > 20.0
+        return math_hyperbolic_exp(a - MATH_HYPERBOLIC_LN2 - math_hyperbolic_ln(a))
+
+    return math_hyperbolic_sinh(x) / x
+
+proc math_hyperbolic_tanhc(x: f64) -> f64
+    if x == 0.0
+        return 1.0
+
+    if math_hyperbolic_abs(x) < 1.0e-4
+        const x2 = x * x
+        return 1.0 - x2 / 3.0 + 2.0 * x2 * x2 / 15.0
+
+    return math_hyperbolic_tanh(x) / x
+
+proc math_hyperbolic_asinhc(x: f64) -> f64
+    if x == 0.0
+        return 1.0
+
+    if math_hyperbolic_is_infinite(x)
+        return 0.0
+
+    if math_hyperbolic_abs(x) < 1.0e-4
+        const x2 = x * x
+        return 1.0 - x2 / 6.0 + 3.0 * x2 * x2 / 40.0
+
+    return math_hyperbolic_asinh(x) / x
+
+proc math_hyperbolic_atanhc(x: f64) -> f64
+    if x == 0.0
+        return 1.0
+
+    if math_hyperbolic_abs(x) < 1.0e-4
+        const x2 = x * x
+        return 1.0 + x2 / 3.0 + x2 * x2 / 5.0
+
+    return math_hyperbolic_atanh(x) / x
+
+
+# ============================================================
+# Checked functions
+# ============================================================
+
+proc math_hyperbolic_sinh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    const result = math_hyperbolic_sinh(x)
+
+    if math_hyperbolic_is_finite(x) and math_hyperbolic_is_infinite(result)
+        return math_hyperbolic_result(result, MATH_HYPERBOLIC_OVERFLOW)
+
+    return math_hyperbolic_success(result)
+
+proc math_hyperbolic_cosh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    const result = math_hyperbolic_cosh(x)
+
+    if math_hyperbolic_is_finite(x) and math_hyperbolic_is_infinite(result)
+        return math_hyperbolic_result(result, MATH_HYPERBOLIC_OVERFLOW)
+
+    return math_hyperbolic_success(result)
+
+proc math_hyperbolic_tanh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    return math_hyperbolic_success(math_hyperbolic_tanh(x))
+
+proc math_hyperbolic_coth_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    if x == 0.0
+        return math_hyperbolic_result(math_hyperbolic_coth(x), MATH_HYPERBOLIC_SINGULAR)
+
+    const result = math_hyperbolic_coth(x)
+
+    if math_hyperbolic_is_infinite(result)
+        return math_hyperbolic_result(result, MATH_HYPERBOLIC_OVERFLOW)
+
+    return math_hyperbolic_success(result)
+
+proc math_hyperbolic_csch_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    if x == 0.0
+        return math_hyperbolic_result(math_hyperbolic_csch(x), MATH_HYPERBOLIC_SINGULAR)
+
+    const result = math_hyperbolic_csch(x)
+
+    if math_hyperbolic_is_infinite(result)
+        return math_hyperbolic_result(result, MATH_HYPERBOLIC_OVERFLOW)
+
+    return math_hyperbolic_success(result)
+
+proc math_hyperbolic_asinh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    return math_hyperbolic_success(math_hyperbolic_asinh(x))
+
+proc math_hyperbolic_acosh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    if x < 1.0
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_DOMAIN)
+
+    return math_hyperbolic_success(math_hyperbolic_acosh(x))
+
+proc math_hyperbolic_atanh_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    const a = math_hyperbolic_abs(x)
+
+    if a > 1.0
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_DOMAIN)
+
+    if a == 1.0
+        return math_hyperbolic_result(math_hyperbolic_atanh(x), MATH_HYPERBOLIC_SINGULAR)
+
+    return math_hyperbolic_success(math_hyperbolic_atanh(x))
+
+proc math_hyperbolic_acoth_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_DOMAIN)
+
+    if a == 1.0
+        return math_hyperbolic_result(math_hyperbolic_acoth(x), MATH_HYPERBOLIC_SINGULAR)
+
+    return math_hyperbolic_success(math_hyperbolic_acoth(x))
+
+proc math_hyperbolic_asech_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    if x < 0.0 or x > 1.0
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_DOMAIN)
+
+    if x == 0.0
+        return math_hyperbolic_result(math_hyperbolic_infinity(), MATH_HYPERBOLIC_SINGULAR)
+
+    return math_hyperbolic_success(math_hyperbolic_asech(x))
+
+proc math_hyperbolic_acsch_checked(x: f64) -> MathHyperbolicResult
+    if math_hyperbolic_is_nan(x)
+        return math_hyperbolic_failure(MATH_HYPERBOLIC_INVALID)
+
+    if x == 0.0
+        return math_hyperbolic_result(math_hyperbolic_acsch(x), MATH_HYPERBOLIC_SINGULAR)
+
+    return math_hyperbolic_success(math_hyperbolic_acsch(x))
+
+
+# ============================================================
+# First derivatives
+# ============================================================
+
+proc math_hyperbolic_sinh_derivative(x: f64) -> f64
+    return math_hyperbolic_cosh(x)
+
+proc math_hyperbolic_cosh_derivative(x: f64) -> f64
+    return math_hyperbolic_sinh(x)
+
+proc math_hyperbolic_tanh_derivative(x: f64) -> f64
+    const s = math_hyperbolic_sech(x)
+    return s * s
+
+proc math_hyperbolic_coth_derivative(x: f64) -> f64
+    const s = math_hyperbolic_csch(x)
+    return -s * s
+
+proc math_hyperbolic_sech_derivative(x: f64) -> f64
+    return -math_hyperbolic_sech(x) * math_hyperbolic_tanh(x)
+
+proc math_hyperbolic_csch_derivative(x: f64) -> f64
+    return -math_hyperbolic_csch(x) * math_hyperbolic_coth(x)
+
+proc math_hyperbolic_asinh_derivative(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a > 1.0
+        const r = 1.0 / a
+        return r / math_hyperbolic_sqrt(1.0 + r * r)
+
+    return 1.0 / math_hyperbolic_sqrt(1.0 + x * x)
+
+proc math_hyperbolic_acosh_derivative(x: f64) -> f64
+    if x < 1.0
+        return math_hyperbolic_nan()
+
+    if x > 1.0e8
+        return 1.0 / x
+
+    return 1.0 / (math_hyperbolic_sqrt(x - 1.0) * math_hyperbolic_sqrt(x + 1.0))
+
+proc math_hyperbolic_atanh_derivative(x: f64) -> f64
+    if math_hyperbolic_abs(x) > 1.0
+        return math_hyperbolic_nan()
+
+    return 1.0 / ((1.0 - x) * (1.0 + x))
+
+proc math_hyperbolic_acoth_derivative(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a < 1.0
+        return math_hyperbolic_nan()
+
+    if a > 1.0e8
+        const r = 1.0 / a
+        return -r * r
+
+    return 1.0 / ((1.0 - x) * (1.0 + x))
+
+proc math_hyperbolic_asech_derivative(x: f64) -> f64
+    if x <= 0.0 or x > 1.0
+        return math_hyperbolic_nan()
+
+    return -1.0 / (x * math_hyperbolic_sqrt((1.0 - x) * (1.0 + x)))
+
+proc math_hyperbolic_acsch_derivative(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a == 0.0
+        return math_hyperbolic_nan()
+
+    if a > 1.0
+        const r = 1.0 / a
+        return -(r * r) / math_hyperbolic_sqrt(1.0 + r * r)
+
+    return -1.0 / (a * math_hyperbolic_sqrt(1.0 + a * a))
+
+
+# ============================================================
+# Second derivatives
+# ============================================================
+
+proc math_hyperbolic_sinh_second_derivative(x: f64) -> f64
+    return math_hyperbolic_sinh(x)
+
+proc math_hyperbolic_cosh_second_derivative(x: f64) -> f64
+    return math_hyperbolic_cosh(x)
+
+proc math_hyperbolic_tanh_second_derivative(x: f64) -> f64
+    const t = math_hyperbolic_tanh(x)
+    const s = math_hyperbolic_sech(x)
+    return -2.0 * t * s * s
+
+proc math_hyperbolic_coth_second_derivative(x: f64) -> f64
+    const c = math_hyperbolic_coth(x)
+    const s = math_hyperbolic_csch(x)
+    return 2.0 * c * s * s
+
+proc math_hyperbolic_sech_second_derivative(x: f64) -> f64
+    const s = math_hyperbolic_sech(x)
+    return s * (1.0 - 2.0 * s * s)
+
+proc math_hyperbolic_csch_second_derivative(x: f64) -> f64
+    const s = math_hyperbolic_csch(x)
+    return s * (1.0 + 2.0 * s * s)
+
+
+# ============================================================
+# Antiderivatives
+# ============================================================
+
+proc math_hyperbolic_integral_sinh(x: f64) -> f64
+    return math_hyperbolic_cosh(x)
+
+proc math_hyperbolic_integral_cosh(x: f64) -> f64
+    return math_hyperbolic_sinh(x)
+
+proc math_hyperbolic_integral_tanh(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a < 0.5
+        return math_hyperbolic_log1p(math_hyperbolic_coshm1(x))
+
+    return a - MATH_HYPERBOLIC_LN2 + math_hyperbolic_log1p(math_hyperbolic_exp(-2.0 * a))
+
+proc math_hyperbolic_integral_coth(x: f64) -> f64
+    const a = math_hyperbolic_abs(x)
+
+    if a == 0.0
+        return -math_hyperbolic_infinity()
+
+    if a > 20.0
+        return a - MATH_HYPERBOLIC_LN2
+
+    return math_hyperbolic_ln(math_hyperbolic_sinh(a))
+
+proc math_hyperbolic_integral_sech(x: f64) -> f64
+    const result = math_approx_atan(math_hyperbolic_sinh(x))
+    return result.value
+
+proc math_hyperbolic_integral_csch(x: f64) -> f64
+    return math_hyperbolic_ln(math_hyperbolic_abs(math_hyperbolic_tanh(x * 0.5)))
+
+proc math_hyperbolic_integral_sech_squared(x: f64) -> f64
+    return math_hyperbolic_tanh(x)
+
+proc math_hyperbolic_integral_csch_squared(x: f64) -> f64
+    return -math_hyperbolic_coth(x)
+
+proc math_hyperbolic_integral_sinh_squared(x: f64) -> f64
+    if math_hyperbolic_abs(x) < 1.0e-3
+        const x2 = x * x
+        return x * x2 * (1.0 / 3.0 + x2 / 15.0)
+
+    return 0.25 * math_hyperbolic_sinh(2.0 * x) - 0.5 * x
+
+proc math_hyperbolic_integral_cosh_squared(x: f64) -> f64
+    return 0.25 * math_hyperbolic_sinh(2.0 * x) + 0.5 * x
+
+proc math_hyperbolic_integral_tanh_squared(x: f64) -> f64
+    if math_hyperbolic_abs(x) < 1.0e-3
+        const x2 = x * x
+        return x * x2 * (1.0 / 3.0 - 2.0 * x2 / 15.0)
+
+    return x - math_hyperbolic_tanh(x)
+
+
+# ============================================================
+# Definite integrals
+# ============================================================
+
+proc math_hyperbolic_integrate_sinh(a: f64, b: f64) -> f64
+    return math_hyperbolic_cosh(b) - math_hyperbolic_cosh(a)
+
+proc math_hyperbolic_integrate_cosh(a: f64, b: f64) -> f64
+    return math_hyperbolic_sinh(b) - math_hyperbolic_sinh(a)
+
+proc math_hyperbolic_integrate_tanh(a: f64, b: f64) -> f64
+    return math_hyperbolic_integral_tanh(b) - math_hyperbolic_integral_tanh(a)
+
+proc math_hyperbolic_integrate_coth(a: f64, b: f64) -> f64
+    if a <= 0.0 and b >= 0.0
+        return math_hyperbolic_nan()
+
+    if b <= 0.0 and a >= 0.0
+        return math_hyperbolic_nan()
+
+    return math_hyperbolic_integral_coth(b) - math_hyperbolic_integral_coth(a)
+
+proc math_hyperbolic_integrate_sech_squared(a: f64, b: f64) -> f64
+    return math_hyperbolic_tanh(b) - math_hyperbolic_tanh(a)
+
+proc math_hyperbolic_integrate_csch_squared(a: f64, b: f64) -> f64
+    if a <= 0.0 and b >= 0.0
+        return math_hyperbolic_nan()
+
+    if b <= 0.0 and a >= 0.0
+        return math_hyperbolic_nan()
+
+    return math_hyperbolic_coth(a) - math_hyperbolic_coth(b)
+
+
+# ============================================================
+# Double-angle and half-angle identities
+# ============================================================
+
+proc math_hyperbolic_sinh_double(x: f64) -> f64
+    return math_hyperbolic_sinh(2.0 * x)
+
+proc math_hyperbolic_cosh_double(x: f64) -> f64
+    return math_hyperbolic_cosh(2.0 * x)
+
+proc math_hyperbolic_tanh_double(x: f64) -> f64
+    const t = math_hyperbolic_tanh(x)
+    return 2.0 * t / (1.0 + t * t)
+
+proc math_hyperbolic_sinh_triple(x: f64) -> f64
+    return math_hyperbolic_sinh(3.0 * x)
+
+proc math_hyperbolic_cosh_triple(x: f64) -> f64
+    return math_hyperbolic_cosh(3.0 * x)
+
+proc math_hyperbolic_tanh_triple(x: f64) -> f64
+    const t = math_hyperbolic_tanh(x)
+    const t2 = t * t
+    return t * (3.0 + t2) / (1.0 + 3.0 * t2)
+
+proc math_hyperbolic_sinh_half(x: f64) -> f64
+    return math_hyperbolic_sinh(x * 0.5)
+
+proc math_hyperbolic_cosh_half(x: f64) -> f64
+    return math_hyperbolic_cosh(x * 0.5)
+
+proc math_hyperbolic_tanh_half(x: f64) -> f64
+    return math_hyperbolic_tanh(x * 0.5)
+
+proc math_hyperbolic_sinh_sum(a: f64, b: f64) -> f64
+    return math_hyperbolic_sinh(a + b)
+
+proc math_hyperbolic_sinh_difference(a: f64, b: f64) -> f64
+    return math_hyperbolic_sinh(a - b)
+
+proc math_hyperbolic_cosh_sum(a: f64, b: f64) -> f64
+    return math_hyperbolic_cosh(a + b)
+
+proc math_hyperbolic_cosh_difference(a: f64, b: f64) -> f64
+    return math_hyperbolic_cosh(a - b)
+
+proc math_hyperbolic_tanh_sum(a: f64, b: f64) -> f64
+    return math_hyperbolic_tanh(a + b)
+
+proc math_hyperbolic_tanh_difference(a: f64, b: f64) -> f64
+    return math_hyperbolic_tanh(a - b)
+
+
+# ============================================================
+# Hyperbolic powers
+# ============================================================
+
+proc math_hyperbolic_sinh_squared(x: f64) -> f64
+    const s = math_hyperbolic_sinh(x)
+    return s * s
+
+proc math_hyperbolic_cosh_squared(x: f64) -> f64
+    const c = math_hyperbolic_cosh(x)
+    return c * c
+
+proc math_hyperbolic_tanh_squared(x: f64) -> f64
+    const t = math_hyperbolic_tanh(x)
+    return t * t
+
+proc math_hyperbolic_sech_squared(x: f64) -> f64
+    const s = math_hyperbolic_sech(x)
+    return s * s
+
+proc math_hyperbolic_csch_squared(x: f64) -> f64
+    const s = math_hyperbolic_csch(x)
+    return s * s
+
+proc math_hyperbolic_coth_squared(x: f64) -> f64
+    const c = math_hyperbolic_coth(x)
+    return c * c
+
+
+# ============================================================
+# Hyperbolic geometry
+# ============================================================
+
+proc math_hyperbolic_point(x: f64, y: f64) -> MathHyperbolicPoint
+    mut point: MathHyperbolicPoint
+    point.x = x
+    point.y = y
+    return point
+
+proc math_hyperbolic_unit_point(t: f64) -> MathHyperbolicPoint
+    return math_hyperbolic_point(math_hyperbolic_cosh(t), math_hyperbolic_sinh(t))
+
+proc math_hyperbolic_curve_point(a: f64, b: f64, t: f64) -> MathHyperbolicPoint
+    return math_hyperbolic_point(a * math_hyperbolic_cosh(t), b * math_hyperbolic_sinh(t))
+
+proc math_hyperbolic_minkowski_dot(a: MathHyperbolicPoint, b: MathHyperbolicPoint) -> f64
+    return a.x * b.x - a.y * b.y
+
+proc math_hyperbolic_minkowski_norm_squared(point: MathHyperbolicPoint) -> f64
+    return (point.x - point.y) * (point.x + point.y)
+
+proc math_hyperbolic_boost(point: MathHyperbolicPoint, rapidity: f64) -> MathHyperbolicPoint
+    const c = math_hyperbolic_cosh(rapidity)
+    const s = math_hyperbolic_sinh(rapidity)
+
+    mut result: MathHyperbolicPoint
+    result.x = c * point.x + s * point.y
+    result.y = s * point.x + c * point.y
+
+    return result
+
+proc math_hyperbolic_rapidity(beta: f64) -> f64
+    return math_hyperbolic_atanh(beta)
+
+proc math_hyperbolic_velocity_ratio(rapidity: f64) -> f64
+    return math_hyperbolic_tanh(rapidity)
+
+proc math_hyperbolic_lorentz_factor(rapidity: f64) -> f64
+    return math_hyperbolic_cosh(rapidity)
+
+proc math_hyperbolic_distance_1d(a: f64, b: f64) -> f64
+    return math_hyperbolic_abs(a - b)
+
+proc math_hyperbolic_disk_radius(distance: f64) -> f64
+    if distance < 0.0
+        return math_hyperbolic_nan()
+
+    return math_hyperbolic_tanh(distance * 0.5)
+
+proc math_hyperbolic_disk_distance(radius: f64) -> f64
+    if radius < 0.0 or radius >= 1.0
+        return math_hyperbolic_nan()
+
+    return 2.0 * math_hyperbolic_atanh(radius)
+
+proc math_hyperbolic_disk_circumference(radius: f64) -> f64
+    if radius < 0.0
+        return math_hyperbolic_nan()
+
+    return 6.28318530717958647692 * math_hyperbolic_sinh(radius)
+
+proc math_hyperbolic_disk_area(radius: f64) -> f64
+    if radius < 0.0
+        return math_hyperbolic_nan()
+
+    return 6.28318530717958647692 * math_hyperbolic_coshm1(radius)
+
+
+# ============================================================
+# Catenary
+# ============================================================
+
+proc math_hyperbolic_catenary(x: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    return a * math_hyperbolic_cosh(x / a)
+
+proc math_hyperbolic_catenary_height(x: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    return a * math_hyperbolic_coshm1(x / a)
+
+proc math_hyperbolic_catenary_slope(x: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    return math_hyperbolic_sinh(x / a)
+
+proc math_hyperbolic_catenary_length(x: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    return a * math_hyperbolic_sinh(math_hyperbolic_abs(x) / a)
+
+proc math_hyperbolic_catenary_arc_length(x0: f64, x1: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    const s0 = math_hyperbolic_sinh(x0 / a)
+    const s1 = math_hyperbolic_sinh(x1 / a)
+
+    return a * math_hyperbolic_abs(s1 - s0)
+
+proc math_hyperbolic_catenary_curvature(x: f64, a: f64) -> f64
+    if a <= 0.0
+        return math_hyperbolic_nan()
+
+    const s = math_hyperbolic_sech(x / a)
+    return s * s / a
+
+
+# ============================================================
+# Activation functions
+# ============================================================
+
+proc math_hyperbolic_activation(x: f64) -> f64
+    return math_hyperbolic_tanh(x)
+
+proc math_hyperbolic_activation_derivative(x: f64) -> f64
+    return math_hyperbolic_tanh_derivative(x)
+
+proc math_hyperbolic_activation_scaled(x: f64, amplitude: f64, scale: f64) -> f64
+    return amplitude * math_hyperbolic_tanh(scale * x)
+
+proc math_hyperbolic_activation_scaled_derivative(x: f64, amplitude: f64, scale: f64) -> f64
+    return amplitude * scale * math_hyperbolic_tanh_derivative(scale * x)
+
+proc math_hyperbolic_hard_tanh(x: f64) -> f64
+    if x < -1.0
+        return -1.0
+
+    if x > 1.0
+        return 1.0
+
+    return x
+
+proc math_hyperbolic_hard_tanh_derivative(x: f64) -> f64
+    if math_hyperbolic_is_nan(x)
+        return x
+
+    if x <= -1.0 or x >= 1.0
+        return 0.0
+
+    return 1.0
+
+proc math_hyperbolic_soft_sign(x: f64) -> f64
+    if math_hyperbolic_is_infinite(x)
+        if x < 0.0
+            return -1.0
+        return 1.0
+
+    return x / (1.0 + math_hyperbolic_abs(x))
+
+proc math_hyperbolic_soft_sign_derivative(x: f64) -> f64
+    const r = 1.0 / (1.0 + math_hyperbolic_abs(x))
+    return r * r
+
+proc math_hyperbolic_log_cosh_loss(error: f64) -> f64
+    return math_hyperbolic_integral_tanh(error)
+
+proc math_hyperbolic_log_cosh_gradient(error: f64) -> f64
+    return math_hyperbolic_tanh(error)
+
+proc math_hyperbolic_log_cosh_hessian(error: f64) -> f64
+    return math_hyperbolic_tanh_derivative(error)
+
+
+# ============================================================
+# Vectorized operations
+# ============================================================
+
+proc math_hyperbolic_sinh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_sinh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_cosh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_cosh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_tanh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_tanh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_asinh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_asinh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_acosh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_acosh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_atanh_array(source: *const f64, destination: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null or destination == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        destination[i] = math_hyperbolic_atanh(source[i])
+        i += 1
+
+    return true
+
+proc math_hyperbolic_tanh_inplace(values: *f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut i: u64 = 0
+
+    while i < count
+        values[i] = math_hyperbolic_tanh(values[i])
+        i += 1
+
+    return true
+
+
+# ============================================================
+# Mathematical domain predicates
+# ============================================================
+
+proc math_hyperbolic_sinh_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x)
+
+proc math_hyperbolic_cosh_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x)
+
+proc math_hyperbolic_tanh_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x)
+
+proc math_hyperbolic_coth_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x) and x != 0.0
+
+proc math_hyperbolic_sech_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x)
+
+proc math_hyperbolic_csch_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x) and x != 0.0
+
+proc math_hyperbolic_asinh_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x)
+
+proc math_hyperbolic_acosh_domain(x: f64) -> Bool
+    return x >= 1.0
+
+proc math_hyperbolic_atanh_domain(x: f64) -> Bool
+    return x > -1.0 and x < 1.0
+
+proc math_hyperbolic_acoth_domain(x: f64) -> Bool
+    return x < -1.0 or x > 1.0
+
+proc math_hyperbolic_asech_domain(x: f64) -> Bool
+    return x > 0.0 and x <= 1.0
+
+proc math_hyperbolic_acsch_domain(x: f64) -> Bool
+    return not math_hyperbolic_is_nan(x) and x != 0.0
+
+
+# ============================================================
+# Status and metadata
+# ============================================================
+
+proc math_hyperbolic_status_name(status: i32) -> String
+    if status == MATH_HYPERBOLIC_OK
+        return "success"
+
+    if status == MATH_HYPERBOLIC_INVALID
+        return "invalid argument"
+
+    if status == MATH_HYPERBOLIC_DOMAIN
+        return "domain error"
+
+    if status == MATH_HYPERBOLIC_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_HYPERBOLIC_SINGULAR
+        return "singularity"
+
+    return "unknown status"
+
+proc math_hyperbolic_version() -> String
+    return "1.0.0"
+
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_hyperbolic_test_near(a: f64, b: f64) -> Bool
+    if a == b
+        return true
+
+    if not math_hyperbolic_is_finite(a)
+        return false
+
+    if not math_hyperbolic_is_finite(b)
+        return false
+
+    return math_hyperbolic_abs(a - b) <= 1.0e-10 * (1.0 + math_hyperbolic_abs(b))
+
+proc math_hyperbolic_test_zero() -> Bool
+    if math_hyperbolic_sinh(0.0) != 0.0
+        return false
+
+    if math_hyperbolic_cosh(0.0) != 1.0
+        return false
+
+    if math_hyperbolic_tanh(0.0) != 0.0
+        return false
+
+    return math_hyperbolic_sech(0.0) == 1.0
+
+proc math_hyperbolic_test_sinh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_sinh(1.0), 1.1752011936438014)
+
+proc math_hyperbolic_test_cosh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_cosh(1.0), 1.5430806348152437)
+
+proc math_hyperbolic_test_tanh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_tanh(1.0), 0.7615941559557649)
+
+proc math_hyperbolic_test_coth() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_coth(1.0), 1.3130352854993312)
+
+proc math_hyperbolic_test_sech() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_sech(1.0), 0.6480542736638854)
+
+proc math_hyperbolic_test_csch() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_csch(1.0), 0.8509181282393216)
+
+proc math_hyperbolic_test_asinh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_asinh(1.0), 0.8813735870195430)
+
+proc math_hyperbolic_test_acosh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_acosh(2.0), 1.3169578969248166)
+
+proc math_hyperbolic_test_atanh() -> Bool
+    return math_hyperbolic_test_near(math_hyperbolic_atanh(0.5), 0.5493061443340548)
+
+proc math_hyperbolic_test_inverse_sinh() -> Bool
+    const x: f64 = -2.5
+    return math_hyperbolic_test_near(math_hyperbolic_asinh(math_hyperbolic_sinh(x)), x)
+
+proc math_hyperbolic_test_inverse_cosh() -> Bool
+    const x: f64 = 2.5
+    return math_hyperbolic_test_near(math_hyperbolic_acosh(math_hyperbolic_cosh(x)), x)
+
+proc math_hyperbolic_test_inverse_tanh() -> Bool
+    const x: f64 = 0.75
+    return math_hyperbolic_test_near(math_hyperbolic_atanh(math_hyperbolic_tanh(x)), x)
+
+proc math_hyperbolic_test_inverse_reciprocal() -> Bool
+    const x: f64 = 1.5
+
+    if not math_hyperbolic_test_near(math_hyperbolic_acoth(math_hyperbolic_coth(x)), x)
+        return false
+
+    if not math_hyperbolic_test_near(math_hyperbolic_asech(math_hyperbolic_sech(x)), x)
+        return false
+
+    return math_hyperbolic_test_near(math_hyperbolic_acsch(math_hyperbolic_csch(x)), x)
+
+proc math_hyperbolic_test_identity() -> Bool
+    const x: f64 = 1.5
+    const c = math_hyperbolic_cosh(x)
+    const s = math_hyperbolic_sinh(x)
+
+    return math_hyperbolic_test_near(c * c - s * s, 1.0)
+
+proc math_hyperbolic_test_tanh_identity() -> Bool
+    const x: f64 = 1.25
+    const t = math_hyperbolic_tanh(x)
+    const s = math_hyperbolic_sech(x)
+
+    return math_hyperbolic_test_near(t * t + s * s, 1.0)
+
+proc math_hyperbolic_test_symmetry() -> Bool
+    const x: f64 = 2.0
+
+    if not math_hyperbolic_test_near(math_hyperbolic_sinh(-x), -math_hyperbolic_sinh(x))
+        return false
+
+    if not math_hyperbolic_test_near(math_hyperbolic_cosh(-x), math_hyperbolic_cosh(x))
+        return false
+
+    return math_hyperbolic_test_near(math_hyperbolic_tanh(-x), -math_hyperbolic_tanh(x))
+
+proc math_hyperbolic_test_normalized() -> Bool
+    if math_hyperbolic_sinhc(0.0) != 1.0
+        return false
+
+    if math_hyperbolic_tanhc(0.0) != 1.0
+        return false
+
+    if math_hyperbolic_asinhc(0.0) != 1.0
+        return false
+
+    return math_hyperbolic_atanhc(0.0) == 1.0
+
+proc math_hyperbolic_test_double_angle() -> Bool
+    const x: f64 = 0.5
+
+    return math_hyperbolic_test_near(math_hyperbolic_tanh_double(x), math_hyperbolic_tanh(2.0 * x))
+
+proc math_hyperbolic_test_derivatives() -> Bool
+    if math_hyperbolic_sinh_derivative(0.0) != 1.0
+        return false
+
+    if math_hyperbolic_cosh_derivative(0.0) != 0.0
+        return false
+
+    return math_hyperbolic_test_near(math_hyperbolic_tanh_derivative(0.0), 1.0)
+
+proc math_hyperbolic_test_integrals() -> Bool
+    const value = math_hyperbolic_integrate_cosh(0.0, 1.0)
+
+    return math_hyperbolic_test_near(value, 1.1752011936438014)
+
+proc math_hyperbolic_test_geometry() -> Bool
+    const point = math_hyperbolic_unit_point(1.0)
+    return math_hyperbolic_test_near(math_hyperbolic_minkowski_norm_squared(point), 1.0)
+
+proc math_hyperbolic_test_boost() -> Bool
+    const point = math_hyperbolic_point(2.0, 1.0)
+    const transformed = math_hyperbolic_boost(point, 0.5)
+
+    const before = math_hyperbolic_minkowski_norm_squared(point)
+    const after = math_hyperbolic_minkowski_norm_squared(transformed)
+
+    return math_hyperbolic_test_near(before, after)
+
+proc math_hyperbolic_test_disk() -> Bool
+    const distance: f64 = 1.25
+    const radius = math_hyperbolic_disk_radius(distance)
+
+    return math_hyperbolic_test_near(math_hyperbolic_disk_distance(radius), distance)
+
+proc math_hyperbolic_test_catenary() -> Bool
+    if math_hyperbolic_catenary(0.0, 2.0) != 2.0
+        return false
+
+    if math_hyperbolic_catenary_height(0.0, 2.0) != 0.0
+        return false
+
+    return math_hyperbolic_test_near(math_hyperbolic_catenary_curvature(0.0, 2.0), 0.5)
+
+proc math_hyperbolic_test_activation() -> Bool
+    if math_hyperbolic_hard_tanh(2.0) != 1.0
+        return false
+
+    if math_hyperbolic_hard_tanh(-2.0) != -1.0
+        return false
+
+    return math_hyperbolic_test_near(math_hyperbolic_soft_sign(1.0), 0.5)
+
+proc math_hyperbolic_test_domain() -> Bool
+    if not math_hyperbolic_is_nan(math_hyperbolic_acosh(0.5))
+        return false
+
+    if not math_hyperbolic_is_nan(math_hyperbolic_atanh(2.0))
+        return false
+
+    return math_hyperbolic_is_nan(math_hyperbolic_asech(-1.0))
+
+proc math_hyperbolic_test_checked() -> Bool
+    const a = math_hyperbolic_acosh_checked(0.0)
+    const b = math_hyperbolic_atanh_checked(1.0)
+    const c = math_hyperbolic_sinh_checked(1.0)
+
+    if a.status != MATH_HYPERBOLIC_DOMAIN
+        return false
+
+    if b.status != MATH_HYPERBOLIC_SINGULAR
+        return false
+
+    return c.status == MATH_HYPERBOLIC_OK
+
+proc math_hyperbolic_test_large_values() -> Bool
+    if math_hyperbolic_tanh(1000.0) != 1.0
+        return false
+
+    if math_hyperbolic_tanh(-1000.0) != -1.0
+        return false
+
+    return math_hyperbolic_is_infinite(math_hyperbolic_cosh(1000.0))
+
+proc math_hyperbolic_test_small_values() -> Bool
+    const x: f64 = 1.0e-15
+
+    if math_hyperbolic_sinh(x) != x
+        return false
+
+    if math_hyperbolic_tanh(x) != x
+        return false
+
+    return math_hyperbolic_asinh(x) == x
+
+proc math_hyperbolic_test_special_values() -> Bool
+    const infinity = math_hyperbolic_infinity()
+    const nan = math_hyperbolic_nan()
+
+    if math_hyperbolic_tanh(infinity) != 1.0
+        return false
+
+    if math_hyperbolic_sech(infinity) != 0.0
+        return false
+
+    return math_hyperbolic_is_nan(math_hyperbolic_sinh(nan))
+
+proc math_hyperbolic_self_test_count() -> i32
+    return 31
+
+proc math_hyperbolic_self_test() -> Bool
+    if not math_hyperbolic_test_zero()
+        return false
+    if not math_hyperbolic_test_sinh()
+        return false
+    if not math_hyperbolic_test_cosh()
+        return false
+    if not math_hyperbolic_test_tanh()
+        return false
+    if not math_hyperbolic_test_coth()
+        return false
+    if not math_hyperbolic_test_sech()
+        return false
+    if not math_hyperbolic_test_csch()
+        return false
+    if not math_hyperbolic_test_asinh()
+        return false
+    if not math_hyperbolic_test_acosh()
+        return false
+    if not math_hyperbolic_test_atanh()
+        return false
+    if not math_hyperbolic_test_inverse_sinh()
+        return false
+    if not math_hyperbolic_test_inverse_cosh()
+        return false
+    if not math_hyperbolic_test_inverse_tanh()
+        return false
+    if not math_hyperbolic_test_inverse_reciprocal()
+        return false
+    if not math_hyperbolic_test_identity()
+        return false
+    if not math_hyperbolic_test_tanh_identity()
+        return false
+    if not math_hyperbolic_test_symmetry()
+        return false
+    if not math_hyperbolic_test_normalized()
+        return false
+    if not math_hyperbolic_test_double_angle()
+        return false
+    if not math_hyperbolic_test_derivatives()
+        return false
+    if not math_hyperbolic_test_integrals()
+        return false
+    if not math_hyperbolic_test_geometry()
+        return false
+    if not math_hyperbolic_test_boost()
+        return false
+    if not math_hyperbolic_test_disk()
+        return false
+    if not math_hyperbolic_test_catenary()
+        return false
+    if not math_hyperbolic_test_activation()
+        return false
+    if not math_hyperbolic_test_domain()
+        return false
+    if not math_hyperbolic_test_checked()
+        return false
+    if not math_hyperbolic_test_large_values()
+        return false
+    if not math_hyperbolic_test_small_values()
+        return false
+    if not math_hyperbolic_test_special_values()
+        return false
+
+    return true

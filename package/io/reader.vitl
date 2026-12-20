@@ -679,7 +679,6 @@ proc io_reader_read_non_whitespace(descriptor: i32) -> i32
         if not io_reader_ascii_is_whitespace(value)
             return value
 
-    return IO_BYTE_ERROR
 
 proc io_reader_read_non_space(descriptor: i32) -> i32
     while true
@@ -691,7 +690,6 @@ proc io_reader_read_non_space(descriptor: i32) -> i32
         if value != 32
             return value
 
-    return IO_BYTE_ERROR
 
 proc io_reader_read_non_newline(descriptor: i32) -> i32
     while true
@@ -703,7 +701,6 @@ proc io_reader_read_non_newline(descriptor: i32) -> i32
         if not io_reader_ascii_is_line_ending(value)
             return value
 
-    return IO_BYTE_ERROR
 
 
 # Specialized delimiter reading
@@ -748,7 +745,7 @@ proc io_reader_expect_byte(descriptor: i32, expected: u8) -> i32
     if value < 0
         return IO_ERROR
 
-    const expected_value: i32 = expected
+    const expected_value: i32 = expected as i32
 
     if value != expected_value
         return IO_INVALID
@@ -892,7 +889,7 @@ proc io_reader_buffered_is_eof(descriptor: i32, buffer: u8[], position: *u64, av
 
 proc io_reader_buffered_next_is_byte(descriptor: i32, buffer: u8[], position: *u64, available: *u64, expected: u8) -> Bool
     const value = io_reader_buffered_peek_byte(descriptor, buffer, position, available)
-    const expected_value: i32 = expected
+    const expected_value: i32 = expected as i32
 
     return value == expected_value
 
@@ -926,7 +923,7 @@ proc io_reader_buffered_consume_if(descriptor: i32, buffer: u8[], position: *u64
     if value < 0
         return IO_ERROR
 
-    const expected_value: i32 = expected
+    const expected_value: i32 = expected as i32
 
     if value != expected_value
         return IO_INVALID
@@ -975,8 +972,6 @@ proc io_reader_buffered_skip_whitespace(descriptor: i32, buffer: u8[], position:
 
         skipped += 1
 
-    return skipped
-
 proc io_reader_buffered_skip_spaces(descriptor: i32, buffer: u8[], position: *u64, available: *u64) -> i64
     mut skipped: i64 = 0
 
@@ -1001,8 +996,6 @@ proc io_reader_buffered_skip_spaces(descriptor: i32, buffer: u8[], position: *u6
             return IO_ERROR
 
         skipped += 1
-
-    return skipped
 
 
 # Buffered bounded discard
@@ -1108,13 +1101,11 @@ proc io_reader_discard_all(descriptor: i32) -> i64
 
         discarded += 1
 
-    return discarded
-
 proc io_reader_discard_until(descriptor: i32, delimiter: u8) -> i64
     if descriptor < 0
         return IO_INVALID
 
-    const delimiter_value: i32 = delimiter
+    const delimiter_value: i32 = delimiter as i32
 
     mut discarded: i64 = 0
 
@@ -1135,7 +1126,6 @@ proc io_reader_discard_until(descriptor: i32, delimiter: u8) -> i64
         if value == delimiter_value
             return discarded
 
-    return discarded
 
 proc io_reader_discard_line(descriptor: i32) -> i64
     return io_reader_discard_until(descriptor, 10)
@@ -1161,7 +1151,7 @@ proc io_reader_forward_byte(source: i32, destination: i32) -> i32
     if not io_reader_byte_valid(value)
         return IO_ERROR
 
-    const byte_value: u8 = value
+    const byte_value: u8 = value as u8
 
     if vitte_io_write_byte(destination, byte_value) != 1
         return IO_ERROR
@@ -1217,8 +1207,6 @@ proc io_reader_forward_all(source: i32, destination: i32) -> i64
             return status
 
         transferred += 1
-
-    return transferred
 
 proc io_reader_forward_to_stdout(source: i32) -> i64
     return io_reader_forward_all(source, 1)

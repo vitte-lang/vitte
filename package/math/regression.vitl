@@ -1,0 +1,3217 @@
+#import <math/approximation>
+
+# ============================================================
+# Vitte Standard Library
+# Module: math/regression
+# ============================================================
+
+const MATH_REGRESSION_OK: i32 = 0
+const MATH_REGRESSION_INVALID: i32 = -1
+const MATH_REGRESSION_SINGULAR: i32 = -2
+const MATH_REGRESSION_NON_FINITE: i32 = -3
+const MATH_REGRESSION_OVERFLOW: i32 = -4
+const MATH_REGRESSION_DOMAIN: i32 = -5
+const MATH_REGRESSION_BUFFER_SMALL: i32 = -6
+const MATH_REGRESSION_NOT_CONVERGED: i32 = -7
+const MATH_REGRESSION_INSUFFICIENT_DATA: i32 = -8
+
+const MATH_REGRESSION_LINEAR: i32 = 0
+const MATH_REGRESSION_POLYNOMIAL: i32 = 1
+const MATH_REGRESSION_EXPONENTIAL: i32 = 2
+const MATH_REGRESSION_LOGARITHMIC: i32 = 3
+const MATH_REGRESSION_POWER: i32 = 4
+const MATH_REGRESSION_RIDGE: i32 = 5
+const MATH_REGRESSION_HUBER: i32 = 6
+const MATH_REGRESSION_ORIGIN: i32 = 7
+
+const MATH_REGRESSION_EPSILON: f64 = 0.000000000001
+const MATH_REGRESSION_F64_MAX: f64 = 1.7976931348623157e308
+
+const MATH_REGRESSION_MAX_DEGREE: u32 = 8
+const MATH_REGRESSION_MAX_COEFFICIENTS: u32 = 9
+const MATH_REGRESSION_DEFAULT_ITERATIONS: i32 = 256
+const MATH_REGRESSION_MAX_ITERATIONS: i32 = 100000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct RegressionPoint
+    x: f64
+    y: f64
+
+struct RegressionWeightedPoint
+    x: f64
+    y: f64
+    weight: f64
+
+struct RegressionScalarResult
+    value: f64
+    status: i32
+
+struct RegressionLinearModel
+    slope: f64
+    intercept: f64
+    count: u64
+    status: i32
+
+struct RegressionPolynomialModel
+    coefficients: f64[9]
+    degree: u32
+    count: u64
+    status: i32
+
+struct RegressionExponentialModel
+    amplitude: f64
+    rate: f64
+    count: u64
+    status: i32
+
+struct RegressionLogarithmicModel
+    slope: f64
+    intercept: f64
+    count: u64
+    status: i32
+
+struct RegressionPowerModel
+    amplitude: f64
+    exponent: f64
+    count: u64
+    status: i32
+
+struct RegressionMoments
+    count: u64
+    mean_x: f64
+    mean_y: f64
+    variance_x: f64
+    variance_y: f64
+    covariance: f64
+    status: i32
+
+struct RegressionWeightedMoments
+    count: u64
+    weight: f64
+    mean_x: f64
+    mean_y: f64
+    variance_x: f64
+    variance_y: f64
+    covariance: f64
+    status: i32
+
+struct RegressionMetrics
+    count: u64
+    sse: f64
+    sst: f64
+    mae: f64
+    mse: f64
+    rmse: f64
+    r_squared: f64
+    adjusted_r_squared: f64
+    mean_residual: f64
+    maximum_residual: f64
+    status: i32
+
+struct RegressionOptions
+    tolerance: f64
+    maximum_iterations: i32
+    learning_rate: f64
+    regularization: f64
+    huber_delta: f64
+
+struct RegressionInterval
+    lower: f64
+    upper: f64
+    status: i32
+
+struct RegressionGradient
+    slope: f64
+    intercept: f64
+    loss: f64
+    status: i32
+
+struct RegressionOptimizationResult
+    model: RegressionLinearModel
+    loss: f64
+    iterations: i32
+    status: i32
+
+struct RegressionResidualStatistics
+    minimum: f64
+    maximum: f64
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    count: u64
+    status: i32
+
+struct RegressionNormalization
+    mean: f64
+    scale: f64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_regression_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_regression_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_regression_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_regression_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_REGRESSION_F64_MAX and value >= -MATH_REGRESSION_F64_MAX
+
+proc math_regression_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_regression_is_finite(a)
+        return false
+
+    if not math_regression_is_finite(b)
+        return false
+
+    if not math_regression_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    return math_regression_abs(a - b) <= tolerance
+
+proc math_regression_scalar(value: f64, status: i32) -> RegressionScalarResult
+    mut result: RegressionScalarResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_regression_checked(value: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(value)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_scalar(
+        value,
+        MATH_REGRESSION_OK
+    )
+
+proc math_regression_sqrt(value: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(value)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    if value < 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const result = math_approx_sqrt(value)
+
+    if result.status != 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NOT_CONVERGED
+        )
+
+    return math_regression_checked(result.value)
+
+proc math_regression_ln(value: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(value)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    if value <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const result = math_approx_ln(value)
+
+    if result.status != 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NOT_CONVERGED
+        )
+
+    return math_regression_checked(result.value)
+
+proc math_regression_exp(value: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(value)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    const result = math_approx_exp(value)
+
+    if result.status != 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_checked(result.value)
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_regression_options_default() -> RegressionOptions
+    mut result: RegressionOptions
+
+    result.tolerance = 0.00000001
+    result.maximum_iterations = MATH_REGRESSION_DEFAULT_ITERATIONS
+    result.learning_rate = 0.001
+    result.regularization = 0.0
+    result.huber_delta = 1.0
+
+    return result
+
+proc math_regression_options_valid(options: RegressionOptions) -> Bool
+    if not math_regression_is_finite(options.tolerance)
+        return false
+
+    if not math_regression_is_finite(options.learning_rate)
+        return false
+
+    if not math_regression_is_finite(options.regularization)
+        return false
+
+    if not math_regression_is_finite(options.huber_delta)
+        return false
+
+    if options.tolerance <= 0.0
+        return false
+
+    if options.learning_rate <= 0.0
+        return false
+
+    if options.regularization < 0.0
+        return false
+
+    if options.huber_delta <= 0.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    return options.maximum_iterations <= MATH_REGRESSION_MAX_ITERATIONS
+
+# ============================================================
+# Constructors
+# ============================================================
+
+proc math_regression_point(x: f64, y: f64) -> RegressionPoint
+    mut result: RegressionPoint
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_regression_weighted_point(x: f64, y: f64, weight: f64) -> RegressionWeightedPoint
+    mut result: RegressionWeightedPoint
+
+    result.x = x
+    result.y = y
+    result.weight = weight
+
+    return result
+
+proc math_regression_linear_model(slope: f64, intercept: f64, count: u64, status: i32) -> RegressionLinearModel
+    mut result: RegressionLinearModel
+
+    result.slope = slope
+    result.intercept = intercept
+    result.count = count
+    result.status = status
+
+    return result
+
+proc math_regression_linear_failure(status: i32) -> RegressionLinearModel
+    return math_regression_linear_model(
+        0.0,
+        0.0,
+        0,
+        status
+    )
+
+proc math_regression_linear_valid(model: RegressionLinearModel) -> Bool
+    return model.status == MATH_REGRESSION_OK and math_regression_is_finite(model.slope) and math_regression_is_finite(model.intercept)
+
+# ============================================================
+# Dataset validation
+# ============================================================
+
+proc math_regression_dataset_valid(x: *const f64, y: *const f64, count: u64) -> Bool
+    if x == null or y == null
+        return false
+
+    if count == 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_regression_is_finite(x[index])
+            return false
+
+        if not math_regression_is_finite(y[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_regression_weights_valid(weights: *const f64, count: u64) -> Bool
+    if weights == null or count == 0
+        return false
+
+    mut positive = false
+    mut index: u64 = 0
+
+    while index < count
+        const weight = weights[index]
+
+        if not math_regression_is_finite(weight)
+            return false
+
+        if weight < 0.0
+            return false
+
+        if weight > 0.0
+            positive = true
+
+        index += 1
+
+    return positive
+
+# ============================================================
+# Online statistical moments
+# Welford algorithm
+# ============================================================
+
+proc math_regression_moments_init() -> RegressionMoments
+    mut result: RegressionMoments
+
+    result.count = 0
+    result.mean_x = 0.0
+    result.mean_y = 0.0
+    result.variance_x = 0.0
+    result.variance_y = 0.0
+    result.covariance = 0.0
+    result.status = MATH_REGRESSION_OK
+
+    return result
+
+proc math_regression_moments_update(state: RegressionMoments, x: f64, y: f64) -> RegressionMoments
+    mut result = state
+
+    if result.status != MATH_REGRESSION_OK
+        return result
+
+    if not math_regression_is_finite(x) or not math_regression_is_finite(y)
+        result.status = MATH_REGRESSION_NON_FINITE
+        return result
+
+    if result.count == 18446744073709551615
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    result.count += 1
+
+    const count: f64 = (result.count) as f64
+
+    const delta_x = x - result.mean_x
+    const delta_y = y - result.mean_y
+
+    result.mean_x += delta_x / count
+    result.mean_y += delta_y / count
+
+    result.variance_x += delta_x * (x - result.mean_x)
+    result.variance_y += delta_y * (y - result.mean_y)
+    result.covariance += delta_x * (y - result.mean_y)
+
+    if not math_regression_is_finite(result.mean_x)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.mean_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.variance_x)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.variance_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.covariance)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+proc math_regression_moments(x: *const f64, y: *const f64, count: u64) -> RegressionMoments
+    mut result = math_regression_moments_init()
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        result = math_regression_moments_update(
+            result,
+            x[index],
+            y[index]
+        )
+
+        if result.status != MATH_REGRESSION_OK
+            return result
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Merge statistical accumulators
+# ============================================================
+
+proc math_regression_moments_merge(a: RegressionMoments, b: RegressionMoments) -> RegressionMoments
+    if a.status != MATH_REGRESSION_OK
+        return a
+
+    if b.status != MATH_REGRESSION_OK
+        return b
+
+    if a.count == 0
+        return b
+
+    if b.count == 0
+        return a
+
+    mut result = math_regression_moments_init()
+
+    if a.count > 18446744073709551615 - b.count
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    result.count = a.count + b.count
+
+    const na: f64 = (a.count) as f64
+    const nb: f64 = (b.count) as f64
+    const total: f64 = (result.count) as f64
+
+    const dx = b.mean_x - a.mean_x
+    const dy = b.mean_y - a.mean_y
+
+    const factor = na * (nb / total)
+
+    result.mean_x = a.mean_x + dx * (nb / total)
+    result.mean_y = a.mean_y + dy * (nb / total)
+
+    result.variance_x = a.variance_x + b.variance_x + dx * dx * factor
+    result.variance_y = a.variance_y + b.variance_y + dy * dy * factor
+
+    result.covariance = a.covariance + b.covariance + dx * dy * factor
+
+    if not math_regression_is_finite(result.mean_x) or not math_regression_is_finite(result.mean_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.variance_x) or not math_regression_is_finite(result.variance_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.covariance)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+# ============================================================
+# Covariance and variance
+# ============================================================
+
+proc math_regression_covariance(state: RegressionMoments, sample: Bool) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count == 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    mut count = state.count
+
+    if sample
+        if count < 2
+            return math_regression_scalar(
+                0.0,
+                MATH_REGRESSION_INSUFFICIENT_DATA
+            )
+
+        count -= 1
+
+    const divisor: f64 = (count) as f64
+
+    return math_regression_checked(
+        state.covariance / divisor
+    )
+
+proc math_regression_variance_x(state: RegressionMoments, sample: Bool) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count == 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    mut count = state.count
+
+    if sample
+        if count < 2
+            return math_regression_scalar(
+                0.0,
+                MATH_REGRESSION_INSUFFICIENT_DATA
+            )
+
+        count -= 1
+
+    const divisor: f64 = (count) as f64
+
+    return math_regression_checked(
+        state.variance_x / divisor
+    )
+
+proc math_regression_variance_y(state: RegressionMoments, sample: Bool) -> RegressionScalarResult
+    mut converted = state
+
+    converted.variance_x = state.variance_y
+
+    return math_regression_variance_x(
+        converted,
+        sample
+    )
+
+# ============================================================
+# Pearson correlation
+# ============================================================
+
+proc math_regression_pearson(state: RegressionMoments) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count < 2
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    if state.variance_x <= 0.0 or state.variance_y <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const sx = math_regression_sqrt(state.variance_x)
+    const sy = math_regression_sqrt(state.variance_y)
+
+    if sx.status != MATH_REGRESSION_OK
+        return sx
+
+    if sy.status != MATH_REGRESSION_OK
+        return sy
+
+    if sx.value == 0.0 or sy.value == 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const value = (state.covariance / sx.value) / sy.value
+
+    if not math_regression_is_finite(value)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_scalar(
+        math_regression_max(
+            -1.0,
+            math_regression_min(1.0, value)
+        ),
+        MATH_REGRESSION_OK
+    )
+
+proc math_regression_correlation(x: *const f64, y: *const f64, count: u64) -> RegressionScalarResult
+    return math_regression_pearson(
+        math_regression_moments(x, y, count)
+    )
+
+# ============================================================
+# Ordinary least squares
+# ============================================================
+
+proc math_regression_linear_from_moments(state: RegressionMoments) -> RegressionLinearModel
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_linear_failure(state.status)
+
+    if state.count < 2
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    if state.variance_x <= 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const slope = state.covariance / state.variance_x
+
+    const intercept = state.mean_y - slope * state.mean_x
+
+    if not math_regression_is_finite(slope)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    if not math_regression_is_finite(intercept)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_linear_model(
+        slope,
+        intercept,
+        state.count,
+        MATH_REGRESSION_OK
+    )
+
+proc math_regression_linear(x: *const f64, y: *const f64, count: u64) -> RegressionLinearModel
+    return math_regression_linear_from_moments(
+        math_regression_moments(x, y, count)
+    )
+
+proc math_regression_linear_points(points: *const RegressionPoint, count: u64) -> RegressionLinearModel
+    if points == null or count < 2
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    mut state = math_regression_moments_init()
+    mut index: u64 = 0
+
+    while index < count
+        state = math_regression_moments_update(
+            state,
+            points[index].x,
+            points[index].y
+        )
+
+        if state.status != MATH_REGRESSION_OK
+            return math_regression_linear_failure(state.status)
+
+        index += 1
+
+    return math_regression_linear_from_moments(state)
+
+# ============================================================
+# Regression through origin
+# ============================================================
+
+proc math_regression_origin(x: *const f64, y: *const f64, count: u64) -> RegressionLinearModel
+    if not math_regression_dataset_valid(x, y, count)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INVALID
+        )
+
+    mut xx: f64 = 0.0
+    mut xy: f64 = 0.0
+
+    mut index: u64 = 0
+
+    while index < count
+        xx += x[index] * x[index]
+        xy += x[index] * y[index]
+
+        index += 1
+
+    if not math_regression_is_finite(xx) or not math_regression_is_finite(xy)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    if xx <= 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const slope = xy / xx
+
+    if not math_regression_is_finite(slope)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_linear_model(
+        slope,
+        0.0,
+        count,
+        MATH_REGRESSION_OK
+    )
+
+# ============================================================
+# Weighted least squares
+# ============================================================
+
+proc math_regression_weighted_init() -> RegressionWeightedMoments
+    mut result: RegressionWeightedMoments
+
+    result.count = 0
+    result.weight = 0.0
+    result.mean_x = 0.0
+    result.mean_y = 0.0
+    result.variance_x = 0.0
+    result.variance_y = 0.0
+    result.covariance = 0.0
+    result.status = MATH_REGRESSION_OK
+
+    return result
+
+proc math_regression_weighted_update(state: RegressionWeightedMoments, x: f64, y: f64, weight: f64) -> RegressionWeightedMoments
+    mut result = state
+
+    if result.status != MATH_REGRESSION_OK
+        return result
+
+    if not math_regression_is_finite(weight) or weight < 0.0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    if not math_regression_is_finite(x) or not math_regression_is_finite(y)
+        result.status = MATH_REGRESSION_NON_FINITE
+        return result
+
+    if weight == 0.0
+        return result
+
+    if result.count == 18446744073709551615
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    const total_weight = result.weight + weight
+
+    if not math_regression_is_finite(total_weight)
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    const dx = x - result.mean_x
+    const dy = y - result.mean_y
+
+    const ratio = weight / total_weight
+
+    result.mean_x += ratio * dx
+    result.mean_y += ratio * dy
+
+    result.variance_x += weight * dx * (x - result.mean_x)
+    result.variance_y += weight * dy * (y - result.mean_y)
+
+    result.covariance += weight * dx * (y - result.mean_y)
+
+    result.weight = total_weight
+    result.count += 1
+
+    if not math_regression_is_finite(result.mean_x) or not math_regression_is_finite(result.mean_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.variance_x) or not math_regression_is_finite(result.variance_y)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.covariance)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+proc math_regression_weighted_from_moments(state: RegressionWeightedMoments) -> RegressionLinearModel
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_linear_failure(state.status)
+
+    if state.count < 2 or state.weight <= 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    if state.variance_x <= 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const slope = state.covariance / state.variance_x
+    const intercept = state.mean_y - slope * state.mean_x
+
+    if not math_regression_is_finite(slope) or not math_regression_is_finite(intercept)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_linear_model(
+        slope,
+        intercept,
+        state.count,
+        MATH_REGRESSION_OK
+    )
+
+proc math_regression_weighted(x: *const f64, y: *const f64, weights: *const f64, count: u64) -> RegressionLinearModel
+    if not math_regression_dataset_valid(x, y, count)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INVALID
+        )
+
+    if not math_regression_weights_valid(weights, count)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INVALID
+        )
+
+    mut state = math_regression_weighted_init()
+    mut index: u64 = 0
+
+    while index < count
+        state = math_regression_weighted_update(
+            state,
+            x[index],
+            y[index],
+            weights[index]
+        )
+
+        if state.status != MATH_REGRESSION_OK
+            return math_regression_linear_failure(state.status)
+
+        index += 1
+
+    return math_regression_weighted_from_moments(state)
+
+# ============================================================
+# Ridge regression
+# Intercept is not regularized.
+# ============================================================
+
+proc math_regression_ridge(x: *const f64, y: *const f64, count: u64, lambda: f64) -> RegressionLinearModel
+    if not math_regression_is_finite(lambda) or lambda < 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INVALID
+        )
+
+    const state = math_regression_moments(x, y, count)
+
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_linear_failure(state.status)
+
+    if state.count < 2
+        return math_regression_linear_failure(
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    const denominator = state.variance_x + lambda
+
+    if not math_regression_is_finite(denominator)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    if denominator <= 0.0
+        return math_regression_linear_failure(
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const slope = state.covariance / denominator
+    const intercept = state.mean_y - slope * state.mean_x
+
+    if not math_regression_is_finite(slope) or not math_regression_is_finite(intercept)
+        return math_regression_linear_failure(
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    return math_regression_linear_model(
+        slope,
+        intercept,
+        count,
+        MATH_REGRESSION_OK
+    )
+
+# ============================================================
+# Linear prediction
+# ============================================================
+
+proc math_regression_predict(model: RegressionLinearModel, x: f64) -> RegressionScalarResult
+    if not math_regression_linear_valid(model)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    if not math_regression_is_finite(x)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    return math_regression_checked(
+        model.slope * x + model.intercept
+    )
+
+proc math_regression_predict_array(model: RegressionLinearModel, source: *const f64, destination: *f64, count: u64) -> i32
+    if not math_regression_linear_valid(model)
+        return MATH_REGRESSION_INVALID
+
+    if count == 0
+        return MATH_REGRESSION_OK
+
+    if source == null or destination == null
+        return MATH_REGRESSION_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_regression_predict(
+            model,
+            source[index]
+        )
+
+        if result.status != MATH_REGRESSION_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_REGRESSION_OK
+
+proc math_regression_predict_inverse(model: RegressionLinearModel, y: f64) -> RegressionScalarResult
+    if not math_regression_linear_valid(model)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    if model.slope == 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    return math_regression_checked(
+        (y - model.intercept) / model.slope
+    )
+
+# ============================================================
+# Residuals
+# ============================================================
+
+proc math_regression_residual(model: RegressionLinearModel, x: f64, y: f64) -> RegressionScalarResult
+    const prediction = math_regression_predict(model, x)
+
+    if prediction.status != MATH_REGRESSION_OK
+        return prediction
+
+    return math_regression_checked(
+        y - prediction.value
+    )
+
+proc math_regression_residuals(model: RegressionLinearModel, x: *const f64, y: *const f64, destination: *f64, count: u64) -> i32
+    if not math_regression_dataset_valid(x, y, count)
+        return MATH_REGRESSION_INVALID
+
+    if destination == null
+        return MATH_REGRESSION_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_regression_residual(
+            model,
+            x[index],
+            y[index]
+        )
+
+        if result.status != MATH_REGRESSION_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_REGRESSION_OK
+
+# ============================================================
+# Regression metrics
+# ============================================================
+
+proc math_regression_metrics_init() -> RegressionMetrics
+    mut result: RegressionMetrics
+
+    result.count = 0
+    result.sse = 0.0
+    result.sst = 0.0
+    result.mae = 0.0
+    result.mse = 0.0
+    result.rmse = 0.0
+    result.r_squared = 0.0
+    result.adjusted_r_squared = 0.0
+    result.mean_residual = 0.0
+    result.maximum_residual = 0.0
+    result.status = MATH_REGRESSION_OK
+
+    return result
+
+proc math_regression_metrics(actual: *const f64, predicted: *const f64, count: u64, predictors: u32) -> RegressionMetrics
+    mut result = math_regression_metrics_init()
+
+    if not math_regression_dataset_valid(actual, predicted, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    const state = math_regression_moments(actual, predicted, count)
+
+    if state.status != MATH_REGRESSION_OK
+        result.status = state.status
+        return result
+
+    mut absolute_sum: f64 = 0.0
+    mut residual_sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const residual = actual[index] - predicted[index]
+        const absolute = math_regression_abs(residual)
+
+        result.sse += residual * residual
+        absolute_sum += absolute
+        residual_sum += residual
+
+        result.maximum_residual = math_regression_max(
+            result.maximum_residual,
+            absolute
+        )
+
+        index += 1
+
+    if not math_regression_is_finite(result.sse) or not math_regression_is_finite(absolute_sum) or not math_regression_is_finite(residual_sum)
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    const n: f64 = (count) as f64
+
+    result.count = count
+    result.sst = state.variance_x
+    result.mae = absolute_sum / n
+    result.mse = result.sse / n
+    result.mean_residual = residual_sum / n
+
+    const root = math_regression_sqrt(result.mse)
+
+    if root.status != MATH_REGRESSION_OK
+        result.status = root.status
+        return result
+
+    result.rmse = root.value
+
+    if result.sst == 0.0
+        if result.sse == 0.0
+            result.r_squared = 1.0
+
+        else
+            result.r_squared = 0.0
+
+    else
+        result.r_squared = 1.0 - result.sse / result.sst
+
+    const p: u64 = predictors
+
+    if count > p + 1
+        const degrees: f64 = (count - p - 1) as f64
+
+        result.adjusted_r_squared = 1.0 - (1.0 - result.r_squared) * (n - 1.0) / degrees
+
+    else
+        result.adjusted_r_squared = result.r_squared
+        result.status = MATH_REGRESSION_INSUFFICIENT_DATA
+
+    if not math_regression_is_finite(result.r_squared) or not math_regression_is_finite(result.adjusted_r_squared)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+# ============================================================
+# Individual error metrics
+# ============================================================
+
+proc math_regression_mae(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    if not math_regression_dataset_valid(actual, predicted, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const error = math_regression_abs(
+            actual[index] - predicted[index]
+        )
+
+        const n: f64 = (index + 1) as f64
+
+        mean += (error - mean) / n
+        index += 1
+
+    return math_regression_checked(mean)
+
+proc math_regression_mse(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    if not math_regression_dataset_valid(actual, predicted, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const residual = actual[index] - predicted[index]
+        const squared = residual * residual
+
+        const n: f64 = (index + 1) as f64
+
+        mean += (squared - mean) / n
+        index += 1
+
+    return math_regression_checked(mean)
+
+proc math_regression_rmse(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    const mse = math_regression_mse(
+        actual,
+        predicted,
+        count
+    )
+
+    if mse.status != MATH_REGRESSION_OK
+        return mse
+
+    return math_regression_sqrt(mse.value)
+
+proc math_regression_mape(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    if not math_regression_dataset_valid(actual, predicted, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if actual[index] == 0.0
+            return math_regression_scalar(
+                0.0,
+                MATH_REGRESSION_DOMAIN
+            )
+
+        const error = math_regression_abs(
+            (actual[index] - predicted[index]) / actual[index]
+        )
+
+        const n: f64 = (index + 1) as f64
+
+        mean += (error - mean) / n
+        index += 1
+
+    return math_regression_checked(mean * 100.0)
+
+proc math_regression_smape(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    if not math_regression_dataset_valid(actual, predicted, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const a = actual[index]
+        const b = predicted[index]
+
+        const scale = math_regression_max(
+            math_regression_abs(a),
+            math_regression_abs(b)
+        )
+
+        mut error: f64 = 0.0
+
+        if scale > 0.0
+            const sa = a / scale
+            const sb = b / scale
+
+            error = 2.0 * math_regression_abs(sa - sb) / (math_regression_abs(sa) + math_regression_abs(sb))
+
+        const n: f64 = (index + 1) as f64
+
+        mean += (error - mean) / n
+        index += 1
+
+    return math_regression_checked(mean * 100.0)
+
+# ============================================================
+# R-squared
+# ============================================================
+
+proc math_regression_r_squared(actual: *const f64, predicted: *const f64, count: u64) -> RegressionScalarResult
+    if not math_regression_dataset_valid(actual, predicted, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    const state = math_regression_moments(
+        actual,
+        predicted,
+        count
+    )
+
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    mut sse: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const residual = actual[index] - predicted[index]
+
+        sse += residual * residual
+        index += 1
+
+    if not math_regression_is_finite(sse)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    if state.variance_x == 0.0
+        if sse == 0.0
+            return math_regression_scalar(
+                1.0,
+                MATH_REGRESSION_OK
+            )
+
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OK
+        )
+
+    return math_regression_checked(
+        1.0 - sse / state.variance_x
+    )
+
+# ============================================================
+# Polynomial regression
+# Coefficients in ascending degree order.
+# Householder QR decomposition.
+# Caller supplies workspace.
+# ============================================================
+
+proc math_regression_polynomial_empty(degree: u32, status: i32) -> RegressionPolynomialModel
+    mut result: RegressionPolynomialModel
+
+    result.degree = degree
+    result.count = 0
+    result.status = status
+
+    mut index: u32 = 0
+
+    while index < 9
+        result.coefficients[index] = 0.0
+        index += 1
+
+    return result
+
+proc math_regression_polynomial_workspace(count: u64, degree: u32) -> u64
+    if degree > MATH_REGRESSION_MAX_DEGREE
+        return 0
+
+    const columns: u64 = degree + 2
+
+    if count > 18446744073709551615 / columns
+        return 0
+
+    return count * columns
+
+proc math_regression_polynomial(x: *const f64, y: *const f64, count: u64, degree: u32, workspace: *f64, capacity: u64, tolerance: f64) -> RegressionPolynomialModel
+    mut result = math_regression_polynomial_empty(
+        degree,
+        MATH_REGRESSION_OK
+    )
+
+    if degree > MATH_REGRESSION_MAX_DEGREE
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    if not math_regression_is_finite(tolerance) or tolerance <= 0.0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    const n: u64 = degree + 1
+    const stride = n + 1
+
+    if count < n
+        result.status = MATH_REGRESSION_INSUFFICIENT_DATA
+        return result
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    const required = math_regression_polynomial_workspace(
+        count,
+        degree
+    )
+
+    if workspace == null or required == 0 or capacity < required
+        result.status = MATH_REGRESSION_BUFFER_SMALL
+        return result
+
+    mut row: u64 = 0
+
+    while row < count
+        mut column: u64 = 0
+        mut power: f64 = 1.0
+
+        while column < n
+            workspace[row * stride + column] = power
+
+            column += 1
+
+            if column < n
+                power *= x[row]
+
+                if not math_regression_is_finite(power)
+                    result.status = MATH_REGRESSION_OVERFLOW
+                    return result
+
+        workspace[row * stride + n] = y[row]
+
+        row += 1
+
+    mut k: u64 = 0
+
+    while k < n
+        mut scale: f64 = 0.0
+
+        row = k
+
+        while row < count
+            scale = math_regression_max(
+                scale,
+                math_regression_abs(
+                    workspace[row * stride + k]
+                )
+            )
+
+            row += 1
+
+        if scale == 0.0
+            result.status = MATH_REGRESSION_SINGULAR
+            return result
+
+        mut squared: f64 = 0.0
+
+        row = k
+
+        while row < count
+            const value = workspace[row * stride + k] / scale
+
+            squared += value * value
+            row += 1
+
+        const root = math_regression_sqrt(squared)
+
+        if root.status != MATH_REGRESSION_OK
+            result.status = root.status
+            return result
+
+        const norm = scale * root.value
+
+        if not math_regression_is_finite(norm)
+            result.status = MATH_REGRESSION_OVERFLOW
+            return result
+
+        if norm <= tolerance
+            result.status = MATH_REGRESSION_SINGULAR
+            return result
+
+        const diagonal = workspace[k * stride + k]
+
+        mut alpha = -norm
+
+        if diagonal < 0.0
+            alpha = norm
+
+        const v0 = diagonal / norm - alpha / norm
+
+        if v0 == 0.0
+            result.status = MATH_REGRESSION_SINGULAR
+            return result
+
+        mut denominator: f64 = 1.0
+
+        row = k + 1
+
+        while row < count
+            const value = (workspace[row * stride + k] / norm) / v0
+
+            workspace[row * stride + k] = value
+
+            denominator += value * value
+            row += 1
+
+        const beta = 2.0 / denominator
+
+        mut column = k + 1
+
+        while column <= n
+            mut dot = workspace[k * stride + column]
+
+            row = k + 1
+
+            while row < count
+                dot += workspace[row * stride + k] * workspace[row * stride + column]
+
+                row += 1
+
+            dot *= beta
+
+            workspace[k * stride + column] -= dot
+
+            if not math_regression_is_finite(workspace[k * stride + column])
+                result.status = MATH_REGRESSION_OVERFLOW
+                return result
+
+            row = k + 1
+
+            while row < count
+                workspace[row * stride + column] -= dot * workspace[row * stride + k]
+
+                if not math_regression_is_finite(workspace[row * stride + column])
+                    result.status = MATH_REGRESSION_OVERFLOW
+                    return result
+
+                row += 1
+
+            column += 1
+
+        workspace[k * stride + k] = alpha
+
+        row = k + 1
+
+        while row < count
+            workspace[row * stride + k] = 0.0
+            row += 1
+
+        k += 1
+
+    # Back substitution.
+
+    mut remaining = n
+
+    while remaining > 0
+        remaining -= 1
+
+        mut value = workspace[remaining * stride + n]
+
+        mut column = remaining + 1
+
+        while column < n
+            value -= workspace[remaining * stride + column] * result.coefficients[column]
+
+            column += 1
+
+        const diagonal = workspace[remaining * stride + remaining]
+
+        if math_regression_abs(diagonal) <= tolerance
+            result.status = MATH_REGRESSION_SINGULAR
+            return result
+
+        result.coefficients[remaining] = value / diagonal
+
+        if not math_regression_is_finite(result.coefficients[remaining])
+            result.status = MATH_REGRESSION_OVERFLOW
+            return result
+
+    result.count = count
+
+    return result
+
+# ============================================================
+# Polynomial prediction
+# ============================================================
+
+proc math_regression_polynomial_predict(model: RegressionPolynomialModel, x: f64) -> RegressionScalarResult
+    if model.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, model.status)
+
+    if model.degree > MATH_REGRESSION_MAX_DEGREE
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    if not math_regression_is_finite(x)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    mut index = model.degree
+
+    mut value = model.coefficients[index]
+
+    while index > 0
+        index -= 1
+
+        value = value * x + model.coefficients[index]
+
+    return math_regression_checked(value)
+
+proc math_regression_polynomial_derivative(model: RegressionPolynomialModel, x: f64) -> RegressionScalarResult
+    if model.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, model.status)
+
+    if model.degree > MATH_REGRESSION_MAX_DEGREE
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    if not math_regression_is_finite(x)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    if model.degree == 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OK
+        )
+
+    mut index = model.degree
+    const degree: f64 = (index) as f64
+
+    mut value = degree * model.coefficients[index]
+
+    while index > 1
+        index -= 1
+
+        const factor: f64 = (index) as f64
+
+        value = value * x + factor * model.coefficients[index]
+
+    return math_regression_checked(value)
+
+# ============================================================
+# Exponential regression
+# y = amplitude * exp(rate * x)
+# ============================================================
+
+proc math_regression_exponential(x: *const f64, y: *const f64, count: u64) -> RegressionExponentialModel
+    mut result: RegressionExponentialModel
+
+    result.amplitude = 0.0
+    result.rate = 0.0
+    result.count = 0
+    result.status = MATH_REGRESSION_OK
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    mut state = math_regression_moments_init()
+    mut index: u64 = 0
+
+    while index < count
+        const logarithm = math_regression_ln(y[index])
+
+        if logarithm.status != MATH_REGRESSION_OK
+            result.status = logarithm.status
+            return result
+
+        state = math_regression_moments_update(
+            state,
+            x[index],
+            logarithm.value
+        )
+
+        index += 1
+
+    const linear = math_regression_linear_from_moments(state)
+
+    if linear.status != MATH_REGRESSION_OK
+        result.status = linear.status
+        return result
+
+    const amplitude = math_regression_exp(linear.intercept)
+
+    if amplitude.status != MATH_REGRESSION_OK
+        result.status = amplitude.status
+        return result
+
+    if amplitude.value <= 0.0
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    result.amplitude = amplitude.value
+    result.rate = linear.slope
+    result.count = count
+
+    return result
+
+proc math_regression_exponential_predict(model: RegressionExponentialModel, x: f64) -> RegressionScalarResult
+    if model.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, model.status)
+
+    const logarithm = math_regression_ln(model.amplitude)
+
+    if logarithm.status != MATH_REGRESSION_OK
+        return logarithm
+
+    return math_regression_exp(
+        logarithm.value + model.rate * x
+    )
+
+# ============================================================
+# Logarithmic regression
+# y = intercept + slope * ln(x)
+# ============================================================
+
+proc math_regression_logarithmic(x: *const f64, y: *const f64, count: u64) -> RegressionLogarithmicModel
+    mut result: RegressionLogarithmicModel
+
+    result.slope = 0.0
+    result.intercept = 0.0
+    result.count = 0
+    result.status = MATH_REGRESSION_OK
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    mut state = math_regression_moments_init()
+    mut index: u64 = 0
+
+    while index < count
+        const logarithm = math_regression_ln(x[index])
+
+        if logarithm.status != MATH_REGRESSION_OK
+            result.status = logarithm.status
+            return result
+
+        state = math_regression_moments_update(
+            state,
+            logarithm.value,
+            y[index]
+        )
+
+        index += 1
+
+    const linear = math_regression_linear_from_moments(state)
+
+    result.slope = linear.slope
+    result.intercept = linear.intercept
+    result.count = linear.count
+    result.status = linear.status
+
+    return result
+
+proc math_regression_logarithmic_predict(model: RegressionLogarithmicModel, x: f64) -> RegressionScalarResult
+    if model.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, model.status)
+
+    const logarithm = math_regression_ln(x)
+
+    if logarithm.status != MATH_REGRESSION_OK
+        return logarithm
+
+    return math_regression_checked(
+        model.intercept + model.slope * logarithm.value
+    )
+
+# ============================================================
+# Power regression
+# y = amplitude * x^exponent
+# ============================================================
+
+proc math_regression_power(x: *const f64, y: *const f64, count: u64) -> RegressionPowerModel
+    mut result: RegressionPowerModel
+
+    result.amplitude = 0.0
+    result.exponent = 0.0
+    result.count = 0
+    result.status = MATH_REGRESSION_OK
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    mut state = math_regression_moments_init()
+    mut index: u64 = 0
+
+    while index < count
+        const lx = math_regression_ln(x[index])
+        const ly = math_regression_ln(y[index])
+
+        if lx.status != MATH_REGRESSION_OK
+            result.status = lx.status
+            return result
+
+        if ly.status != MATH_REGRESSION_OK
+            result.status = ly.status
+            return result
+
+        state = math_regression_moments_update(
+            state,
+            lx.value,
+            ly.value
+        )
+
+        index += 1
+
+    const linear = math_regression_linear_from_moments(state)
+
+    if linear.status != MATH_REGRESSION_OK
+        result.status = linear.status
+        return result
+
+    const amplitude = math_regression_exp(linear.intercept)
+
+    if amplitude.status != MATH_REGRESSION_OK
+        result.status = amplitude.status
+        return result
+
+    if amplitude.value <= 0.0
+        result.status = MATH_REGRESSION_OVERFLOW
+        return result
+
+    result.amplitude = amplitude.value
+    result.exponent = linear.slope
+    result.count = count
+
+    return result
+
+proc math_regression_power_predict(model: RegressionPowerModel, x: f64) -> RegressionScalarResult
+    if model.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, model.status)
+
+    const logarithm = math_regression_ln(x)
+
+    if logarithm.status != MATH_REGRESSION_OK
+        return logarithm
+
+    const amplitude = math_regression_ln(model.amplitude)
+
+    if amplitude.status != MATH_REGRESSION_OK
+        return amplitude
+
+    return math_regression_exp(
+        amplitude.value + model.exponent * logarithm.value
+    )
+
+# ============================================================
+# Huber loss
+# ============================================================
+
+proc math_regression_huber_loss(residual: f64, delta: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(residual)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    if not math_regression_is_finite(delta) or delta <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    const absolute = math_regression_abs(residual)
+
+    if absolute <= delta
+        return math_regression_checked(
+            0.5 * residual * residual
+        )
+
+    return math_regression_checked(
+        delta * (absolute - 0.5 * delta)
+    )
+
+proc math_regression_huber_weight(residual: f64, delta: f64) -> RegressionScalarResult
+    if not math_regression_is_finite(residual)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_NON_FINITE
+        )
+
+    if not math_regression_is_finite(delta) or delta <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    const absolute = math_regression_abs(residual)
+
+    if absolute <= delta
+        return math_regression_scalar(
+            1.0,
+            MATH_REGRESSION_OK
+        )
+
+    return math_regression_checked(
+        delta / absolute
+    )
+
+# ============================================================
+# Robust Huber regression
+# Iteratively reweighted least squares
+# ============================================================
+
+proc math_regression_huber(x: *const f64, y: *const f64, count: u64, options: RegressionOptions) -> RegressionOptimizationResult
+    mut result: RegressionOptimizationResult
+
+    result.model = math_regression_linear_failure(
+        MATH_REGRESSION_INVALID
+    )
+
+    result.loss = 0.0
+    result.iterations = 0
+    result.status = MATH_REGRESSION_INVALID
+
+    if not math_regression_options_valid(options)
+        return result
+
+    result.model = math_regression_linear(x, y, count)
+
+    if result.model.status != MATH_REGRESSION_OK
+        result.status = result.model.status
+        return result
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        mut state = math_regression_weighted_init()
+
+        mut index: u64 = 0
+
+        while index < count
+            const residual = math_regression_residual(
+                result.model,
+                x[index],
+                y[index]
+            )
+
+            if residual.status != MATH_REGRESSION_OK
+                result.status = residual.status
+                return result
+
+            const weight = math_regression_huber_weight(
+                residual.value,
+                options.huber_delta
+            )
+
+            if weight.status != MATH_REGRESSION_OK
+                result.status = weight.status
+                return result
+
+            state = math_regression_weighted_update(
+                state,
+                x[index],
+                y[index],
+                weight.value
+            )
+
+            index += 1
+
+        const updated = math_regression_weighted_from_moments(state)
+
+        if updated.status != MATH_REGRESSION_OK
+            result.status = updated.status
+            return result
+
+        const slope_change = math_regression_abs(
+            updated.slope - result.model.slope
+        )
+
+        const intercept_change = math_regression_abs(
+            updated.intercept - result.model.intercept
+        )
+
+        result.model = updated
+
+        iteration += 1
+        result.iterations = iteration
+
+        result.loss = 0.0
+
+        index = 0
+
+        while index < count
+            const residual = math_regression_residual(
+                result.model,
+                x[index],
+                y[index]
+            )
+
+            if residual.status != MATH_REGRESSION_OK
+                result.status = residual.status
+                return result
+
+            const loss = math_regression_huber_loss(
+                residual.value,
+                options.huber_delta
+            )
+
+            if loss.status != MATH_REGRESSION_OK
+                result.status = loss.status
+                return result
+
+            result.loss += loss.value
+
+            index += 1
+
+        if not math_regression_is_finite(result.loss)
+            result.status = MATH_REGRESSION_OVERFLOW
+            return result
+
+        const slope_scale = math_regression_max(
+            1.0,
+            math_regression_abs(updated.slope)
+        )
+
+        const intercept_scale = math_regression_max(
+            1.0,
+            math_regression_abs(updated.intercept)
+        )
+
+        if slope_change / slope_scale <= options.tolerance and intercept_change / intercept_scale <= options.tolerance
+            result.status = MATH_REGRESSION_OK
+            return result
+
+    result.status = MATH_REGRESSION_NOT_CONVERGED
+
+    return result
+
+# ============================================================
+# Gradient descent
+# ============================================================
+
+proc math_regression_gradient(model: RegressionLinearModel, x: *const f64, y: *const f64, count: u64, lambda: f64) -> RegressionGradient
+    mut result: RegressionGradient
+
+    result.slope = 0.0
+    result.intercept = 0.0
+    result.loss = 0.0
+    result.status = MATH_REGRESSION_OK
+
+    if not math_regression_linear_valid(model)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    if not math_regression_dataset_valid(x, y, count)
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    if not math_regression_is_finite(lambda) or lambda < 0.0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        const error = model.slope * x[index] + model.intercept - y[index]
+
+        result.slope += error * x[index]
+        result.intercept += error
+        result.loss += error * error
+
+        index += 1
+
+    const n: f64 = (count) as f64
+
+    result.slope = result.slope / n + lambda * model.slope
+    result.intercept /= n
+
+    result.loss = 0.5 * result.loss / n + 0.5 * lambda * model.slope * model.slope
+
+    if not math_regression_is_finite(result.slope)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.intercept)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    if not math_regression_is_finite(result.loss)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+proc math_regression_gradient_descent(x: *const f64, y: *const f64, count: u64, options: RegressionOptions) -> RegressionOptimizationResult
+    mut result: RegressionOptimizationResult
+
+    result.model = math_regression_linear_model(
+        0.0,
+        0.0,
+        count,
+        MATH_REGRESSION_OK
+    )
+
+    result.loss = 0.0
+    result.iterations = 0
+    result.status = MATH_REGRESSION_INVALID
+
+    if not math_regression_options_valid(options)
+        return result
+
+    if not math_regression_dataset_valid(x, y, count)
+        return result
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        const gradient = math_regression_gradient(
+            result.model,
+            x,
+            y,
+            count,
+            options.regularization
+        )
+
+        if gradient.status != MATH_REGRESSION_OK
+            result.status = gradient.status
+            return result
+
+        result.loss = gradient.loss
+        result.iterations = iteration
+
+        if math_regression_abs(gradient.slope) <= options.tolerance and math_regression_abs(gradient.intercept) <= options.tolerance
+            result.status = MATH_REGRESSION_OK
+            return result
+
+        result.model.slope -= options.learning_rate * gradient.slope
+
+        result.model.intercept -= options.learning_rate * gradient.intercept
+
+        if not math_regression_is_finite(result.model.slope) or not math_regression_is_finite(result.model.intercept)
+            result.status = MATH_REGRESSION_OVERFLOW
+            result.model.status = MATH_REGRESSION_OVERFLOW
+            return result
+
+        iteration += 1
+
+    const final_gradient = math_regression_gradient(
+        result.model,
+        x,
+        y,
+        count,
+        options.regularization
+    )
+
+    result.loss = final_gradient.loss
+    result.iterations = iteration
+
+    if final_gradient.status != MATH_REGRESSION_OK
+        result.status = final_gradient.status
+        return result
+
+    if math_regression_abs(final_gradient.slope) <= options.tolerance and math_regression_abs(final_gradient.intercept) <= options.tolerance
+        result.status = MATH_REGRESSION_OK
+
+    else
+        result.status = MATH_REGRESSION_NOT_CONVERGED
+
+    return result
+
+# ============================================================
+# Standardization
+# ============================================================
+
+proc math_regression_normalization(source: *const f64, count: u64) -> RegressionNormalization
+    mut result: RegressionNormalization
+
+    result.mean = 0.0
+    result.scale = 1.0
+    result.status = MATH_REGRESSION_OK
+
+    if source == null or count == 0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    const state = math_regression_moments(
+        source,
+        source,
+        count
+    )
+
+    if state.status != MATH_REGRESSION_OK
+        result.status = state.status
+        return result
+
+    const n: f64 = (count) as f64
+
+    const root = math_regression_sqrt(
+        state.variance_x / n
+    )
+
+    if root.status != MATH_REGRESSION_OK
+        result.status = root.status
+        return result
+
+    result.mean = state.mean_x
+
+    if root.value > 0.0
+        result.scale = root.value
+
+    return result
+
+proc math_regression_normalize(value: f64, normalization: RegressionNormalization) -> RegressionScalarResult
+    if normalization.status != MATH_REGRESSION_OK
+        return math_regression_scalar(
+            0.0,
+            normalization.status
+        )
+
+    if normalization.scale <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    return math_regression_checked(
+        (value - normalization.mean) / normalization.scale
+    )
+
+proc math_regression_denormalize(value: f64, normalization: RegressionNormalization) -> RegressionScalarResult
+    if normalization.status != MATH_REGRESSION_OK
+        return math_regression_scalar(
+            0.0,
+            normalization.status
+        )
+
+    if normalization.scale <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    return math_regression_checked(
+        value * normalization.scale + normalization.mean
+    )
+
+# ============================================================
+# Statistical inference
+# ============================================================
+
+proc math_regression_residual_variance(model: RegressionLinearModel, x: *const f64, y: *const f64, count: u64) -> RegressionScalarResult
+    if count <= 2
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    if not math_regression_dataset_valid(x, y, count)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    mut sse: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const residual = math_regression_residual(
+            model,
+            x[index],
+            y[index]
+        )
+
+        if residual.status != MATH_REGRESSION_OK
+            return residual
+
+        sse += residual.value * residual.value
+
+        index += 1
+
+    const degrees: f64 = (count - 2) as f64
+
+    return math_regression_checked(
+        sse / degrees
+    )
+
+proc math_regression_standard_error(model: RegressionLinearModel, x: *const f64, y: *const f64, count: u64) -> RegressionScalarResult
+    const variance = math_regression_residual_variance(
+        model,
+        x,
+        y,
+        count
+    )
+
+    if variance.status != MATH_REGRESSION_OK
+        return variance
+
+    return math_regression_sqrt(variance.value)
+
+proc math_regression_slope_standard_error(state: RegressionMoments, residual_variance: f64) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count <= 2 or state.variance_x <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    if residual_variance < 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    return math_regression_sqrt(
+        residual_variance / state.variance_x
+    )
+
+proc math_regression_intercept_standard_error(state: RegressionMoments, residual_variance: f64) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count <= 2 or state.variance_x <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    if residual_variance < 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const n: f64 = (state.count) as f64
+
+    const variance = residual_variance * (1.0 / n + state.mean_x * state.mean_x / state.variance_x)
+
+    return math_regression_sqrt(variance)
+
+# ============================================================
+# Confidence and prediction intervals
+# Critical value supplied by caller.
+# ============================================================
+
+proc math_regression_interval_failure(status: i32) -> RegressionInterval
+    mut result: RegressionInterval
+
+    result.lower = 0.0
+    result.upper = 0.0
+    result.status = status
+
+    return result
+
+proc math_regression_interval(center: f64, standard_error: f64, critical_value: f64) -> RegressionInterval
+    mut result = math_regression_interval_failure(
+        MATH_REGRESSION_OK
+    )
+
+    if not math_regression_is_finite(center)
+        result.status = MATH_REGRESSION_NON_FINITE
+        return result
+
+    if not math_regression_is_finite(standard_error) or standard_error < 0.0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    if not math_regression_is_finite(critical_value) or critical_value < 0.0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    const margin = standard_error * critical_value
+
+    result.lower = center - margin
+    result.upper = center + margin
+
+    if not math_regression_is_finite(result.lower) or not math_regression_is_finite(result.upper)
+        result.status = MATH_REGRESSION_OVERFLOW
+
+    return result
+
+proc math_regression_prediction_interval(model: RegressionLinearModel, state: RegressionMoments, residual_variance: f64, x: f64, critical_value: f64, individual: Bool) -> RegressionInterval
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_interval_failure(state.status)
+
+    if state.count <= 2 or state.variance_x <= 0.0
+        return math_regression_interval_failure(
+            MATH_REGRESSION_SINGULAR
+        )
+
+    if residual_variance < 0.0
+        return math_regression_interval_failure(
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const prediction = math_regression_predict(model, x)
+
+    if prediction.status != MATH_REGRESSION_OK
+        return math_regression_interval_failure(
+            prediction.status
+        )
+
+    const n: f64 = (state.count) as f64
+    const delta = x - state.mean_x
+
+    mut factor = 1.0 / n + delta * delta / state.variance_x
+
+    if individual
+        factor += 1.0
+
+    const error = math_regression_sqrt(
+        residual_variance * factor
+    )
+
+    if error.status != MATH_REGRESSION_OK
+        return math_regression_interval_failure(
+            error.status
+        )
+
+    return math_regression_interval(
+        prediction.value,
+        error.value,
+        critical_value
+    )
+
+# ============================================================
+# Model selection criteria
+# Gaussian residual likelihood.
+# ============================================================
+
+proc math_regression_aic(sse: f64, count: u64, parameters: u32) -> RegressionScalarResult
+    if count == 0 or sse <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const n: f64 = (count) as f64
+    const k: f64 = (parameters) as f64
+
+    const logarithm = math_regression_ln(sse / n)
+
+    if logarithm.status != MATH_REGRESSION_OK
+        return logarithm
+
+    return math_regression_checked(
+        n * logarithm.value + 2.0 * k
+    )
+
+proc math_regression_aicc(sse: f64, count: u64, parameters: u32) -> RegressionScalarResult
+    const k: u64 = parameters
+
+    if count <= k + 1
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    const aic = math_regression_aic(
+        sse,
+        count,
+        parameters
+    )
+
+    if aic.status != MATH_REGRESSION_OK
+        return aic
+
+    const p: f64 = (parameters) as f64
+    const denominator: f64 = (count - k - 1) as f64
+
+    return math_regression_checked(
+        aic.value + 2.0 * p * (p + 1.0) / denominator
+    )
+
+proc math_regression_bic(sse: f64, count: u64, parameters: u32) -> RegressionScalarResult
+    if count == 0 or sse <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const n: f64 = (count) as f64
+    const k: f64 = (parameters) as f64
+
+    const error_log = math_regression_ln(sse / n)
+    const count_log = math_regression_ln(n)
+
+    if error_log.status != MATH_REGRESSION_OK
+        return error_log
+
+    if count_log.status != MATH_REGRESSION_OK
+        return count_log
+
+    return math_regression_checked(
+        n * error_log.value + k * count_log.value
+    )
+
+# ============================================================
+# Leverage and influence
+# ============================================================
+
+proc math_regression_leverage(state: RegressionMoments, x: f64) -> RegressionScalarResult
+    if state.status != MATH_REGRESSION_OK
+        return math_regression_scalar(0.0, state.status)
+
+    if state.count < 2 or state.variance_x <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    const n: f64 = (state.count) as f64
+    const delta = x - state.mean_x
+
+    return math_regression_checked(
+        1.0 / n + delta * delta / state.variance_x
+    )
+
+proc math_regression_standardized_residual(residual: f64, variance: f64, leverage: f64) -> RegressionScalarResult
+    if variance <= 0.0 or leverage < 0.0 or leverage >= 1.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_DOMAIN
+        )
+
+    const denominator = math_regression_sqrt(
+        variance * (1.0 - leverage)
+    )
+
+    if denominator.status != MATH_REGRESSION_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    return math_regression_checked(
+        residual / denominator.value
+    )
+
+proc math_regression_cooks_distance(residual: f64, variance: f64, leverage: f64, parameters: u32) -> RegressionScalarResult
+    if parameters == 0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INVALID
+        )
+
+    const standardized = math_regression_standardized_residual(
+        residual,
+        variance,
+        leverage
+    )
+
+    if standardized.status != MATH_REGRESSION_OK
+        return standardized
+
+    const p: f64 = (parameters) as f64
+
+    return math_regression_checked(
+        standardized.value * standardized.value * leverage / (p * (1.0 - leverage))
+    )
+
+# ============================================================
+# Durbin-Watson statistic
+# ============================================================
+
+proc math_regression_durbin_watson(residuals: *const f64, count: u64) -> RegressionScalarResult
+    if residuals == null or count < 2
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_INSUFFICIENT_DATA
+        )
+
+    mut numerator: f64 = 0.0
+    mut denominator: f64 = 0.0
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = residuals[index]
+
+        if not math_regression_is_finite(value)
+            return math_regression_scalar(
+                0.0,
+                MATH_REGRESSION_NON_FINITE
+            )
+
+        denominator += value * value
+
+        if index > 0
+            const difference = value - residuals[index - 1]
+
+            numerator += difference * difference
+
+        index += 1
+
+    if not math_regression_is_finite(numerator) or not math_regression_is_finite(denominator)
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_OVERFLOW
+        )
+
+    if denominator <= 0.0
+        return math_regression_scalar(
+            0.0,
+            MATH_REGRESSION_SINGULAR
+        )
+
+    return math_regression_checked(
+        numerator / denominator
+    )
+
+# ============================================================
+# Residual statistics
+# ============================================================
+
+proc math_regression_residual_statistics(source: *const f64, count: u64) -> RegressionResidualStatistics
+    mut result: RegressionResidualStatistics
+
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.standard_deviation = 0.0
+    result.count = 0
+    result.status = MATH_REGRESSION_OK
+
+    if source == null or count == 0
+        result.status = MATH_REGRESSION_INVALID
+        return result
+
+    result.minimum = source[0]
+    result.maximum = source[0]
+
+    mut m2: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_regression_is_finite(value)
+            result.status = MATH_REGRESSION_NON_FINITE
+            return result
+
+        result.minimum = math_regression_min(
+            result.minimum,
+            value
+        )
+
+        result.maximum = math_regression_max(
+            result.maximum,
+            value
+        )
+
+        result.count += 1
+
+        const n: f64 = (result.count) as f64
+        const delta = value - result.mean
+
+        result.mean += delta / n
+
+        m2 += delta * (value - result.mean)
+
+        index += 1
+
+    const n: f64 = (result.count) as f64
+
+    result.variance = m2 / n
+
+    const root = math_regression_sqrt(result.variance)
+
+    result.standard_deviation = root.value
+    result.status = root.status
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_regression_status_ok(status: i32) -> Bool
+    return status == MATH_REGRESSION_OK
+
+proc math_regression_status_name(status: i32) -> String
+    if status == MATH_REGRESSION_OK
+        return "success"
+
+    if status == MATH_REGRESSION_INVALID
+        return "invalid argument"
+
+    if status == MATH_REGRESSION_SINGULAR
+        return "singular regression system"
+
+    if status == MATH_REGRESSION_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_REGRESSION_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_REGRESSION_DOMAIN
+        return "domain error"
+
+    if status == MATH_REGRESSION_BUFFER_SMALL
+        return "insufficient workspace"
+
+    if status == MATH_REGRESSION_NOT_CONVERGED
+        return "regression did not converge"
+
+    if status == MATH_REGRESSION_INSUFFICIENT_DATA
+        return "insufficient observations"
+
+    return "unknown regression status"
+
+proc math_regression_model_name(model: i32) -> String
+    if model == MATH_REGRESSION_LINEAR
+        return "linear"
+
+    if model == MATH_REGRESSION_POLYNOMIAL
+        return "polynomial"
+
+    if model == MATH_REGRESSION_EXPONENTIAL
+        return "exponential"
+
+    if model == MATH_REGRESSION_LOGARITHMIC
+        return "logarithmic"
+
+    if model == MATH_REGRESSION_POWER
+        return "power"
+
+    if model == MATH_REGRESSION_RIDGE
+        return "ridge"
+
+    if model == MATH_REGRESSION_HUBER
+        return "huber"
+
+    if model == MATH_REGRESSION_ORIGIN
+        return "through origin"
+
+    return "unknown"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_regression_test_linear() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 3.0)
+    state = math_regression_moments_update(state, 2.0, 5.0)
+    state = math_regression_moments_update(state, 3.0, 7.0)
+    state = math_regression_moments_update(state, 4.0, 9.0)
+
+    const model = math_regression_linear_from_moments(state)
+
+    return model.status == MATH_REGRESSION_OK and math_regression_near(model.slope, 2.0, 0.000001) and math_regression_near(model.intercept, 1.0, 0.000001)
+
+proc math_regression_test_negative_slope() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 8.0)
+    state = math_regression_moments_update(state, 2.0, 6.0)
+    state = math_regression_moments_update(state, 3.0, 4.0)
+
+    const model = math_regression_linear_from_moments(state)
+
+    return model.status == MATH_REGRESSION_OK and math_regression_near(model.slope, -2.0, 0.000001)
+
+proc math_regression_test_constant() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 5.0)
+    state = math_regression_moments_update(state, 2.0, 5.0)
+    state = math_regression_moments_update(state, 3.0, 5.0)
+
+    const model = math_regression_linear_from_moments(state)
+
+    return model.status == MATH_REGRESSION_OK and model.slope == 0.0 and model.intercept == 5.0
+
+proc math_regression_test_singular() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 2.0)
+    state = math_regression_moments_update(state, 1.0, 4.0)
+
+    const model = math_regression_linear_from_moments(state)
+
+    return model.status == MATH_REGRESSION_SINGULAR
+
+proc math_regression_test_insufficient_data() -> Bool
+    const state = math_regression_moments_init()
+
+    const model = math_regression_linear_from_moments(state)
+
+    return model.status == MATH_REGRESSION_INSUFFICIENT_DATA
+
+proc math_regression_test_prediction() -> Bool
+    const model = math_regression_linear_model(
+        2.0,
+        1.0,
+        4,
+        MATH_REGRESSION_OK
+    )
+
+    const result = math_regression_predict(model, 5.0)
+
+    return result.status == MATH_REGRESSION_OK and result.value == 11.0
+
+proc math_regression_test_inverse() -> Bool
+    const model = math_regression_linear_model(
+        2.0,
+        1.0,
+        4,
+        MATH_REGRESSION_OK
+    )
+
+    const result = math_regression_predict_inverse(model, 11.0)
+
+    return result.status == MATH_REGRESSION_OK and result.value == 5.0
+
+proc math_regression_test_residual() -> Bool
+    const model = math_regression_linear_model(
+        2.0,
+        1.0,
+        4,
+        MATH_REGRESSION_OK
+    )
+
+    const result = math_regression_residual(
+        model,
+        5.0,
+        12.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 1.0
+
+proc math_regression_test_pearson() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 2.0)
+    state = math_regression_moments_update(state, 2.0, 4.0)
+    state = math_regression_moments_update(state, 3.0, 6.0)
+
+    const result = math_regression_pearson(state)
+
+    return result.status == MATH_REGRESSION_OK and math_regression_near(result.value, 1.0, 0.000001)
+
+proc math_regression_test_negative_pearson() -> Bool
+    mut state = math_regression_moments_init()
+
+    state = math_regression_moments_update(state, 1.0, 6.0)
+    state = math_regression_moments_update(state, 2.0, 4.0)
+    state = math_regression_moments_update(state, 3.0, 2.0)
+
+    const result = math_regression_pearson(state)
+
+    return result.status == MATH_REGRESSION_OK and math_regression_near(result.value, -1.0, 0.000001)
+
+proc math_regression_test_weighted() -> Bool
+    mut state = math_regression_weighted_init()
+
+    state = math_regression_weighted_update(
+        state,
+        1.0,
+        3.0,
+        1.0
+    )
+
+    state = math_regression_weighted_update(
+        state,
+        2.0,
+        5.0,
+        2.0
+    )
+
+    state = math_regression_weighted_update(
+        state,
+        3.0,
+        7.0,
+        3.0
+    )
+
+    const model = math_regression_weighted_from_moments(state)
+
+    return model.status == MATH_REGRESSION_OK and math_regression_near(model.slope, 2.0, 0.000001)
+
+proc math_regression_test_zero_weight() -> Bool
+    mut state = math_regression_weighted_init()
+
+    state = math_regression_weighted_update(
+        state,
+        100.0,
+        1000.0,
+        0.0
+    )
+
+    return state.count == 0 and state.weight == 0.0
+
+proc math_regression_test_invalid_weight() -> Bool
+    const state = math_regression_weighted_update(
+        math_regression_weighted_init(),
+        1.0,
+        2.0,
+        -1.0
+    )
+
+    return state.status == MATH_REGRESSION_INVALID
+
+proc math_regression_test_merge() -> Bool
+    mut a = math_regression_moments_init()
+    mut b = math_regression_moments_init()
+
+    a = math_regression_moments_update(a, 1.0, 3.0)
+    a = math_regression_moments_update(a, 2.0, 5.0)
+
+    b = math_regression_moments_update(b, 3.0, 7.0)
+    b = math_regression_moments_update(b, 4.0, 9.0)
+
+    const state = math_regression_moments_merge(a, b)
+
+    const model = math_regression_linear_from_moments(state)
+
+    return state.count == 4 and model.status == MATH_REGRESSION_OK and math_regression_near(model.slope, 2.0, 0.000001)
+
+proc math_regression_test_huber_quadratic() -> Bool
+    const result = math_regression_huber_loss(
+        0.5,
+        1.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 0.125
+
+proc math_regression_test_huber_linear() -> Bool
+    const result = math_regression_huber_loss(
+        3.0,
+        1.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 2.5
+
+proc math_regression_test_huber_weight() -> Bool
+    const result = math_regression_huber_weight(
+        4.0,
+        1.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 0.25
+
+proc math_regression_test_polynomial_prediction() -> Bool
+    mut model = math_regression_polynomial_empty(
+        2,
+        MATH_REGRESSION_OK
+    )
+
+    model.coefficients[0] = 1.0
+    model.coefficients[1] = 2.0
+    model.coefficients[2] = 3.0
+
+    const result = math_regression_polynomial_predict(
+        model,
+        2.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 17.0
+
+proc math_regression_test_polynomial_derivative() -> Bool
+    mut model = math_regression_polynomial_empty(
+        2,
+        MATH_REGRESSION_OK
+    )
+
+    model.coefficients[0] = 1.0
+    model.coefficients[1] = 2.0
+    model.coefficients[2] = 3.0
+
+    const result = math_regression_polynomial_derivative(
+        model,
+        2.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 14.0
+
+proc math_regression_test_workspace() -> Bool
+    return math_regression_polynomial_workspace(100, 2) == 400
+
+proc math_regression_test_interval() -> Bool
+    const result = math_regression_interval(
+        10.0,
+        2.0,
+        2.0
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.lower == 6.0 and result.upper == 14.0
+
+proc math_regression_test_normalization() -> Bool
+    mut normalization: RegressionNormalization
+
+    normalization.mean = 10.0
+    normalization.scale = 2.0
+    normalization.status = MATH_REGRESSION_OK
+
+    const result = math_regression_normalize(
+        14.0,
+        normalization
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 2.0
+
+proc math_regression_test_denormalization() -> Bool
+    mut normalization: RegressionNormalization
+
+    normalization.mean = 10.0
+    normalization.scale = 2.0
+    normalization.status = MATH_REGRESSION_OK
+
+    const result = math_regression_denormalize(
+        2.0,
+        normalization
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 14.0
+
+proc math_regression_test_options() -> Bool
+    return math_regression_options_valid(
+        math_regression_options_default()
+    )
+
+# ============================================================
+# Dataset integration tests
+# ============================================================
+
+proc math_regression_test_linear_dataset() -> Bool
+    mut x: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut y: f64[4] = [3.0, 5.0, 7.0, 9.0]
+
+    const model = math_regression_linear(
+        &mut x[0],
+        &mut y[0],
+        4
+    )
+
+    return model.status == MATH_REGRESSION_OK and math_regression_near(model.slope, 2.0, 0.000001) and math_regression_near(model.intercept, 1.0, 0.000001)
+
+proc math_regression_test_polynomial_fit() -> Bool
+    mut x: f64[4] = [0.0, 1.0, 2.0, 3.0]
+    mut y: f64[4] = [1.0, 6.0, 17.0, 34.0]
+
+    mut workspace: f64[16]
+
+    const model = math_regression_polynomial(
+        &mut x[0],
+        &mut y[0],
+        4,
+        2,
+        &mut workspace[0],
+        16,
+        0.000000000001
+    )
+
+    return model.status == MATH_REGRESSION_OK and math_regression_near(model.coefficients[0], 1.0, 0.000001) and math_regression_near(model.coefficients[1], 2.0, 0.000001) and math_regression_near(model.coefficients[2], 3.0, 0.000001)
+
+proc math_regression_test_mse() -> Bool
+    mut actual: f64[3] = [1.0, 2.0, 3.0]
+    mut predicted: f64[3] = [2.0, 3.0, 4.0]
+
+    const result = math_regression_mse(
+        &mut actual[0],
+        &mut predicted[0],
+        3
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 1.0
+
+proc math_regression_test_r_squared() -> Bool
+    mut actual: f64[3] = [1.0, 2.0, 3.0]
+    mut predicted: f64[3] = [1.0, 2.0, 3.0]
+
+    const result = math_regression_r_squared(
+        &mut actual[0],
+        &mut predicted[0],
+        3
+    )
+
+    return result.status == MATH_REGRESSION_OK and result.value == 1.0
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_regression_self_test() -> Bool
+    if not math_regression_test_linear()
+        return false
+
+    if not math_regression_test_negative_slope()
+        return false
+
+    if not math_regression_test_constant()
+        return false
+
+    if not math_regression_test_singular()
+        return false
+
+    if not math_regression_test_insufficient_data()
+        return false
+
+    if not math_regression_test_prediction()
+        return false
+
+    if not math_regression_test_inverse()
+        return false
+
+    if not math_regression_test_residual()
+        return false
+
+    if not math_regression_test_pearson()
+        return false
+
+    if not math_regression_test_negative_pearson()
+        return false
+
+    if not math_regression_test_weighted()
+        return false
+
+    if not math_regression_test_zero_weight()
+        return false
+
+    if not math_regression_test_invalid_weight()
+        return false
+
+    if not math_regression_test_merge()
+        return false
+
+    if not math_regression_test_huber_quadratic()
+        return false
+
+    if not math_regression_test_huber_linear()
+        return false
+
+    if not math_regression_test_huber_weight()
+        return false
+
+    if not math_regression_test_polynomial_prediction()
+        return false
+
+    if not math_regression_test_polynomial_derivative()
+        return false
+
+    if not math_regression_test_workspace()
+        return false
+
+    if not math_regression_test_interval()
+        return false
+
+    if not math_regression_test_normalization()
+        return false
+
+    if not math_regression_test_denormalization()
+        return false
+
+    if not math_regression_test_options()
+        return false
+
+    if not math_regression_test_linear_dataset()
+        return false
+
+    if not math_regression_test_polynomial_fit()
+        return false
+
+    if not math_regression_test_mse()
+        return false
+
+    if not math_regression_test_r_squared()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_regression_version() -> String
+    return "1.0.0"
+
+proc math_regression_module_name() -> String
+    return "math/regression"
+
+proc math_regression_self_test_count() -> i32
+    return 28
+
+proc math_regression_maximum_degree() -> u32
+    return MATH_REGRESSION_MAX_DEGREE
+
+proc math_regression_has_linear() -> Bool
+    return true
+
+proc math_regression_has_weighted() -> Bool
+    return true
+
+proc math_regression_has_polynomial() -> Bool
+    return true
+
+proc math_regression_has_exponential() -> Bool
+    return true
+
+proc math_regression_has_logarithmic() -> Bool
+    return true
+
+proc math_regression_has_power() -> Bool
+    return true
+
+proc math_regression_has_ridge() -> Bool
+    return true
+
+proc math_regression_has_huber() -> Bool
+    return true
+
+proc math_regression_has_gradient_descent() -> Bool
+    return true
+
+proc math_regression_has_online_learning() -> Bool
+    return true
+
+proc math_regression_has_qr_decomposition() -> Bool
+    return true
+
+proc math_regression_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_regression_has_native_dependency() -> Bool
+    return false

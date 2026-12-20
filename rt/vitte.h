@@ -179,6 +179,24 @@ bool vitte_io_is_terminal(int32_t descriptor);
 bool vitte_io_key_available(int32_t descriptor);
 bool vitte_io_terminal_size(int32_t descriptor, uint64_t *rows,
 	uint64_t *columns);
+/* Compatibility entry points used by package/io/console.vitl. The console
+ * line result points at runtime-owned scratch storage valid until the next
+ * console line read. Raw mode, echo control, and blocking changes may report
+ * unsupported on the current hosted runtime. */
+struct vitte_string vitte_console_read_line(void);
+int32_t vitte_console_read_byte(void);
+int32_t vitte_console_read_key(void);
+bool vitte_console_key_available(void);
+void vitte_console_flush(void);
+void vitte_console_flush_error(void);
+void vitte_console_error(struct vitte_string text);
+int32_t vitte_console_width(void);
+int32_t vitte_console_height(void);
+bool vitte_console_is_terminal(void);
+bool vitte_console_is_error_terminal(void);
+bool vitte_console_set_raw_mode(bool enabled);
+bool vitte_console_set_echo(bool enabled);
+bool vitte_console_set_blocking(bool enabled);
 bool vitte_io_ansi_supported(int32_t descriptor);
 bool vitte_io_terminal_clear(int32_t descriptor);
 bool vitte_io_terminal_clear_line(int32_t descriptor);

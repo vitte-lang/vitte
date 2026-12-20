@@ -1,0 +1,3371 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: fraction
+# ============================================================================
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+const MATH_FRACTION_OK: i32 = 0
+const MATH_FRACTION_INVALID: i32 = -1
+const MATH_FRACTION_ZERO_DENOMINATOR: i32 = -2
+const MATH_FRACTION_DIVISION_BY_ZERO: i32 = -3
+const MATH_FRACTION_OVERFLOW: i32 = -4
+const MATH_FRACTION_DOMAIN_ERROR: i32 = -5
+const MATH_FRACTION_NON_FINITE: i32 = -6
+const MATH_FRACTION_BUFFER_ERROR: i32 = -7
+const MATH_FRACTION_NOT_CONVERGED: i32 = -8
+
+const MATH_FRACTION_LESS: i32 = -1
+const MATH_FRACTION_EQUAL: i32 = 0
+const MATH_FRACTION_GREATER: i32 = 1
+const MATH_FRACTION_UNORDERED: i32 = 2
+
+const MATH_FRACTION_I64_MAX: i64 = 9223372036854775807
+const MATH_FRACTION_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_FRACTION_U64_MAX: u64 = 18446744073709551615
+
+const MATH_FRACTION_DEFAULT_DENOMINATOR: i64 = 1000000
+const MATH_FRACTION_DEFAULT_ITERATIONS: i32 = 128
+const MATH_FRACTION_DEFAULT_TOLERANCE: f64 = 1.0e-12
+const MATH_FRACTION_F64_MAX: f64 = 1.7976931348623157e308
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct Fraction
+    numerator: i64
+    denominator: i64
+
+struct FractionResult
+    value: Fraction
+    status: i32
+
+struct FractionIntegerResult
+    value: i64
+    status: i32
+
+struct FractionUnsignedResult
+    value: u64
+    status: i32
+
+struct FractionFloatResult
+    value: f64
+    status: i32
+
+struct FractionMixed
+    whole: i64
+    numerator: i64
+    denominator: i64
+    negative: Bool
+
+struct FractionMixedResult
+    value: FractionMixed
+    status: i32
+
+struct FractionApproximation
+    value: Fraction
+    absolute_error: f64
+    iterations: i32
+    status: i32
+
+struct FractionApproximationOptions
+    maximum_denominator: i64
+    maximum_iterations: i32
+    tolerance: f64
+
+struct FractionContinuedResult
+    count: u64
+    status: i32
+
+struct FractionInterval
+    lower: Fraction
+    upper: Fraction
+
+struct FractionIntervalResult
+    value: FractionInterval
+    status: i32
+
+struct FractionAccumulator
+    value: Fraction
+    count: u64
+    status: i32
+
+struct FractionStatistics
+    count: u64
+    sum: Fraction
+    mean: Fraction
+    minimum: Fraction
+    maximum: Fraction
+    status: i32
+
+# ============================================================================
+# Internal integer results
+# ============================================================================
+
+proc math_fraction_integer_result(value: i64, status: i32) -> FractionIntegerResult
+    mut result: FractionIntegerResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_fraction_unsigned_result(value: u64, status: i32) -> FractionUnsignedResult
+    mut result: FractionUnsignedResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_fraction_float_result(value: f64, status: i32) -> FractionFloatResult
+    mut result: FractionFloatResult
+    result.value = value
+    result.status = status
+    return result
+
+# ============================================================================
+# Integer magnitude
+#
+# Supports the complete signed i64 range, including INT64_MIN.
+# ============================================================================
+
+proc math_fraction_integer_magnitude(value: i64) -> u64
+    if value >= 0
+        const result: u64 = (value) as u64
+        return result
+
+    const partial: u64 = (-(value + 1)) as u64
+
+    return partial + 1
+
+proc math_fraction_integer_from_magnitude(value: u64, negative: Bool) -> FractionIntegerResult
+    const maximum: u64 = 9223372036854775807
+    const minimum_magnitude: u64 = 9223372036854775808
+
+    if negative
+        if value > minimum_magnitude
+            return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+        if value == minimum_magnitude
+            return math_fraction_integer_result(MATH_FRACTION_I64_MIN, MATH_FRACTION_OK)
+
+        const converted: i64 = (value) as i64
+
+        return math_fraction_integer_result(-converted, MATH_FRACTION_OK)
+
+    if value > maximum
+        return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    const converted: i64 = (value) as i64
+
+    return math_fraction_integer_result(converted, MATH_FRACTION_OK)
+
+# ============================================================================
+# Checked integer arithmetic
+# ============================================================================
+
+proc math_fraction_integer_add(first: i64, second: i64) -> FractionIntegerResult
+    if second > 0
+        if first > MATH_FRACTION_I64_MAX - second
+            return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    if second < 0
+        if first < MATH_FRACTION_I64_MIN - second
+            return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_integer_result(first + second, MATH_FRACTION_OK)
+
+proc math_fraction_integer_subtract(first: i64, second: i64) -> FractionIntegerResult
+    if second > 0
+        if first < MATH_FRACTION_I64_MIN + second
+            return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    if second < 0
+        if first > MATH_FRACTION_I64_MAX + second
+            return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_integer_result(first - second, MATH_FRACTION_OK)
+
+proc math_fraction_integer_negate(value: i64) -> FractionIntegerResult
+    if value == MATH_FRACTION_I64_MIN
+        return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_integer_result(-value, MATH_FRACTION_OK)
+
+proc math_fraction_integer_multiply(first: i64, second: i64) -> FractionIntegerResult
+    if first == 0 or second == 0
+        return math_fraction_integer_result(0, MATH_FRACTION_OK)
+
+    const a = math_fraction_integer_magnitude(first)
+    const b = math_fraction_integer_magnitude(second)
+
+    const negative = (first < 0) != (second < 0)
+
+    mut limit: u64 = 9223372036854775807
+
+    if negative
+        limit = 9223372036854775808
+
+    if a > limit / b
+        return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_integer_from_magnitude(a * b, negative)
+
+proc math_fraction_integer_divide(first: i64, second: i64) -> FractionIntegerResult
+    if second == 0
+        return math_fraction_integer_result(0, MATH_FRACTION_DIVISION_BY_ZERO)
+
+    if first == MATH_FRACTION_I64_MIN and second == -1
+        return math_fraction_integer_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_integer_result(first / second, MATH_FRACTION_OK)
+
+proc math_fraction_unsigned_add(first: u64, second: u64) -> FractionUnsignedResult
+    if first > MATH_FRACTION_U64_MAX - second
+        return math_fraction_unsigned_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_unsigned_result(first + second, MATH_FRACTION_OK)
+
+proc math_fraction_unsigned_multiply(first: u64, second: u64) -> FractionUnsignedResult
+    if first == 0 or second == 0
+        return math_fraction_unsigned_result(0, MATH_FRACTION_OK)
+
+    if first > MATH_FRACTION_U64_MAX / second
+        return math_fraction_unsigned_result(0, MATH_FRACTION_OVERFLOW)
+
+    return math_fraction_unsigned_result(first * second, MATH_FRACTION_OK)
+
+# ============================================================================
+# Greatest common divisor
+# ============================================================================
+
+proc math_fraction_gcd_unsigned(first: u64, second: u64) -> u64
+    mut a = first
+    mut b = second
+
+    while b != 0
+        const remainder = a % b
+
+        a = b
+        b = remainder
+
+    return a
+
+proc math_fraction_gcd(first: i64, second: i64) -> u64
+    const a = math_fraction_integer_magnitude(first)
+    const b = math_fraction_integer_magnitude(second)
+
+    return math_fraction_gcd_unsigned(a, b)
+
+proc math_fraction_lcm_unsigned(first: u64, second: u64) -> FractionUnsignedResult
+    if first == 0 or second == 0
+        return math_fraction_unsigned_result(0, MATH_FRACTION_OK)
+
+    const divisor = math_fraction_gcd_unsigned(first, second)
+
+    return math_fraction_unsigned_multiply(first / divisor, second)
+
+proc math_fraction_lcm(first: i64, second: i64) -> FractionUnsignedResult
+    return math_fraction_lcm_unsigned(math_fraction_integer_magnitude(first), math_fraction_integer_magnitude(second))
+
+proc math_fraction_coprime(first: i64, second: i64) -> Bool
+    return math_fraction_gcd(first, second) == 1
+
+# ============================================================================
+# Raw construction
+# ============================================================================
+
+proc math_fraction_raw(numerator: i64, denominator: i64) -> Fraction
+    mut result: Fraction
+
+    result.numerator = numerator
+    result.denominator = denominator
+
+    return result
+
+proc math_fraction_result(value: Fraction, status: i32) -> FractionResult
+    mut result: FractionResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_fraction_invalid() -> Fraction
+    return math_fraction_raw(0, 0)
+
+proc math_fraction_failure(status: i32) -> FractionResult
+    return math_fraction_result(math_fraction_invalid(), status)
+
+proc math_fraction_success(value: Fraction) -> FractionResult
+    return math_fraction_result(value, MATH_FRACTION_OK)
+
+# ============================================================================
+# Common rational values
+# ============================================================================
+
+proc math_fraction_zero() -> Fraction
+    return math_fraction_raw(0, 1)
+
+proc math_fraction_one() -> Fraction
+    return math_fraction_raw(1, 1)
+
+proc math_fraction_negative_one() -> Fraction
+    return math_fraction_raw(-1, 1)
+
+proc math_fraction_half() -> Fraction
+    return math_fraction_raw(1, 2)
+
+proc math_fraction_third() -> Fraction
+    return math_fraction_raw(1, 3)
+
+proc math_fraction_quarter() -> Fraction
+    return math_fraction_raw(1, 4)
+
+proc math_fraction_fifth() -> Fraction
+    return math_fraction_raw(1, 5)
+
+proc math_fraction_sixth() -> Fraction
+    return math_fraction_raw(1, 6)
+
+proc math_fraction_seventh() -> Fraction
+    return math_fraction_raw(1, 7)
+
+proc math_fraction_eighth() -> Fraction
+    return math_fraction_raw(1, 8)
+
+proc math_fraction_ninth() -> Fraction
+    return math_fraction_raw(1, 9)
+
+proc math_fraction_tenth() -> Fraction
+    return math_fraction_raw(1, 10)
+
+proc math_fraction_two_thirds() -> Fraction
+    return math_fraction_raw(2, 3)
+
+proc math_fraction_three_quarters() -> Fraction
+    return math_fraction_raw(3, 4)
+
+# ============================================================================
+# Canonical construction
+#
+# Invariants:
+#   denominator > 0
+#   gcd(abs(numerator), denominator) == 1
+#   zero is represented as 0/1
+# ============================================================================
+
+proc math_fraction_from_magnitudes(numerator: u64, denominator: u64, negative: Bool) -> FractionResult
+    if denominator == 0
+        return math_fraction_failure(MATH_FRACTION_ZERO_DENOMINATOR)
+
+    if numerator == 0
+        return math_fraction_success(math_fraction_zero())
+
+    const divisor = math_fraction_gcd_unsigned(numerator, denominator)
+
+    const reduced_numerator = numerator / divisor
+    const reduced_denominator = denominator / divisor
+
+    const n = math_fraction_integer_from_magnitude(reduced_numerator, negative)
+    const d = math_fraction_integer_from_magnitude(reduced_denominator, false)
+
+    if n.status != MATH_FRACTION_OK
+        return math_fraction_failure(n.status)
+
+    if d.status != MATH_FRACTION_OK
+        return math_fraction_failure(d.status)
+
+    return math_fraction_success(math_fraction_raw(n.value, d.value))
+
+proc math_fraction_create(numerator: i64, denominator: i64) -> FractionResult
+    if denominator == 0
+        return math_fraction_failure(MATH_FRACTION_ZERO_DENOMINATOR)
+
+    const negative = (numerator < 0) != (denominator < 0)
+
+    const n = math_fraction_integer_magnitude(numerator)
+    const d = math_fraction_integer_magnitude(denominator)
+
+    return math_fraction_from_magnitudes(n, d, negative)
+
+proc math_fraction_from_integer(value: i64) -> Fraction
+    return math_fraction_raw(value, 1)
+
+proc math_fraction_from_unsigned(value: u64) -> FractionResult
+    return math_fraction_from_magnitudes(value, 1, false)
+
+proc math_fraction_from_ratio(numerator: i64, denominator: i64) -> FractionResult
+    return math_fraction_create(numerator, denominator)
+
+proc math_fraction_from_percentage(value: i64) -> FractionResult
+    return math_fraction_create(value, 100)
+
+proc math_fraction_from_permille(value: i64) -> FractionResult
+    return math_fraction_create(value, 1000)
+
+proc math_fraction_from_basis_points(value: i64) -> FractionResult
+    return math_fraction_create(value, 10000)
+
+# ============================================================================
+# Validation
+# ============================================================================
+
+proc math_fraction_valid(value: Fraction) -> Bool
+    return value.denominator != 0
+
+proc math_fraction_is_canonical(value: Fraction) -> Bool
+    if value.denominator <= 0
+        return false
+
+    if value.numerator == 0
+        return value.denominator == 1
+
+    return math_fraction_gcd(value.numerator, value.denominator) == 1
+
+proc math_fraction_normalize(value: Fraction) -> FractionResult
+    return math_fraction_create(value.numerator, value.denominator)
+
+proc math_fraction_reduce(value: Fraction) -> FractionResult
+    return math_fraction_normalize(value)
+
+proc math_fraction_simplify(value: Fraction) -> FractionResult
+    return math_fraction_normalize(value)
+
+proc math_fraction_result_ok(result: FractionResult) -> Bool
+    return result.status == MATH_FRACTION_OK
+
+proc math_fraction_result_error(result: FractionResult) -> Bool
+    return result.status != MATH_FRACTION_OK
+
+proc math_fraction_result_or(result: FractionResult, fallback: Fraction) -> Fraction
+    if result.status != MATH_FRACTION_OK
+        return fallback
+
+    return result.value
+
+# ============================================================================
+# Accessors
+# ============================================================================
+
+proc math_fraction_numerator(value: Fraction) -> i64
+    return value.numerator
+
+proc math_fraction_denominator(value: Fraction) -> i64
+    return value.denominator
+
+proc math_fraction_numerator_magnitude(value: Fraction) -> u64
+    return math_fraction_integer_magnitude(value.numerator)
+
+proc math_fraction_denominator_magnitude(value: Fraction) -> u64
+    return math_fraction_integer_magnitude(value.denominator)
+
+proc math_fraction_with_numerator(value: Fraction, numerator: i64) -> FractionResult
+    return math_fraction_create(numerator, value.denominator)
+
+proc math_fraction_with_denominator(value: Fraction, denominator: i64) -> FractionResult
+    return math_fraction_create(value.numerator, denominator)
+
+# ============================================================================
+# Classification
+# ============================================================================
+
+proc math_fraction_is_zero(value: Fraction) -> Bool
+    return math_fraction_valid(value) and value.numerator == 0
+
+proc math_fraction_is_one(value: Fraction) -> Bool
+    return math_fraction_valid(value) and value.numerator == value.denominator
+
+proc math_fraction_is_negative_one(value: Fraction) -> Bool
+    if not math_fraction_valid(value)
+        return false
+
+    if value.numerator == 0
+        return false
+
+    const negative = (value.numerator < 0) != (value.denominator < 0)
+
+    return negative and math_fraction_numerator_magnitude(value) == math_fraction_denominator_magnitude(value)
+
+proc math_fraction_is_positive(value: Fraction) -> Bool
+    if not math_fraction_valid(value) or value.numerator == 0
+        return false
+
+    return (value.numerator < 0) == (value.denominator < 0)
+
+proc math_fraction_is_negative(value: Fraction) -> Bool
+    if not math_fraction_valid(value) or value.numerator == 0
+        return false
+
+    return (value.numerator < 0) != (value.denominator < 0)
+
+proc math_fraction_is_nonnegative(value: Fraction) -> Bool
+    return math_fraction_valid(value) and not math_fraction_is_negative(value)
+
+proc math_fraction_is_nonpositive(value: Fraction) -> Bool
+    return math_fraction_valid(value) and not math_fraction_is_positive(value)
+
+proc math_fraction_sign(value: Fraction) -> i32
+    if math_fraction_is_negative(value)
+        return -1
+
+    if math_fraction_is_positive(value)
+        return 1
+
+    return 0
+
+proc math_fraction_is_integer(value: Fraction) -> Bool
+    if not math_fraction_valid(value)
+        return false
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    return n % d == 0
+
+proc math_fraction_is_proper(value: Fraction) -> Bool
+    if not math_fraction_valid(value)
+        return false
+
+    return math_fraction_numerator_magnitude(value) < math_fraction_denominator_magnitude(value)
+
+proc math_fraction_is_improper(value: Fraction) -> Bool
+    if not math_fraction_valid(value)
+        return false
+
+    return math_fraction_numerator_magnitude(value) >= math_fraction_denominator_magnitude(value)
+
+proc math_fraction_is_unit(value: Fraction) -> Bool
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return false
+
+    return normalized.value.numerator == 1
+
+proc math_fraction_is_reduced(value: Fraction) -> Bool
+    if not math_fraction_valid(value)
+        return false
+
+    return math_fraction_gcd(value.numerator, value.denominator) == 1
+
+# ============================================================================
+# Negation and absolute value
+# ============================================================================
+
+proc math_fraction_negate(value: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    return math_fraction_from_magnitudes(n, d, not math_fraction_is_negative(value))
+
+proc math_fraction_absolute(value: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    return math_fraction_from_magnitudes(math_fraction_numerator_magnitude(value), math_fraction_denominator_magnitude(value), false)
+
+proc math_fraction_copy_sign(value: Fraction, sign: Fraction) -> FractionResult
+    if not math_fraction_valid(value) or not math_fraction_valid(sign)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    return math_fraction_from_magnitudes(math_fraction_numerator_magnitude(value), math_fraction_denominator_magnitude(value), math_fraction_is_negative(sign))
+
+# ============================================================================
+# Exact comparison without cross multiplication
+#
+# Continued Euclidean quotient comparison.
+# Avoids numerator * denominator overflow.
+# ============================================================================
+
+proc math_fraction_compare_unsigned(first_numerator: u64, first_denominator: u64, second_numerator: u64, second_denominator: u64) -> i32
+    if first_denominator == 0 or second_denominator == 0
+        return MATH_FRACTION_UNORDERED
+
+    mut a = first_numerator
+    mut b = first_denominator
+    mut c = second_numerator
+    mut d = second_denominator
+
+    mut direction: i32 = 1
+
+    while true
+        const first_quotient = a / b
+        const second_quotient = c / d
+
+        if first_quotient < second_quotient
+            return -direction
+
+        if first_quotient > second_quotient
+            return direction
+
+        const first_remainder = a % b
+        const second_remainder = c % d
+
+        if first_remainder == 0 and second_remainder == 0
+            return MATH_FRACTION_EQUAL
+
+        if first_remainder == 0
+            return -direction
+
+        if second_remainder == 0
+            return direction
+
+        a = b
+        b = first_remainder
+
+        c = d
+        d = second_remainder
+
+        direction = -direction
+
+
+proc math_fraction_compare(first: Fraction, second: Fraction) -> i32
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return MATH_FRACTION_UNORDERED
+
+    const first_sign = math_fraction_sign(first)
+    const second_sign = math_fraction_sign(second)
+
+    if first_sign < second_sign
+        return MATH_FRACTION_LESS
+
+    if first_sign > second_sign
+        return MATH_FRACTION_GREATER
+
+    if first_sign == 0
+        return MATH_FRACTION_EQUAL
+
+    const a = math_fraction_numerator_magnitude(first)
+    const b = math_fraction_denominator_magnitude(first)
+    const c = math_fraction_numerator_magnitude(second)
+    const d = math_fraction_denominator_magnitude(second)
+
+    const comparison = math_fraction_compare_unsigned(a, b, c, d)
+
+    if first_sign < 0
+        return -comparison
+
+    return comparison
+
+proc math_fraction_compare_magnitude(first: Fraction, second: Fraction) -> i32
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return MATH_FRACTION_UNORDERED
+
+    return math_fraction_compare_unsigned(math_fraction_numerator_magnitude(first), math_fraction_denominator_magnitude(first), math_fraction_numerator_magnitude(second), math_fraction_denominator_magnitude(second))
+
+proc math_fraction_equal(first: Fraction, second: Fraction) -> Bool
+    return math_fraction_compare(first, second) == MATH_FRACTION_EQUAL
+
+proc math_fraction_not_equal(first: Fraction, second: Fraction) -> Bool
+    return math_fraction_compare(first, second) != MATH_FRACTION_EQUAL
+
+proc math_fraction_less(first: Fraction, second: Fraction) -> Bool
+    return math_fraction_compare(first, second) == MATH_FRACTION_LESS
+
+proc math_fraction_greater(first: Fraction, second: Fraction) -> Bool
+    return math_fraction_compare(first, second) == MATH_FRACTION_GREATER
+
+proc math_fraction_less_equal(first: Fraction, second: Fraction) -> Bool
+    const comparison = math_fraction_compare(first, second)
+
+    return comparison == MATH_FRACTION_LESS or comparison == MATH_FRACTION_EQUAL
+
+proc math_fraction_greater_equal(first: Fraction, second: Fraction) -> Bool
+    const comparison = math_fraction_compare(first, second)
+
+    return comparison == MATH_FRACTION_GREATER or comparison == MATH_FRACTION_EQUAL
+
+proc math_fraction_compare_integer(value: Fraction, integer: i64) -> i32
+    return math_fraction_compare(value, math_fraction_from_integer(integer))
+
+proc math_fraction_equal_integer(value: Fraction, integer: i64) -> Bool
+    return math_fraction_compare_integer(value, integer) == MATH_FRACTION_EQUAL
+
+# ============================================================================
+# Addition and subtraction
+#
+# Reduce common denominator factors before multiplication.
+# ============================================================================
+
+proc math_fraction_add_subtract(first: Fraction, second: Fraction, subtract: Bool) -> FractionResult
+    const left = math_fraction_normalize(first)
+    const right = math_fraction_normalize(second)
+
+    if left.status != MATH_FRACTION_OK
+        return left
+
+    if right.status != MATH_FRACTION_OK
+        return right
+
+    const a = left.value.numerator
+    const b = left.value.denominator
+    const c = right.value.numerator
+    const d = right.value.denominator
+
+    const common_unsigned = math_fraction_gcd(b, d)
+    const common: i64 = (common_unsigned) as i64
+
+    const left_factor = d / common
+    const right_factor = b / common
+
+    const left_product = math_fraction_integer_multiply(a, left_factor)
+    const right_product = math_fraction_integer_multiply(c, right_factor)
+
+    if left_product.status != MATH_FRACTION_OK
+        return math_fraction_failure(left_product.status)
+
+    if right_product.status != MATH_FRACTION_OK
+        return math_fraction_failure(right_product.status)
+
+    mut numerator: FractionIntegerResult
+
+    if subtract
+        numerator = math_fraction_integer_subtract(left_product.value, right_product.value)
+    else
+        numerator = math_fraction_integer_add(left_product.value, right_product.value)
+
+    if numerator.status != MATH_FRACTION_OK
+        return math_fraction_failure(numerator.status)
+
+    if numerator.value == 0
+        return math_fraction_success(math_fraction_zero())
+
+    const reduction_unsigned = math_fraction_gcd(numerator.value, common)
+    const reduction: i64 = (reduction_unsigned) as i64
+
+    const reduced_numerator = numerator.value / reduction
+
+    const denominator = math_fraction_integer_multiply(right_factor, d / reduction)
+
+    if denominator.status != MATH_FRACTION_OK
+        return math_fraction_failure(denominator.status)
+
+    return math_fraction_create(reduced_numerator, denominator.value)
+
+proc math_fraction_add(first: Fraction, second: Fraction) -> FractionResult
+    return math_fraction_add_subtract(first, second, false)
+
+proc math_fraction_subtract(first: Fraction, second: Fraction) -> FractionResult
+    return math_fraction_add_subtract(first, second, true)
+
+# ============================================================================
+# Multiplication
+#
+# Cross-cancellation before multiplication.
+# ============================================================================
+
+proc math_fraction_multiply(first: Fraction, second: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_zero(first) or math_fraction_is_zero(second)
+        return math_fraction_success(math_fraction_zero())
+
+    const left = math_fraction_normalize(first)
+    const right = math_fraction_normalize(second)
+
+    if left.status != MATH_FRACTION_OK
+        return left
+
+    if right.status != MATH_FRACTION_OK
+        return right
+
+    mut a = math_fraction_numerator_magnitude(left.value)
+    mut b = math_fraction_denominator_magnitude(left.value)
+    mut c = math_fraction_numerator_magnitude(right.value)
+    mut d = math_fraction_denominator_magnitude(right.value)
+
+    const first_common = math_fraction_gcd_unsigned(a, d)
+    const second_common = math_fraction_gcd_unsigned(c, b)
+
+    a /= first_common
+    d /= first_common
+
+    c /= second_common
+    b /= second_common
+
+    const numerator = math_fraction_unsigned_multiply(a, c)
+    const denominator = math_fraction_unsigned_multiply(b, d)
+
+    if numerator.status != MATH_FRACTION_OK
+        return math_fraction_failure(numerator.status)
+
+    if denominator.status != MATH_FRACTION_OK
+        return math_fraction_failure(denominator.status)
+
+    const negative = math_fraction_is_negative(first) != math_fraction_is_negative(second)
+
+    return math_fraction_from_magnitudes(numerator.value, denominator.value, negative)
+
+# ============================================================================
+# Division
+#
+# Direct cross-cancellation avoids constructing an overflowing reciprocal.
+# ============================================================================
+
+proc math_fraction_divide(first: Fraction, second: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_zero(second)
+        return math_fraction_failure(MATH_FRACTION_DIVISION_BY_ZERO)
+
+    if math_fraction_is_zero(first)
+        return math_fraction_success(math_fraction_zero())
+
+    const left = math_fraction_normalize(first)
+    const right = math_fraction_normalize(second)
+
+    if left.status != MATH_FRACTION_OK
+        return left
+
+    if right.status != MATH_FRACTION_OK
+        return right
+
+    mut a = math_fraction_numerator_magnitude(left.value)
+    mut b = math_fraction_denominator_magnitude(left.value)
+    mut c = math_fraction_numerator_magnitude(right.value)
+    mut d = math_fraction_denominator_magnitude(right.value)
+
+    const first_common = math_fraction_gcd_unsigned(a, c)
+    const second_common = math_fraction_gcd_unsigned(d, b)
+
+    a /= first_common
+    c /= first_common
+
+    d /= second_common
+    b /= second_common
+
+    const numerator = math_fraction_unsigned_multiply(a, d)
+    const denominator = math_fraction_unsigned_multiply(b, c)
+
+    if numerator.status != MATH_FRACTION_OK
+        return math_fraction_failure(numerator.status)
+
+    if denominator.status != MATH_FRACTION_OK
+        return math_fraction_failure(denominator.status)
+
+    const negative = math_fraction_is_negative(first) != math_fraction_is_negative(second)
+
+    return math_fraction_from_magnitudes(numerator.value, denominator.value, negative)
+
+# ============================================================================
+# Reciprocal
+# ============================================================================
+
+proc math_fraction_reciprocal(value: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_zero(value)
+        return math_fraction_failure(MATH_FRACTION_DIVISION_BY_ZERO)
+
+    return math_fraction_create(value.denominator, value.numerator)
+
+proc math_fraction_inverse(value: Fraction) -> FractionResult
+    return math_fraction_reciprocal(value)
+
+# ============================================================================
+# Integer arithmetic
+# ============================================================================
+
+proc math_fraction_add_integer(value: Fraction, integer: i64) -> FractionResult
+    return math_fraction_add(value, math_fraction_from_integer(integer))
+
+proc math_fraction_subtract_integer(value: Fraction, integer: i64) -> FractionResult
+    return math_fraction_subtract(value, math_fraction_from_integer(integer))
+
+proc math_fraction_integer_subtract_fraction(integer: i64, value: Fraction) -> FractionResult
+    return math_fraction_subtract(math_fraction_from_integer(integer), value)
+
+proc math_fraction_multiply_integer(value: Fraction, integer: i64) -> FractionResult
+    return math_fraction_multiply(value, math_fraction_from_integer(integer))
+
+proc math_fraction_divide_integer(value: Fraction, integer: i64) -> FractionResult
+    return math_fraction_divide(value, math_fraction_from_integer(integer))
+
+proc math_fraction_integer_divide_fraction(integer: i64, value: Fraction) -> FractionResult
+    return math_fraction_divide(math_fraction_from_integer(integer), value)
+
+proc math_fraction_increment(value: Fraction) -> FractionResult
+    return math_fraction_add_integer(value, 1)
+
+proc math_fraction_decrement(value: Fraction) -> FractionResult
+    return math_fraction_subtract_integer(value, 1)
+
+proc math_fraction_double(value: Fraction) -> FractionResult
+    return math_fraction_multiply_integer(value, 2)
+
+proc math_fraction_half_value(value: Fraction) -> FractionResult
+    return math_fraction_divide_integer(value, 2)
+
+proc math_fraction_triple(value: Fraction) -> FractionResult
+    return math_fraction_multiply_integer(value, 3)
+
+# ============================================================================
+# Compound operations
+# ============================================================================
+
+proc math_fraction_multiply_add(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const product = math_fraction_multiply(first, second)
+
+    if product.status != MATH_FRACTION_OK
+        return product
+
+    return math_fraction_add(product.value, third)
+
+proc math_fraction_multiply_subtract(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const product = math_fraction_multiply(first, second)
+
+    if product.status != MATH_FRACTION_OK
+        return product
+
+    return math_fraction_subtract(product.value, third)
+
+proc math_fraction_add3(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const partial = math_fraction_add(first, second)
+
+    if partial.status != MATH_FRACTION_OK
+        return partial
+
+    return math_fraction_add(partial.value, third)
+
+proc math_fraction_multiply3(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const partial = math_fraction_multiply(first, second)
+
+    if partial.status != MATH_FRACTION_OK
+        return partial
+
+    return math_fraction_multiply(partial.value, third)
+
+# ============================================================================
+# Integer powers
+# Exponentiation by squaring.
+# ============================================================================
+
+proc math_fraction_power_unsigned(value: Fraction, exponent: u64) -> FractionResult
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return normalized
+
+    mut base = normalized.value
+    mut remaining = exponent
+    mut result = math_fraction_one()
+
+    while remaining > 0
+        if remaining % 2 == 1
+            const product = math_fraction_multiply(result, base)
+
+            if product.status != MATH_FRACTION_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_fraction_multiply(base, base)
+
+            if square.status != MATH_FRACTION_OK
+                return square
+
+            base = square.value
+
+    return math_fraction_success(result)
+
+proc math_fraction_power(value: Fraction, exponent: i64) -> FractionResult
+    if exponent >= 0
+        const converted: u64 = (exponent) as u64
+
+        return math_fraction_power_unsigned(value, converted)
+
+    const inverse = math_fraction_reciprocal(value)
+
+    if inverse.status != MATH_FRACTION_OK
+        return inverse
+
+    const magnitude = math_fraction_integer_magnitude(exponent)
+
+    return math_fraction_power_unsigned(inverse.value, magnitude)
+
+proc math_fraction_square(value: Fraction) -> FractionResult
+    return math_fraction_multiply(value, value)
+
+proc math_fraction_cube(value: Fraction) -> FractionResult
+    return math_fraction_power_unsigned(value, 3)
+
+proc math_fraction_fourth_power(value: Fraction) -> FractionResult
+    return math_fraction_power_unsigned(value, 4)
+
+proc math_fraction_fifth_power(value: Fraction) -> FractionResult
+    return math_fraction_power_unsigned(value, 5)
+
+# ============================================================================
+# Integer square root
+# ============================================================================
+
+proc math_fraction_integer_sqrt(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut lower: u64 = 1
+    mut upper: u64 = 4294967295
+    mut result: u64 = 1
+
+    if value < upper
+        upper = value
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if middle <= value / middle
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return result
+
+proc math_fraction_integer_is_square(value: u64) -> Bool
+    const root = math_fraction_integer_sqrt(value)
+
+    return root * root == value
+
+# ============================================================================
+# Exact rational square root
+# ============================================================================
+
+proc math_fraction_is_perfect_square(value: Fraction) -> Bool
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return false
+
+    if math_fraction_is_negative(normalized.value)
+        return false
+
+    const numerator = math_fraction_numerator_magnitude(normalized.value)
+    const denominator = math_fraction_denominator_magnitude(normalized.value)
+
+    return math_fraction_integer_is_square(numerator) and math_fraction_integer_is_square(denominator)
+
+proc math_fraction_sqrt_exact(value: Fraction) -> FractionResult
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return normalized
+
+    if math_fraction_is_negative(normalized.value)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const numerator = math_fraction_numerator_magnitude(normalized.value)
+    const denominator = math_fraction_denominator_magnitude(normalized.value)
+
+    const n = math_fraction_integer_sqrt(numerator)
+    const d = math_fraction_integer_sqrt(denominator)
+
+    if n * n != numerator or d * d != denominator
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    return math_fraction_from_magnitudes(n, d, false)
+
+# ============================================================================
+# Minimum and maximum
+# ============================================================================
+
+proc math_fraction_min(first: Fraction, second: Fraction) -> FractionResult
+    const comparison = math_fraction_compare(first, second)
+
+    if comparison == MATH_FRACTION_UNORDERED
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if comparison == MATH_FRACTION_GREATER
+        return math_fraction_normalize(second)
+
+    return math_fraction_normalize(first)
+
+proc math_fraction_max(first: Fraction, second: Fraction) -> FractionResult
+    const comparison = math_fraction_compare(first, second)
+
+    if comparison == MATH_FRACTION_UNORDERED
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if comparison == MATH_FRACTION_LESS
+        return math_fraction_normalize(second)
+
+    return math_fraction_normalize(first)
+
+proc math_fraction_min3(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const partial = math_fraction_min(first, second)
+
+    if partial.status != MATH_FRACTION_OK
+        return partial
+
+    return math_fraction_min(partial.value, third)
+
+proc math_fraction_max3(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    const partial = math_fraction_max(first, second)
+
+    if partial.status != MATH_FRACTION_OK
+        return partial
+
+    return math_fraction_max(partial.value, third)
+
+proc math_fraction_median3(first: Fraction, second: Fraction, third: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second) or not math_fraction_valid(third)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    mut a = first
+    mut b = second
+    mut c = third
+
+    if math_fraction_greater(a, b)
+        const temporary = a
+        a = b
+        b = temporary
+
+    if math_fraction_greater(b, c)
+        const temporary = b
+        b = c
+        c = temporary
+
+    if math_fraction_greater(a, b)
+        return math_fraction_normalize(a)
+
+    return math_fraction_normalize(b)
+
+# ============================================================================
+# Integer conversion and truncation
+# ============================================================================
+
+proc math_fraction_truncate(value: Fraction) -> FractionIntegerResult
+    if not math_fraction_valid(value)
+        return math_fraction_integer_result(0, MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    return math_fraction_integer_from_magnitude(n / d, math_fraction_is_negative(value))
+
+proc math_fraction_to_integer(value: Fraction) -> FractionIntegerResult
+    return math_fraction_truncate(value)
+
+proc math_fraction_to_integer_exact(value: Fraction) -> FractionIntegerResult
+    if not math_fraction_valid(value)
+        return math_fraction_integer_result(0, MATH_FRACTION_INVALID)
+
+    if not math_fraction_is_integer(value)
+        return math_fraction_integer_result(0, MATH_FRACTION_DOMAIN_ERROR)
+
+    return math_fraction_truncate(value)
+
+# ============================================================================
+# Floor and ceiling
+# ============================================================================
+
+proc math_fraction_floor(value: Fraction) -> FractionIntegerResult
+    const truncated = math_fraction_truncate(value)
+
+    if truncated.status != MATH_FRACTION_OK
+        return truncated
+
+    if math_fraction_is_negative(value) and not math_fraction_is_integer(value)
+        return math_fraction_integer_subtract(truncated.value, 1)
+
+    return truncated
+
+proc math_fraction_ceil(value: Fraction) -> FractionIntegerResult
+    const truncated = math_fraction_truncate(value)
+
+    if truncated.status != MATH_FRACTION_OK
+        return truncated
+
+    if math_fraction_is_positive(value) and not math_fraction_is_integer(value)
+        return math_fraction_integer_add(truncated.value, 1)
+
+    return truncated
+
+# ============================================================================
+# Rounding
+# Halfway values rounded away from zero.
+# ============================================================================
+
+proc math_fraction_round(value: Fraction) -> FractionIntegerResult
+    if not math_fraction_valid(value)
+        return math_fraction_integer_result(0, MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    mut quotient = n / d
+
+    const remainder = n % d
+
+    if remainder >= d - remainder
+        quotient += 1
+
+    return math_fraction_integer_from_magnitude(quotient, math_fraction_is_negative(value))
+
+proc math_fraction_round_even(value: Fraction) -> FractionIntegerResult
+    if not math_fraction_valid(value)
+        return math_fraction_integer_result(0, MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    mut quotient = n / d
+
+    const remainder = n % d
+    const complement = d - remainder
+
+    if remainder > complement
+        quotient += 1
+    elif remainder == complement
+        if quotient % 2 != 0
+            quotient += 1
+
+    return math_fraction_integer_from_magnitude(quotient, math_fraction_is_negative(value))
+
+proc math_fraction_round_away(value: Fraction) -> FractionIntegerResult
+    if math_fraction_is_negative(value)
+        return math_fraction_floor(value)
+
+    return math_fraction_ceil(value)
+
+# ============================================================================
+# Fractional part
+# ============================================================================
+
+proc math_fraction_fractional_part(value: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    const remainder = n % d
+
+    return math_fraction_from_magnitudes(remainder, d, math_fraction_is_negative(value))
+
+proc math_fraction_positive_fractional_part(value: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const n = math_fraction_numerator_magnitude(value)
+    const d = math_fraction_denominator_magnitude(value)
+
+    mut remainder = n % d
+
+    if math_fraction_is_negative(value) and remainder != 0
+        remainder = d - remainder
+
+    return math_fraction_from_magnitudes(remainder, d, false)
+
+proc math_fraction_integer_part(value: Fraction) -> FractionResult
+    const integer = math_fraction_truncate(value)
+
+    if integer.status != MATH_FRACTION_OK
+        return math_fraction_failure(integer.status)
+
+    return math_fraction_success(math_fraction_from_integer(integer.value))
+
+# ============================================================================
+# Mixed fractions
+#
+# Example:
+# -7/3 => whole=2, numerator=1, denominator=3, negative=true
+# ============================================================================
+
+proc math_fraction_mixed_result(value: FractionMixed, status: i32) -> FractionMixedResult
+    mut result: FractionMixedResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_fraction_mixed_empty() -> FractionMixed
+    mut result: FractionMixed
+
+    result.whole = 0
+    result.numerator = 0
+    result.denominator = 1
+    result.negative = false
+
+    return result
+
+proc math_fraction_to_mixed(value: Fraction) -> FractionMixedResult
+    mut result = math_fraction_mixed_empty()
+
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return math_fraction_mixed_result(result, normalized.status)
+
+    const n = math_fraction_numerator_magnitude(normalized.value)
+    const d = math_fraction_denominator_magnitude(normalized.value)
+
+    const whole = math_fraction_integer_from_magnitude(n / d, false)
+    const remainder = math_fraction_integer_from_magnitude(n % d, false)
+
+    if whole.status != MATH_FRACTION_OK
+        return math_fraction_mixed_result(result, whole.status)
+
+    if remainder.status != MATH_FRACTION_OK
+        return math_fraction_mixed_result(result, remainder.status)
+
+    result.whole = whole.value
+    result.numerator = remainder.value
+    result.denominator = normalized.value.denominator
+    result.negative = math_fraction_is_negative(normalized.value)
+
+    return math_fraction_mixed_result(result, MATH_FRACTION_OK)
+
+proc math_fraction_mixed_valid(value: FractionMixed) -> Bool
+    if value.whole < 0
+        return false
+
+    if value.numerator < 0
+        return false
+
+    if value.denominator <= 0
+        return false
+
+    return value.numerator < value.denominator
+
+proc math_fraction_from_mixed(value: FractionMixed) -> FractionResult
+    if not math_fraction_mixed_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const reduced = math_fraction_create(value.numerator, value.denominator)
+
+    if reduced.status != MATH_FRACTION_OK
+        return reduced
+
+    const whole: u64 = (value.whole) as u64
+    const denominator: u64 = (reduced.value.denominator) as u64
+    const numerator: u64 = (reduced.value.numerator) as u64
+
+    const product = math_fraction_unsigned_multiply(whole, denominator)
+
+    if product.status != MATH_FRACTION_OK
+        return math_fraction_failure(product.status)
+
+    const total = math_fraction_unsigned_add(product.value, numerator)
+
+    if total.status != MATH_FRACTION_OK
+        return math_fraction_failure(total.status)
+
+    return math_fraction_from_magnitudes(total.value, denominator, value.negative)
+
+# ============================================================================
+# Floating-point conversion
+# ============================================================================
+
+proc math_fraction_to_f64(value: Fraction) -> FractionFloatResult
+    if not math_fraction_valid(value)
+        return math_fraction_float_result(0.0, MATH_FRACTION_INVALID)
+
+    const numerator: f64 = (value.numerator) as f64
+    const denominator: f64 = (value.denominator) as f64
+
+    return math_fraction_float_result(numerator / denominator, MATH_FRACTION_OK)
+
+proc math_fraction_to_percentage(value: Fraction) -> FractionFloatResult
+    const converted = math_fraction_to_f64(value)
+
+    if converted.status != MATH_FRACTION_OK
+        return converted
+
+    return math_fraction_float_result(converted.value * 100.0, MATH_FRACTION_OK)
+
+proc math_fraction_to_permille(value: Fraction) -> FractionFloatResult
+    const converted = math_fraction_to_f64(value)
+
+    if converted.status != MATH_FRACTION_OK
+        return converted
+
+    return math_fraction_float_result(converted.value * 1000.0, MATH_FRACTION_OK)
+
+proc math_fraction_to_basis_points(value: Fraction) -> FractionFloatResult
+    const converted = math_fraction_to_f64(value)
+
+    if converted.status != MATH_FRACTION_OK
+        return converted
+
+    return math_fraction_float_result(converted.value * 10000.0, MATH_FRACTION_OK)
+
+# ============================================================================
+# Floating-point helpers
+# ============================================================================
+
+proc math_fraction_float_absolute(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_fraction_float_finite(value: f64) -> Bool
+    return value >= -MATH_FRACTION_F64_MAX and value <= MATH_FRACTION_F64_MAX
+
+# ============================================================================
+# Exact conversion from binary64
+#
+# Returns overflow when the exact rational representation
+# cannot be stored using the canonical i64 representation.
+# ============================================================================
+
+proc math_fraction_from_f64_exact(value: f64) -> FractionResult
+    if not math_fraction_float_finite(value)
+        return math_fraction_failure(MATH_FRACTION_NON_FINITE)
+
+    if value == 0.0
+        return math_fraction_success(math_fraction_zero())
+
+    if value >= 9223372036854775808.0
+        return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+    if value < -9223372036854775808.0
+        return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+    if value == -9223372036854775808.0
+        return math_fraction_success(math_fraction_from_integer(MATH_FRACTION_I64_MIN))
+
+    const negative = value < 0.0
+
+    mut magnitude = math_fraction_float_absolute(value)
+    mut denominator: u64 = 1
+    mut iteration: i32 = 0
+
+    while iteration <= 62
+        if magnitude >= 18446744073709551616.0
+            return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+        const integer: u64 = (magnitude) as u64
+        const restored: f64 = (integer) as f64
+
+        if restored == magnitude
+            return math_fraction_from_magnitudes(integer, denominator, negative)
+
+        if denominator > 4611686018427387903
+            return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+        magnitude *= 2.0
+        denominator *= 2
+
+        iteration += 1
+
+    return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+proc math_fraction_from_f32_exact(value: f32) -> FractionResult
+    const extended: f64 = value
+
+    return math_fraction_from_f64_exact(extended)
+
+# ============================================================================
+# Decimal construction
+#
+# coefficient * 10^(-scale)
+# ============================================================================
+
+proc math_fraction_from_decimal(coefficient: i64, scale: i32) -> FractionResult
+    if coefficient == 0
+        return math_fraction_success(math_fraction_zero())
+
+    if scale == 0
+        return math_fraction_success(math_fraction_from_integer(coefficient))
+
+    if scale < 0
+        if scale < -18
+            return math_fraction_failure(MATH_FRACTION_OVERFLOW)
+
+        mut result = coefficient
+        mut remaining = scale
+
+        while remaining < 0
+            const product = math_fraction_integer_multiply(result, 10)
+
+            if product.status != MATH_FRACTION_OK
+                return math_fraction_failure(product.status)
+
+            result = product.value
+            remaining += 1
+
+        return math_fraction_success(math_fraction_from_integer(result))
+
+    mut result = math_fraction_from_integer(coefficient)
+    mut remaining = scale
+
+    while remaining > 0
+        const divided = math_fraction_divide_integer(result, 10)
+
+        if divided.status != MATH_FRACTION_OK
+            return divided
+
+        result = divided.value
+        remaining -= 1
+
+    return math_fraction_success(result)
+
+# ============================================================================
+# Decimal expansion properties
+# ============================================================================
+
+proc math_fraction_has_terminating_decimal(value: Fraction) -> Bool
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return false
+
+    mut denominator = normalized.value.denominator
+
+    while denominator % 2 == 0
+        denominator /= 2
+
+    while denominator % 5 == 0
+        denominator /= 5
+
+    return denominator == 1
+
+proc math_fraction_decimal_places(value: Fraction) -> FractionIntegerResult
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return math_fraction_integer_result(0, normalized.status)
+
+    mut denominator = normalized.value.denominator
+    mut twos: i64 = 0
+    mut fives: i64 = 0
+
+    while denominator % 2 == 0
+        denominator /= 2
+        twos += 1
+
+    while denominator % 5 == 0
+        denominator /= 5
+        fives += 1
+
+    if denominator != 1
+        return math_fraction_integer_result(0, MATH_FRACTION_DOMAIN_ERROR)
+
+    if twos > fives
+        return math_fraction_integer_result(twos, MATH_FRACTION_OK)
+
+    return math_fraction_integer_result(fives, MATH_FRACTION_OK)
+
+# ============================================================================
+# Approximation options
+# ============================================================================
+
+proc math_fraction_approximation_options(maximum_denominator: i64, maximum_iterations: i32, tolerance: f64) -> FractionApproximationOptions
+    mut result: FractionApproximationOptions
+
+    result.maximum_denominator = maximum_denominator
+    result.maximum_iterations = maximum_iterations
+    result.tolerance = tolerance
+
+    return result
+
+proc math_fraction_approximation_defaults() -> FractionApproximationOptions
+    return math_fraction_approximation_options(MATH_FRACTION_DEFAULT_DENOMINATOR, MATH_FRACTION_DEFAULT_ITERATIONS, MATH_FRACTION_DEFAULT_TOLERANCE)
+
+proc math_fraction_approximation_options_valid(options: FractionApproximationOptions) -> Bool
+    if options.maximum_denominator <= 0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    if options.maximum_iterations > 4096
+        return false
+
+    if not math_fraction_float_finite(options.tolerance)
+        return false
+
+    return options.tolerance >= 0.0
+
+proc math_fraction_approximation_result(value: Fraction, error: f64, iterations: i32, status: i32) -> FractionApproximation
+    mut result: FractionApproximation
+
+    result.value = value
+    result.absolute_error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+# ============================================================================
+# Rational approximation using continued fractions
+# ============================================================================
+
+proc math_fraction_approximate(value: f64, options: FractionApproximationOptions) -> FractionApproximation
+    if not math_fraction_approximation_options_valid(options)
+        return math_fraction_approximation_result(math_fraction_invalid(), 0.0, 0, MATH_FRACTION_INVALID)
+
+    if not math_fraction_float_finite(value)
+        return math_fraction_approximation_result(math_fraction_invalid(), 0.0, 0, MATH_FRACTION_NON_FINITE)
+
+    if value == -9223372036854775808.0
+        return math_fraction_approximation_result(math_fraction_from_integer(MATH_FRACTION_I64_MIN), 0.0, 0, MATH_FRACTION_OK)
+
+    if value >= 9223372036854775808.0 or value < -9223372036854775808.0
+        return math_fraction_approximation_result(math_fraction_invalid(), 0.0, 0, MATH_FRACTION_OVERFLOW)
+
+    const negative = value < 0.0
+    const magnitude = math_fraction_float_absolute(value)
+
+    mut remaining = magnitude
+
+    mut p0: i64 = 0
+    mut p1: i64 = 1
+    mut q0: i64 = 1
+    mut q1: i64 = 0
+
+    mut best = math_fraction_zero()
+    mut best_error = magnitude
+
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        if remaining >= 9223372036854775808.0
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+        const coefficient: i64 = (remaining) as i64
+
+        mut allowed = coefficient
+
+        if q1 > 0
+            const bound = (options.maximum_denominator - q0) / q1
+
+            if allowed > bound
+                allowed = bound
+
+        if p1 > 0
+            const bound = (MATH_FRACTION_I64_MAX - p0) / p1
+
+            if allowed > bound
+                allowed = bound
+
+        if allowed < 0
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+        const p2 = allowed * p1 + p0
+        const q2 = allowed * q1 + q0
+
+        if q2 <= 0
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+        mut signed_numerator = p2
+
+        if negative
+            signed_numerator = -p2
+
+        const candidate = math_fraction_create(signed_numerator, q2)
+
+        if candidate.status != MATH_FRACTION_OK
+            return math_fraction_approximation_result(best, best_error, iteration, candidate.status)
+
+        const converted = math_fraction_to_f64(candidate.value)
+        const error = math_fraction_float_absolute(value - converted.value)
+
+        iteration += 1
+
+        if error < best_error
+            best = candidate.value
+            best_error = error
+
+        if best_error <= options.tolerance
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_OK)
+
+        if allowed != coefficient
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+        const integer: f64 = (coefficient) as f64
+        const fraction = remaining - integer
+
+        if fraction == 0.0
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_OK)
+
+        p0 = p1
+        p1 = p2
+
+        q0 = q1
+        q1 = q2
+
+        remaining = 1.0 / fraction
+
+        if not math_fraction_float_finite(remaining)
+            return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+    return math_fraction_approximation_result(best, best_error, iteration, MATH_FRACTION_NOT_CONVERGED)
+
+proc math_fraction_from_f64(value: f64) -> FractionApproximation
+    return math_fraction_approximate(value, math_fraction_approximation_defaults())
+
+proc math_fraction_from_f32(value: f32) -> FractionApproximation
+    const extended: f64 = value
+
+    return math_fraction_from_f64(extended)
+
+proc math_fraction_limit_denominator(value: Fraction, maximum_denominator: i64) -> FractionApproximation
+    if maximum_denominator <= 0
+        return math_fraction_approximation_result(math_fraction_invalid(), 0.0, 0, MATH_FRACTION_INVALID)
+
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return math_fraction_approximation_result(math_fraction_invalid(), 0.0, 0, normalized.status)
+
+    if normalized.value.denominator <= maximum_denominator
+        return math_fraction_approximation_result(normalized.value, 0.0, 0, MATH_FRACTION_OK)
+
+    const converted = math_fraction_to_f64(normalized.value)
+
+    const options = math_fraction_approximation_options(maximum_denominator, MATH_FRACTION_DEFAULT_ITERATIONS, 0.0)
+
+    return math_fraction_approximate(converted.value, options)
+
+# ============================================================================
+# Approximate comparisons
+# ============================================================================
+
+proc math_fraction_almost_equal(first: Fraction, second: Fraction, tolerance: f64) -> Bool
+    if not math_fraction_float_finite(tolerance) or tolerance < 0.0
+        return false
+
+    if math_fraction_equal(first, second)
+        return true
+
+    if tolerance == 0.0
+        return false
+
+    const a = math_fraction_to_f64(first)
+    const b = math_fraction_to_f64(second)
+
+    if a.status != MATH_FRACTION_OK or b.status != MATH_FRACTION_OK
+        return false
+
+    return math_fraction_float_absolute(a.value - b.value) <= tolerance
+
+# ============================================================================
+# Continued fraction decomposition
+#
+# Supports signed rational numbers using floor division.
+# ============================================================================
+
+proc math_fraction_continued_result(count: u64, status: i32) -> FractionContinuedResult
+    mut result: FractionContinuedResult
+
+    result.count = count
+    result.status = status
+
+    return result
+
+proc math_fraction_to_continued(value: Fraction, destination: *i64, capacity: u64) -> FractionContinuedResult
+    if destination == null or capacity == 0
+        return math_fraction_continued_result(0, MATH_FRACTION_BUFFER_ERROR)
+
+    const normalized = math_fraction_normalize(value)
+
+    if normalized.status != MATH_FRACTION_OK
+        return math_fraction_continued_result(0, normalized.status)
+
+    mut numerator = normalized.value.numerator
+    mut denominator = normalized.value.denominator
+
+    mut count: u64 = 0
+
+    while denominator != 0
+        if count >= capacity
+            return math_fraction_continued_result(count, MATH_FRACTION_BUFFER_ERROR)
+
+        mut quotient = numerator / denominator
+        mut remainder = numerator % denominator
+
+        if remainder < 0
+            quotient -= 1
+            remainder += denominator
+
+        destination[count] = quotient
+        count += 1
+
+        numerator = denominator
+        denominator = remainder
+
+    return math_fraction_continued_result(count, MATH_FRACTION_OK)
+
+proc math_fraction_from_continued(coefficients: *const i64, count: u64) -> FractionResult
+    if coefficients == null or count == 0
+        return math_fraction_failure(MATH_FRACTION_BUFFER_ERROR)
+
+    mut index = count - 1
+
+    if index > 0 and coefficients[index] <= 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    mut result = math_fraction_from_integer(coefficients[index])
+
+    while index > 0
+        index -= 1
+
+        if index > 0 and coefficients[index] <= 0
+            return math_fraction_failure(MATH_FRACTION_INVALID)
+
+        const inverse = math_fraction_reciprocal(result)
+
+        if inverse.status != MATH_FRACTION_OK
+            return inverse
+
+        const next = math_fraction_add_integer(inverse.value, coefficients[index])
+
+        if next.status != MATH_FRACTION_OK
+            return next
+
+        result = next.value
+
+    return math_fraction_success(result)
+
+# ============================================================================
+# Mediant
+#
+# (a/b) ⊕ (c/d) = (a+c)/(b+d)
+# ============================================================================
+
+proc math_fraction_mediant(first: Fraction, second: Fraction) -> FractionResult
+    const left = math_fraction_normalize(first)
+    const right = math_fraction_normalize(second)
+
+    if left.status != MATH_FRACTION_OK
+        return left
+
+    if right.status != MATH_FRACTION_OK
+        return right
+
+    const numerator = math_fraction_integer_add(left.value.numerator, right.value.numerator)
+    const denominator = math_fraction_integer_add(left.value.denominator, right.value.denominator)
+
+    if numerator.status != MATH_FRACTION_OK
+        return math_fraction_failure(numerator.status)
+
+    if denominator.status != MATH_FRACTION_OK
+        return math_fraction_failure(denominator.status)
+
+    return math_fraction_create(numerator.value, denominator.value)
+
+# ============================================================================
+# Farey adjacency
+# ============================================================================
+
+proc math_fraction_farey_adjacent(first: Fraction, second: Fraction) -> Bool
+    const left = math_fraction_normalize(first)
+    const right = math_fraction_normalize(second)
+
+    if left.status != MATH_FRACTION_OK or right.status != MATH_FRACTION_OK
+        return false
+
+    if not math_fraction_is_nonnegative(left.value) or not math_fraction_is_nonnegative(right.value)
+        return false
+
+    if math_fraction_greater(left.value, math_fraction_one())
+        return false
+
+    if math_fraction_greater(right.value, math_fraction_one())
+        return false
+
+    const a = math_fraction_integer_multiply(left.value.numerator, right.value.denominator)
+    const b = math_fraction_integer_multiply(right.value.numerator, left.value.denominator)
+
+    if a.status != MATH_FRACTION_OK or b.status != MATH_FRACTION_OK
+        return false
+
+    const difference = math_fraction_integer_subtract(a.value, b.value)
+
+    if difference.status != MATH_FRACTION_OK
+        return false
+
+    return difference.value == 1 or difference.value == -1
+
+# ============================================================================
+# Rational distance
+# ============================================================================
+
+proc math_fraction_distance(first: Fraction, second: Fraction) -> FractionResult
+    const difference = math_fraction_subtract(first, second)
+
+    if difference.status != MATH_FRACTION_OK
+        return difference
+
+    return math_fraction_absolute(difference.value)
+
+proc math_fraction_distance_squared(first: Fraction, second: Fraction) -> FractionResult
+    const difference = math_fraction_subtract(first, second)
+
+    if difference.status != MATH_FRACTION_OK
+        return difference
+
+    return math_fraction_square(difference.value)
+
+# ============================================================================
+# Rational means
+# ============================================================================
+
+proc math_fraction_mean(first: Fraction, second: Fraction) -> FractionResult
+    const sum = math_fraction_add(first, second)
+
+    if sum.status != MATH_FRACTION_OK
+        return sum
+
+    return math_fraction_divide_integer(sum.value, 2)
+
+proc math_fraction_midpoint(first: Fraction, second: Fraction) -> FractionResult
+    return math_fraction_mean(first, second)
+
+proc math_fraction_harmonic_mean(first: Fraction, second: Fraction) -> FractionResult
+    if math_fraction_is_zero(first) or math_fraction_is_zero(second)
+        return math_fraction_failure(MATH_FRACTION_DIVISION_BY_ZERO)
+
+    const a = math_fraction_reciprocal(first)
+    const b = math_fraction_reciprocal(second)
+
+    if a.status != MATH_FRACTION_OK
+        return a
+
+    if b.status != MATH_FRACTION_OK
+        return b
+
+    const sum = math_fraction_add(a.value, b.value)
+
+    if sum.status != MATH_FRACTION_OK
+        return sum
+
+    return math_fraction_integer_divide_fraction(2, sum.value)
+
+proc math_fraction_geometric_mean_exact(first: Fraction, second: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_negative(first) or math_fraction_is_negative(second)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const product = math_fraction_multiply(first, second)
+
+    if product.status != MATH_FRACTION_OK
+        return product
+
+    return math_fraction_sqrt_exact(product.value)
+
+# ============================================================================
+# Rational remainder
+# ============================================================================
+
+proc math_fraction_remainder(first: Fraction, second: Fraction) -> FractionResult
+    const quotient = math_fraction_divide(first, second)
+
+    if quotient.status != MATH_FRACTION_OK
+        return quotient
+
+    const integer = math_fraction_truncate(quotient.value)
+
+    if integer.status != MATH_FRACTION_OK
+        return math_fraction_failure(integer.status)
+
+    const product = math_fraction_multiply_integer(second, integer.value)
+
+    if product.status != MATH_FRACTION_OK
+        return product
+
+    return math_fraction_subtract(first, product.value)
+
+proc math_fraction_modulo(first: Fraction, second: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if not math_fraction_is_positive(second)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const remainder = math_fraction_remainder(first, second)
+
+    if remainder.status != MATH_FRACTION_OK
+        return remainder
+
+    if math_fraction_is_negative(remainder.value)
+        return math_fraction_add(remainder.value, second)
+
+    return remainder
+
+# ============================================================================
+# Intervals
+# ============================================================================
+
+proc math_fraction_interval_raw(lower: Fraction, upper: Fraction) -> FractionInterval
+    mut result: FractionInterval
+
+    result.lower = lower
+    result.upper = upper
+
+    return result
+
+proc math_fraction_interval_result(value: FractionInterval, status: i32) -> FractionIntervalResult
+    mut result: FractionIntervalResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_fraction_interval_failure(status: i32) -> FractionIntervalResult
+    const invalid = math_fraction_invalid()
+
+    return math_fraction_interval_result(math_fraction_interval_raw(invalid, invalid), status)
+
+proc math_fraction_interval_valid(interval: FractionInterval) -> Bool
+    return math_fraction_less_equal(interval.lower, interval.upper)
+
+proc math_fraction_interval_create(lower: Fraction, upper: Fraction) -> FractionIntervalResult
+    const a = math_fraction_normalize(lower)
+    const b = math_fraction_normalize(upper)
+
+    if a.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(a.status)
+
+    if b.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(b.status)
+
+    if math_fraction_greater(a.value, b.value)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    return math_fraction_interval_result(math_fraction_interval_raw(a.value, b.value), MATH_FRACTION_OK)
+
+proc math_fraction_interval_contains(interval: FractionInterval, value: Fraction) -> Bool
+    if not math_fraction_interval_valid(interval)
+        return false
+
+    return math_fraction_greater_equal(value, interval.lower) and math_fraction_less_equal(value, interval.upper)
+
+proc math_fraction_interval_contains_open(interval: FractionInterval, value: Fraction) -> Bool
+    if not math_fraction_interval_valid(interval)
+        return false
+
+    return math_fraction_greater(value, interval.lower) and math_fraction_less(value, interval.upper)
+
+proc math_fraction_interval_width(interval: FractionInterval) -> FractionResult
+    if not math_fraction_interval_valid(interval)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    return math_fraction_subtract(interval.upper, interval.lower)
+
+proc math_fraction_interval_midpoint(interval: FractionInterval) -> FractionResult
+    if not math_fraction_interval_valid(interval)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    return math_fraction_mean(interval.lower, interval.upper)
+
+proc math_fraction_interval_overlap(first: FractionInterval, second: FractionInterval) -> Bool
+    if not math_fraction_interval_valid(first) or not math_fraction_interval_valid(second)
+        return false
+
+    return math_fraction_less_equal(first.lower, second.upper) and math_fraction_less_equal(second.lower, first.upper)
+
+proc math_fraction_interval_intersection(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_overlap(first, second)
+        return math_fraction_interval_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const lower = math_fraction_max(first.lower, second.lower)
+    const upper = math_fraction_min(first.upper, second.upper)
+
+    if lower.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(lower.status)
+
+    if upper.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(upper.status)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+proc math_fraction_interval_hull(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_valid(first) or not math_fraction_interval_valid(second)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    const lower = math_fraction_min(first.lower, second.lower)
+    const upper = math_fraction_max(first.upper, second.upper)
+
+    if lower.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(lower.status)
+
+    if upper.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(upper.status)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+# ============================================================================
+# Interval arithmetic
+# ============================================================================
+
+proc math_fraction_interval_add(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_valid(first) or not math_fraction_interval_valid(second)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    const lower = math_fraction_add(first.lower, second.lower)
+    const upper = math_fraction_add(first.upper, second.upper)
+
+    if lower.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(lower.status)
+
+    if upper.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(upper.status)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+proc math_fraction_interval_subtract(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_valid(first) or not math_fraction_interval_valid(second)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    const lower = math_fraction_subtract(first.lower, second.upper)
+    const upper = math_fraction_subtract(first.upper, second.lower)
+
+    if lower.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(lower.status)
+
+    if upper.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(upper.status)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+proc math_fraction_interval_multiply(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_valid(first) or not math_fraction_interval_valid(second)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    const a = math_fraction_multiply(first.lower, second.lower)
+    const b = math_fraction_multiply(first.lower, second.upper)
+    const c = math_fraction_multiply(first.upper, second.lower)
+    const d = math_fraction_multiply(first.upper, second.upper)
+
+    if a.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(a.status)
+
+    if b.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(b.status)
+
+    if c.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(c.status)
+
+    if d.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(d.status)
+
+    const minimum = math_fraction_min3(a.value, b.value, c.value)
+    const maximum = math_fraction_max3(a.value, b.value, c.value)
+
+    const lower = math_fraction_min(minimum.value, d.value)
+    const upper = math_fraction_max(maximum.value, d.value)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+proc math_fraction_interval_reciprocal(interval: FractionInterval) -> FractionIntervalResult
+    if not math_fraction_interval_valid(interval)
+        return math_fraction_interval_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_interval_contains(interval, math_fraction_zero())
+        return math_fraction_interval_failure(MATH_FRACTION_DIVISION_BY_ZERO)
+
+    const lower = math_fraction_reciprocal(interval.upper)
+    const upper = math_fraction_reciprocal(interval.lower)
+
+    if lower.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(lower.status)
+
+    if upper.status != MATH_FRACTION_OK
+        return math_fraction_interval_failure(upper.status)
+
+    return math_fraction_interval_create(lower.value, upper.value)
+
+proc math_fraction_interval_divide(first: FractionInterval, second: FractionInterval) -> FractionIntervalResult
+    const reciprocal = math_fraction_interval_reciprocal(second)
+
+    if reciprocal.status != MATH_FRACTION_OK
+        return reciprocal
+
+    return math_fraction_interval_multiply(first, reciprocal.value)
+
+# ============================================================================
+# Clamping
+# ============================================================================
+
+proc math_fraction_clamp(value: Fraction, lower: Fraction, upper: Fraction) -> FractionResult
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if not math_fraction_less_equal(lower, upper)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_less(value, lower)
+        return math_fraction_normalize(lower)
+
+    if math_fraction_greater(value, upper)
+        return math_fraction_normalize(upper)
+
+    return math_fraction_normalize(value)
+
+proc math_fraction_saturate(value: Fraction) -> FractionResult
+    return math_fraction_clamp(value, math_fraction_zero(), math_fraction_one())
+
+proc math_fraction_between(value: Fraction, lower: Fraction, upper: Fraction) -> Bool
+    if not math_fraction_less_equal(lower, upper)
+        return false
+
+    return math_fraction_greater_equal(value, lower) and math_fraction_less_equal(value, upper)
+
+# ============================================================================
+# Rational interpolation
+# ============================================================================
+
+proc math_fraction_lerp(first: Fraction, second: Fraction, factor: Fraction) -> FractionResult
+    if not math_fraction_valid(first) or not math_fraction_valid(second) or not math_fraction_valid(factor)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_zero(factor)
+        return math_fraction_normalize(first)
+
+    if math_fraction_is_one(factor)
+        return math_fraction_normalize(second)
+
+    const difference = math_fraction_subtract(second, first)
+
+    if difference.status != MATH_FRACTION_OK
+        return difference
+
+    const product = math_fraction_multiply(difference.value, factor)
+
+    if product.status != MATH_FRACTION_OK
+        return product
+
+    return math_fraction_add(first, product.value)
+
+proc math_fraction_lerp_clamped(first: Fraction, second: Fraction, factor: Fraction) -> FractionResult
+    const clamped = math_fraction_saturate(factor)
+
+    if clamped.status != MATH_FRACTION_OK
+        return clamped
+
+    return math_fraction_lerp(first, second, clamped.value)
+
+proc math_fraction_inverse_lerp(first: Fraction, second: Fraction, value: Fraction) -> FractionResult
+    const numerator = math_fraction_subtract(value, first)
+    const denominator = math_fraction_subtract(second, first)
+
+    if numerator.status != MATH_FRACTION_OK
+        return numerator
+
+    if denominator.status != MATH_FRACTION_OK
+        return denominator
+
+    return math_fraction_divide(numerator.value, denominator.value)
+
+# ============================================================================
+# Rational probability
+# ============================================================================
+
+proc math_fraction_probability_valid(value: Fraction) -> Bool
+    return math_fraction_between(value, math_fraction_zero(), math_fraction_one())
+
+proc math_fraction_probability_complement(value: Fraction) -> FractionResult
+    if not math_fraction_probability_valid(value)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    return math_fraction_subtract(math_fraction_one(), value)
+
+proc math_fraction_probability_independent(first: Fraction, second: Fraction) -> FractionResult
+    if not math_fraction_probability_valid(first) or not math_fraction_probability_valid(second)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    return math_fraction_multiply(first, second)
+
+proc math_fraction_probability_union(first: Fraction, second: Fraction, intersection: Fraction) -> FractionResult
+    if not math_fraction_probability_valid(first) or not math_fraction_probability_valid(second) or not math_fraction_probability_valid(intersection)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    if math_fraction_greater(intersection, first) or math_fraction_greater(intersection, second)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const difference = math_fraction_subtract(first, intersection)
+
+    if difference.status != MATH_FRACTION_OK
+        return difference
+
+    const result = math_fraction_add(difference.value, second)
+
+    if result.status != MATH_FRACTION_OK
+        return result
+
+    if not math_fraction_probability_valid(result.value)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    return result
+
+proc math_fraction_probability_conditional(intersection: Fraction, condition: Fraction) -> FractionResult
+    if not math_fraction_probability_valid(intersection) or not math_fraction_probability_valid(condition)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    if math_fraction_greater(intersection, condition)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    return math_fraction_divide(intersection, condition)
+
+# ============================================================================
+# Accumulator
+# ============================================================================
+
+proc math_fraction_accumulator_create() -> FractionAccumulator
+    mut result: FractionAccumulator
+
+    result.value = math_fraction_zero()
+    result.count = 0
+    result.status = MATH_FRACTION_OK
+
+    return result
+
+proc math_fraction_accumulator_add(accumulator: FractionAccumulator, value: Fraction) -> FractionAccumulator
+    mut result = accumulator
+
+    if result.status != MATH_FRACTION_OK
+        return result
+
+    if result.count == MATH_FRACTION_U64_MAX
+        result.status = MATH_FRACTION_OVERFLOW
+        return result
+
+    const sum = math_fraction_add(result.value, value)
+
+    if sum.status != MATH_FRACTION_OK
+        result.status = sum.status
+        return result
+
+    result.value = sum.value
+    result.count += 1
+
+    return result
+
+proc math_fraction_accumulator_value(accumulator: FractionAccumulator) -> FractionResult
+    if accumulator.status != MATH_FRACTION_OK
+        return math_fraction_failure(accumulator.status)
+
+    return math_fraction_normalize(accumulator.value)
+
+proc math_fraction_accumulator_mean(accumulator: FractionAccumulator) -> FractionResult
+    if accumulator.status != MATH_FRACTION_OK
+        return math_fraction_failure(accumulator.status)
+
+    if accumulator.count == 0
+        return math_fraction_failure(MATH_FRACTION_DIVISION_BY_ZERO)
+
+    const divisor = math_fraction_from_unsigned(accumulator.count)
+
+    if divisor.status != MATH_FRACTION_OK
+        return divisor
+
+    return math_fraction_divide(accumulator.value, divisor.value)
+
+# ============================================================================
+# Array summation
+# ============================================================================
+
+proc math_fraction_array_sum(values: *const Fraction, count: u64) -> FractionResult
+    if count == 0
+        return math_fraction_success(math_fraction_zero())
+
+    if values == null
+        return math_fraction_failure(MATH_FRACTION_BUFFER_ERROR)
+
+    mut accumulator = math_fraction_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_fraction_accumulator_add(accumulator, values[index])
+
+        if accumulator.status != MATH_FRACTION_OK
+            return math_fraction_failure(accumulator.status)
+
+        index += 1
+
+    return math_fraction_accumulator_value(accumulator)
+
+proc math_fraction_array_product(values: *const Fraction, count: u64) -> FractionResult
+    if count == 0
+        return math_fraction_success(math_fraction_one())
+
+    if values == null
+        return math_fraction_failure(MATH_FRACTION_BUFFER_ERROR)
+
+    mut result = math_fraction_one()
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_fraction_multiply(result, values[index])
+
+        if product.status != MATH_FRACTION_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_fraction_success(result)
+
+proc math_fraction_array_mean(values: *const Fraction, count: u64) -> FractionResult
+    if count == 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const sum = math_fraction_array_sum(values, count)
+
+    if sum.status != MATH_FRACTION_OK
+        return sum
+
+    const divisor = math_fraction_from_unsigned(count)
+
+    if divisor.status != MATH_FRACTION_OK
+        return divisor
+
+    return math_fraction_divide(sum.value, divisor.value)
+
+# ============================================================================
+# Array minimum and maximum
+# ============================================================================
+
+proc math_fraction_array_min(values: *const Fraction, count: u64) -> FractionResult
+    if values == null or count == 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    mut result = math_fraction_normalize(values[0])
+
+    if result.status != MATH_FRACTION_OK
+        return result
+
+    mut index: u64 = 1
+
+    while index < count
+        result = math_fraction_min(result.value, values[index])
+
+        if result.status != MATH_FRACTION_OK
+            return result
+
+        index += 1
+
+    return result
+
+proc math_fraction_array_max(values: *const Fraction, count: u64) -> FractionResult
+    if values == null or count == 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    mut result = math_fraction_normalize(values[0])
+
+    if result.status != MATH_FRACTION_OK
+        return result
+
+    mut index: u64 = 1
+
+    while index < count
+        result = math_fraction_max(result.value, values[index])
+
+        if result.status != MATH_FRACTION_OK
+            return result
+
+        index += 1
+
+    return result
+
+# ============================================================================
+# Rational dot product
+# ============================================================================
+
+proc math_fraction_array_dot(first: *const Fraction, second: *const Fraction, count: u64) -> FractionResult
+    if count == 0
+        return math_fraction_success(math_fraction_zero())
+
+    if first == null or second == null
+        return math_fraction_failure(MATH_FRACTION_BUFFER_ERROR)
+
+    mut result = math_fraction_zero()
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_fraction_multiply(first[index], second[index])
+
+        if product.status != MATH_FRACTION_OK
+            return product
+
+        const sum = math_fraction_add(result, product.value)
+
+        if sum.status != MATH_FRACTION_OK
+            return sum
+
+        result = sum.value
+        index += 1
+
+    return math_fraction_success(result)
+
+# ============================================================================
+# Rational variance
+# ============================================================================
+
+proc math_fraction_array_variance(values: *const Fraction, count: u64, sample: Bool) -> FractionResult
+    if values == null or count == 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if sample and count < 2
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const mean = math_fraction_array_mean(values, count)
+
+    if mean.status != MATH_FRACTION_OK
+        return mean
+
+    mut result = math_fraction_zero()
+    mut index: u64 = 0
+
+    while index < count
+        const difference = math_fraction_subtract(values[index], mean.value)
+
+        if difference.status != MATH_FRACTION_OK
+            return difference
+
+        const square = math_fraction_square(difference.value)
+
+        if square.status != MATH_FRACTION_OK
+            return square
+
+        const sum = math_fraction_add(result, square.value)
+
+        if sum.status != MATH_FRACTION_OK
+            return sum
+
+        result = sum.value
+        index += 1
+
+    mut denominator = count
+
+    if sample
+        denominator -= 1
+
+    const divisor = math_fraction_from_unsigned(denominator)
+
+    if divisor.status != MATH_FRACTION_OK
+        return divisor
+
+    return math_fraction_divide(result, divisor.value)
+
+proc math_fraction_array_deviation_exact(values: *const Fraction, count: u64, sample: Bool) -> FractionResult
+    const variance = math_fraction_array_variance(values, count, sample)
+
+    if variance.status != MATH_FRACTION_OK
+        return variance
+
+    return math_fraction_sqrt_exact(variance.value)
+
+# ============================================================================
+# Array statistics
+# ============================================================================
+
+proc math_fraction_array_statistics(values: *const Fraction, count: u64) -> FractionStatistics
+    mut result: FractionStatistics
+
+    result.count = count
+    result.sum = math_fraction_zero()
+    result.mean = math_fraction_zero()
+    result.minimum = math_fraction_invalid()
+    result.maximum = math_fraction_invalid()
+    result.status = MATH_FRACTION_OK
+
+    if values == null or count == 0
+        result.status = MATH_FRACTION_INVALID
+        return result
+
+    const sum = math_fraction_array_sum(values, count)
+    const minimum = math_fraction_array_min(values, count)
+    const maximum = math_fraction_array_max(values, count)
+
+    if sum.status != MATH_FRACTION_OK
+        result.status = sum.status
+        return result
+
+    if minimum.status != MATH_FRACTION_OK
+        result.status = minimum.status
+        return result
+
+    if maximum.status != MATH_FRACTION_OK
+        result.status = maximum.status
+        return result
+
+    result.sum = sum.value
+    result.minimum = minimum.value
+    result.maximum = maximum.value
+
+    const divisor = math_fraction_from_unsigned(count)
+
+    if divisor.status != MATH_FRACTION_OK
+        result.status = divisor.status
+        return result
+
+    const mean = math_fraction_divide(sum.value, divisor.value)
+
+    if mean.status != MATH_FRACTION_OK
+        result.status = mean.status
+        return result
+
+    result.mean = mean.value
+
+    return result
+
+# ============================================================================
+# Array validation
+# ============================================================================
+
+proc math_fraction_array_all_valid(values: *const Fraction, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_fraction_valid(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_fraction_array_all_canonical(values: *const Fraction, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_fraction_is_canonical(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_fraction_array_equal(first: *const Fraction, second: *const Fraction, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if first == null or second == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_fraction_equal(first[index], second[index])
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================================
+# Array normalization
+# Two passes prevent partial modifications on failure.
+# ============================================================================
+
+proc math_fraction_array_normalize(values: *Fraction, count: u64) -> i32
+    if count == 0
+        return MATH_FRACTION_OK
+
+    if values == null
+        return MATH_FRACTION_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        const normalized = math_fraction_normalize(values[index])
+
+        if normalized.status != MATH_FRACTION_OK
+            return normalized.status
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const normalized = math_fraction_normalize(values[index])
+
+        values[index] = normalized.value
+        index += 1
+
+    return MATH_FRACTION_OK
+
+# ============================================================================
+# Array scaling
+# ============================================================================
+
+proc math_fraction_array_scale(values: *Fraction, count: u64, factor: Fraction) -> i32
+    if not math_fraction_valid(factor)
+        return MATH_FRACTION_INVALID
+
+    if count == 0
+        return MATH_FRACTION_OK
+
+    if values == null
+        return MATH_FRACTION_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_fraction_multiply(values[index], factor)
+
+        if result.status != MATH_FRACTION_OK
+            return result.status
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const result = math_fraction_multiply(values[index], factor)
+
+        values[index] = result.value
+        index += 1
+
+    return MATH_FRACTION_OK
+
+# ============================================================================
+# Array sorting
+# Stable insertion sort, no dynamic allocation.
+# ============================================================================
+
+proc math_fraction_array_sort(values: *Fraction, count: u64, descending: Bool) -> i32
+    if count == 0
+        return MATH_FRACTION_OK
+
+    if values == null
+        return MATH_FRACTION_BUFFER_ERROR
+
+    if not math_fraction_array_all_valid(values, count)
+        return MATH_FRACTION_INVALID
+
+    mut index: u64 = 1
+
+    while index < count
+        const current = values[index]
+
+        mut position = index
+
+        while position > 0
+            const comparison = math_fraction_compare(values[position - 1], current)
+
+            mut move = comparison == MATH_FRACTION_GREATER
+
+            if descending
+                move = comparison == MATH_FRACTION_LESS
+
+            if not move
+                break
+
+            values[position] = values[position - 1]
+            position -= 1
+
+        values[position] = current
+        index += 1
+
+    return MATH_FRACTION_OK
+
+# ============================================================================
+# Sorted array median
+# ============================================================================
+
+proc math_fraction_array_median_sorted(values: *const Fraction, count: u64) -> FractionResult
+    if values == null or count == 0
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if not math_fraction_array_all_valid(values, count)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    const middle = count / 2
+
+    if count % 2 != 0
+        return math_fraction_normalize(values[middle])
+
+    return math_fraction_mean(values[middle - 1], values[middle])
+
+# ============================================================================
+# Polynomial evaluation
+# Coefficients in ascending degree order.
+# ============================================================================
+
+proc math_fraction_polynomial(coefficients: *const Fraction, count: u64, value: Fraction) -> FractionResult
+    if count == 0
+        return math_fraction_success(math_fraction_zero())
+
+    if coefficients == null
+        return math_fraction_failure(MATH_FRACTION_BUFFER_ERROR)
+
+    if not math_fraction_valid(value)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    mut index = count - 1
+    mut result = math_fraction_normalize(coefficients[index])
+
+    if result.status != MATH_FRACTION_OK
+        return result
+
+    while index > 0
+        index -= 1
+
+        result = math_fraction_multiply_add(result.value, value, coefficients[index])
+
+        if result.status != MATH_FRACTION_OK
+            return result
+
+    return result
+
+# ============================================================================
+# Rational linear equation
+# ax + b = 0
+# ============================================================================
+
+proc math_fraction_solve_linear(a: Fraction, b: Fraction) -> FractionResult
+    if not math_fraction_valid(a) or not math_fraction_valid(b)
+        return math_fraction_failure(MATH_FRACTION_INVALID)
+
+    if math_fraction_is_zero(a)
+        return math_fraction_failure(MATH_FRACTION_DOMAIN_ERROR)
+
+    const quotient = math_fraction_divide(b, a)
+
+    if quotient.status != MATH_FRACTION_OK
+        return quotient
+
+    return math_fraction_negate(quotient.value)
+
+# ============================================================================
+# Status utilities
+# ============================================================================
+
+proc math_fraction_status_name(status: i32) -> String
+    if status == MATH_FRACTION_OK
+        return "success"
+
+    if status == MATH_FRACTION_INVALID
+        return "invalid fraction or argument"
+
+    if status == MATH_FRACTION_ZERO_DENOMINATOR
+        return "zero denominator"
+
+    if status == MATH_FRACTION_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_FRACTION_OVERFLOW
+        return "rational arithmetic overflow"
+
+    if status == MATH_FRACTION_DOMAIN_ERROR
+        return "rational domain error"
+
+    if status == MATH_FRACTION_NON_FINITE
+        return "non-finite floating-point value"
+
+    if status == MATH_FRACTION_BUFFER_ERROR
+        return "invalid or insufficient buffer"
+
+    if status == MATH_FRACTION_NOT_CONVERGED
+        return "approximation tolerance not reached"
+
+    return "unknown fraction error"
+
+proc math_fraction_status_success(status: i32) -> Bool
+    return status == MATH_FRACTION_OK
+
+proc math_fraction_status_error(status: i32) -> Bool
+    return status != MATH_FRACTION_OK
+
+# ============================================================================
+# Self-test helpers
+# ============================================================================
+
+proc math_fraction_test_value(result: FractionResult, numerator: i64, denominator: i64) -> Bool
+    if result.status != MATH_FRACTION_OK
+        return false
+
+    return result.value.numerator == numerator and result.value.denominator == denominator
+
+# ============================================================================
+# Self-tests: construction
+# ============================================================================
+
+proc math_fraction_test_create() -> Bool
+    return math_fraction_test_value(math_fraction_create(6, 8), 3, 4)
+
+proc math_fraction_test_negative_denominator() -> Bool
+    return math_fraction_test_value(math_fraction_create(6, -8), -3, 4)
+
+proc math_fraction_test_double_negative() -> Bool
+    return math_fraction_test_value(math_fraction_create(-6, -8), 3, 4)
+
+proc math_fraction_test_zero() -> Bool
+    return math_fraction_test_value(math_fraction_create(0, 123), 0, 1)
+
+proc math_fraction_test_zero_denominator() -> Bool
+    const result = math_fraction_create(1, 0)
+
+    return result.status == MATH_FRACTION_ZERO_DENOMINATOR
+
+proc math_fraction_test_minimum_integer() -> Bool
+    return math_fraction_test_value(math_fraction_create(MATH_FRACTION_I64_MIN, 1), MATH_FRACTION_I64_MIN, 1)
+
+proc math_fraction_test_minimum_denominator() -> Bool
+    return math_fraction_test_value(math_fraction_create(2, MATH_FRACTION_I64_MIN), -1, 4611686018427387904)
+
+proc math_fraction_test_normalization_overflow() -> Bool
+    const result = math_fraction_create(MATH_FRACTION_I64_MIN, -1)
+
+    return result.status == MATH_FRACTION_OVERFLOW
+
+# ============================================================================
+# Self-tests: arithmetic
+# ============================================================================
+
+proc math_fraction_test_add() -> Bool
+    const first = math_fraction_raw(1, 2)
+    const second = math_fraction_raw(1, 3)
+
+    return math_fraction_test_value(math_fraction_add(first, second), 5, 6)
+
+proc math_fraction_test_subtract() -> Bool
+    const first = math_fraction_raw(3, 4)
+    const second = math_fraction_raw(1, 2)
+
+    return math_fraction_test_value(math_fraction_subtract(first, second), 1, 4)
+
+proc math_fraction_test_multiply() -> Bool
+    const first = math_fraction_raw(2, 3)
+    const second = math_fraction_raw(9, 10)
+
+    return math_fraction_test_value(math_fraction_multiply(first, second), 3, 5)
+
+proc math_fraction_test_divide() -> Bool
+    const first = math_fraction_raw(2, 3)
+    const second = math_fraction_raw(4, 5)
+
+    return math_fraction_test_value(math_fraction_divide(first, second), 5, 6)
+
+proc math_fraction_test_division_zero() -> Bool
+    const result = math_fraction_divide(math_fraction_one(), math_fraction_zero())
+
+    return result.status == MATH_FRACTION_DIVISION_BY_ZERO
+
+proc math_fraction_test_reciprocal() -> Bool
+    return math_fraction_test_value(math_fraction_reciprocal(math_fraction_raw(-2, 3)), -3, 2)
+
+proc math_fraction_test_cross_cancellation() -> Bool
+    const first = math_fraction_raw(MATH_FRACTION_I64_MAX, 2)
+    const second = math_fraction_raw(2, MATH_FRACTION_I64_MAX)
+
+    return math_fraction_test_value(math_fraction_multiply(first, second), 1, 1)
+
+proc math_fraction_test_arithmetic_overflow() -> Bool
+    const result = math_fraction_add_integer(math_fraction_from_integer(MATH_FRACTION_I64_MAX), 1)
+
+    return result.status == MATH_FRACTION_OVERFLOW
+
+proc math_fraction_test_minimum_division() -> Bool
+    const value = math_fraction_from_integer(MATH_FRACTION_I64_MIN)
+
+    return math_fraction_test_value(math_fraction_divide(value, value), 1, 1)
+
+# ============================================================================
+# Self-tests: comparison
+# ============================================================================
+
+proc math_fraction_test_equal() -> Bool
+    return math_fraction_equal(math_fraction_raw(1, 2), math_fraction_raw(2, 4))
+
+proc math_fraction_test_less() -> Bool
+    return math_fraction_less(math_fraction_raw(1, 3), math_fraction_raw(1, 2))
+
+proc math_fraction_test_negative_comparison() -> Bool
+    return math_fraction_less(math_fraction_raw(-3, 4), math_fraction_raw(-1, 2))
+
+proc math_fraction_test_large_comparison() -> Bool
+    const first = math_fraction_raw(MATH_FRACTION_I64_MAX - 1, MATH_FRACTION_I64_MAX)
+    const second = math_fraction_raw(MATH_FRACTION_I64_MAX - 2, MATH_FRACTION_I64_MAX - 1)
+
+    return math_fraction_greater(first, second)
+
+proc math_fraction_test_unordered() -> Bool
+    return math_fraction_compare(math_fraction_invalid(), math_fraction_one()) == MATH_FRACTION_UNORDERED
+
+# ============================================================================
+# Self-tests: powers and roots
+# ============================================================================
+
+proc math_fraction_test_power() -> Bool
+    return math_fraction_test_value(math_fraction_power(math_fraction_raw(2, 3), 3), 8, 27)
+
+proc math_fraction_test_negative_power() -> Bool
+    return math_fraction_test_value(math_fraction_power(math_fraction_raw(2, 3), -2), 9, 4)
+
+proc math_fraction_test_zero_power() -> Bool
+    return math_fraction_test_value(math_fraction_power(math_fraction_raw(2, 3), 0), 1, 1)
+
+proc math_fraction_test_square_root() -> Bool
+    return math_fraction_test_value(math_fraction_sqrt_exact(math_fraction_raw(9, 16)), 3, 4)
+
+proc math_fraction_test_irrational_root() -> Bool
+    const result = math_fraction_sqrt_exact(math_fraction_from_integer(2))
+
+    return result.status == MATH_FRACTION_DOMAIN_ERROR
+
+# ============================================================================
+# Self-tests: rounding
+# ============================================================================
+
+proc math_fraction_test_truncate() -> Bool
+    const result = math_fraction_truncate(math_fraction_raw(-7, 3))
+
+    return result.status == MATH_FRACTION_OK and result.value == -2
+
+proc math_fraction_test_floor() -> Bool
+    const result = math_fraction_floor(math_fraction_raw(-7, 3))
+
+    return result.status == MATH_FRACTION_OK and result.value == -3
+
+proc math_fraction_test_ceil() -> Bool
+    const result = math_fraction_ceil(math_fraction_raw(7, 3))
+
+    return result.status == MATH_FRACTION_OK and result.value == 3
+
+proc math_fraction_test_round() -> Bool
+    const result = math_fraction_round(math_fraction_raw(-5, 2))
+
+    return result.status == MATH_FRACTION_OK and result.value == -3
+
+proc math_fraction_test_round_even() -> Bool
+    const first = math_fraction_round_even(math_fraction_raw(5, 2))
+    const second = math_fraction_round_even(math_fraction_raw(7, 2))
+
+    return first.status == MATH_FRACTION_OK and second.status == MATH_FRACTION_OK and first.value == 2 and second.value == 4
+
+proc math_fraction_test_fractional_part() -> Bool
+    return math_fraction_test_value(math_fraction_fractional_part(math_fraction_raw(-7, 3)), -1, 3)
+
+proc math_fraction_test_positive_fractional_part() -> Bool
+    return math_fraction_test_value(math_fraction_positive_fractional_part(math_fraction_raw(-7, 3)), 2, 3)
+
+# ============================================================================
+# Self-tests: conversions
+# ============================================================================
+
+proc math_fraction_test_float_conversion() -> Bool
+    const result = math_fraction_to_f64(math_fraction_raw(3, 4))
+
+    return result.status == MATH_FRACTION_OK and result.value == 0.75
+
+proc math_fraction_test_exact_float() -> Bool
+    return math_fraction_test_value(math_fraction_from_f64_exact(0.125), 1, 8)
+
+proc math_fraction_test_exact_decimal() -> Bool
+    return math_fraction_test_value(math_fraction_from_decimal(125, 3), 1, 8)
+
+proc math_fraction_test_percentage() -> Bool
+    return math_fraction_test_value(math_fraction_from_percentage(75), 3, 4)
+
+proc math_fraction_test_mixed() -> Bool
+    const result = math_fraction_to_mixed(math_fraction_raw(-7, 3))
+
+    if result.status != MATH_FRACTION_OK
+        return false
+
+    if result.value.whole != 2 or result.value.numerator != 1
+        return false
+
+    if result.value.denominator != 3 or not result.value.negative
+        return false
+
+    return math_fraction_test_value(math_fraction_from_mixed(result.value), -7, 3)
+
+proc math_fraction_test_terminating_decimal() -> Bool
+    if not math_fraction_has_terminating_decimal(math_fraction_raw(1, 8))
+        return false
+
+    return not math_fraction_has_terminating_decimal(math_fraction_raw(1, 3))
+
+proc math_fraction_test_decimal_places() -> Bool
+    const result = math_fraction_decimal_places(math_fraction_raw(1, 40))
+
+    return result.status == MATH_FRACTION_OK and result.value == 3
+
+proc math_fraction_test_approximation() -> Bool
+    const options = math_fraction_approximation_options(100, 128, 1.0e-12)
+    const result = math_fraction_approximate(0.3333333333333333, options)
+
+    if result.status != MATH_FRACTION_OK
+        return false
+
+    return math_fraction_equal(result.value, math_fraction_third())
+
+# ============================================================================
+# Self-tests: advanced operations
+# ============================================================================
+
+proc math_fraction_test_mediant() -> Bool
+    const first = math_fraction_raw(1, 3)
+    const second = math_fraction_raw(1, 2)
+
+    return math_fraction_test_value(math_fraction_mediant(first, second), 2, 5)
+
+proc math_fraction_test_mean() -> Bool
+    return math_fraction_test_value(math_fraction_mean(math_fraction_raw(1, 2), math_fraction_raw(3, 2)), 1, 1)
+
+proc math_fraction_test_harmonic_mean() -> Bool
+    const first = math_fraction_from_integer(2)
+    const second = math_fraction_from_integer(3)
+
+    return math_fraction_test_value(math_fraction_harmonic_mean(first, second), 12, 5)
+
+proc math_fraction_test_remainder() -> Bool
+    const first = math_fraction_raw(7, 3)
+    const second = math_fraction_raw(1, 2)
+
+    return math_fraction_test_value(math_fraction_remainder(first, second), 1, 3)
+
+proc math_fraction_test_modulo() -> Bool
+    const first = math_fraction_raw(-7, 3)
+    const second = math_fraction_raw(1, 2)
+
+    return math_fraction_test_value(math_fraction_modulo(first, second), 1, 6)
+
+proc math_fraction_test_lerp() -> Bool
+    const first = math_fraction_from_integer(2)
+    const second = math_fraction_from_integer(6)
+
+    return math_fraction_test_value(math_fraction_lerp(first, second, math_fraction_quarter()), 3, 1)
+
+proc math_fraction_test_probability() -> Bool
+    const first = math_fraction_raw(1, 2)
+    const second = math_fraction_raw(1, 3)
+
+    return math_fraction_test_value(math_fraction_probability_independent(first, second), 1, 6)
+
+proc math_fraction_test_interval() -> Bool
+    const result = math_fraction_interval_create(math_fraction_zero(), math_fraction_one())
+
+    if result.status != MATH_FRACTION_OK
+        return false
+
+    return math_fraction_interval_contains(result.value, math_fraction_half())
+
+proc math_fraction_test_linear_equation() -> Bool
+    const a = math_fraction_from_integer(3)
+    const b = math_fraction_from_integer(-2)
+
+    return math_fraction_test_value(math_fraction_solve_linear(a, b), 2, 3)
+
+proc math_fraction_test_accumulator() -> Bool
+    mut accumulator = math_fraction_accumulator_create()
+
+    accumulator = math_fraction_accumulator_add(accumulator, math_fraction_half())
+    accumulator = math_fraction_accumulator_add(accumulator, math_fraction_third())
+    accumulator = math_fraction_accumulator_add(accumulator, math_fraction_sixth())
+
+    return math_fraction_test_value(math_fraction_accumulator_value(accumulator), 1, 1)
+
+# ============================================================================
+# Self-test groups
+# ============================================================================
+
+proc math_fraction_self_test_construction() -> Bool
+    if not math_fraction_test_create()
+        return false
+
+    if not math_fraction_test_negative_denominator()
+        return false
+
+    if not math_fraction_test_double_negative()
+        return false
+
+    if not math_fraction_test_zero()
+        return false
+
+    if not math_fraction_test_zero_denominator()
+        return false
+
+    if not math_fraction_test_minimum_integer()
+        return false
+
+    if not math_fraction_test_minimum_denominator()
+        return false
+
+    return math_fraction_test_normalization_overflow()
+
+proc math_fraction_self_test_arithmetic() -> Bool
+    if not math_fraction_test_add()
+        return false
+
+    if not math_fraction_test_subtract()
+        return false
+
+    if not math_fraction_test_multiply()
+        return false
+
+    if not math_fraction_test_divide()
+        return false
+
+    if not math_fraction_test_division_zero()
+        return false
+
+    if not math_fraction_test_reciprocal()
+        return false
+
+    if not math_fraction_test_cross_cancellation()
+        return false
+
+    if not math_fraction_test_arithmetic_overflow()
+        return false
+
+    return math_fraction_test_minimum_division()
+
+proc math_fraction_self_test_comparison() -> Bool
+    if not math_fraction_test_equal()
+        return false
+
+    if not math_fraction_test_less()
+        return false
+
+    if not math_fraction_test_negative_comparison()
+        return false
+
+    if not math_fraction_test_large_comparison()
+        return false
+
+    return math_fraction_test_unordered()
+
+proc math_fraction_self_test_powers() -> Bool
+    if not math_fraction_test_power()
+        return false
+
+    if not math_fraction_test_negative_power()
+        return false
+
+    if not math_fraction_test_zero_power()
+        return false
+
+    if not math_fraction_test_square_root()
+        return false
+
+    return math_fraction_test_irrational_root()
+
+proc math_fraction_self_test_rounding() -> Bool
+    if not math_fraction_test_truncate()
+        return false
+
+    if not math_fraction_test_floor()
+        return false
+
+    if not math_fraction_test_ceil()
+        return false
+
+    if not math_fraction_test_round()
+        return false
+
+    if not math_fraction_test_round_even()
+        return false
+
+    if not math_fraction_test_fractional_part()
+        return false
+
+    return math_fraction_test_positive_fractional_part()
+
+proc math_fraction_self_test_conversions() -> Bool
+    if not math_fraction_test_float_conversion()
+        return false
+
+    if not math_fraction_test_exact_float()
+        return false
+
+    if not math_fraction_test_exact_decimal()
+        return false
+
+    if not math_fraction_test_percentage()
+        return false
+
+    if not math_fraction_test_mixed()
+        return false
+
+    if not math_fraction_test_terminating_decimal()
+        return false
+
+    if not math_fraction_test_decimal_places()
+        return false
+
+    return math_fraction_test_approximation()
+
+proc math_fraction_self_test_advanced() -> Bool
+    if not math_fraction_test_mediant()
+        return false
+
+    if not math_fraction_test_mean()
+        return false
+
+    if not math_fraction_test_harmonic_mean()
+        return false
+
+    if not math_fraction_test_remainder()
+        return false
+
+    if not math_fraction_test_modulo()
+        return false
+
+    if not math_fraction_test_lerp()
+        return false
+
+    if not math_fraction_test_probability()
+        return false
+
+    if not math_fraction_test_interval()
+        return false
+
+    if not math_fraction_test_linear_equation()
+        return false
+
+    return math_fraction_test_accumulator()
+
+# ============================================================================
+# Global self-test
+# ============================================================================
+
+proc math_fraction_self_test_count() -> i32
+    return 52
+
+proc math_fraction_self_test() -> Bool
+    if not math_fraction_self_test_construction()
+        return false
+
+    if not math_fraction_self_test_arithmetic()
+        return false
+
+    if not math_fraction_self_test_comparison()
+        return false
+
+    if not math_fraction_self_test_powers()
+        return false
+
+    if not math_fraction_self_test_rounding()
+        return false
+
+    if not math_fraction_self_test_conversions()
+        return false
+
+    return math_fraction_self_test_advanced()
+
+proc math_fraction_version() -> String
+    return "1.0.0"

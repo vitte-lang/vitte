@@ -54,13 +54,13 @@ The compiler resolves a direct module path or package directory using the source
 
 The package manager resolves SemVer package releases into `.vitte/packages/` for the current project. `vitte.toml` records direct requirements and `vitte.lock` records selected versions and archive digests. The package manager does not compile dependencies into a separate prebuilt library; imported `.vitl` source is compiled with its consumer.
 
-The current CLI accepts several packages in one atomic install command:
+The current CLI accepts several packages in one atomic install command when each release exists in the selected registry:
 
 ```sh
 vitte install core io math
 ```
 
-That command succeeds only if every requested version is available and compatible in the selected registry. At this checkout, only Core among those three names is present in the official registry, so the exact example is a command-shape illustration and will fail until IO and Math have published compatible releases. See the [package catalogue]({{ '/packages/' | relative_url }}) before installing.
+That command succeeds only if every requested version is available and compatible in the selected registry. The local checkout now checks and tests Core, IO, and Math, but only packages published to the official registry can be installed from `vitte-lang.org`. See the [package catalogue]({{ '/packages/' | relative_url }}) for release availability.
 
 ## Practice
 

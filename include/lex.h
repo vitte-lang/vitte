@@ -29,6 +29,7 @@ enum lexical_token {
 	T_RETURN,
 	T_TRUE,
 	T_WHILE,
+	T_AS,
 	/* Existing reserved words promoted to syntax by Vitte. */
 	T_ALLOC,
 	T_FREE,
@@ -38,6 +39,7 @@ enum lexical_token {
 	T_COMMA,
 	T_DIV,
 	T_DIVEQ,
+	T_DOT,
 	T_DOUBLE_DOT,
 	T_EQUAL,
 	T_GREATER,

@@ -1,0 +1,2940 @@
+#import <core>
+
+const MATH_ARITHMETIC_OK: i32 = 0
+const MATH_ARITHMETIC_INVALID: i32 = -1
+const MATH_ARITHMETIC_OVERFLOW: i32 = -2
+const MATH_ARITHMETIC_UNDERFLOW: i32 = -3
+const MATH_ARITHMETIC_DIVISION_BY_ZERO: i32 = -4
+const MATH_ARITHMETIC_DOMAIN_ERROR: i32 = -5
+const MATH_ARITHMETIC_BUFFER_SMALL: i32 = -6
+const MATH_ARITHMETIC_NON_FINITE: i32 = -7
+const MATH_ARITHMETIC_EMPTY: i32 = -8
+
+const MATH_ARITHMETIC_I8_MIN: i8 = -128
+const MATH_ARITHMETIC_I8_MAX: i8 = 127
+
+const MATH_ARITHMETIC_I16_MIN: i16 = -32768
+const MATH_ARITHMETIC_I16_MAX: i16 = 32767
+
+const MATH_ARITHMETIC_I32_MIN: i32 = -2147483647 - 1
+const MATH_ARITHMETIC_I32_MAX: i32 = 2147483647
+
+const MATH_ARITHMETIC_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_ARITHMETIC_I64_MAX: i64 = 9223372036854775807
+
+const MATH_ARITHMETIC_U8_MAX: u8 = 255
+const MATH_ARITHMETIC_U16_MAX: u16 = 65535
+const MATH_ARITHMETIC_U32_MAX: u32 = 4294967295
+const MATH_ARITHMETIC_U64_MAX: u64 = 18446744073709551615
+
+const MATH_ARITHMETIC_F32_MAX: f32 = 3.4028234663852886e38
+const MATH_ARITHMETIC_F64_MAX: f64 = 1.7976931348623157e308
+
+struct MathArithmeticI32Result
+    value: i32
+    status: i32
+
+struct MathArithmeticI64Result
+    value: i64
+    status: i32
+
+struct MathArithmeticU32Result
+    value: u32
+    status: i32
+
+struct MathArithmeticU64Result
+    value: u64
+    status: i32
+
+struct MathArithmeticF32Result
+    value: f32
+    status: i32
+
+struct MathArithmeticF64Result
+    value: f64
+    status: i32
+
+struct MathArithmeticI32Division
+    quotient: i32
+    remainder: i32
+    status: i32
+
+struct MathArithmeticI64Division
+    quotient: i64
+    remainder: i64
+    status: i32
+
+struct MathArithmeticU64Division
+    quotient: u64
+    remainder: u64
+    status: i32
+
+struct MathArithmeticFraction
+    numerator: i64
+    denominator: i64
+    status: i32
+
+struct MathArithmeticAccumulator
+    sum: f64
+    correction: f64
+    count: u64
+
+struct MathArithmeticStatistics
+    count: u64
+    sum: f64
+    mean: f64
+    minimum: f64
+    maximum: f64
+    range: f64
+    status: i32
+
+# Result constructors
+
+proc math_arithmetic_i32_result(value: i32, status: i32) -> MathArithmeticI32Result
+    mut result: MathArithmeticI32Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_arithmetic_i64_result(value: i64, status: i32) -> MathArithmeticI64Result
+    mut result: MathArithmeticI64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_arithmetic_u32_result(value: u32, status: i32) -> MathArithmeticU32Result
+    mut result: MathArithmeticU32Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_arithmetic_u64_result(value: u64, status: i32) -> MathArithmeticU64Result
+    mut result: MathArithmeticU64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_arithmetic_f32_result(value: f32, status: i32) -> MathArithmeticF32Result
+    mut result: MathArithmeticF32Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_arithmetic_f64_result(value: f64, status: i32) -> MathArithmeticF64Result
+    mut result: MathArithmeticF64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+# Basic signed arithmetic
+
+proc math_arithmetic_add_i32(left: i32, right: i32) -> i32
+    return left + right
+
+proc math_arithmetic_sub_i32(left: i32, right: i32) -> i32
+    return left - right
+
+proc math_arithmetic_mul_i32(left: i32, right: i32) -> i32
+    return left * right
+
+proc math_arithmetic_add_i64(left: i64, right: i64) -> i64
+    return left + right
+
+proc math_arithmetic_sub_i64(left: i64, right: i64) -> i64
+    return left - right
+
+proc math_arithmetic_mul_i64(left: i64, right: i64) -> i64
+    return left * right
+
+# Basic unsigned arithmetic
+
+proc math_arithmetic_add_u32(left: u32, right: u32) -> u32
+    return left + right
+
+proc math_arithmetic_sub_u32(left: u32, right: u32) -> u32
+    return left - right
+
+proc math_arithmetic_mul_u32(left: u32, right: u32) -> u32
+    return left * right
+
+proc math_arithmetic_add_u64(left: u64, right: u64) -> u64
+    return left + right
+
+proc math_arithmetic_sub_u64(left: u64, right: u64) -> u64
+    return left - right
+
+proc math_arithmetic_mul_u64(left: u64, right: u64) -> u64
+    return left * right
+
+# Basic floating-point arithmetic
+
+proc math_arithmetic_add_f32(left: f32, right: f32) -> f32
+    return left + right
+
+proc math_arithmetic_sub_f32(left: f32, right: f32) -> f32
+    return left - right
+
+proc math_arithmetic_mul_f32(left: f32, right: f32) -> f32
+    return left * right
+
+proc math_arithmetic_div_f32(left: f32, right: f32) -> f32
+    return left / right
+
+proc math_arithmetic_add_f64(left: f64, right: f64) -> f64
+    return left + right
+
+proc math_arithmetic_sub_f64(left: f64, right: f64) -> f64
+    return left - right
+
+proc math_arithmetic_mul_f64(left: f64, right: f64) -> f64
+    return left * right
+
+proc math_arithmetic_div_f64(left: f64, right: f64) -> f64
+    return left / right
+
+# Floating-point classification
+
+proc math_arithmetic_is_nan_f32(value: f32) -> Bool
+    return value != value
+
+proc math_arithmetic_is_nan_f64(value: f64) -> Bool
+    return value != value
+
+proc math_arithmetic_is_finite_f32(value: f32) -> Bool
+    return value == value and value <= MATH_ARITHMETIC_F32_MAX and value >= -MATH_ARITHMETIC_F32_MAX
+
+proc math_arithmetic_is_finite_f64(value: f64) -> Bool
+    return value == value and value <= MATH_ARITHMETIC_F64_MAX and value >= -MATH_ARITHMETIC_F64_MAX
+
+proc math_arithmetic_is_infinite_f64(value: f64) -> Bool
+    if math_arithmetic_is_nan_f64(value)
+        return false
+
+    return not math_arithmetic_is_finite_f64(value)
+
+# Checked signed 32-bit arithmetic
+
+proc math_arithmetic_checked_add_i32(left: i32, right: i32) -> MathArithmeticI32Result
+    if right > 0
+        if left > MATH_ARITHMETIC_I32_MAX - right
+            return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    elif right < 0
+        if left < MATH_ARITHMETIC_I32_MIN - right
+            return math_arithmetic_i32_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_i32_result(left + right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_sub_i32(left: i32, right: i32) -> MathArithmeticI32Result
+    if right > 0
+        if left < MATH_ARITHMETIC_I32_MIN + right
+            return math_arithmetic_i32_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    elif right < 0
+        if left > MATH_ARITHMETIC_I32_MAX + right
+            return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i32_result(left - right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_mul_i32(left: i32, right: i32) -> MathArithmeticI32Result
+    if left == 0 or right == 0
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OK)
+
+    if left > 0
+        if right > 0
+            if left > MATH_ARITHMETIC_I32_MAX / right
+                return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+        else
+            if right < MATH_ARITHMETIC_I32_MIN / left
+                return math_arithmetic_i32_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    else
+        if right > 0
+            if left < MATH_ARITHMETIC_I32_MIN / right
+                return math_arithmetic_i32_result(0, MATH_ARITHMETIC_UNDERFLOW)
+        else
+            if left < MATH_ARITHMETIC_I32_MAX / right
+                return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i32_result(left * right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_div_i32(left: i32, right: i32) -> MathArithmeticI32Result
+    if right == 0
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    if left == MATH_ARITHMETIC_I32_MIN and right == -1
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i32_result(left / right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_rem_i32(left: i32, right: i32) -> MathArithmeticI32Result
+    if right == 0
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    if left == MATH_ARITHMETIC_I32_MIN and right == -1
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_i32_result(left % right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_neg_i32(value: i32) -> MathArithmeticI32Result
+    if value == MATH_ARITHMETIC_I32_MIN
+        return math_arithmetic_i32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i32_result(-value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_abs_i32(value: i32) -> MathArithmeticI32Result
+    if value < 0
+        return math_arithmetic_checked_neg_i32(value)
+
+    return math_arithmetic_i32_result(value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_inc_i32(value: i32) -> MathArithmeticI32Result
+    return math_arithmetic_checked_add_i32(value, 1)
+
+proc math_arithmetic_checked_dec_i32(value: i32) -> MathArithmeticI32Result
+    return math_arithmetic_checked_sub_i32(value, 1)
+
+# Checked signed 64-bit arithmetic
+
+proc math_arithmetic_checked_add_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if right > 0
+        if left > MATH_ARITHMETIC_I64_MAX - right
+            return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    elif right < 0
+        if left < MATH_ARITHMETIC_I64_MIN - right
+            return math_arithmetic_i64_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_i64_result(left + right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_sub_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if right > 0
+        if left < MATH_ARITHMETIC_I64_MIN + right
+            return math_arithmetic_i64_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    elif right < 0
+        if left > MATH_ARITHMETIC_I64_MAX + right
+            return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i64_result(left - right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_mul_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if left == 0 or right == 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OK)
+
+    if left > 0
+        if right > 0
+            if left > MATH_ARITHMETIC_I64_MAX / right
+                return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+        else
+            if right < MATH_ARITHMETIC_I64_MIN / left
+                return math_arithmetic_i64_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    else
+        if right > 0
+            if left < MATH_ARITHMETIC_I64_MIN / right
+                return math_arithmetic_i64_result(0, MATH_ARITHMETIC_UNDERFLOW)
+        else
+            if left < MATH_ARITHMETIC_I64_MAX / right
+                return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i64_result(left * right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_div_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if right == 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    if left == MATH_ARITHMETIC_I64_MIN and right == -1
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i64_result(left / right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_rem_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if right == 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    if left == MATH_ARITHMETIC_I64_MIN and right == -1
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_i64_result(left % right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_neg_i64(value: i64) -> MathArithmeticI64Result
+    if value == MATH_ARITHMETIC_I64_MIN
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_i64_result(-value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_abs_i64(value: i64) -> MathArithmeticI64Result
+    if value < 0
+        return math_arithmetic_checked_neg_i64(value)
+
+    return math_arithmetic_i64_result(value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_inc_i64(value: i64) -> MathArithmeticI64Result
+    return math_arithmetic_checked_add_i64(value, 1)
+
+proc math_arithmetic_checked_dec_i64(value: i64) -> MathArithmeticI64Result
+    return math_arithmetic_checked_sub_i64(value, 1)
+
+proc math_arithmetic_checked_square_i64(value: i64) -> MathArithmeticI64Result
+    return math_arithmetic_checked_mul_i64(value, value)
+
+proc math_arithmetic_checked_cube_i64(value: i64) -> MathArithmeticI64Result
+    const square = math_arithmetic_checked_square_i64(value)
+
+    if square.status != MATH_ARITHMETIC_OK
+        return square
+
+    return math_arithmetic_checked_mul_i64(square.value, value)
+
+# Checked unsigned 32-bit arithmetic
+
+proc math_arithmetic_checked_add_u32(left: u32, right: u32) -> MathArithmeticU32Result
+    if left > MATH_ARITHMETIC_U32_MAX - right
+        return math_arithmetic_u32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_u32_result(left + right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_sub_u32(left: u32, right: u32) -> MathArithmeticU32Result
+    if left < right
+        return math_arithmetic_u32_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_u32_result(left - right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_mul_u32(left: u32, right: u32) -> MathArithmeticU32Result
+    if right != 0
+        if left > MATH_ARITHMETIC_U32_MAX / right
+            return math_arithmetic_u32_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_u32_result(left * right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_div_u32(left: u32, right: u32) -> MathArithmeticU32Result
+    if right == 0
+        return math_arithmetic_u32_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    return math_arithmetic_u32_result(left / right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_rem_u32(left: u32, right: u32) -> MathArithmeticU32Result
+    if right == 0
+        return math_arithmetic_u32_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    return math_arithmetic_u32_result(left % right, MATH_ARITHMETIC_OK)
+
+# Checked unsigned 64-bit arithmetic
+
+proc math_arithmetic_checked_add_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if left > MATH_ARITHMETIC_U64_MAX - right
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_u64_result(left + right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_sub_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if left < right
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_u64_result(left - right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_mul_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if right != 0
+        if left > MATH_ARITHMETIC_U64_MAX / right
+            return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_u64_result(left * right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_div_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if right == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    return math_arithmetic_u64_result(left / right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_rem_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if right == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    return math_arithmetic_u64_result(left % right, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_inc_u64(value: u64) -> MathArithmeticU64Result
+    return math_arithmetic_checked_add_u64(value, 1)
+
+proc math_arithmetic_checked_dec_u64(value: u64) -> MathArithmeticU64Result
+    return math_arithmetic_checked_sub_u64(value, 1)
+
+proc math_arithmetic_checked_square_u64(value: u64) -> MathArithmeticU64Result
+    return math_arithmetic_checked_mul_u64(value, value)
+
+proc math_arithmetic_checked_cube_u64(value: u64) -> MathArithmeticU64Result
+    const square = math_arithmetic_checked_square_u64(value)
+
+    if square.status != MATH_ARITHMETIC_OK
+        return square
+
+    return math_arithmetic_checked_mul_u64(square.value, value)
+
+# Checked floating-point arithmetic
+
+proc math_arithmetic_checked_add_f64(left: f64, right: f64) -> MathArithmeticF64Result
+    if not math_arithmetic_is_finite_f64(left) or not math_arithmetic_is_finite_f64(right)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+    const result = left + right
+
+    if not math_arithmetic_is_finite_f64(result)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_f64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_sub_f64(left: f64, right: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_add_f64(left, -right)
+
+proc math_arithmetic_checked_mul_f64(left: f64, right: f64) -> MathArithmeticF64Result
+    if not math_arithmetic_is_finite_f64(left) or not math_arithmetic_is_finite_f64(right)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+    const result = left * right
+
+    if not math_arithmetic_is_finite_f64(result)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+    if result == 0.0 and left != 0.0 and right != 0.0
+        return math_arithmetic_f64_result(result, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_f64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_div_f64(left: f64, right: f64) -> MathArithmeticF64Result
+    if not math_arithmetic_is_finite_f64(left) or not math_arithmetic_is_finite_f64(right)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+    if right == 0.0
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    const result = left / right
+
+    if not math_arithmetic_is_finite_f64(result)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+    if result == 0.0 and left != 0.0
+        return math_arithmetic_f64_result(result, MATH_ARITHMETIC_UNDERFLOW)
+
+    return math_arithmetic_f64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_reciprocal_f64(value: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_div_f64(1.0, value)
+
+proc math_arithmetic_checked_square_f64(value: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_mul_f64(value, value)
+
+# Saturating signed arithmetic
+
+proc math_arithmetic_saturate_i32(result: MathArithmeticI32Result) -> i32
+    if result.status == MATH_ARITHMETIC_OVERFLOW
+        return MATH_ARITHMETIC_I32_MAX
+
+    if result.status == MATH_ARITHMETIC_UNDERFLOW
+        return MATH_ARITHMETIC_I32_MIN
+
+    return result.value
+
+proc math_arithmetic_saturate_i64(result: MathArithmeticI64Result) -> i64
+    if result.status == MATH_ARITHMETIC_OVERFLOW
+        return MATH_ARITHMETIC_I64_MAX
+
+    if result.status == MATH_ARITHMETIC_UNDERFLOW
+        return MATH_ARITHMETIC_I64_MIN
+
+    return result.value
+
+proc math_arithmetic_saturating_add_i32(left: i32, right: i32) -> i32
+    return math_arithmetic_saturate_i32(math_arithmetic_checked_add_i32(left, right))
+
+proc math_arithmetic_saturating_sub_i32(left: i32, right: i32) -> i32
+    return math_arithmetic_saturate_i32(math_arithmetic_checked_sub_i32(left, right))
+
+proc math_arithmetic_saturating_mul_i32(left: i32, right: i32) -> i32
+    return math_arithmetic_saturate_i32(math_arithmetic_checked_mul_i32(left, right))
+
+proc math_arithmetic_saturating_neg_i32(value: i32) -> i32
+    return math_arithmetic_saturate_i32(math_arithmetic_checked_neg_i32(value))
+
+proc math_arithmetic_saturating_add_i64(left: i64, right: i64) -> i64
+    return math_arithmetic_saturate_i64(math_arithmetic_checked_add_i64(left, right))
+
+proc math_arithmetic_saturating_sub_i64(left: i64, right: i64) -> i64
+    return math_arithmetic_saturate_i64(math_arithmetic_checked_sub_i64(left, right))
+
+proc math_arithmetic_saturating_mul_i64(left: i64, right: i64) -> i64
+    return math_arithmetic_saturate_i64(math_arithmetic_checked_mul_i64(left, right))
+
+proc math_arithmetic_saturating_neg_i64(value: i64) -> i64
+    return math_arithmetic_saturate_i64(math_arithmetic_checked_neg_i64(value))
+
+proc math_arithmetic_saturating_inc_i64(value: i64) -> i64
+    return math_arithmetic_saturating_add_i64(value, 1)
+
+proc math_arithmetic_saturating_dec_i64(value: i64) -> i64
+    return math_arithmetic_saturating_sub_i64(value, 1)
+
+# Saturating unsigned arithmetic
+
+proc math_arithmetic_saturating_add_u32(left: u32, right: u32) -> u32
+    const result = math_arithmetic_checked_add_u32(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return MATH_ARITHMETIC_U32_MAX
+
+    return result.value
+
+proc math_arithmetic_saturating_sub_u32(left: u32, right: u32) -> u32
+    if left < right
+        return 0
+
+    return left - right
+
+proc math_arithmetic_saturating_mul_u32(left: u32, right: u32) -> u32
+    const result = math_arithmetic_checked_mul_u32(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return MATH_ARITHMETIC_U32_MAX
+
+    return result.value
+
+proc math_arithmetic_saturating_add_u64(left: u64, right: u64) -> u64
+    const result = math_arithmetic_checked_add_u64(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return MATH_ARITHMETIC_U64_MAX
+
+    return result.value
+
+proc math_arithmetic_saturating_sub_u64(left: u64, right: u64) -> u64
+    if left < right
+        return 0
+
+    return left - right
+
+proc math_arithmetic_saturating_mul_u64(left: u64, right: u64) -> u64
+    const result = math_arithmetic_checked_mul_u64(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return MATH_ARITHMETIC_U64_MAX
+
+    return result.value
+
+# Wrapping unsigned arithmetic
+
+proc math_arithmetic_wrapping_add_u64(left: u64, right: u64) -> u64
+    const remaining = MATH_ARITHMETIC_U64_MAX - left
+
+    if right > remaining
+        return right - remaining - 1
+
+    return left + right
+
+proc math_arithmetic_wrapping_sub_u64(left: u64, right: u64) -> u64
+    if left >= right
+        return left - right
+
+    return MATH_ARITHMETIC_U64_MAX - (right - left) + 1
+
+proc math_arithmetic_wrapping_mul_u64(left: u64, right: u64) -> u64
+    mut a = left
+    mut b = right
+    mut result: u64 = 0
+
+    while b > 0
+        if b % 2 == 1
+            result = math_arithmetic_wrapping_add_u64(result, a)
+
+        b /= 2
+
+        if b > 0
+            a = math_arithmetic_wrapping_add_u64(a, a)
+
+    return result
+
+proc math_arithmetic_wrapping_add_u32(left: u32, right: u32) -> u32
+    const remaining = MATH_ARITHMETIC_U32_MAX - left
+
+    if right > remaining
+        return right - remaining - 1
+
+    return left + right
+
+proc math_arithmetic_wrapping_sub_u32(left: u32, right: u32) -> u32
+    if left >= right
+        return left - right
+
+    return MATH_ARITHMETIC_U32_MAX - (right - left) + 1
+
+proc math_arithmetic_wrapping_mul_u32(left: u32, right: u32) -> u32
+    mut a = left
+    mut b = right
+    mut result: u32 = 0
+
+    while b > 0
+        if b % 2 == 1
+            result = math_arithmetic_wrapping_add_u32(result, a)
+
+        b /= 2
+
+        if b > 0
+            a = math_arithmetic_wrapping_add_u32(a, a)
+
+    return result
+
+# Division with remainder
+
+proc math_arithmetic_divmod_i32(left: i32, right: i32) -> MathArithmeticI32Division
+    mut result: MathArithmeticI32Division
+
+    result.quotient = 0
+    result.remainder = 0
+
+    const division = math_arithmetic_checked_div_i32(left, right)
+
+    result.status = division.status
+
+    if division.status != MATH_ARITHMETIC_OK
+        return result
+
+    result.quotient = division.value
+    result.remainder = left % right
+
+    return result
+
+proc math_arithmetic_divmod_i64(left: i64, right: i64) -> MathArithmeticI64Division
+    mut result: MathArithmeticI64Division
+
+    result.quotient = 0
+    result.remainder = 0
+
+    const division = math_arithmetic_checked_div_i64(left, right)
+
+    result.status = division.status
+
+    if division.status != MATH_ARITHMETIC_OK
+        return result
+
+    result.quotient = division.value
+    result.remainder = left % right
+
+    return result
+
+proc math_arithmetic_divmod_u64(left: u64, right: u64) -> MathArithmeticU64Division
+    mut result: MathArithmeticU64Division
+
+    result.quotient = 0
+    result.remainder = 0
+    result.status = MATH_ARITHMETIC_OK
+
+    if right == 0
+        result.status = MATH_ARITHMETIC_DIVISION_BY_ZERO
+        return result
+
+    result.quotient = left / right
+    result.remainder = left % right
+
+    return result
+
+# Euclidean division
+
+proc math_arithmetic_euclidean_divmod_i64(left: i64, right: i64) -> MathArithmeticI64Division
+    mut result = math_arithmetic_divmod_i64(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return result
+
+    if result.remainder < 0
+        if right > 0
+            result.quotient -= 1
+            result.remainder += right
+        else
+            result.quotient += 1
+            result.remainder -= right
+
+    return result
+
+proc math_arithmetic_euclidean_divmod_i32(left: i32, right: i32) -> MathArithmeticI32Division
+    mut result = math_arithmetic_divmod_i32(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return result
+
+    if result.remainder < 0
+        if right > 0
+            result.quotient -= 1
+            result.remainder += right
+        else
+            result.quotient += 1
+            result.remainder -= right
+
+    return result
+
+proc math_arithmetic_euclidean_div_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    const result = math_arithmetic_euclidean_divmod_i64(left, right)
+
+    return math_arithmetic_i64_result(result.quotient, result.status)
+
+proc math_arithmetic_euclidean_rem_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    const result = math_arithmetic_euclidean_divmod_i64(left, right)
+
+    return math_arithmetic_i64_result(result.remainder, result.status)
+
+# Floor and ceiling division
+
+proc math_arithmetic_floor_div_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    const result = math_arithmetic_divmod_i64(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_i64_result(0, result.status)
+
+    mut quotient = result.quotient
+
+    if result.remainder != 0
+        if left < 0 and right > 0
+            quotient -= 1
+
+        elif left > 0 and right < 0
+            quotient -= 1
+
+    return math_arithmetic_i64_result(quotient, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_ceil_div_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    const result = math_arithmetic_divmod_i64(left, right)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_i64_result(0, result.status)
+
+    mut quotient = result.quotient
+
+    if result.remainder != 0
+        if left > 0 and right > 0
+            quotient += 1
+
+        elif left < 0 and right < 0
+            quotient += 1
+
+    return math_arithmetic_i64_result(quotient, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_ceil_div_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if right == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    mut result = left / right
+
+    if left % right != 0
+        result += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+# Parity and divisibility
+
+proc math_arithmetic_is_even_i64(value: i64) -> Bool
+    return value % 2 == 0
+
+proc math_arithmetic_is_odd_i64(value: i64) -> Bool
+    return value % 2 != 0
+
+proc math_arithmetic_is_even_u64(value: u64) -> Bool
+    return value % 2 == 0
+
+proc math_arithmetic_is_odd_u64(value: u64) -> Bool
+    return value % 2 != 0
+
+proc math_arithmetic_is_divisible_i64(value: i64, divisor: i64) -> Bool
+    if divisor == 0
+        return false
+
+    if divisor == -1
+        return true
+
+    return value % divisor == 0
+
+proc math_arithmetic_is_divisible_u64(value: u64, divisor: u64) -> Bool
+    if divisor == 0
+        return false
+
+    return value % divisor == 0
+
+proc math_arithmetic_is_multiple_u64(value: u64, base: u64) -> Bool
+    return math_arithmetic_is_divisible_u64(value, base)
+
+# Sign operations
+
+proc math_arithmetic_sign_i32(value: i32) -> i32
+    if value < 0
+        return -1
+
+    if value > 0
+        return 1
+
+    return 0
+
+proc math_arithmetic_sign_i64(value: i64) -> i32
+    if value < 0
+        return -1
+
+    if value > 0
+        return 1
+
+    return 0
+
+proc math_arithmetic_sign_f64(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_arithmetic_same_sign_i64(left: i64, right: i64) -> Bool
+    return math_arithmetic_sign_i64(left) == math_arithmetic_sign_i64(right)
+
+proc math_arithmetic_opposite_sign_i64(left: i64, right: i64) -> Bool
+    return (left < 0 and right > 0) or (left > 0 and right < 0)
+
+# Minimum and maximum
+
+proc math_arithmetic_min_i64(left: i64, right: i64) -> i64
+    if left < right
+        return left
+
+    return right
+
+proc math_arithmetic_max_i64(left: i64, right: i64) -> i64
+    if left > right
+        return left
+
+    return right
+
+proc math_arithmetic_min_u64(left: u64, right: u64) -> u64
+    if left < right
+        return left
+
+    return right
+
+proc math_arithmetic_max_u64(left: u64, right: u64) -> u64
+    if left > right
+        return left
+
+    return right
+
+proc math_arithmetic_min_f64(left: f64, right: f64) -> f64
+    if left != left
+        return right
+
+    if right != right
+        return left
+
+    if left < right
+        return left
+
+    return right
+
+proc math_arithmetic_max_f64(left: f64, right: f64) -> f64
+    if left != left
+        return right
+
+    if right != right
+        return left
+
+    if left > right
+        return left
+
+    return right
+
+# Clamping
+
+proc math_arithmetic_clamp_i64(value: i64, lower: i64, upper: i64) -> MathArithmeticI64Result
+    if lower > upper
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    if value < lower
+        return math_arithmetic_i64_result(lower, MATH_ARITHMETIC_OK)
+
+    if value > upper
+        return math_arithmetic_i64_result(upper, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_i64_result(value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_clamp_u64(value: u64, lower: u64, upper: u64) -> MathArithmeticU64Result
+    if lower > upper
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    if value < lower
+        return math_arithmetic_u64_result(lower, MATH_ARITHMETIC_OK)
+
+    if value > upper
+        return math_arithmetic_u64_result(upper, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_u64_result(value, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_clamp_f64(value: f64, lower: f64, upper: f64) -> MathArithmeticF64Result
+    if not math_arithmetic_is_finite_f64(value)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+    if not math_arithmetic_is_finite_f64(lower) or not math_arithmetic_is_finite_f64(upper)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+    if lower > upper
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_INVALID)
+
+    if value < lower
+        return math_arithmetic_f64_result(lower, MATH_ARITHMETIC_OK)
+
+    if value > upper
+        return math_arithmetic_f64_result(upper, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_f64_result(value, MATH_ARITHMETIC_OK)
+
+# Overflow-safe averages
+
+proc math_arithmetic_average_u64(left: u64, right: u64) -> u64
+    return left / 2 + right / 2 + (left % 2 + right % 2) / 2
+
+proc math_arithmetic_average_i64(left: i64, right: i64) -> i64
+    mut result = left / 2 + right / 2
+
+    const remainder = left % 2 + right % 2
+
+    result += remainder / 2
+
+    if remainder == 1 and result < 0
+        result += 1
+
+    elif remainder == -1 and result > 0
+        result -= 1
+
+    return result
+
+proc math_arithmetic_average_f64(left: f64, right: f64) -> f64
+    if left >= -MATH_ARITHMETIC_F64_MAX / 2.0 and left <= MATH_ARITHMETIC_F64_MAX / 2.0
+        if right >= -MATH_ARITHMETIC_F64_MAX / 2.0 and right <= MATH_ARITHMETIC_F64_MAX / 2.0
+            return (left + right) / 2.0
+
+    return left / 2.0 + right / 2.0
+
+# Absolute differences
+
+proc math_arithmetic_difference_u64(left: u64, right: u64) -> u64
+    if left >= right
+        return left - right
+
+    return right - left
+
+proc math_arithmetic_difference_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if left >= right
+        return math_arithmetic_checked_sub_i64(left, right)
+
+    return math_arithmetic_checked_sub_i64(right, left)
+
+proc math_arithmetic_difference_f64(left: f64, right: f64) -> MathArithmeticF64Result
+    if left >= right
+        return math_arithmetic_checked_sub_f64(left, right)
+
+    return math_arithmetic_checked_sub_f64(right, left)
+
+# Integer exponentiation by squaring
+
+proc math_arithmetic_checked_pow_i64(base: i64, exponent: u64) -> MathArithmeticI64Result
+    mut factor = base
+    mut power = exponent
+    mut result: i64 = 1
+
+    while power > 0
+        if power % 2 == 1
+            const product = math_arithmetic_checked_mul_i64(result, factor)
+
+            if product.status != MATH_ARITHMETIC_OK
+                return product
+
+            result = product.value
+
+        power /= 2
+
+        if power > 0
+            const square = math_arithmetic_checked_mul_i64(factor, factor)
+
+            if square.status != MATH_ARITHMETIC_OK
+                return square
+
+            factor = square.value
+
+    return math_arithmetic_i64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_checked_pow_u64(base: u64, exponent: u64) -> MathArithmeticU64Result
+    mut factor = base
+    mut power = exponent
+    mut result: u64 = 1
+
+    while power > 0
+        if power % 2 == 1
+            const product = math_arithmetic_checked_mul_u64(result, factor)
+
+            if product.status != MATH_ARITHMETIC_OK
+                return product
+
+            result = product.value
+
+        power /= 2
+
+        if power > 0
+            const square = math_arithmetic_checked_mul_u64(factor, factor)
+
+            if square.status != MATH_ARITHMETIC_OK
+                return square
+
+            factor = square.value
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_wrapping_pow_u64(base: u64, exponent: u64) -> u64
+    mut factor = base
+    mut power = exponent
+    mut result: u64 = 1
+
+    while power > 0
+        if power % 2 == 1
+            result = math_arithmetic_wrapping_mul_u64(result, factor)
+
+        power /= 2
+
+        if power > 0
+            factor = math_arithmetic_wrapping_mul_u64(factor, factor)
+
+    return result
+
+proc math_arithmetic_saturating_pow_u64(base: u64, exponent: u64) -> u64
+    const result = math_arithmetic_checked_pow_u64(base, exponent)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return MATH_ARITHMETIC_U64_MAX
+
+    return result.value
+
+# Greatest common divisor
+
+proc math_arithmetic_gcd_u64(left: u64, right: u64) -> u64
+    mut a = left
+    mut b = right
+
+    while b != 0
+        const remainder = a % b
+
+        a = b
+        b = remainder
+
+    return a
+
+proc math_arithmetic_gcd_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    const first = math_arithmetic_checked_abs_i64(left)
+    const second = math_arithmetic_checked_abs_i64(right)
+
+    if first.status != MATH_ARITHMETIC_OK
+        return first
+
+    if second.status != MATH_ARITHMETIC_OK
+        return second
+
+    mut a = first.value
+    mut b = second.value
+
+    while b != 0
+        const remainder = a % b
+
+        a = b
+        b = remainder
+
+    return math_arithmetic_i64_result(a, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_are_coprime_u64(left: u64, right: u64) -> Bool
+    return math_arithmetic_gcd_u64(left, right) == 1
+
+# Least common multiple
+
+proc math_arithmetic_lcm_u64(left: u64, right: u64) -> MathArithmeticU64Result
+    if left == 0 or right == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OK)
+
+    const divisor = math_arithmetic_gcd_u64(left, right)
+
+    return math_arithmetic_checked_mul_u64(left / divisor, right)
+
+proc math_arithmetic_lcm_i64(left: i64, right: i64) -> MathArithmeticI64Result
+    if left == 0 or right == 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OK)
+
+    const first = math_arithmetic_checked_abs_i64(left)
+    const second = math_arithmetic_checked_abs_i64(right)
+
+    if first.status != MATH_ARITHMETIC_OK
+        return first
+
+    if second.status != MATH_ARITHMETIC_OK
+        return second
+
+    const divisor = math_arithmetic_gcd_i64(first.value, second.value)
+
+    if divisor.status != MATH_ARITHMETIC_OK
+        return divisor
+
+    return math_arithmetic_checked_mul_i64(first.value / divisor.value, second.value)
+
+# Modular arithmetic
+
+proc math_arithmetic_mod_add_u64(left: u64, right: u64, modulus: u64) -> MathArithmeticU64Result
+    if modulus == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    const a = left % modulus
+    const b = right % modulus
+
+    if a >= modulus - b
+        return math_arithmetic_u64_result(a - (modulus - b), MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_u64_result(a + b, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_mod_sub_u64(left: u64, right: u64, modulus: u64) -> MathArithmeticU64Result
+    if modulus == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    const a = left % modulus
+    const b = right % modulus
+
+    if a >= b
+        return math_arithmetic_u64_result(a - b, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_u64_result(modulus - (b - a), MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_mod_mul_u64(left: u64, right: u64, modulus: u64) -> MathArithmeticU64Result
+    if modulus == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    mut a = left % modulus
+    mut b = right % modulus
+    mut result: u64 = 0
+
+    while b > 0
+        if b % 2 == 1
+            const addition = math_arithmetic_mod_add_u64(result, a, modulus)
+
+            result = addition.value
+
+        b /= 2
+
+        if b > 0
+            const doubled = math_arithmetic_mod_add_u64(a, a, modulus)
+
+            a = doubled.value
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_mod_pow_u64(base: u64, exponent: u64, modulus: u64) -> MathArithmeticU64Result
+    if modulus == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    mut factor = base % modulus
+    mut power = exponent
+    mut result: u64 = 1 % modulus
+
+    while power > 0
+        if power % 2 == 1
+            const product = math_arithmetic_mod_mul_u64(result, factor, modulus)
+
+            result = product.value
+
+        power /= 2
+
+        if power > 0
+            const square = math_arithmetic_mod_mul_u64(factor, factor, modulus)
+
+            factor = square.value
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_mod_inverse_u64(value: u64, modulus: u64) -> MathArithmeticU64Result
+    if modulus <= 1
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    mut r = modulus
+    mut next_r = value % modulus
+
+    mut t: u64 = 0
+    mut next_t: u64 = 1
+
+    while next_r != 0
+        const quotient = r / next_r
+        const remainder = r % next_r
+
+        const product = math_arithmetic_mod_mul_u64(quotient, next_t, modulus)
+        const coefficient = math_arithmetic_mod_sub_u64(t, product.value, modulus)
+
+        r = next_r
+        next_r = remainder
+
+        t = next_t
+        next_t = coefficient.value
+
+    if r != 1
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DOMAIN_ERROR)
+
+    return math_arithmetic_u64_result(t, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_mod_div_u64(left: u64, right: u64, modulus: u64) -> MathArithmeticU64Result
+    const inverse = math_arithmetic_mod_inverse_u64(right, modulus)
+
+    if inverse.status != MATH_ARITHMETIC_OK
+        return inverse
+
+    return math_arithmetic_mod_mul_u64(left, inverse.value, modulus)
+
+# Factorial
+
+proc math_arithmetic_factorial_u64(value: u64) -> MathArithmeticU64Result
+    if value > 20
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    mut result: u64 = 1
+    mut index: u64 = 2
+
+    while index <= value
+        result *= index
+        index += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_double_factorial_u64(value: u64) -> MathArithmeticU64Result
+    mut result: u64 = 1
+    mut index = value
+
+    while index > 1
+        const product = math_arithmetic_checked_mul_u64(result, index)
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index -= 2
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+# Permutations
+
+proc math_arithmetic_permutations_u64(n: u64, k: u64) -> MathArithmeticU64Result
+    if k > n
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    mut result: u64 = 1
+    mut index: u64 = 0
+
+    while index < k
+        const product = math_arithmetic_checked_mul_u64(result, n - index)
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+# Binomial coefficient
+
+proc math_arithmetic_binomial_u64(n: u64, k: u64) -> MathArithmeticU64Result
+    if k > n
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    mut count = k
+
+    if count > n - count
+        count = n - count
+
+    mut result: u64 = 1
+    mut index: u64 = 1
+
+    while index <= count
+        mut numerator = n - count + index
+        mut denominator = index
+
+        const first_gcd = math_arithmetic_gcd_u64(numerator, denominator)
+
+        numerator /= first_gcd
+        denominator /= first_gcd
+
+        const second_gcd = math_arithmetic_gcd_u64(result, denominator)
+
+        result /= second_gcd
+        denominator /= second_gcd
+
+        if denominator != 1
+            return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+        const product = math_arithmetic_checked_mul_u64(result, numerator)
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+# Fibonacci sequence
+
+proc math_arithmetic_fibonacci_u64(index: u64) -> MathArithmeticU64Result
+    if index > 93
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    if index == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OK)
+
+    mut previous: u64 = 0
+    mut current: u64 = 1
+    mut position: u64 = 1
+
+    while position < index
+        const next = previous + current
+
+        previous = current
+        current = next
+
+        position += 1
+
+    return math_arithmetic_u64_result(current, MATH_ARITHMETIC_OK)
+
+# Triangular numbers
+
+proc math_arithmetic_triangular_u64(value: u64) -> MathArithmeticU64Result
+    if value == MATH_ARITHMETIC_U64_MAX
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    if value % 2 == 0
+        return math_arithmetic_checked_mul_u64(value / 2, value + 1)
+
+    return math_arithmetic_checked_mul_u64(value, (value + 1) / 2)
+
+# Integer square root
+
+proc math_arithmetic_isqrt_u64(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut lower: u64 = 1
+    mut upper: u64 = 4294967295
+
+    if value < upper
+        upper = value
+
+    mut result: u64 = 1
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if middle <= value / middle
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return result
+
+proc math_arithmetic_is_perfect_square_u64(value: u64) -> Bool
+    const root = math_arithmetic_isqrt_u64(value)
+
+    return root * root == value
+
+# Prime numbers
+
+proc math_arithmetic_is_prime_u64(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0 or value % 3 == 0
+        return false
+
+    mut divisor: u64 = 5
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            return false
+
+        if value % (divisor + 2) == 0
+            return false
+
+        divisor += 6
+
+    return true
+
+proc math_arithmetic_next_prime_u64(value: u64) -> MathArithmeticU64Result
+    if value < 2
+        return math_arithmetic_u64_result(2, MATH_ARITHMETIC_OK)
+
+    if value >= MATH_ARITHMETIC_U64_MAX - 1
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+    mut candidate = value + 1
+
+    if candidate % 2 == 0
+        candidate += 1
+
+    while true
+        if math_arithmetic_is_prime_u64(candidate)
+            return math_arithmetic_u64_result(candidate, MATH_ARITHMETIC_OK)
+
+        if candidate > MATH_ARITHMETIC_U64_MAX - 2
+            return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+        candidate += 2
+
+
+# Powers of two
+
+proc math_arithmetic_is_power_of_two_u64(value: u64) -> Bool
+    if value == 0
+        return false
+
+    mut current = value
+
+    while current % 2 == 0
+        current /= 2
+
+    return current == 1
+
+proc math_arithmetic_floor_power_of_two_u64(value: u64) -> u64
+    if value == 0
+        return 0
+
+    mut result: u64 = 1
+
+    while result <= value / 2
+        result *= 2
+
+    return result
+
+proc math_arithmetic_ceil_power_of_two_u64(value: u64) -> MathArithmeticU64Result
+    if value <= 1
+        return math_arithmetic_u64_result(1, MATH_ARITHMETIC_OK)
+
+    mut result: u64 = 1
+
+    while result < value
+        if result > MATH_ARITHMETIC_U64_MAX / 2
+            return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+        result *= 2
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_log2_floor_u64(value: u64) -> MathArithmeticU64Result
+    if value == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_DOMAIN_ERROR)
+
+    mut current = value
+    mut result: u64 = 0
+
+    while current > 1
+        current /= 2
+        result += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+# Alignment and rounding to multiples
+
+proc math_arithmetic_align_down_u64(value: u64, alignment: u64) -> MathArithmeticU64Result
+    if alignment == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    return math_arithmetic_u64_result(value - value % alignment, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_align_up_u64(value: u64, alignment: u64) -> MathArithmeticU64Result
+    if alignment == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    const remainder = value % alignment
+
+    if remainder == 0
+        return math_arithmetic_u64_result(value, MATH_ARITHMETIC_OK)
+
+    return math_arithmetic_checked_add_u64(value, alignment - remainder)
+
+proc math_arithmetic_is_aligned_u64(value: u64, alignment: u64) -> Bool
+    if alignment == 0
+        return false
+
+    return value % alignment == 0
+
+proc math_arithmetic_round_multiple_u64(value: u64, multiple: u64) -> MathArithmeticU64Result
+    if multiple == 0
+        return math_arithmetic_u64_result(0, MATH_ARITHMETIC_INVALID)
+
+    const remainder = value % multiple
+
+    if remainder < multiple - remainder
+        return math_arithmetic_align_down_u64(value, multiple)
+
+    return math_arithmetic_align_up_u64(value, multiple)
+
+# Decimal digit operations
+
+proc math_arithmetic_digit_count_u64(value: u64) -> u32
+    mut current = value
+    mut count: u32 = 1
+
+    while current >= 10
+        current /= 10
+        count += 1
+
+    return count
+
+proc math_arithmetic_digit_sum_u64(value: u64) -> u64
+    mut current = value
+    mut result: u64 = 0
+
+    while current > 0
+        result += current % 10
+        current /= 10
+
+    return result
+
+proc math_arithmetic_digit_product_u64(value: u64) -> u64
+    if value == 0
+        return 0
+
+    mut current = value
+    mut result: u64 = 1
+
+    while current > 0
+        result *= current % 10
+        current /= 10
+
+    return result
+
+proc math_arithmetic_reverse_digits_u64(value: u64) -> MathArithmeticU64Result
+    mut current = value
+    mut result: u64 = 0
+
+    while current > 0
+        const digit = current % 10
+
+        if result > (MATH_ARITHMETIC_U64_MAX - digit) / 10
+            return math_arithmetic_u64_result(0, MATH_ARITHMETIC_OVERFLOW)
+
+        result = result * 10 + digit
+        current /= 10
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_is_palindrome_u64(value: u64) -> Bool
+    const reversed = math_arithmetic_reverse_digits_u64(value)
+
+    if reversed.status != MATH_ARITHMETIC_OK
+        return false
+
+    return reversed.value == value
+
+proc math_arithmetic_digital_root_u64(value: u64) -> u64
+    if value == 0
+        return 0
+
+    return 1 + (value - 1) % 9
+
+# Fractions
+
+proc math_arithmetic_fraction_error(status: i32) -> MathArithmeticFraction
+    mut result: MathArithmeticFraction
+
+    result.numerator = 0
+    result.denominator = 1
+    result.status = status
+
+    return result
+
+proc math_arithmetic_fraction_create(numerator: i64, denominator: i64) -> MathArithmeticFraction
+    if denominator == 0
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    mut result: MathArithmeticFraction
+
+    result.numerator = numerator
+    result.denominator = denominator
+    result.status = MATH_ARITHMETIC_OK
+
+    if numerator == 0
+        result.denominator = 1
+        return result
+
+    const divisor = math_arithmetic_gcd_i64(numerator, denominator)
+
+    if divisor.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(divisor.status)
+
+    result.numerator /= divisor.value
+    result.denominator /= divisor.value
+
+    if result.denominator < 0
+        result.numerator = -result.numerator
+        result.denominator = -result.denominator
+
+    return result
+
+proc math_arithmetic_fraction_valid(value: MathArithmeticFraction) -> Bool
+    return value.status == MATH_ARITHMETIC_OK and value.denominator > 0
+
+proc math_arithmetic_fraction_zero() -> MathArithmeticFraction
+    return math_arithmetic_fraction_create(0, 1)
+
+proc math_arithmetic_fraction_one() -> MathArithmeticFraction
+    return math_arithmetic_fraction_create(1, 1)
+
+proc math_arithmetic_fraction_from_integer(value: i64) -> MathArithmeticFraction
+    return math_arithmetic_fraction_create(value, 1)
+
+proc math_arithmetic_fraction_neg(value: MathArithmeticFraction) -> MathArithmeticFraction
+    if not math_arithmetic_fraction_valid(value)
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_INVALID)
+
+    const result = math_arithmetic_checked_neg_i64(value.numerator)
+
+    if result.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(result.status)
+
+    return math_arithmetic_fraction_create(result.value, value.denominator)
+
+proc math_arithmetic_fraction_inverse(value: MathArithmeticFraction) -> MathArithmeticFraction
+    if not math_arithmetic_fraction_valid(value)
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_INVALID)
+
+    if value.numerator == 0
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    return math_arithmetic_fraction_create(value.denominator, value.numerator)
+
+proc math_arithmetic_fraction_add(left: MathArithmeticFraction, right: MathArithmeticFraction) -> MathArithmeticFraction
+    if not math_arithmetic_fraction_valid(left) or not math_arithmetic_fraction_valid(right)
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_INVALID)
+
+    const divisor = math_arithmetic_gcd_i64(left.denominator, right.denominator)
+
+    if divisor.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(divisor.status)
+
+    const left_factor = right.denominator / divisor.value
+    const right_factor = left.denominator / divisor.value
+
+    const first = math_arithmetic_checked_mul_i64(left.numerator, left_factor)
+    const second = math_arithmetic_checked_mul_i64(right.numerator, right_factor)
+
+    if first.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(first.status)
+
+    if second.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(second.status)
+
+    const numerator = math_arithmetic_checked_add_i64(first.value, second.value)
+
+    if numerator.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(numerator.status)
+
+    const denominator = math_arithmetic_checked_mul_i64(left.denominator, left_factor)
+
+    if denominator.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(denominator.status)
+
+    return math_arithmetic_fraction_create(numerator.value, denominator.value)
+
+proc math_arithmetic_fraction_sub(left: MathArithmeticFraction, right: MathArithmeticFraction) -> MathArithmeticFraction
+    const negative = math_arithmetic_fraction_neg(right)
+
+    if negative.status != MATH_ARITHMETIC_OK
+        return negative
+
+    return math_arithmetic_fraction_add(left, negative)
+
+proc math_arithmetic_fraction_mul(left: MathArithmeticFraction, right: MathArithmeticFraction) -> MathArithmeticFraction
+    if not math_arithmetic_fraction_valid(left) or not math_arithmetic_fraction_valid(right)
+        return math_arithmetic_fraction_error(MATH_ARITHMETIC_INVALID)
+
+    const first = math_arithmetic_gcd_i64(left.numerator, right.denominator)
+    const second = math_arithmetic_gcd_i64(right.numerator, left.denominator)
+
+    if first.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(first.status)
+
+    if second.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(second.status)
+
+    const a = left.numerator / first.value
+    const b = right.numerator / second.value
+
+    const c = left.denominator / second.value
+    const d = right.denominator / first.value
+
+    const numerator = math_arithmetic_checked_mul_i64(a, b)
+    const denominator = math_arithmetic_checked_mul_i64(c, d)
+
+    if numerator.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(numerator.status)
+
+    if denominator.status != MATH_ARITHMETIC_OK
+        return math_arithmetic_fraction_error(denominator.status)
+
+    return math_arithmetic_fraction_create(numerator.value, denominator.value)
+
+proc math_arithmetic_fraction_div(left: MathArithmeticFraction, right: MathArithmeticFraction) -> MathArithmeticFraction
+    const inverse = math_arithmetic_fraction_inverse(right)
+
+    if inverse.status != MATH_ARITHMETIC_OK
+        return inverse
+
+    return math_arithmetic_fraction_mul(left, inverse)
+
+proc math_arithmetic_fraction_equal(left: MathArithmeticFraction, right: MathArithmeticFraction) -> Bool
+    if not math_arithmetic_fraction_valid(left) or not math_arithmetic_fraction_valid(right)
+        return false
+
+    const first = math_arithmetic_fraction_create(left.numerator, left.denominator)
+    const second = math_arithmetic_fraction_create(right.numerator, right.denominator)
+
+    if first.status != MATH_ARITHMETIC_OK or second.status != MATH_ARITHMETIC_OK
+        return false
+
+    return first.numerator == second.numerator and first.denominator == second.denominator
+
+proc math_arithmetic_fraction_is_integer(value: MathArithmeticFraction) -> Bool
+    if not math_arithmetic_fraction_valid(value)
+        return false
+
+    return value.numerator % value.denominator == 0
+
+proc math_arithmetic_fraction_truncate(value: MathArithmeticFraction) -> MathArithmeticI64Result
+    if not math_arithmetic_fraction_valid(value)
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    return math_arithmetic_checked_div_i64(value.numerator, value.denominator)
+
+proc math_arithmetic_fraction_floor(value: MathArithmeticFraction) -> MathArithmeticI64Result
+    if not math_arithmetic_fraction_valid(value)
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    return math_arithmetic_floor_div_i64(value.numerator, value.denominator)
+
+proc math_arithmetic_fraction_ceil(value: MathArithmeticFraction) -> MathArithmeticI64Result
+    if not math_arithmetic_fraction_valid(value)
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    return math_arithmetic_ceil_div_i64(value.numerator, value.denominator)
+
+# Percentages and ratios
+
+proc math_arithmetic_ratio_f64(value: f64, total: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_div_f64(value, total)
+
+proc math_arithmetic_percentage_f64(value: f64, total: f64) -> MathArithmeticF64Result
+    const ratio = math_arithmetic_ratio_f64(value, total)
+
+    if ratio.status != MATH_ARITHMETIC_OK
+        return ratio
+
+    return math_arithmetic_checked_mul_f64(ratio.value, 100.0)
+
+proc math_arithmetic_percentage_of_f64(value: f64, percentage: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_mul_f64(value, percentage / 100.0)
+
+proc math_arithmetic_percentage_increase_f64(value: f64, percentage: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_mul_f64(value, 1.0 + percentage / 100.0)
+
+proc math_arithmetic_percentage_decrease_f64(value: f64, percentage: f64) -> MathArithmeticF64Result
+    return math_arithmetic_checked_mul_f64(value, 1.0 - percentage / 100.0)
+
+proc math_arithmetic_percentage_change_f64(previous: f64, current: f64) -> MathArithmeticF64Result
+    if previous == 0.0
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_DIVISION_BY_ZERO)
+
+    const ratio = math_arithmetic_checked_div_f64(current, previous)
+
+    if ratio.status != MATH_ARITHMETIC_OK
+        return ratio
+
+    return math_arithmetic_checked_mul_f64(ratio.value - 1.0, 100.0)
+
+# Arithmetic progressions
+
+proc math_arithmetic_progression_term_i64(first: i64, difference: i64, index: i64) -> MathArithmeticI64Result
+    if index < 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    const product = math_arithmetic_checked_mul_i64(difference, index)
+
+    if product.status != MATH_ARITHMETIC_OK
+        return product
+
+    return math_arithmetic_checked_add_i64(first, product.value)
+
+proc math_arithmetic_progression_sum_i64(first: i64, difference: i64, count: i64) -> MathArithmeticI64Result
+    if count < 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    if count == 0
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_OK)
+
+    const last = math_arithmetic_progression_term_i64(first, difference, count - 1)
+
+    if last.status != MATH_ARITHMETIC_OK
+        return last
+
+    if count % 2 == 0
+        const sum = math_arithmetic_checked_add_i64(first, last.value)
+
+        if sum.status != MATH_ARITHMETIC_OK
+            return sum
+
+        return math_arithmetic_checked_mul_i64(count / 2, sum.value)
+
+    const average = math_arithmetic_average_i64(first, last.value)
+
+    return math_arithmetic_checked_mul_i64(count, average)
+
+# Compensated floating-point summation
+
+proc math_arithmetic_accumulator_create() -> MathArithmeticAccumulator
+    mut result: MathArithmeticAccumulator
+
+    result.sum = 0.0
+    result.correction = 0.0
+    result.count = 0
+
+    return result
+
+proc math_arithmetic_accumulator_add(accumulator: MathArithmeticAccumulator, value: f64) -> MathArithmeticAccumulator
+    mut result = accumulator
+
+    const adjusted = value - result.correction
+    const next = result.sum + adjusted
+
+    result.correction = (next - result.sum) - adjusted
+    result.sum = next
+    result.count += 1
+
+    return result
+
+proc math_arithmetic_accumulator_value(accumulator: MathArithmeticAccumulator) -> f64
+    return accumulator.sum
+
+proc math_arithmetic_accumulator_reset() -> MathArithmeticAccumulator
+    return math_arithmetic_accumulator_create()
+
+# Array summation
+
+proc math_arithmetic_sum_i64(values: i64[]) -> MathArithmeticI64Result
+    const length = core_slice_length(values)
+
+    mut result: i64 = 0
+    mut index: size = 0
+
+    while index < length
+        const addition = math_arithmetic_checked_add_i64(result, values[index])
+
+        if addition.status != MATH_ARITHMETIC_OK
+            return addition
+
+        result = addition.value
+        index += 1
+
+    return math_arithmetic_i64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_sum_u64(values: u64[]) -> MathArithmeticU64Result
+    const length = core_slice_length(values)
+
+    mut result: u64 = 0
+    mut index: size = 0
+
+    while index < length
+        const addition = math_arithmetic_checked_add_u64(result, values[index])
+
+        if addition.status != MATH_ARITHMETIC_OK
+            return addition
+
+        result = addition.value
+        index += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_sum_f64(values: f64[]) -> MathArithmeticF64Result
+    const length = core_slice_length(values)
+
+    mut accumulator = math_arithmetic_accumulator_create()
+    mut index: size = 0
+
+    while index < length
+        if not math_arithmetic_is_finite_f64(values[index])
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+        accumulator = math_arithmetic_accumulator_add(accumulator, values[index])
+
+        if not math_arithmetic_is_finite_f64(accumulator.sum)
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+        index += 1
+
+    return math_arithmetic_f64_result(accumulator.sum, MATH_ARITHMETIC_OK)
+
+# Array products
+
+proc math_arithmetic_product_i64(values: i64[]) -> MathArithmeticI64Result
+    const length = core_slice_length(values)
+
+    mut result: i64 = 1
+    mut index: size = 0
+
+    while index < length
+        const product = math_arithmetic_checked_mul_i64(result, values[index])
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_arithmetic_i64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_product_u64(values: u64[]) -> MathArithmeticU64Result
+    const length = core_slice_length(values)
+
+    mut result: u64 = 1
+    mut index: size = 0
+
+    while index < length
+        const product = math_arithmetic_checked_mul_u64(result, values[index])
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_arithmetic_u64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_product_f64(values: f64[]) -> MathArithmeticF64Result
+    const length = core_slice_length(values)
+
+    mut result: f64 = 1.0
+    mut index: size = 0
+
+    while index < length
+        const product = math_arithmetic_checked_mul_f64(result, values[index])
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_arithmetic_f64_result(result, MATH_ARITHMETIC_OK)
+
+# Array mean
+
+proc math_arithmetic_mean_f64(values: f64[]) -> MathArithmeticF64Result
+    const length = core_slice_length(values)
+
+    if length == 0
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_EMPTY)
+
+    mut mean: f64 = 0.0
+    mut count: f64 = 0.0
+    mut index: size = 0
+
+    while index < length
+        const value = values[index]
+
+        if not math_arithmetic_is_finite_f64(value)
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+        count += 1.0
+
+        mean = mean * ((count - 1.0) / count) + value / count
+
+        index += 1
+
+    if not math_arithmetic_is_finite_f64(mean)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+    return math_arithmetic_f64_result(mean, MATH_ARITHMETIC_OK)
+
+# Weighted arithmetic mean
+
+proc math_arithmetic_weighted_mean_f64(values: f64[], weights: f64[]) -> MathArithmeticF64Result
+    const length = core_slice_length(values)
+
+    if length == 0
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_EMPTY)
+
+    if length != core_slice_length(weights)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_INVALID)
+
+    mut weighted_sum = math_arithmetic_accumulator_create()
+    mut weight_sum = math_arithmetic_accumulator_create()
+
+    mut index: size = 0
+
+    while index < length
+        const value = values[index]
+        const weight = weights[index]
+
+        if not math_arithmetic_is_finite_f64(value) or not math_arithmetic_is_finite_f64(weight)
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_NON_FINITE)
+
+        if weight < 0.0
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_DOMAIN_ERROR)
+
+        const product = math_arithmetic_checked_mul_f64(value, weight)
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        weighted_sum = math_arithmetic_accumulator_add(weighted_sum, product.value)
+        weight_sum = math_arithmetic_accumulator_add(weight_sum, weight)
+
+        if not math_arithmetic_is_finite_f64(weighted_sum.sum) or not math_arithmetic_is_finite_f64(weight_sum.sum)
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+        index += 1
+
+    return math_arithmetic_checked_div_f64(weighted_sum.sum, weight_sum.sum)
+
+# Dot product
+
+proc math_arithmetic_dot_i64(left: i64[], right: i64[]) -> MathArithmeticI64Result
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return math_arithmetic_i64_result(0, MATH_ARITHMETIC_INVALID)
+
+    mut result: i64 = 0
+    mut index: size = 0
+
+    while index < length
+        const product = math_arithmetic_checked_mul_i64(left[index], right[index])
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        const addition = math_arithmetic_checked_add_i64(result, product.value)
+
+        if addition.status != MATH_ARITHMETIC_OK
+            return addition
+
+        result = addition.value
+        index += 1
+
+    return math_arithmetic_i64_result(result, MATH_ARITHMETIC_OK)
+
+proc math_arithmetic_dot_f64(left: f64[], right: f64[]) -> MathArithmeticF64Result
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_INVALID)
+
+    mut accumulator = math_arithmetic_accumulator_create()
+    mut index: size = 0
+
+    while index < length
+        const product = math_arithmetic_checked_mul_f64(left[index], right[index])
+
+        if product.status != MATH_ARITHMETIC_OK
+            return product
+
+        accumulator = math_arithmetic_accumulator_add(accumulator, product.value)
+
+        if not math_arithmetic_is_finite_f64(accumulator.sum)
+            return math_arithmetic_f64_result(0.0, MATH_ARITHMETIC_OVERFLOW)
+
+        index += 1
+
+    return math_arithmetic_f64_result(accumulator.sum, MATH_ARITHMETIC_OK)
+
+# Element-wise array arithmetic
+
+proc math_arithmetic_array_add_f64(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return MATH_ARITHMETIC_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        const result = math_arithmetic_checked_add_f64(left[index], right[index])
+
+        if result.status != MATH_ARITHMETIC_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+proc math_arithmetic_array_sub_f64(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return MATH_ARITHMETIC_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        const result = math_arithmetic_checked_sub_f64(left[index], right[index])
+
+        if result.status != MATH_ARITHMETIC_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+proc math_arithmetic_array_mul_f64(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return MATH_ARITHMETIC_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        const result = math_arithmetic_checked_mul_f64(left[index], right[index])
+
+        if result.status != MATH_ARITHMETIC_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+proc math_arithmetic_array_div_f64(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return MATH_ARITHMETIC_INVALID
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        const result = math_arithmetic_checked_div_f64(left[index], right[index])
+
+        if result.status != MATH_ARITHMETIC_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+proc math_arithmetic_array_scale_f64(source: f64[], scalar: f64, destination: f64[]) -> i32
+    const length = core_slice_length(source)
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < length
+        const result = math_arithmetic_checked_mul_f64(source[index], scalar)
+
+        if result.status != MATH_ARITHMETIC_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+# Prefix sums
+
+proc math_arithmetic_prefix_sum_i64(source: i64[], destination: i64[]) -> i32
+    const length = core_slice_length(source)
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut sum: i64 = 0
+    mut index: size = 0
+
+    while index < length
+        const addition = math_arithmetic_checked_add_i64(sum, source[index])
+
+        if addition.status != MATH_ARITHMETIC_OK
+            return addition.status
+
+        sum = addition.value
+        destination[index] = sum
+
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+proc math_arithmetic_prefix_sum_f64(source: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(source)
+
+    if core_slice_length(destination) < length
+        return MATH_ARITHMETIC_BUFFER_SMALL
+
+    mut accumulator = math_arithmetic_accumulator_create()
+    mut index: size = 0
+
+    while index < length
+        if not math_arithmetic_is_finite_f64(source[index])
+            return MATH_ARITHMETIC_NON_FINITE
+
+        accumulator = math_arithmetic_accumulator_add(accumulator, source[index])
+
+        if not math_arithmetic_is_finite_f64(accumulator.sum)
+            return MATH_ARITHMETIC_OVERFLOW
+
+        destination[index] = accumulator.sum
+
+        index += 1
+
+    return MATH_ARITHMETIC_OK
+
+# Array statistics
+
+proc math_arithmetic_statistics_f64(values: f64[]) -> MathArithmeticStatistics
+    mut result: MathArithmeticStatistics
+
+    result.count = 0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.range = 0.0
+    result.status = MATH_ARITHMETIC_OK
+
+    const length = core_slice_length(values)
+
+    if length == 0
+        result.status = MATH_ARITHMETIC_EMPTY
+        return result
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut accumulator = math_arithmetic_accumulator_create()
+    mut count: f64 = 0.0
+    mut index: size = 0
+
+    while index < length
+        const value = values[index]
+
+        if not math_arithmetic_is_finite_f64(value)
+            result.status = MATH_ARITHMETIC_NON_FINITE
+            return result
+
+        accumulator = math_arithmetic_accumulator_add(accumulator, value)
+
+        if not math_arithmetic_is_finite_f64(accumulator.sum)
+            result.status = MATH_ARITHMETIC_OVERFLOW
+            return result
+
+        count += 1.0
+        result.count += 1
+
+        result.mean = result.mean * ((count - 1.0) / count) + value / count
+
+        if value < result.minimum
+            result.minimum = value
+
+        if value > result.maximum
+            result.maximum = value
+
+        index += 1
+
+    result.sum = accumulator.sum
+    result.range = result.maximum - result.minimum
+
+    if not math_arithmetic_is_finite_f64(result.range)
+        result.status = MATH_ARITHMETIC_OVERFLOW
+
+    return result
+
+# Status utilities
+
+proc math_arithmetic_status_name(status: i32) -> String
+    if status == MATH_ARITHMETIC_OK
+        return "ok"
+
+    if status == MATH_ARITHMETIC_INVALID
+        return "invalid_argument"
+
+    if status == MATH_ARITHMETIC_OVERFLOW
+        return "overflow"
+
+    if status == MATH_ARITHMETIC_UNDERFLOW
+        return "underflow"
+
+    if status == MATH_ARITHMETIC_DIVISION_BY_ZERO
+        return "division_by_zero"
+
+    if status == MATH_ARITHMETIC_DOMAIN_ERROR
+        return "domain_error"
+
+    if status == MATH_ARITHMETIC_BUFFER_SMALL
+        return "buffer_too_small"
+
+    if status == MATH_ARITHMETIC_NON_FINITE
+        return "non_finite"
+
+    if status == MATH_ARITHMETIC_EMPTY
+        return "empty_input"
+
+    return "unknown"
+
+proc math_arithmetic_status_success(status: i32) -> Bool
+    return status == MATH_ARITHMETIC_OK
+
+proc math_arithmetic_status_error(status: i32) -> Bool
+    return status < 0
+
+proc math_arithmetic_status_range_error(status: i32) -> Bool
+    return status == MATH_ARITHMETIC_OVERFLOW or status == MATH_ARITHMETIC_UNDERFLOW
+
+# Signed arithmetic tests
+
+proc math_arithmetic_self_test_signed() -> i32
+    mut failures = 0
+
+    if math_arithmetic_checked_add_i64(20, 22).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_add_i64(MATH_ARITHMETIC_I64_MAX, 1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_add_i64(MATH_ARITHMETIC_I64_MIN, -1).status != MATH_ARITHMETIC_UNDERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_sub_i64(100, 58).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_sub_i64(MATH_ARITHMETIC_I64_MIN, 1).status != MATH_ARITHMETIC_UNDERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_sub_i64(MATH_ARITHMETIC_I64_MAX, -1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(6, 7).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(-6, -7).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(-6, 7).value != -42
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(MATH_ARITHMETIC_I64_MAX, 2).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(MATH_ARITHMETIC_I64_MIN, 2).status != MATH_ARITHMETIC_UNDERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_mul_i64(MATH_ARITHMETIC_I64_MIN, -1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_div_i64(84, 2).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_div_i64(1, 0).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_arithmetic_checked_div_i64(MATH_ARITHMETIC_I64_MIN, -1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_neg_i64(MATH_ARITHMETIC_I64_MIN).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_abs_i64(-42).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_add_i32(MATH_ARITHMETIC_I32_MAX, 1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_mul_i32(MATH_ARITHMETIC_I32_MIN, -1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    return failures
+
+# Unsigned arithmetic tests
+
+proc math_arithmetic_self_test_unsigned() -> i32
+    mut failures = 0
+
+    if math_arithmetic_checked_add_u64(20, 22).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_add_u64(MATH_ARITHMETIC_U64_MAX, 1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_sub_u64(0, 1).status != MATH_ARITHMETIC_UNDERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_mul_u64(6, 7).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_mul_u64(MATH_ARITHMETIC_U64_MAX, 2).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_div_u64(84, 2).value != 42
+        failures += 1
+
+    if math_arithmetic_checked_div_u64(1, 0).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_arithmetic_checked_rem_u64(43, 7).value != 1
+        failures += 1
+
+    if math_arithmetic_checked_add_u32(MATH_ARITHMETIC_U32_MAX, 1).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    return failures
+
+# Saturation and wrapping tests
+
+proc math_arithmetic_self_test_saturation() -> i32
+    mut failures = 0
+
+    if math_arithmetic_saturating_add_i64(MATH_ARITHMETIC_I64_MAX, 1) != MATH_ARITHMETIC_I64_MAX
+        failures += 1
+
+    if math_arithmetic_saturating_sub_i64(MATH_ARITHMETIC_I64_MIN, 1) != MATH_ARITHMETIC_I64_MIN
+        failures += 1
+
+    if math_arithmetic_saturating_mul_i64(MATH_ARITHMETIC_I64_MAX, 2) != MATH_ARITHMETIC_I64_MAX
+        failures += 1
+
+    if math_arithmetic_saturating_add_u64(MATH_ARITHMETIC_U64_MAX, 1) != MATH_ARITHMETIC_U64_MAX
+        failures += 1
+
+    if math_arithmetic_saturating_sub_u64(0, 1) != 0
+        failures += 1
+
+    if math_arithmetic_wrapping_add_u64(MATH_ARITHMETIC_U64_MAX, 1) != 0
+        failures += 1
+
+    if math_arithmetic_wrapping_sub_u64(0, 1) != MATH_ARITHMETIC_U64_MAX
+        failures += 1
+
+    if math_arithmetic_wrapping_mul_u64(MATH_ARITHMETIC_U64_MAX, 2) != MATH_ARITHMETIC_U64_MAX - 1
+        failures += 1
+
+    if math_arithmetic_wrapping_add_u32(MATH_ARITHMETIC_U32_MAX, 1) != 0
+        failures += 1
+
+    return failures
+
+# Division tests
+
+proc math_arithmetic_self_test_division() -> i32
+    mut failures = 0
+
+    const first = math_arithmetic_divmod_i64(17, 5)
+
+    if first.quotient != 3 or first.remainder != 2
+        failures += 1
+
+    const second = math_arithmetic_euclidean_divmod_i64(-17, 5)
+
+    if second.quotient != -4 or second.remainder != 3
+        failures += 1
+
+    const third = math_arithmetic_euclidean_divmod_i64(-17, -5)
+
+    if third.quotient != 4 or third.remainder != 3
+        failures += 1
+
+    if math_arithmetic_floor_div_i64(-17, 5).value != -4
+        failures += 1
+
+    if math_arithmetic_ceil_div_i64(-17, 5).value != -3
+        failures += 1
+
+    if math_arithmetic_floor_div_i64(17, -5).value != -4
+        failures += 1
+
+    if math_arithmetic_ceil_div_i64(17, -5).value != -3
+        failures += 1
+
+    if math_arithmetic_ceil_div_u64(17, 5).value != 4
+        failures += 1
+
+    if math_arithmetic_ceil_div_u64(MATH_ARITHMETIC_U64_MAX, 1).value != MATH_ARITHMETIC_U64_MAX
+        failures += 1
+
+    return failures
+
+# Modular arithmetic tests
+
+proc math_arithmetic_self_test_modular() -> i32
+    mut failures = 0
+
+    if math_arithmetic_mod_add_u64(8, 7, 10).value != 5
+        failures += 1
+
+    if math_arithmetic_mod_sub_u64(3, 7, 10).value != 6
+        failures += 1
+
+    if math_arithmetic_mod_mul_u64(7, 8, 10).value != 6
+        failures += 1
+
+    if math_arithmetic_mod_pow_u64(2, 10, 1000).value != 24
+        failures += 1
+
+    if math_arithmetic_mod_pow_u64(4, 13, 497).value != 445
+        failures += 1
+
+    if math_arithmetic_mod_inverse_u64(3, 11).value != 4
+        failures += 1
+
+    if math_arithmetic_mod_inverse_u64(2, 4).status != MATH_ARITHMETIC_DOMAIN_ERROR
+        failures += 1
+
+    if math_arithmetic_mod_div_u64(8, 3, 11).value != 10
+        failures += 1
+
+    if math_arithmetic_mod_mul_u64(1, 2, 0).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    const maximum = MATH_ARITHMETIC_U64_MAX
+
+    if math_arithmetic_mod_mul_u64(maximum - 1, maximum - 1, maximum).value != 1
+        failures += 1
+
+    return failures
+
+# Number theory tests
+
+proc math_arithmetic_self_test_numbers() -> i32
+    mut failures = 0
+
+    if math_arithmetic_gcd_u64(48, 18) != 6
+        failures += 1
+
+    if math_arithmetic_gcd_u64(0, 0) != 0
+        failures += 1
+
+    if math_arithmetic_lcm_u64(12, 18).value != 36
+        failures += 1
+
+    if not math_arithmetic_are_coprime_u64(17, 19)
+        failures += 1
+
+    if math_arithmetic_checked_pow_u64(2, 10).value != 1024
+        failures += 1
+
+    if math_arithmetic_checked_pow_u64(2, 64).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_checked_pow_i64(-2, 3).value != -8
+        failures += 1
+
+    if math_arithmetic_factorial_u64(5).value != 120
+        failures += 1
+
+    if math_arithmetic_factorial_u64(21).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_double_factorial_u64(7).value != 105
+        failures += 1
+
+    if math_arithmetic_binomial_u64(5, 2).value != 10
+        failures += 1
+
+    if math_arithmetic_binomial_u64(10, 3).value != 120
+        failures += 1
+
+    if math_arithmetic_permutations_u64(5, 3).value != 60
+        failures += 1
+
+    if math_arithmetic_fibonacci_u64(10).value != 55
+        failures += 1
+
+    if math_arithmetic_fibonacci_u64(94).status != MATH_ARITHMETIC_OVERFLOW
+        failures += 1
+
+    if math_arithmetic_triangular_u64(10).value != 55
+        failures += 1
+
+    if math_arithmetic_isqrt_u64(144) != 12
+        failures += 1
+
+    if math_arithmetic_isqrt_u64(143) != 11
+        failures += 1
+
+    if math_arithmetic_isqrt_u64(MATH_ARITHMETIC_U64_MAX) != 4294967295
+        failures += 1
+
+    if not math_arithmetic_is_perfect_square_u64(144)
+        failures += 1
+
+    if not math_arithmetic_is_prime_u64(97)
+        failures += 1
+
+    if math_arithmetic_is_prime_u64(100)
+        failures += 1
+
+    if math_arithmetic_next_prime_u64(100).value != 101
+        failures += 1
+
+    return failures
+
+# Alignment and digit tests
+
+proc math_arithmetic_self_test_alignment() -> i32
+    mut failures = 0
+
+    if not math_arithmetic_is_power_of_two_u64(1024)
+        failures += 1
+
+    if math_arithmetic_is_power_of_two_u64(1000)
+        failures += 1
+
+    if math_arithmetic_floor_power_of_two_u64(1000) != 512
+        failures += 1
+
+    if math_arithmetic_ceil_power_of_two_u64(1000).value != 1024
+        failures += 1
+
+    if math_arithmetic_log2_floor_u64(1024).value != 10
+        failures += 1
+
+    if math_arithmetic_align_up_u64(17, 8).value != 24
+        failures += 1
+
+    if math_arithmetic_align_down_u64(17, 8).value != 16
+        failures += 1
+
+    if not math_arithmetic_is_aligned_u64(32, 8)
+        failures += 1
+
+    if math_arithmetic_round_multiple_u64(17, 10).value != 20
+        failures += 1
+
+    if math_arithmetic_digit_count_u64(12345) != 5
+        failures += 1
+
+    if math_arithmetic_digit_sum_u64(12345) != 15
+        failures += 1
+
+    if math_arithmetic_digit_product_u64(1234) != 24
+        failures += 1
+
+    if math_arithmetic_reverse_digits_u64(12345).value != 54321
+        failures += 1
+
+    if not math_arithmetic_is_palindrome_u64(12321)
+        failures += 1
+
+    if math_arithmetic_digital_root_u64(999) != 9
+        failures += 1
+
+    return failures
+
+# Fraction tests
+
+proc math_arithmetic_self_test_fractions() -> i32
+    mut failures = 0
+
+    const half = math_arithmetic_fraction_create(2, 4)
+    const third = math_arithmetic_fraction_create(1, 3)
+
+    if half.numerator != 1 or half.denominator != 2
+        failures += 1
+
+    const addition = math_arithmetic_fraction_add(half, third)
+
+    if addition.numerator != 5 or addition.denominator != 6
+        failures += 1
+
+    const subtraction = math_arithmetic_fraction_sub(half, third)
+
+    if subtraction.numerator != 1 or subtraction.denominator != 6
+        failures += 1
+
+    const product = math_arithmetic_fraction_mul(half, third)
+
+    if product.numerator != 1 or product.denominator != 6
+        failures += 1
+
+    const division = math_arithmetic_fraction_div(half, third)
+
+    if division.numerator != 3 or division.denominator != 2
+        failures += 1
+
+    const negative = math_arithmetic_fraction_create(1, -2)
+
+    if negative.numerator != -1 or negative.denominator != 2
+        failures += 1
+
+    if not math_arithmetic_fraction_equal(half, math_arithmetic_fraction_create(3, 6))
+        failures += 1
+
+    if math_arithmetic_fraction_create(1, 0).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_arithmetic_fraction_inverse(math_arithmetic_fraction_zero()).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_arithmetic_fraction_floor(math_arithmetic_fraction_create(-3, 2)).value != -2
+        failures += 1
+
+    if math_arithmetic_fraction_ceil(math_arithmetic_fraction_create(-3, 2)).value != -1
+        failures += 1
+
+    return failures
+
+# Floating-point tests
+
+proc math_arithmetic_self_test_floating() -> i32
+    mut failures = 0
+
+    if math_arithmetic_checked_add_f64(20.0, 22.0).value != 42.0
+        failures += 1
+
+    if math_arithmetic_checked_sub_f64(50.0, 8.0).value != 42.0
+        failures += 1
+
+    if math_arithmetic_checked_mul_f64(6.0, 7.0).value != 42.0
+        failures += 1
+
+    if math_arithmetic_checked_div_f64(84.0, 2.0).value != 42.0
+        failures += 1
+
+    if math_arithmetic_checked_div_f64(1.0, 0.0).status != MATH_ARITHMETIC_DIVISION_BY_ZERO
+        failures += 1
+
+    if math_arithmetic_average_f64(20.0, 40.0) != 30.0
+        failures += 1
+
+    if math_arithmetic_percentage_of_f64(200.0, 25.0).value != 50.0
+        failures += 1
+
+    if math_arithmetic_percentage_f64(25.0, 100.0).value != 25.0
+        failures += 1
+
+    if math_arithmetic_checked_reciprocal_f64(4.0).value != 0.25
+        failures += 1
+
+    if math_arithmetic_checked_square_f64(12.0).value != 144.0
+        failures += 1
+
+    return failures
+
+# Utility tests
+
+proc math_arithmetic_self_test_utilities() -> i32
+    mut failures = 0
+
+    if not math_arithmetic_is_even_i64(-4)
+        failures += 1
+
+    if not math_arithmetic_is_odd_i64(-3)
+        failures += 1
+
+    if not math_arithmetic_is_divisible_i64(100, 10)
+        failures += 1
+
+    if math_arithmetic_sign_i64(-42) != -1
+        failures += 1
+
+    if not math_arithmetic_opposite_sign_i64(-1, 1)
+        failures += 1
+
+    if math_arithmetic_min_i64(10, 20) != 10
+        failures += 1
+
+    if math_arithmetic_max_i64(10, 20) != 20
+        failures += 1
+
+    if math_arithmetic_clamp_i64(100, 0, 50).value != 50
+        failures += 1
+
+    if math_arithmetic_average_u64(MATH_ARITHMETIC_U64_MAX, MATH_ARITHMETIC_U64_MAX) != MATH_ARITHMETIC_U64_MAX
+        failures += 1
+
+    if math_arithmetic_average_i64(-4, 1) != -1
+        failures += 1
+
+    if math_arithmetic_average_i64(MATH_ARITHMETIC_I64_MIN, MATH_ARITHMETIC_I64_MAX) != 0
+        failures += 1
+
+    if math_arithmetic_progression_term_i64(2, 3, 4).value != 14
+        failures += 1
+
+    if math_arithmetic_progression_sum_i64(1, 1, 10).value != 55
+        failures += 1
+
+    mut accumulator = math_arithmetic_accumulator_create()
+
+    accumulator = math_arithmetic_accumulator_add(accumulator, 10.0)
+    accumulator = math_arithmetic_accumulator_add(accumulator, 20.0)
+    accumulator = math_arithmetic_accumulator_add(accumulator, 12.0)
+
+    if accumulator.sum != 42.0 or accumulator.count != 3
+        failures += 1
+
+    return failures
+
+# Complete test suite
+
+proc math_arithmetic_self_test() -> i32
+    mut failures = 0
+
+    failures += math_arithmetic_self_test_signed()
+    failures += math_arithmetic_self_test_unsigned()
+    failures += math_arithmetic_self_test_saturation()
+    failures += math_arithmetic_self_test_division()
+    failures += math_arithmetic_self_test_modular()
+    failures += math_arithmetic_self_test_numbers()
+    failures += math_arithmetic_self_test_alignment()
+    failures += math_arithmetic_self_test_fractions()
+    failures += math_arithmetic_self_test_floating()
+    failures += math_arithmetic_self_test_utilities()
+
+    return failures
+
+proc math_arithmetic_self_test_passed() -> Bool
+    return math_arithmetic_self_test() == 0
+
+proc math_arithmetic_version_major() -> u32
+    return 1
+
+proc math_arithmetic_version_minor() -> u32
+    return 0
+
+proc math_arithmetic_version_patch() -> u32
+    return 0

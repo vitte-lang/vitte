@@ -1,0 +1,2373 @@
+#import <core>
+
+const MATH_INTERPOLATION_OK: i32 = 0
+const MATH_INTERPOLATION_INVALID: i32 = -1
+const MATH_INTERPOLATION_DOMAIN: i32 = -2
+const MATH_INTERPOLATION_OVERFLOW: i32 = -3
+const MATH_INTERPOLATION_DUPLICATE_POINT: i32 = -4
+const MATH_INTERPOLATION_BUFFER_SMALL: i32 = -5
+const MATH_INTERPOLATION_NON_FINITE: i32 = -6
+const MATH_INTERPOLATION_SINGULAR: i32 = -7
+const MATH_INTERPOLATION_OUT_OF_RANGE: i32 = -8
+const MATH_INTERPOLATION_INSUFFICIENT_POINTS: i32 = -9
+
+const MATH_INTERPOLATION_LINEAR: i32 = 0
+const MATH_INTERPOLATION_NEAREST: i32 = 1
+const MATH_INTERPOLATION_PREVIOUS: i32 = 2
+const MATH_INTERPOLATION_NEXT: i32 = 3
+const MATH_INTERPOLATION_SMOOTHSTEP: i32 = 4
+const MATH_INTERPOLATION_SMOOTHERSTEP: i32 = 5
+const MATH_INTERPOLATION_COSINE: i32 = 6
+
+const MATH_INTERPOLATION_BOUNDARY_ERROR: i32 = 0
+const MATH_INTERPOLATION_BOUNDARY_CLAMP: i32 = 1
+const MATH_INTERPOLATION_BOUNDARY_EXTRAPOLATE: i32 = 2
+
+const MATH_INTERPOLATION_EPSILON: f64 = 1.0e-12
+const MATH_INTERPOLATION_MAX_F64: f64 = 1.7976931348623157e308
+const MATH_INTERPOLATION_PI: f64 = 3.14159265358979323846
+
+struct MathInterpolationResult
+    value: f64
+    status: i32
+
+struct MathInterpolationPoint
+    x: f64
+    y: f64
+
+struct MathInterpolationPoint2
+    x: f64
+    y: f64
+
+struct MathInterpolationPoint3
+    x: f64
+    y: f64
+    z: f64
+
+struct MathInterpolationInterval
+    lower: f64
+    upper: f64
+
+struct MathInterpolationSegment
+    index: size
+    parameter: f64
+    status: i32
+
+struct MathInterpolationOptions
+    method: i32
+    boundary: i32
+
+struct MathInterpolationCubic
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+
+struct MathInterpolationStatistics
+    minimum: f64
+    maximum: f64
+    mean: f64
+    count: u64
+    status: i32
+
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_interpolation_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_interpolation_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_interpolation_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_interpolation_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_interpolation_is_finite(value: f64) -> Bool
+    return value == value and value >= -MATH_INTERPOLATION_MAX_F64 and value <= MATH_INTERPOLATION_MAX_F64
+
+proc math_interpolation_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_interpolation_saturate(value: f64) -> f64
+    return math_interpolation_clamp(value, 0.0, 1.0)
+
+proc math_interpolation_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_interpolation_is_finite(a)
+        return false
+
+    if not math_interpolation_is_finite(b)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    return math_interpolation_abs(a - b) <= tolerance
+
+proc math_interpolation_sign(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_interpolation_result(value: f64, status: i32) -> MathInterpolationResult
+    mut result: MathInterpolationResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_interpolation_success(value: f64) -> MathInterpolationResult
+    return math_interpolation_result(value, MATH_INTERPOLATION_OK)
+
+proc math_interpolation_failure(status: i32) -> MathInterpolationResult
+    return math_interpolation_result(0.0, status)
+
+proc math_interpolation_checked(value: f64) -> MathInterpolationResult
+    if not math_interpolation_is_finite(value)
+        return math_interpolation_failure(MATH_INTERPOLATION_OVERFLOW)
+
+    return math_interpolation_success(value)
+
+proc math_interpolation_result_ok(result: MathInterpolationResult) -> Bool
+    return result.status == MATH_INTERPOLATION_OK
+
+proc math_interpolation_result_error(result: MathInterpolationResult) -> Bool
+    return result.status != MATH_INTERPOLATION_OK
+
+proc math_interpolation_result_or(result: MathInterpolationResult, fallback: f64) -> f64
+    if result.status == MATH_INTERPOLATION_OK
+        return result.value
+
+    return fallback
+
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_interpolation_options_default() -> MathInterpolationOptions
+    mut options: MathInterpolationOptions
+    options.method = MATH_INTERPOLATION_LINEAR
+    options.boundary = MATH_INTERPOLATION_BOUNDARY_CLAMP
+    return options
+
+proc math_interpolation_options_create(method: i32, boundary: i32) -> MathInterpolationOptions
+    mut options: MathInterpolationOptions
+    options.method = method
+    options.boundary = boundary
+    return options
+
+proc math_interpolation_options_valid(options: MathInterpolationOptions) -> Bool
+    if options.method < MATH_INTERPOLATION_LINEAR
+        return false
+
+    if options.method > MATH_INTERPOLATION_COSINE
+        return false
+
+    return options.boundary >= MATH_INTERPOLATION_BOUNDARY_ERROR and options.boundary <= MATH_INTERPOLATION_BOUNDARY_EXTRAPOLATE
+
+
+# ============================================================
+# Point construction
+# ============================================================
+
+proc math_interpolation_point(x: f64, y: f64) -> MathInterpolationPoint
+    mut point: MathInterpolationPoint
+    point.x = x
+    point.y = y
+    return point
+
+proc math_interpolation_point2(x: f64, y: f64) -> MathInterpolationPoint2
+    mut point: MathInterpolationPoint2
+    point.x = x
+    point.y = y
+    return point
+
+proc math_interpolation_point3(x: f64, y: f64, z: f64) -> MathInterpolationPoint3
+    mut point: MathInterpolationPoint3
+    point.x = x
+    point.y = y
+    point.z = z
+    return point
+
+proc math_interpolation_point_valid(point: MathInterpolationPoint) -> Bool
+    return math_interpolation_is_finite(point.x) and math_interpolation_is_finite(point.y)
+
+
+# ============================================================
+# Linear interpolation
+# ============================================================
+
+proc math_interpolation_lerp(a: f64, b: f64, t: f64) -> f64
+    if t == 0.0
+        return a
+
+    if t == 1.0
+        return b
+
+    if t >= 0.0 and t <= 1.0
+        return a * (1.0 - t) + b * t
+
+    return a + (b - a) * t
+
+proc math_interpolation_lerp_clamped(a: f64, b: f64, t: f64) -> f64
+    return math_interpolation_lerp(a, b, math_interpolation_saturate(t))
+
+proc math_interpolation_lerp_checked(a: f64, b: f64, t: f64) -> MathInterpolationResult
+    if not math_interpolation_is_finite(a)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(b)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(t)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    return math_interpolation_checked(math_interpolation_lerp(a, b, t))
+
+proc math_interpolation_inverse_lerp(a: f64, b: f64, value: f64) -> MathInterpolationResult
+    if not math_interpolation_is_finite(a)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(b)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(value)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if a == b
+        return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+    if value == a
+        return math_interpolation_success(0.0)
+
+    if value == b
+        return math_interpolation_success(1.0)
+
+    const width = b - a
+    const distance = value - a
+
+    if math_interpolation_is_finite(width) and math_interpolation_is_finite(distance)
+        return math_interpolation_checked(distance / width)
+
+    const scaled_width = b * 0.5 - a * 0.5
+    const scaled_distance = value * 0.5 - a * 0.5
+
+    return math_interpolation_checked(scaled_distance / scaled_width)
+
+proc math_interpolation_inverse_lerp_clamped(a: f64, b: f64, value: f64) -> MathInterpolationResult
+    const result = math_interpolation_inverse_lerp(a, b, value)
+
+    if result.status != MATH_INTERPOLATION_OK
+        return result
+
+    return math_interpolation_success(math_interpolation_saturate(result.value))
+
+proc math_interpolation_remap(value: f64, source_min: f64, source_max: f64, destination_min: f64, destination_max: f64) -> MathInterpolationResult
+    const parameter = math_interpolation_inverse_lerp(source_min, source_max, value)
+
+    if parameter.status != MATH_INTERPOLATION_OK
+        return parameter
+
+    return math_interpolation_lerp_checked(destination_min, destination_max, parameter.value)
+
+proc math_interpolation_remap_clamped(value: f64, source_min: f64, source_max: f64, destination_min: f64, destination_max: f64) -> MathInterpolationResult
+    const parameter = math_interpolation_inverse_lerp_clamped(source_min, source_max, value)
+
+    if parameter.status != MATH_INTERPOLATION_OK
+        return parameter
+
+    return math_interpolation_lerp_checked(destination_min, destination_max, parameter.value)
+
+proc math_interpolation_linear(x0: f64, y0: f64, x1: f64, y1: f64, x: f64) -> MathInterpolationResult
+    const parameter = math_interpolation_inverse_lerp(x0, x1, x)
+
+    if parameter.status != MATH_INTERPOLATION_OK
+        return parameter
+
+    return math_interpolation_lerp_checked(y0, y1, parameter.value)
+
+proc math_interpolation_midpoint(a: f64, b: f64) -> f64
+    return a * 0.5 + b * 0.5
+
+
+# ============================================================
+# Discrete interpolation
+# ============================================================
+
+proc math_interpolation_nearest(a: f64, b: f64, t: f64) -> f64
+    if t < 0.5
+        return a
+
+    return b
+
+proc math_interpolation_previous(a: f64, b: f64, t: f64) -> f64
+    if t < 1.0
+        return a
+
+    return b
+
+proc math_interpolation_next(a: f64, b: f64, t: f64) -> f64
+    if t <= 0.0
+        return a
+
+    return b
+
+proc math_interpolation_step(edge: f64, value: f64) -> f64
+    if value < edge
+        return 0.0
+
+    return 1.0
+
+
+# ============================================================
+# Smooth interpolation
+# ============================================================
+
+proc math_interpolation_smoothstep(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    return x * x * (3.0 - 2.0 * x)
+
+proc math_interpolation_smootherstep(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+proc math_interpolation_smoothstep_derivative(t: f64) -> f64
+    if t <= 0.0 or t >= 1.0
+        return 0.0
+
+    return 6.0 * t * (1.0 - t)
+
+proc math_interpolation_smootherstep_derivative(t: f64) -> f64
+    if t <= 0.0 or t >= 1.0
+        return 0.0
+
+    const x = 1.0 - t
+
+    return 30.0 * t * t * x * x
+
+proc math_interpolation_smooth(a: f64, b: f64, t: f64) -> f64
+    return math_interpolation_lerp(a, b, math_interpolation_smoothstep(t))
+
+proc math_interpolation_smoother(a: f64, b: f64, t: f64) -> f64
+    return math_interpolation_lerp(a, b, math_interpolation_smootherstep(t))
+
+proc math_interpolation_smooth_range(lower: f64, upper: f64, value: f64) -> MathInterpolationResult
+    const parameter = math_interpolation_inverse_lerp_clamped(lower, upper, value)
+
+    if parameter.status != MATH_INTERPOLATION_OK
+        return parameter
+
+    return math_interpolation_success(math_interpolation_smoothstep(parameter.value))
+
+
+# ============================================================
+# Cosine interpolation
+# ============================================================
+
+proc math_interpolation_cosine_parameter(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    if x == 0.0
+        return 0.0
+
+    if x == 1.0
+        return 1.0
+
+    const angle = x * MATH_INTERPOLATION_PI
+    const square = angle * angle
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut index: i32 = 1
+
+    while index <= 16
+        const a: f64 = (index * 2 - 1) as f64
+        const b: f64 = (index * 2) as f64
+
+        term *= -square / (a * b)
+        sum += term
+        index += 1
+
+    return math_interpolation_saturate((1.0 - sum) * 0.5)
+
+proc math_interpolation_cosine(a: f64, b: f64, t: f64) -> f64
+    return math_interpolation_lerp(a, b, math_interpolation_cosine_parameter(t))
+
+
+# ============================================================
+# Easing functions
+# ============================================================
+
+proc math_interpolation_ease_in_quad(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+    return x * x
+
+proc math_interpolation_ease_out_quad(t: f64) -> f64
+    const x = 1.0 - math_interpolation_saturate(t)
+    return 1.0 - x * x
+
+proc math_interpolation_ease_in_out_quad(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    if x < 0.5
+        return 2.0 * x * x
+
+    const y = 1.0 - x
+
+    return 1.0 - 2.0 * y * y
+
+proc math_interpolation_ease_in_cubic(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+    return x * x * x
+
+proc math_interpolation_ease_out_cubic(t: f64) -> f64
+    const x = 1.0 - math_interpolation_saturate(t)
+    return 1.0 - x * x * x
+
+proc math_interpolation_ease_in_out_cubic(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    if x < 0.5
+        return 4.0 * x * x * x
+
+    const y = 1.0 - x
+
+    return 1.0 - 4.0 * y * y * y
+
+proc math_interpolation_ease_in_quart(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+    const square = x * x
+
+    return square * square
+
+proc math_interpolation_ease_out_quart(t: f64) -> f64
+    const x = 1.0 - math_interpolation_saturate(t)
+    const square = x * x
+
+    return 1.0 - square * square
+
+proc math_interpolation_ease_in_quint(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+    const square = x * x
+
+    return square * square * x
+
+proc math_interpolation_ease_out_quint(t: f64) -> f64
+    const x = 1.0 - math_interpolation_saturate(t)
+    const square = x * x
+
+    return 1.0 - square * square * x
+
+proc math_interpolation_ease_in_back(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+    const c: f64 = 1.70158
+
+    return x * x * ((c + 1.0) * x - c)
+
+proc math_interpolation_ease_out_back(t: f64) -> f64
+    const x = math_interpolation_saturate(t) - 1.0
+    const c: f64 = 1.70158
+
+    return 1.0 + x * x * ((c + 1.0) * x + c)
+
+proc math_interpolation_ease_out_bounce(t: f64) -> f64
+    mut x = math_interpolation_saturate(t)
+
+    const n: f64 = 7.5625
+    const d: f64 = 2.75
+
+    if x < 1.0 / d
+        return n * x * x
+
+    if x < 2.0 / d
+        x -= 1.5 / d
+        return n * x * x + 0.75
+
+    if x < 2.5 / d
+        x -= 2.25 / d
+        return n * x * x + 0.9375
+
+    x -= 2.625 / d
+
+    return n * x * x + 0.984375
+
+proc math_interpolation_ease_in_bounce(t: f64) -> f64
+    return 1.0 - math_interpolation_ease_out_bounce(1.0 - math_interpolation_saturate(t))
+
+proc math_interpolation_ease_in_out_bounce(t: f64) -> f64
+    const x = math_interpolation_saturate(t)
+
+    if x < 0.5
+        return math_interpolation_ease_in_bounce(x * 2.0) * 0.5
+
+    return math_interpolation_ease_out_bounce(x * 2.0 - 1.0) * 0.5 + 0.5
+
+
+# ============================================================
+# Bilinear interpolation
+# ============================================================
+
+proc math_interpolation_bilinear(v00: f64, v10: f64, v01: f64, v11: f64, tx: f64, ty: f64) -> f64
+    const lower = math_interpolation_lerp(v00, v10, tx)
+    const upper = math_interpolation_lerp(v01, v11, tx)
+
+    return math_interpolation_lerp(lower, upper, ty)
+
+proc math_interpolation_bilinear_clamped(v00: f64, v10: f64, v01: f64, v11: f64, tx: f64, ty: f64) -> f64
+    return math_interpolation_bilinear(
+        v00,
+        v10,
+        v01,
+        v11,
+        math_interpolation_saturate(tx),
+        math_interpolation_saturate(ty)
+    )
+
+
+# ============================================================
+# Trilinear interpolation
+# ============================================================
+
+proc math_interpolation_trilinear(v000: f64, v100: f64, v010: f64, v110: f64, v001: f64, v101: f64, v011: f64, v111: f64, tx: f64, ty: f64, tz: f64) -> f64
+    const lower = math_interpolation_bilinear(v000, v100, v010, v110, tx, ty)
+    const upper = math_interpolation_bilinear(v001, v101, v011, v111, tx, ty)
+
+    return math_interpolation_lerp(lower, upper, tz)
+
+
+# ============================================================
+# Vector interpolation
+# ============================================================
+
+proc math_interpolation_lerp2(a: MathInterpolationPoint2, b: MathInterpolationPoint2, t: f64) -> MathInterpolationPoint2
+    return math_interpolation_point2(
+        math_interpolation_lerp(a.x, b.x, t),
+        math_interpolation_lerp(a.y, b.y, t)
+    )
+
+proc math_interpolation_lerp3(a: MathInterpolationPoint3, b: MathInterpolationPoint3, t: f64) -> MathInterpolationPoint3
+    return math_interpolation_point3(
+        math_interpolation_lerp(a.x, b.x, t),
+        math_interpolation_lerp(a.y, b.y, t),
+        math_interpolation_lerp(a.z, b.z, t)
+    )
+
+
+# ============================================================
+# Hermite interpolation
+# ============================================================
+
+proc math_interpolation_hermite_basis00(t: f64) -> f64
+    const square = t * t
+    const cube = square * t
+
+    return 2.0 * cube - 3.0 * square + 1.0
+
+proc math_interpolation_hermite_basis10(t: f64) -> f64
+    const square = t * t
+
+    return square * t - 2.0 * square + t
+
+proc math_interpolation_hermite_basis01(t: f64) -> f64
+    const square = t * t
+
+    return -2.0 * square * t + 3.0 * square
+
+proc math_interpolation_hermite_basis11(t: f64) -> f64
+    const square = t * t
+
+    return square * t - square
+
+proc math_interpolation_hermite(p0: f64, p1: f64, m0: f64, m1: f64, t: f64) -> f64
+    const h00 = math_interpolation_hermite_basis00(t)
+    const h10 = math_interpolation_hermite_basis10(t)
+    const h01 = math_interpolation_hermite_basis01(t)
+    const h11 = math_interpolation_hermite_basis11(t)
+
+    return h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
+
+proc math_interpolation_hermite_derivative(p0: f64, p1: f64, m0: f64, m1: f64, t: f64) -> f64
+    const square = t * t
+
+    const h00 = 6.0 * square - 6.0 * t
+    const h10 = 3.0 * square - 4.0 * t + 1.0
+    const h01 = -6.0 * square + 6.0 * t
+    const h11 = 3.0 * square - 2.0 * t
+
+    return h00 * p0 + h10 * m0 + h01 * p1 + h11 * m1
+
+proc math_interpolation_hermite_segment(x0: f64, y0: f64, slope0: f64, x1: f64, y1: f64, slope1: f64, x: f64) -> MathInterpolationResult
+    const parameter = math_interpolation_inverse_lerp(x0, x1, x)
+
+    if parameter.status != MATH_INTERPOLATION_OK
+        return parameter
+
+    const width = x1 - x0
+
+    const value = math_interpolation_hermite(
+        y0,
+        y1,
+        slope0 * width,
+        slope1 * width,
+        parameter.value
+    )
+
+    return math_interpolation_checked(value)
+
+
+# ============================================================
+# Catmull-Rom interpolation
+# ============================================================
+
+proc math_interpolation_catmull_rom(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const m0 = (p2 - p0) * 0.5
+    const m1 = (p3 - p1) * 0.5
+
+    return math_interpolation_hermite(p1, p2, m0, m1, t)
+
+proc math_interpolation_cardinal(p0: f64, p1: f64, p2: f64, p3: f64, tension: f64, t: f64) -> f64
+    const factor = (1.0 - tension) * 0.5
+
+    const m0 = factor * (p2 - p0)
+    const m1 = factor * (p3 - p1)
+
+    return math_interpolation_hermite(p1, p2, m0, m1, t)
+
+proc math_interpolation_catmull_rom2(p0: MathInterpolationPoint2, p1: MathInterpolationPoint2, p2: MathInterpolationPoint2, p3: MathInterpolationPoint2, t: f64) -> MathInterpolationPoint2
+    return math_interpolation_point2(
+        math_interpolation_catmull_rom(p0.x, p1.x, p2.x, p3.x, t),
+        math_interpolation_catmull_rom(p0.y, p1.y, p2.y, p3.y, t)
+    )
+
+proc math_interpolation_catmull_rom3(p0: MathInterpolationPoint3, p1: MathInterpolationPoint3, p2: MathInterpolationPoint3, p3: MathInterpolationPoint3, t: f64) -> MathInterpolationPoint3
+    return math_interpolation_point3(
+        math_interpolation_catmull_rom(p0.x, p1.x, p2.x, p3.x, t),
+        math_interpolation_catmull_rom(p0.y, p1.y, p2.y, p3.y, t),
+        math_interpolation_catmull_rom(p0.z, p1.z, p2.z, p3.z, t)
+    )
+
+
+# ============================================================
+# Bezier curves: de Casteljau algorithm
+# ============================================================
+
+proc math_interpolation_bezier_linear(p0: f64, p1: f64, t: f64) -> f64
+    return math_interpolation_lerp(p0, p1, t)
+
+proc math_interpolation_bezier_quadratic(p0: f64, p1: f64, p2: f64, t: f64) -> f64
+    const a = math_interpolation_lerp(p0, p1, t)
+    const b = math_interpolation_lerp(p1, p2, t)
+
+    return math_interpolation_lerp(a, b, t)
+
+proc math_interpolation_bezier_cubic(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const a = math_interpolation_bezier_quadratic(p0, p1, p2, t)
+    const b = math_interpolation_bezier_quadratic(p1, p2, p3, t)
+
+    return math_interpolation_lerp(a, b, t)
+
+proc math_interpolation_bezier_quadratic_derivative(p0: f64, p1: f64, p2: f64, t: f64) -> f64
+    return 2.0 * math_interpolation_lerp(p1 - p0, p2 - p1, t)
+
+proc math_interpolation_bezier_cubic_derivative(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    return 3.0 * math_interpolation_bezier_quadratic(
+        p1 - p0,
+        p2 - p1,
+        p3 - p2,
+        t
+    )
+
+proc math_interpolation_bezier_cubic2(p0: MathInterpolationPoint2, p1: MathInterpolationPoint2, p2: MathInterpolationPoint2, p3: MathInterpolationPoint2, t: f64) -> MathInterpolationPoint2
+    return math_interpolation_point2(
+        math_interpolation_bezier_cubic(p0.x, p1.x, p2.x, p3.x, t),
+        math_interpolation_bezier_cubic(p0.y, p1.y, p2.y, p3.y, t)
+    )
+
+proc math_interpolation_bezier_cubic3(p0: MathInterpolationPoint3, p1: MathInterpolationPoint3, p2: MathInterpolationPoint3, p3: MathInterpolationPoint3, t: f64) -> MathInterpolationPoint3
+    return math_interpolation_point3(
+        math_interpolation_bezier_cubic(p0.x, p1.x, p2.x, p3.x, t),
+        math_interpolation_bezier_cubic(p0.y, p1.y, p2.y, p3.y, t),
+        math_interpolation_bezier_cubic(p0.z, p1.z, p2.z, p3.z, t)
+    )
+
+proc math_interpolation_bezier(points: f64[], workspace: f64[], t: f64) -> MathInterpolationResult
+    const count = core_slice_length(points)
+
+    if count == 0
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if core_slice_length(workspace) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if not math_interpolation_is_finite(t)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    mut index: size = 0
+
+    while index < count
+        if not math_interpolation_is_finite(points[index])
+            return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+        workspace[index] = points[index]
+        index += 1
+
+    mut remaining = count
+
+    while remaining > 1
+        index = 0
+
+        while index < remaining - 1
+            workspace[index] = math_interpolation_lerp(
+                workspace[index],
+                workspace[index + 1],
+                t
+            )
+
+            index += 1
+
+        remaining -= 1
+
+    return math_interpolation_checked(workspace[0])
+
+
+# ============================================================
+# Cubic polynomial representation
+#
+# f(t) = a + b*t + c*t*t + d*t*t*t
+# ============================================================
+
+proc math_interpolation_cubic_create(a: f64, b: f64, c: f64, d: f64) -> MathInterpolationCubic
+    mut polynomial: MathInterpolationCubic
+    polynomial.a = a
+    polynomial.b = b
+    polynomial.c = c
+    polynomial.d = d
+    return polynomial
+
+proc math_interpolation_cubic_evaluate(polynomial: MathInterpolationCubic, t: f64) -> f64
+    return ((polynomial.d * t + polynomial.c) * t + polynomial.b) * t + polynomial.a
+
+proc math_interpolation_cubic_derivative(polynomial: MathInterpolationCubic, t: f64) -> f64
+    return (3.0 * polynomial.d * t + 2.0 * polynomial.c) * t + polynomial.b
+
+proc math_interpolation_cubic_second_derivative(polynomial: MathInterpolationCubic, t: f64) -> f64
+    return 6.0 * polynomial.d * t + 2.0 * polynomial.c
+
+proc math_interpolation_cubic_primitive(polynomial: MathInterpolationCubic, t: f64) -> f64
+    return (((polynomial.d * 0.25 * t + polynomial.c / 3.0) * t + polynomial.b * 0.5) * t + polynomial.a) * t
+
+proc math_interpolation_cubic_integral(polynomial: MathInterpolationCubic, lower: f64, upper: f64) -> f64
+    return math_interpolation_cubic_primitive(polynomial, upper) - math_interpolation_cubic_primitive(polynomial, lower)
+
+proc math_interpolation_cubic_from_hermite(p0: f64, p1: f64, m0: f64, m1: f64) -> MathInterpolationCubic
+    const a = p0
+    const b = m0
+    const c = 3.0 * (p1 - p0) - 2.0 * m0 - m1
+    const d = 2.0 * (p0 - p1) + m0 + m1
+
+    return math_interpolation_cubic_create(a, b, c, d)
+
+proc math_interpolation_cubic_from_bezier(p0: f64, p1: f64, p2: f64, p3: f64) -> MathInterpolationCubic
+    const a = p0
+    const b = 3.0 * (p1 - p0)
+    const c = 3.0 * (p0 - 2.0 * p1 + p2)
+    const d = p3 - 3.0 * p2 + 3.0 * p1 - p0
+
+    return math_interpolation_cubic_create(a, b, c, d)
+
+
+# ============================================================
+# Sample validation
+# ============================================================
+
+proc math_interpolation_values_valid(values: f64[]) -> Bool
+    const count = core_slice_length(values)
+
+    if count == 0
+        return false
+
+    mut index: size = 0
+
+    while index < count
+        if not math_interpolation_is_finite(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_interpolation_samples_valid(xs: f64[], ys: f64[]) -> Bool
+    const count = core_slice_length(xs)
+
+    if count == 0
+        return false
+
+    if count != core_slice_length(ys)
+        return false
+
+    return math_interpolation_values_valid(xs) and math_interpolation_values_valid(ys)
+
+proc math_interpolation_nodes_distinct(xs: f64[]) -> Bool
+    const count = core_slice_length(xs)
+
+    mut i: size = 0
+
+    while i < count
+        mut j = i + 1
+
+        while j < count
+            if xs[i] == xs[j]
+                return false
+
+            j += 1
+
+        i += 1
+
+    return true
+
+proc math_interpolation_nodes_sorted(xs: f64[]) -> Bool
+    const count = core_slice_length(xs)
+
+    if count == 0
+        return false
+
+    if not math_interpolation_values_valid(xs)
+        return false
+
+    mut index: size = 1
+
+    while index < count
+        if xs[index] <= xs[index - 1]
+            return false
+
+        index += 1
+
+    return true
+
+
+# ============================================================
+# Lagrange polynomial interpolation
+# ============================================================
+
+proc math_interpolation_lagrange_basis(xs: f64[], index: size, x: f64) -> MathInterpolationResult
+    const count = core_slice_length(xs)
+
+    if count == 0 or index >= count
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_values_valid(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    mut result: f64 = 1.0
+    mut j: size = 0
+
+    while j < count
+        if j != index
+            const denominator = xs[index] - xs[j]
+
+            if denominator == 0.0
+                return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+            result *= (x - xs[j]) / denominator
+
+            if not math_interpolation_is_finite(result)
+                return math_interpolation_failure(MATH_INTERPOLATION_OVERFLOW)
+
+        j += 1
+
+    return math_interpolation_success(result)
+
+proc math_interpolation_lagrange(xs: f64[], ys: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_nodes_distinct(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+    const count = core_slice_length(xs)
+
+    mut index: size = 0
+
+    while index < count
+        if x == xs[index]
+            return math_interpolation_success(ys[index])
+
+        index += 1
+
+    mut result: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const basis = math_interpolation_lagrange_basis(xs, index, x)
+
+        if basis.status != MATH_INTERPOLATION_OK
+            return basis
+
+        const term = ys[index] * basis.value
+        const adjusted = term - correction
+        const next = result + adjusted
+
+        correction = (next - result) - adjusted
+        result = next
+
+        index += 1
+
+    return math_interpolation_checked(result)
+
+proc math_interpolation_quadratic(x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> MathInterpolationResult
+    if x0 == x1 or x0 == x2 or x1 == x2
+        return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+    const a = (x - x1) / (x0 - x1) * (x - x2) / (x0 - x2)
+    const b = (x - x0) / (x1 - x0) * (x - x2) / (x1 - x2)
+    const c = (x - x0) / (x2 - x0) * (x - x1) / (x2 - x1)
+
+    return math_interpolation_checked(y0 * a + y1 * b + y2 * c)
+
+
+# ============================================================
+# Newton divided differences
+# ============================================================
+
+proc math_interpolation_newton_coefficients(xs: f64[], ys: f64[], coefficients: f64[]) -> i32
+    if not math_interpolation_samples_valid(xs, ys)
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_nodes_distinct(xs)
+        return MATH_INTERPOLATION_DUPLICATE_POINT
+
+    const count = core_slice_length(xs)
+
+    if core_slice_length(coefficients) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    mut index: size = 0
+
+    while index < count
+        coefficients[index] = ys[index]
+        index += 1
+
+    mut order: size = 1
+
+    while order < count
+        index = count - 1
+
+        while index >= order
+            const denominator = xs[index] - xs[index - order]
+
+            if denominator == 0.0
+                return MATH_INTERPOLATION_DUPLICATE_POINT
+
+            const value = (coefficients[index] - coefficients[index - 1]) / denominator
+
+            if not math_interpolation_is_finite(value)
+                return MATH_INTERPOLATION_OVERFLOW
+
+            coefficients[index] = value
+
+            if index == order
+                break
+
+            index -= 1
+
+        order += 1
+
+    return MATH_INTERPOLATION_OK
+
+proc math_interpolation_newton_evaluate(xs: f64[], coefficients: f64[], x: f64) -> MathInterpolationResult
+    const count = core_slice_length(xs)
+
+    if count == 0
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if core_slice_length(coefficients) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    mut index = count - 1
+    mut result = coefficients[index]
+
+    while index > 0
+        index -= 1
+        result = result * (x - xs[index]) + coefficients[index]
+
+    return math_interpolation_checked(result)
+
+proc math_interpolation_newton(xs: f64[], ys: f64[], workspace: f64[], x: f64) -> MathInterpolationResult
+    const status = math_interpolation_newton_coefficients(xs, ys, workspace)
+
+    if status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(status)
+
+    return math_interpolation_newton_evaluate(xs, workspace, x)
+
+
+# ============================================================
+# Barycentric interpolation
+# ============================================================
+
+proc math_interpolation_barycentric_weights(xs: f64[], weights: f64[]) -> i32
+    const count = core_slice_length(xs)
+
+    if count == 0
+        return MATH_INTERPOLATION_INSUFFICIENT_POINTS
+
+    if core_slice_length(weights) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    if not math_interpolation_values_valid(xs)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    if not math_interpolation_nodes_distinct(xs)
+        return MATH_INTERPOLATION_DUPLICATE_POINT
+
+    mut i: size = 0
+
+    while i < count
+        mut weight: f64 = 1.0
+        mut j: size = 0
+
+        while j < count
+            if i != j
+                const distance = xs[i] - xs[j]
+
+                if distance == 0.0
+                    return MATH_INTERPOLATION_DUPLICATE_POINT
+
+                weight /= distance
+
+                if not math_interpolation_is_finite(weight)
+                    return MATH_INTERPOLATION_OVERFLOW
+
+                if weight == 0.0
+                    return MATH_INTERPOLATION_SINGULAR
+
+            j += 1
+
+        weights[i] = weight
+        i += 1
+
+    mut maximum: f64 = 0.0
+
+    i = 0
+
+    while i < count
+        maximum = math_interpolation_max(maximum, math_interpolation_abs(weights[i]))
+        i += 1
+
+    if maximum == 0.0
+        return MATH_INTERPOLATION_SINGULAR
+
+    i = 0
+
+    while i < count
+        weights[i] /= maximum
+
+        if weights[i] == 0.0
+            return MATH_INTERPOLATION_SINGULAR
+
+        i += 1
+
+    return MATH_INTERPOLATION_OK
+
+proc math_interpolation_barycentric_evaluate(xs: f64[], ys: f64[], weights: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    const count = core_slice_length(xs)
+
+    if core_slice_length(weights) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    mut index: size = 0
+
+    while index < count
+        if x == xs[index]
+            return math_interpolation_success(ys[index])
+
+        index += 1
+
+    mut numerator: f64 = 0.0
+    mut denominator: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const weight = weights[index] / (x - xs[index])
+
+        numerator += weight * ys[index]
+        denominator += weight
+
+        index += 1
+
+    if not math_interpolation_is_finite(numerator)
+        return math_interpolation_failure(MATH_INTERPOLATION_OVERFLOW)
+
+    if not math_interpolation_is_finite(denominator)
+        return math_interpolation_failure(MATH_INTERPOLATION_OVERFLOW)
+
+    if denominator == 0.0
+        return math_interpolation_failure(MATH_INTERPOLATION_SINGULAR)
+
+    return math_interpolation_checked(numerator / denominator)
+
+proc math_interpolation_barycentric(xs: f64[], ys: f64[], workspace: f64[], x: f64) -> MathInterpolationResult
+    const status = math_interpolation_barycentric_weights(xs, workspace)
+
+    if status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(status)
+
+    return math_interpolation_barycentric_evaluate(xs, ys, workspace, x)
+
+
+# ============================================================
+# Neville interpolation
+# ============================================================
+
+proc math_interpolation_neville(xs: f64[], ys: f64[], workspace: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_nodes_distinct(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    const count = core_slice_length(xs)
+
+    if core_slice_length(workspace) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    mut index: size = 0
+
+    while index < count
+        workspace[index] = ys[index]
+        index += 1
+
+    mut order: size = 1
+
+    while order < count
+        index = 0
+
+        while index < count - order
+            const left = xs[index]
+            const right = xs[index + order]
+
+            const denominator = left - right
+
+            if denominator == 0.0
+                return math_interpolation_failure(MATH_INTERPOLATION_DUPLICATE_POINT)
+
+            const value = (
+                (x - right) * workspace[index]
+                + (left - x) * workspace[index + 1]
+            ) / denominator
+
+            if not math_interpolation_is_finite(value)
+                return math_interpolation_failure(MATH_INTERPOLATION_OVERFLOW)
+
+            workspace[index] = value
+            index += 1
+
+        order += 1
+
+    return math_interpolation_success(workspace[0])
+
+
+# ============================================================
+# Binary segment search
+# ============================================================
+
+proc math_interpolation_segment_result(index: size, parameter: f64, status: i32) -> MathInterpolationSegment
+    mut result: MathInterpolationSegment
+    result.index = index
+    result.parameter = parameter
+    result.status = status
+    return result
+
+proc math_interpolation_find_segment(xs: f64[], x: f64) -> MathInterpolationSegment
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return math_interpolation_segment_result(0, 0.0, MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_segment_result(0, 0.0, MATH_INTERPOLATION_NON_FINITE)
+
+    mut index: size = 0
+
+    if x <= xs[0]
+        index = 0
+    elif x >= xs[count - 1]
+        index = count - 2
+    else
+        mut lower: size = 0
+        mut upper = count - 1
+
+        while upper - lower > 1
+            const middle = lower + (upper - lower) / 2
+
+            if x < xs[middle]
+                upper = middle
+            else
+                lower = middle
+
+        index = lower
+
+    const parameter = math_interpolation_inverse_lerp(xs[index], xs[index + 1], x)
+
+    return math_interpolation_segment_result(index, parameter.value, parameter.status)
+
+
+# ============================================================
+# Interpolation method dispatch
+# ============================================================
+
+proc math_interpolation_apply(a: f64, b: f64, t: f64, method: i32) -> MathInterpolationResult
+    if method == MATH_INTERPOLATION_LINEAR
+        return math_interpolation_lerp_checked(a, b, t)
+
+    if method == MATH_INTERPOLATION_NEAREST
+        return math_interpolation_checked(math_interpolation_nearest(a, b, t))
+
+    if method == MATH_INTERPOLATION_PREVIOUS
+        return math_interpolation_checked(math_interpolation_previous(a, b, t))
+
+    if method == MATH_INTERPOLATION_NEXT
+        return math_interpolation_checked(math_interpolation_next(a, b, t))
+
+    if method == MATH_INTERPOLATION_SMOOTHSTEP
+        return math_interpolation_checked(math_interpolation_smooth(a, b, t))
+
+    if method == MATH_INTERPOLATION_SMOOTHERSTEP
+        return math_interpolation_checked(math_interpolation_smoother(a, b, t))
+
+    if method == MATH_INTERPOLATION_COSINE
+        return math_interpolation_checked(math_interpolation_cosine(a, b, t))
+
+    return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+
+# ============================================================
+# Piecewise interpolation
+# ============================================================
+
+proc math_interpolation_piecewise(xs: f64[], ys: f64[], x: f64, options: MathInterpolationOptions) -> MathInterpolationResult
+    if not math_interpolation_options_valid(options)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_nodes_sorted(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_is_finite(x)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    const count = core_slice_length(xs)
+
+    if x < xs[0]
+        if options.boundary == MATH_INTERPOLATION_BOUNDARY_ERROR
+            return math_interpolation_failure(MATH_INTERPOLATION_OUT_OF_RANGE)
+
+        if options.boundary == MATH_INTERPOLATION_BOUNDARY_CLAMP
+            return math_interpolation_success(ys[0])
+
+    if x > xs[count - 1]
+        if options.boundary == MATH_INTERPOLATION_BOUNDARY_ERROR
+            return math_interpolation_failure(MATH_INTERPOLATION_OUT_OF_RANGE)
+
+        if options.boundary == MATH_INTERPOLATION_BOUNDARY_CLAMP
+            return math_interpolation_success(ys[count - 1])
+
+    if count == 1
+        if x == xs[0]
+            return math_interpolation_success(ys[0])
+
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    const segment = math_interpolation_find_segment(xs, x)
+
+    if segment.status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(segment.status)
+
+    const a = ys[segment.index]
+    const b = ys[segment.index + 1]
+
+    if segment.parameter < 0.0 or segment.parameter > 1.0
+        if options.boundary == MATH_INTERPOLATION_BOUNDARY_EXTRAPOLATE
+            return math_interpolation_lerp_checked(a, b, segment.parameter)
+
+    return math_interpolation_apply(a, b, segment.parameter, options.method)
+
+proc math_interpolation_piecewise_linear(xs: f64[], ys: f64[], x: f64) -> MathInterpolationResult
+    const options = math_interpolation_options_default()
+
+    return math_interpolation_piecewise(xs, ys, x, options)
+
+proc math_interpolation_piecewise_nearest(xs: f64[], ys: f64[], x: f64) -> MathInterpolationResult
+    const options = math_interpolation_options_create(
+        MATH_INTERPOLATION_NEAREST,
+        MATH_INTERPOLATION_BOUNDARY_CLAMP
+    )
+
+    return math_interpolation_piecewise(xs, ys, x, options)
+
+
+# ============================================================
+# Natural cubic spline construction
+#
+# second[] stores second derivatives.
+# workspace[] stores the tridiagonal system.
+# Both arrays require at least n elements.
+# ============================================================
+
+proc math_interpolation_spline_natural(xs: f64[], ys: f64[], second: f64[], workspace: f64[]) -> i32
+    if not math_interpolation_samples_valid(xs, ys)
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_nodes_sorted(xs)
+        return MATH_INTERPOLATION_INVALID
+
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return MATH_INTERPOLATION_INSUFFICIENT_POINTS
+
+    if core_slice_length(second) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    if core_slice_length(workspace) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    second[0] = 0.0
+    workspace[0] = 0.0
+
+    mut index: size = 1
+
+    while index < count - 1
+        const left = xs[index] - xs[index - 1]
+        const right = xs[index + 1] - xs[index]
+        const width = left + right
+
+        if not math_interpolation_is_finite(width)
+            return MATH_INTERPOLATION_OVERFLOW
+
+        const sigma = left / width
+        const pivot = sigma * second[index - 1] + 2.0
+
+        if pivot == 0.0
+            return MATH_INTERPOLATION_SINGULAR
+
+        second[index] = (sigma - 1.0) / pivot
+
+        const slope_left = (ys[index] - ys[index - 1]) / left
+        const slope_right = (ys[index + 1] - ys[index]) / right
+
+        const difference = slope_right - slope_left
+
+        workspace[index] = (
+            6.0 * difference / width
+            - sigma * workspace[index - 1]
+        ) / pivot
+
+        if not math_interpolation_is_finite(workspace[index])
+            return MATH_INTERPOLATION_OVERFLOW
+
+        index += 1
+
+    second[count - 1] = 0.0
+
+    index = count - 1
+
+    while index > 0
+        index -= 1
+
+        second[index] = second[index] * second[index + 1] + workspace[index]
+
+        if not math_interpolation_is_finite(second[index])
+            return MATH_INTERPOLATION_OVERFLOW
+
+    return MATH_INTERPOLATION_OK
+
+
+# ============================================================
+# Cubic spline evaluation
+# ============================================================
+
+proc math_interpolation_spline_evaluate(xs: f64[], ys: f64[], second: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_nodes_sorted(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if core_slice_length(second) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if x < xs[0] or x > xs[count - 1]
+        return math_interpolation_failure(MATH_INTERPOLATION_OUT_OF_RANGE)
+
+    const segment = math_interpolation_find_segment(xs, x)
+
+    if segment.status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(segment.status)
+
+    const index = segment.index
+    const width = xs[index + 1] - xs[index]
+
+    const b = segment.parameter
+    const a = 1.0 - b
+
+    const linear = a * ys[index] + b * ys[index + 1]
+
+    const cubic = (
+        (a * a * a - a) * second[index]
+        + (b * b * b - b) * second[index + 1]
+    ) * width * width / 6.0
+
+    return math_interpolation_checked(linear + cubic)
+
+proc math_interpolation_spline_derivative(xs: f64[], ys: f64[], second: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_nodes_sorted(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if core_slice_length(second) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if x < xs[0] or x > xs[count - 1]
+        return math_interpolation_failure(MATH_INTERPOLATION_OUT_OF_RANGE)
+
+    const segment = math_interpolation_find_segment(xs, x)
+
+    if segment.status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(segment.status)
+
+    const index = segment.index
+    const width = xs[index + 1] - xs[index]
+
+    const b = segment.parameter
+    const a = 1.0 - b
+
+    const linear = (ys[index + 1] - ys[index]) / width
+
+    const cubic = (
+        (1.0 - 3.0 * a * a) * second[index]
+        + (3.0 * b * b - 1.0) * second[index + 1]
+    ) * width / 6.0
+
+    return math_interpolation_checked(linear + cubic)
+
+
+# ============================================================
+# Monotone cubic interpolation: PCHIP
+# ============================================================
+
+proc math_interpolation_pchip_endpoint(h0: f64, h1: f64, d0: f64, d1: f64) -> f64
+    mut slope = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+
+    if math_interpolation_sign(slope) != math_interpolation_sign(d0)
+        return 0.0
+
+    if math_interpolation_sign(d0) != math_interpolation_sign(d1)
+        if math_interpolation_abs(slope) > 3.0 * math_interpolation_abs(d0)
+            slope = 3.0 * d0
+
+    return slope
+
+proc math_interpolation_pchip_slopes(xs: f64[], ys: f64[], slopes: f64[]) -> i32
+    if not math_interpolation_samples_valid(xs, ys)
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_nodes_sorted(xs)
+        return MATH_INTERPOLATION_INVALID
+
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return MATH_INTERPOLATION_INSUFFICIENT_POINTS
+
+    if core_slice_length(slopes) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    if count == 2
+        const slope = (ys[1] - ys[0]) / (xs[1] - xs[0])
+
+        if not math_interpolation_is_finite(slope)
+            return MATH_INTERPOLATION_OVERFLOW
+
+        slopes[0] = slope
+        slopes[1] = slope
+
+        return MATH_INTERPOLATION_OK
+
+    const first_h0 = xs[1] - xs[0]
+    const first_h1 = xs[2] - xs[1]
+
+    const first_d0 = (ys[1] - ys[0]) / first_h0
+    const first_d1 = (ys[2] - ys[1]) / first_h1
+
+    slopes[0] = math_interpolation_pchip_endpoint(
+        first_h0,
+        first_h1,
+        first_d0,
+        first_d1
+    )
+
+    mut index: size = 1
+
+    while index < count - 1
+        const h0 = xs[index] - xs[index - 1]
+        const h1 = xs[index + 1] - xs[index]
+
+        const d0 = (ys[index] - ys[index - 1]) / h0
+        const d1 = (ys[index + 1] - ys[index]) / h1
+
+        if not math_interpolation_is_finite(d0)
+            return MATH_INTERPOLATION_OVERFLOW
+
+        if not math_interpolation_is_finite(d1)
+            return MATH_INTERPOLATION_OVERFLOW
+
+        if d0 == 0.0 or d1 == 0.0
+            slopes[index] = 0.0
+        elif math_interpolation_sign(d0) != math_interpolation_sign(d1)
+            slopes[index] = 0.0
+        else
+            const w0 = 2.0 * h1 + h0
+            const w1 = h1 + 2.0 * h0
+
+            slopes[index] = (w0 + w1) / (w0 / d0 + w1 / d1)
+
+        if not math_interpolation_is_finite(slopes[index])
+            return MATH_INTERPOLATION_OVERFLOW
+
+        index += 1
+
+    const last = count - 1
+
+    const last_h0 = xs[last] - xs[last - 1]
+    const last_h1 = xs[last - 1] - xs[last - 2]
+
+    const last_d0 = (ys[last] - ys[last - 1]) / last_h0
+    const last_d1 = (ys[last - 1] - ys[last - 2]) / last_h1
+
+    slopes[last] = math_interpolation_pchip_endpoint(
+        last_h0,
+        last_h1,
+        last_d0,
+        last_d1
+    )
+
+    if not math_interpolation_is_finite(slopes[0])
+        return MATH_INTERPOLATION_OVERFLOW
+
+    if not math_interpolation_is_finite(slopes[last])
+        return MATH_INTERPOLATION_OVERFLOW
+
+    return MATH_INTERPOLATION_OK
+
+proc math_interpolation_pchip_evaluate(xs: f64[], ys: f64[], slopes: f64[], x: f64) -> MathInterpolationResult
+    if not math_interpolation_samples_valid(xs, ys)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    if not math_interpolation_nodes_sorted(xs)
+        return math_interpolation_failure(MATH_INTERPOLATION_INVALID)
+
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return math_interpolation_failure(MATH_INTERPOLATION_INSUFFICIENT_POINTS)
+
+    if core_slice_length(slopes) < count
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if x < xs[0] or x > xs[count - 1]
+        return math_interpolation_failure(MATH_INTERPOLATION_OUT_OF_RANGE)
+
+    const segment = math_interpolation_find_segment(xs, x)
+
+    if segment.status != MATH_INTERPOLATION_OK
+        return math_interpolation_failure(segment.status)
+
+    const index = segment.index
+    const width = xs[index + 1] - xs[index]
+
+    const value = math_interpolation_hermite(
+        ys[index],
+        ys[index + 1],
+        slopes[index] * width,
+        slopes[index + 1] * width,
+        segment.parameter
+    )
+
+    return math_interpolation_checked(value)
+
+
+# ============================================================
+# Uniform cubic B-spline
+# ============================================================
+
+proc math_interpolation_bspline_cubic(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const square = t * t
+    const cube = square * t
+
+    const b0 = (1.0 - 3.0 * t + 3.0 * square - cube) / 6.0
+    const b1 = (4.0 - 6.0 * square + 3.0 * cube) / 6.0
+    const b2 = (1.0 + 3.0 * t + 3.0 * square - 3.0 * cube) / 6.0
+    const b3 = cube / 6.0
+
+    return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3
+
+proc math_interpolation_bspline_cubic_derivative(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64
+    const square = t * t
+
+    const b0 = (-3.0 + 6.0 * t - 3.0 * square) / 6.0
+    const b1 = (-12.0 * t + 9.0 * square) / 6.0
+    const b2 = (3.0 + 6.0 * t - 9.0 * square) / 6.0
+    const b3 = square * 0.5
+
+    return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3
+
+
+# ============================================================
+# Bicubic interpolation
+#
+# A row-major 4x4 neighborhood.
+# Interpolation occurs between rows and columns 1 and 2.
+# ============================================================
+
+proc math_interpolation_bicubic(values: f64[], tx: f64, ty: f64) -> MathInterpolationResult
+    if core_slice_length(values) < 16
+        return math_interpolation_failure(MATH_INTERPOLATION_BUFFER_SMALL)
+
+    if not math_interpolation_is_finite(tx)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    if not math_interpolation_is_finite(ty)
+        return math_interpolation_failure(MATH_INTERPOLATION_NON_FINITE)
+
+    const r0 = math_interpolation_catmull_rom(
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        tx
+    )
+
+    const r1 = math_interpolation_catmull_rom(
+        values[4],
+        values[5],
+        values[6],
+        values[7],
+        tx
+    )
+
+    const r2 = math_interpolation_catmull_rom(
+        values[8],
+        values[9],
+        values[10],
+        values[11],
+        tx
+    )
+
+    const r3 = math_interpolation_catmull_rom(
+        values[12],
+        values[13],
+        values[14],
+        values[15],
+        tx
+    )
+
+    return math_interpolation_checked(
+        math_interpolation_catmull_rom(r0, r1, r2, r3, ty)
+    )
+
+
+# ============================================================
+# Uniform resampling
+# ============================================================
+
+proc math_interpolation_resample_linear(source: f64[], destination: f64[]) -> i32
+    const source_count = core_slice_length(source)
+    const destination_count = core_slice_length(destination)
+
+    if source_count == 0 or destination_count == 0
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_values_valid(source)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    if destination_count == 1
+        destination[0] = source[0]
+        return MATH_INTERPOLATION_OK
+
+    mut index: size = 0
+
+    if source_count == 1
+        while index < destination_count
+            destination[index] = source[0]
+            index += 1
+
+        return MATH_INTERPOLATION_OK
+
+    const source_width: f64 = (source_count - 1) as f64
+    const destination_width: f64 = (destination_count - 1) as f64
+
+    while index < destination_count
+        const position: f64 = (index) as f64
+        const coordinate = position / destination_width * source_width
+
+        if coordinate >= source_width
+            destination[index] = source[source_count - 1]
+        else
+            const left: size = (coordinate) as size
+            const left_position: f64 = (left) as f64
+
+            const parameter = coordinate - left_position
+
+            destination[index] = math_interpolation_lerp(
+                source[left],
+                source[left + 1],
+                parameter
+            )
+
+        if not math_interpolation_is_finite(destination[index])
+            return MATH_INTERPOLATION_OVERFLOW
+
+        index += 1
+
+    return MATH_INTERPOLATION_OK
+
+proc math_interpolation_resample_nearest(source: f64[], destination: f64[]) -> i32
+    const source_count = core_slice_length(source)
+    const destination_count = core_slice_length(destination)
+
+    if source_count == 0 or destination_count == 0
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_values_valid(source)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    if destination_count == 1
+        destination[0] = source[0]
+        return MATH_INTERPOLATION_OK
+
+    const source_width: f64 = (source_count - 1) as f64
+    const destination_width: f64 = (destination_count - 1) as f64
+
+    mut index: size = 0
+
+    while index < destination_count
+        const position: f64 = (index) as f64
+
+        const coordinate = position / destination_width * source_width
+
+        mut nearest: size = (coordinate + 0.5) as size
+
+        if nearest >= source_count
+            nearest = source_count - 1
+
+        destination[index] = source[nearest]
+
+        index += 1
+
+    return MATH_INTERPOLATION_OK
+
+
+# ============================================================
+# Interpolation over arbitrary coordinates
+# ============================================================
+
+proc math_interpolation_resample(xs: f64[], ys: f64[], coordinates: f64[], destination: f64[], options: MathInterpolationOptions) -> i32
+    const count = core_slice_length(coordinates)
+
+    if core_slice_length(destination) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    if not math_interpolation_samples_valid(xs, ys)
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_nodes_sorted(xs)
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_options_valid(options)
+        return MATH_INTERPOLATION_INVALID
+
+    mut index: size = 0
+
+    while index < count
+        const result = math_interpolation_piecewise(
+            xs,
+            ys,
+            coordinates[index],
+            options
+        )
+
+        if result.status != MATH_INTERPOLATION_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_INTERPOLATION_OK
+
+
+# ============================================================
+# Array interpolation
+# ============================================================
+
+proc math_interpolation_array_lerp(a: f64[], b: f64[], destination: f64[], t: f64) -> i32
+    const count = core_slice_length(a)
+
+    if core_slice_length(b) != count
+        return MATH_INTERPOLATION_INVALID
+
+    if core_slice_length(destination) < count
+        return MATH_INTERPOLATION_BUFFER_SMALL
+
+    if not math_interpolation_is_finite(t)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    mut index: size = 0
+
+    while index < count
+        const result = math_interpolation_lerp_checked(a[index], b[index], t)
+
+        if result.status != MATH_INTERPOLATION_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_INTERPOLATION_OK
+
+proc math_interpolation_linspace(lower: f64, upper: f64, destination: f64[]) -> i32
+    const count = core_slice_length(destination)
+
+    if count == 0
+        return MATH_INTERPOLATION_INVALID
+
+    if not math_interpolation_is_finite(lower)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    if not math_interpolation_is_finite(upper)
+        return MATH_INTERPOLATION_NON_FINITE
+
+    if count == 1
+        destination[0] = lower
+        return MATH_INTERPOLATION_OK
+
+    const denominator: f64 = (count - 1) as f64
+
+    mut index: size = 0
+
+    while index < count
+        const numerator: f64 = (index) as f64
+        const parameter = numerator / denominator
+
+        destination[index] = math_interpolation_lerp(lower, upper, parameter)
+
+        index += 1
+
+    destination[0] = lower
+    destination[count - 1] = upper
+
+    return MATH_INTERPOLATION_OK
+
+
+# ============================================================
+# Sample statistics
+# ============================================================
+
+proc math_interpolation_statistics(values: f64[]) -> MathInterpolationStatistics
+    mut result: MathInterpolationStatistics
+
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.count = core_slice_length(values)
+    result.status = MATH_INTERPOLATION_OK
+
+    if result.count == 0
+        result.status = MATH_INTERPOLATION_INSUFFICIENT_POINTS
+        return result
+
+    if not math_interpolation_values_valid(values)
+        result.status = MATH_INTERPOLATION_NON_FINITE
+        return result
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut index: size = 0
+
+    while (index as u64) < result.count
+        const value = values[index]
+
+        result.minimum = math_interpolation_min(result.minimum, value)
+        result.maximum = math_interpolation_max(result.maximum, value)
+
+        const denominator: f64 = (index + 1) as f64
+
+        result.mean = math_interpolation_lerp(
+            result.mean,
+            value,
+            1.0 / denominator
+        )
+
+        index += 1
+
+    if not math_interpolation_is_finite(result.mean)
+        result.status = MATH_INTERPOLATION_OVERFLOW
+
+    return result
+
+
+# ============================================================
+# Metadata
+# ============================================================
+
+proc math_interpolation_method_name(method: i32) -> String
+    if method == MATH_INTERPOLATION_LINEAR
+        return "linear"
+
+    if method == MATH_INTERPOLATION_NEAREST
+        return "nearest"
+
+    if method == MATH_INTERPOLATION_PREVIOUS
+        return "previous"
+
+    if method == MATH_INTERPOLATION_NEXT
+        return "next"
+
+    if method == MATH_INTERPOLATION_SMOOTHSTEP
+        return "smoothstep"
+
+    if method == MATH_INTERPOLATION_SMOOTHERSTEP
+        return "smootherstep"
+
+    if method == MATH_INTERPOLATION_COSINE
+        return "cosine"
+
+    return "unknown"
+
+proc math_interpolation_status_name(status: i32) -> String
+    if status == MATH_INTERPOLATION_OK
+        return "success"
+
+    if status == MATH_INTERPOLATION_INVALID
+        return "invalid argument"
+
+    if status == MATH_INTERPOLATION_DOMAIN
+        return "domain error"
+
+    if status == MATH_INTERPOLATION_OVERFLOW
+        return "numerical overflow"
+
+    if status == MATH_INTERPOLATION_DUPLICATE_POINT
+        return "duplicate interpolation point"
+
+    if status == MATH_INTERPOLATION_BUFFER_SMALL
+        return "buffer too small"
+
+    if status == MATH_INTERPOLATION_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_INTERPOLATION_SINGULAR
+        return "singular interpolation system"
+
+    if status == MATH_INTERPOLATION_OUT_OF_RANGE
+        return "coordinate out of range"
+
+    if status == MATH_INTERPOLATION_INSUFFICIENT_POINTS
+        return "insufficient interpolation points"
+
+    return "unknown interpolation status"
+
+proc math_interpolation_version() -> String
+    return "1.0.0"
+
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_interpolation_test_equal(actual: f64, expected: f64) -> Bool
+    const scale = math_interpolation_max(
+        1.0,
+        math_interpolation_abs(expected)
+    )
+
+    return math_interpolation_near(actual, expected, 1.0e-10 * scale)
+
+proc math_interpolation_test_linear() -> Bool
+    return math_interpolation_test_equal(
+        math_interpolation_lerp(10.0, 20.0, 0.5),
+        15.0
+    )
+
+proc math_interpolation_test_inverse() -> Bool
+    const result = math_interpolation_inverse_lerp(10.0, 20.0, 15.0)
+
+    return result.status == MATH_INTERPOLATION_OK and math_interpolation_test_equal(result.value, 0.5)
+
+proc math_interpolation_test_remap() -> Bool
+    const result = math_interpolation_remap(
+        50.0,
+        0.0,
+        100.0,
+        0.0,
+        1.0
+    )
+
+    return result.status == MATH_INTERPOLATION_OK and math_interpolation_test_equal(result.value, 0.5)
+
+proc math_interpolation_test_clamped() -> Bool
+    if math_interpolation_lerp_clamped(10.0, 20.0, -1.0) != 10.0
+        return false
+
+    return math_interpolation_lerp_clamped(10.0, 20.0, 2.0) == 20.0
+
+proc math_interpolation_test_nearest() -> Bool
+    if math_interpolation_nearest(10.0, 20.0, 0.25) != 10.0
+        return false
+
+    return math_interpolation_nearest(10.0, 20.0, 0.75) == 20.0
+
+proc math_interpolation_test_smoothstep() -> Bool
+    return math_interpolation_test_equal(
+        math_interpolation_smoothstep(0.5),
+        0.5
+    )
+
+proc math_interpolation_test_smootherstep() -> Bool
+    return math_interpolation_test_equal(
+        math_interpolation_smootherstep(0.5),
+        0.5
+    )
+
+proc math_interpolation_test_cosine() -> Bool
+    return math_interpolation_test_equal(
+        math_interpolation_cosine(0.0, 10.0, 0.5),
+        5.0
+    )
+
+proc math_interpolation_test_bilinear() -> Bool
+    const value = math_interpolation_bilinear(
+        0.0,
+        10.0,
+        20.0,
+        30.0,
+        0.5,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 15.0)
+
+proc math_interpolation_test_trilinear() -> Bool
+    const value = math_interpolation_trilinear(
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        0.5,
+        0.5,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 3.5)
+
+proc math_interpolation_test_hermite() -> Bool
+    const value = math_interpolation_hermite(
+        0.0,
+        10.0,
+        10.0,
+        10.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 5.0)
+
+proc math_interpolation_test_hermite_derivative() -> Bool
+    const value = math_interpolation_hermite_derivative(
+        0.0,
+        10.0,
+        10.0,
+        10.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 10.0)
+
+proc math_interpolation_test_catmull_rom() -> Bool
+    const value = math_interpolation_catmull_rom(
+        0.0,
+        10.0,
+        20.0,
+        30.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 15.0)
+
+proc math_interpolation_test_bezier_quadratic() -> Bool
+    const value = math_interpolation_bezier_quadratic(
+        0.0,
+        10.0,
+        20.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 10.0)
+
+proc math_interpolation_test_bezier_cubic() -> Bool
+    const value = math_interpolation_bezier_cubic(
+        0.0,
+        10.0,
+        20.0,
+        30.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 15.0)
+
+proc math_interpolation_test_quadratic() -> Bool
+    const result = math_interpolation_quadratic(
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        2.0,
+        4.0,
+        3.0
+    )
+
+    return result.status == MATH_INTERPOLATION_OK and math_interpolation_test_equal(result.value, 9.0)
+
+proc math_interpolation_test_cubic() -> Bool
+    const polynomial = math_interpolation_cubic_create(
+        0.0,
+        0.0,
+        0.0,
+        1.0
+    )
+
+    return math_interpolation_test_equal(
+        math_interpolation_cubic_evaluate(polynomial, 2.0),
+        8.0
+    )
+
+proc math_interpolation_test_cubic_derivative() -> Bool
+    const polynomial = math_interpolation_cubic_create(
+        0.0,
+        0.0,
+        0.0,
+        1.0
+    )
+
+    return math_interpolation_test_equal(
+        math_interpolation_cubic_derivative(polynomial, 2.0),
+        12.0
+    )
+
+proc math_interpolation_test_cubic_integral() -> Bool
+    const polynomial = math_interpolation_cubic_create(
+        0.0,
+        0.0,
+        0.0,
+        1.0
+    )
+
+    return math_interpolation_test_equal(
+        math_interpolation_cubic_integral(polynomial, 0.0, 2.0),
+        4.0
+    )
+
+proc math_interpolation_test_bspline() -> Bool
+    const value = math_interpolation_bspline_cubic(
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        0.5
+    )
+
+    return math_interpolation_test_equal(value, 5.0)
+
+proc math_interpolation_test_easing() -> Bool
+    if not math_interpolation_test_equal(math_interpolation_ease_in_quad(0.5), 0.25)
+        return false
+
+    if not math_interpolation_test_equal(math_interpolation_ease_out_quad(0.5), 0.75)
+        return false
+
+    return math_interpolation_test_equal(math_interpolation_ease_in_out_cubic(0.5), 0.5)
+
+proc math_interpolation_test_duplicate() -> Bool
+    const result = math_interpolation_inverse_lerp(
+        1.0,
+        1.0,
+        2.0
+    )
+
+    return result.status == MATH_INTERPOLATION_DUPLICATE_POINT
+
+proc math_interpolation_test_options() -> Bool
+    const options = math_interpolation_options_default()
+
+    return math_interpolation_options_valid(options)
+
+proc math_interpolation_test_endpoints() -> Bool
+    if math_interpolation_catmull_rom(0.0, 10.0, 20.0, 30.0, 0.0) != 10.0
+        return false
+
+    if math_interpolation_catmull_rom(0.0, 10.0, 20.0, 30.0, 1.0) != 20.0
+        return false
+
+    return true
+
+
+# ============================================================
+# Complete scalar self-test suite
+# ============================================================
+
+proc math_interpolation_self_test_count() -> i32
+    return 24
+
+proc math_interpolation_self_test() -> Bool
+    if not math_interpolation_test_linear()
+        return false
+
+    if not math_interpolation_test_inverse()
+        return false
+
+    if not math_interpolation_test_remap()
+        return false
+
+    if not math_interpolation_test_clamped()
+        return false
+
+    if not math_interpolation_test_nearest()
+        return false
+
+    if not math_interpolation_test_smoothstep()
+        return false
+
+    if not math_interpolation_test_smootherstep()
+        return false
+
+    if not math_interpolation_test_cosine()
+        return false
+
+    if not math_interpolation_test_bilinear()
+        return false
+
+    if not math_interpolation_test_trilinear()
+        return false
+
+    if not math_interpolation_test_hermite()
+        return false
+
+    if not math_interpolation_test_hermite_derivative()
+        return false
+
+    if not math_interpolation_test_catmull_rom()
+        return false
+
+    if not math_interpolation_test_bezier_quadratic()
+        return false
+
+    if not math_interpolation_test_bezier_cubic()
+        return false
+
+    if not math_interpolation_test_quadratic()
+        return false
+
+    if not math_interpolation_test_cubic()
+        return false
+
+    if not math_interpolation_test_cubic_derivative()
+        return false
+
+    if not math_interpolation_test_cubic_integral()
+        return false
+
+    if not math_interpolation_test_bspline()
+        return false
+
+    if not math_interpolation_test_easing()
+        return false
+
+    if not math_interpolation_test_duplicate()
+        return false
+
+    if not math_interpolation_test_options()
+        return false
+
+    if not math_interpolation_test_endpoints()
+        return false
+
+    return true

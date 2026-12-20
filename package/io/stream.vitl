@@ -2146,7 +2146,7 @@ proc io_stream_discard_exact(descriptor: i32, length: u64, count: *u64) -> i32
     return IO_OK
 
 proc io_stream_discard_until(descriptor: i32, delimiter: u8) -> i32
-    const target: i32 = delimiter
+    const target: i32 = (delimiter) as i32
 
     while true
         const value = io_stream_read_byte(descriptor)
@@ -2160,7 +2160,6 @@ proc io_stream_discard_until(descriptor: i32, delimiter: u8) -> i32
         if value == target
             return IO_OK
 
-    return IO_ERROR
 
 proc io_stream_discard_until_limited(descriptor: i32, delimiter: u8, maximum: u64, count: *u64) -> i32
     if count == null
@@ -2168,7 +2167,7 @@ proc io_stream_discard_until_limited(descriptor: i32, delimiter: u8, maximum: u6
 
     *count = 0
 
-    const target: i32 = delimiter
+    const target: i32 = (delimiter) as i32
 
     while *count < maximum
         const value = io_stream_read_byte(descriptor)
@@ -2206,7 +2205,7 @@ proc io_stream_discard_lines(descriptor: i32, count: u64) -> u64
 # ============================================================
 
 proc io_stream_find_byte(descriptor: i32, target: u8) -> i64
-    const expected: i32 = target
+    const expected: i32 = (target) as i32
 
     mut offset: i64 = 0
 
@@ -2227,7 +2226,7 @@ proc io_stream_find_byte_limited(descriptor: i32, target: u8, maximum: i64) -> i
     if maximum < 0
         return -1
 
-    const expected: i32 = target
+    const expected: i32 = (target) as i32
 
     mut offset: i64 = 0
 
@@ -2334,7 +2333,7 @@ proc io_stream_copy_buffered(source: i32, destination: i32, buffer: *u8, capacit
             (*output).status = IO_OK
             return IO_OK
 
-        const length: u64 = received
+        const length: u64 = (received) as u64
 
         if length > capacity
             (*output).status = IO_ERROR
@@ -2354,7 +2353,7 @@ proc io_stream_copy_buffered(source: i32, destination: i32, buffer: *u8, capacit
             (*output).status = IO_ERROR
             return IO_ERROR
 
-        const completed: u64 = written
+        const completed: u64 = (written) as u64
 
         (*output).transferred += completed
 
@@ -2362,7 +2361,6 @@ proc io_stream_copy_buffered(source: i32, destination: i32, buffer: *u8, capacit
             (*output).status = IO_TRUNCATED
             return IO_TRUNCATED
 
-    return IO_ERROR
 
 proc io_stream_copy_limited(source: i32, destination: i32, buffer: *u8, capacity: u64, limit: u64, output: *IoStreamCopyResult) -> i32
     if output == null
@@ -2399,7 +2397,7 @@ proc io_stream_copy_limited(source: i32, destination: i32, buffer: *u8, capacity
             (*output).status = IO_EOF
             return IO_EOF
 
-        const length: u64 = received
+        const length: u64 = (received) as u64
 
         if length > requested
             (*output).status = IO_ERROR
@@ -2415,7 +2413,7 @@ proc io_stream_copy_limited(source: i32, destination: i32, buffer: *u8, capacity
             (*output).status = IO_ERROR
             return IO_ERROR
 
-        const completed: u64 = written
+        const completed: u64 = (written) as u64
 
         (*output).transferred += completed
 
@@ -2478,7 +2476,7 @@ proc io_stream_copy_bytes(source: i32, destination: i32, length: u64, count: *u6
         if value < 0 or value > 255
             return IO_ERROR
 
-        const byte: u8 = value
+        const byte: u8 = (value) as u8
 
         if io_stream_write_byte(destination, byte) != 1
             return IO_ERROR
@@ -2878,7 +2876,7 @@ proc io_stream_statistics_record_failure(statistics: *IoStreamStatistics) -> Boo
     if statistics == null
         return false
 
-    return io_stream_statistics_add(&(*statistics).failures, 1)
+    return io_stream_statistics_add(&mut (*statistics).failures, 1)
 
 proc io_stream_statistics_record_read(statistics: *IoStreamStatistics, received: i64) -> Bool
     if statistics == null
@@ -2898,7 +2896,7 @@ proc io_stream_statistics_record_read(statistics: *IoStreamStatistics, received:
 
         return true
 
-    const length: u64 = received
+    const length: u64 = (received) as u64
 
     if (*statistics).bytes_read > maximum - length
         return false
@@ -2926,7 +2924,7 @@ proc io_stream_statistics_record_write(statistics: *IoStreamStatistics, written:
 
         return true
 
-    const length: u64 = written
+    const length: u64 = (written) as u64
 
     if (*statistics).bytes_written > maximum - length
         return false
@@ -3069,7 +3067,7 @@ proc io_stream_read_status(received: i64, requested: u64) -> i32
     if received < 0
         return IO_ERROR
 
-    const count: u64 = received
+    const count: u64 = (received) as u64
 
     if count > requested
         return IO_ERROR
@@ -3086,7 +3084,7 @@ proc io_stream_exact_status(received: i64, requested: u64) -> i32
     if received < 0
         return IO_ERROR
 
-    const count: u64 = received
+    const count: u64 = (received) as u64
 
     if count > requested
         return IO_ERROR
@@ -3103,7 +3101,7 @@ proc io_stream_write_status(written: i64, requested: u64) -> i32
     if written < 0
         return IO_ERROR
 
-    const count: u64 = written
+    const count: u64 = (written) as u64
 
     if count > requested
         return IO_ERROR
@@ -3269,7 +3267,7 @@ proc io_stream_test_padding() -> Bool
 proc io_stream_test_range() -> Bool
     mut range: IoStreamRange
 
-    if not io_stream_range_initialize(10, 20, &range)
+    if not io_stream_range_initialize(10, 20, &mut range)
         return false
 
     if io_stream_range_length(range) != 10
@@ -3283,7 +3281,7 @@ proc io_stream_test_range() -> Bool
 proc io_stream_test_range_length() -> Bool
     mut range: IoStreamRange
 
-    if not io_stream_range_from_length(100, 50, &range)
+    if not io_stream_range_from_length(100, 50, &mut range)
         return false
 
     return range.start == 100 and range.end == 150
@@ -3291,17 +3289,17 @@ proc io_stream_test_range_length() -> Bool
 proc io_stream_test_range_invalid() -> Bool
     mut range: IoStreamRange
 
-    if io_stream_range_initialize(20, 10, &range)
+    if io_stream_range_initialize(20, 10, &mut range)
         return false
 
-    return not io_stream_range_initialize(-1, 10, &range)
+    return not io_stream_range_initialize(-1, 10, &mut range)
 
 proc io_stream_test_range_overlap() -> Bool
     mut first: IoStreamRange
     mut second: IoStreamRange
 
-    io_stream_range_initialize(10, 20, &first)
-    io_stream_range_initialize(15, 30, &second)
+    io_stream_range_initialize(10, 20, &mut first)
+    io_stream_range_initialize(15, 30, &mut second)
 
     return io_stream_range_overlap(first, second)
 
@@ -3310,10 +3308,10 @@ proc io_stream_test_range_intersection() -> Bool
     mut second: IoStreamRange
     mut result: IoStreamRange
 
-    io_stream_range_initialize(10, 20, &first)
-    io_stream_range_initialize(15, 30, &second)
+    io_stream_range_initialize(10, 20, &mut first)
+    io_stream_range_initialize(15, 30, &mut second)
 
-    if not io_stream_range_intersection(first, second, &result)
+    if not io_stream_range_intersection(first, second, &mut result)
         return false
 
     return result.start == 15 and result.end == 20
@@ -3323,10 +3321,10 @@ proc io_stream_test_range_union() -> Bool
     mut second: IoStreamRange
     mut result: IoStreamRange
 
-    io_stream_range_initialize(10, 20, &first)
-    io_stream_range_initialize(20, 30, &second)
+    io_stream_range_initialize(10, 20, &mut first)
+    io_stream_range_initialize(20, 30, &mut second)
 
-    if not io_stream_range_union(first, second, &result)
+    if not io_stream_range_union(first, second, &mut result)
         return false
 
     return result.start == 10 and result.end == 30
@@ -3334,7 +3332,7 @@ proc io_stream_test_range_union() -> Bool
 proc io_stream_test_range_clamp() -> Bool
     mut range: IoStreamRange
 
-    io_stream_range_initialize(10, 20, &range)
+    io_stream_range_initialize(10, 20, &mut range)
 
     if io_stream_range_clamp(range, 5) != 10
         return false
@@ -3352,7 +3350,7 @@ proc io_stream_test_range_clamp() -> Bool
 proc io_stream_test_initialize() -> Bool
     mut stream: IoStream
 
-    if not io_stream_initialize_read(10, false, &stream)
+    if not io_stream_initialize_read(10, false, &mut stream)
         return false
 
     if not io_stream_valid(stream)
@@ -3366,7 +3364,7 @@ proc io_stream_test_initialize() -> Bool
 proc io_stream_test_closed() -> Bool
     mut stream: IoStream
 
-    if not io_stream_initialize_closed(&stream)
+    if not io_stream_initialize_closed(&mut stream)
         return false
 
     if not io_stream_is_closed(stream)
@@ -3377,13 +3375,13 @@ proc io_stream_test_closed() -> Bool
 proc io_stream_test_ownership() -> Bool
     mut stream: IoStream
 
-    if not io_stream_initialize_read(10, true, &stream)
+    if not io_stream_initialize_read(10, true, &mut stream)
         return false
 
     if not io_stream_is_owned(stream)
         return false
 
-    if not io_stream_release_ownership(&stream)
+    if not io_stream_release_ownership(&mut stream)
         return false
 
     return io_stream_is_borrowed(stream)
@@ -3392,10 +3390,10 @@ proc io_stream_test_move() -> Bool
     mut source: IoStream
     mut destination: IoStream
 
-    io_stream_initialize_read(10, true, &source)
-    io_stream_initialize_closed(&destination)
+    io_stream_initialize_read(10, true, &mut source)
+    io_stream_initialize_closed(&mut destination)
 
-    if not io_stream_move(&source, &destination)
+    if not io_stream_move(&mut source, &mut destination)
         return false
 
     if not io_stream_is_closed(source)
@@ -3406,9 +3404,9 @@ proc io_stream_test_move() -> Bool
 proc io_stream_test_detach() -> Bool
     mut stream: IoStream
 
-    io_stream_initialize_read(10, true, &stream)
+    io_stream_initialize_read(10, true, &mut stream)
 
-    if io_stream_detach(&stream) != 10
+    if io_stream_detach(&mut stream) != 10
         return false
 
     return io_stream_is_closed(stream)
@@ -3416,15 +3414,15 @@ proc io_stream_test_detach() -> Bool
 proc io_stream_test_state_management() -> Bool
     mut stream: IoStream
 
-    io_stream_initialize_read(10, false, &stream)
+    io_stream_initialize_read(10, false, &mut stream)
 
-    if not io_stream_mark_eof(&stream)
+    if not io_stream_mark_eof(&mut stream)
         return false
 
     if not io_stream_is_eof(stream)
         return false
 
-    if not io_stream_clear_eof(&stream)
+    if not io_stream_clear_eof(&mut stream)
         return false
 
     return io_stream_ready(stream)
@@ -3437,8 +3435,8 @@ proc io_stream_test_state_management() -> Bool
 proc io_stream_test_transfer() -> Bool
     mut transfer: IoStreamTransfer
 
-    io_stream_transfer_initialize(100, &transfer)
-    io_stream_transfer_set_count(&transfer, 50)
+    io_stream_transfer_initialize(100, &mut transfer)
+    io_stream_transfer_set_count(&mut transfer, 50)
 
     if not io_stream_transfer_partial(transfer)
         return false
@@ -3451,8 +3449,8 @@ proc io_stream_test_transfer() -> Bool
 proc io_stream_test_transfer_complete() -> Bool
     mut transfer: IoStreamTransfer
 
-    io_stream_transfer_initialize(100, &transfer)
-    io_stream_transfer_set_count(&transfer, 100)
+    io_stream_transfer_initialize(100, &mut transfer)
+    io_stream_transfer_set_count(&mut transfer, 100)
 
     if not io_stream_transfer_complete(transfer)
         return false
@@ -3462,15 +3460,15 @@ proc io_stream_test_transfer_complete() -> Bool
 proc io_stream_test_transfer_invalid() -> Bool
     mut transfer: IoStreamTransfer
 
-    io_stream_transfer_initialize(100, &transfer)
+    io_stream_transfer_initialize(100, &mut transfer)
 
-    return not io_stream_transfer_set_count(&transfer, 101)
+    return not io_stream_transfer_set_count(&mut transfer, 101)
 
 proc io_stream_test_transfer_percentage() -> Bool
     mut transfer: IoStreamTransfer
 
-    io_stream_transfer_initialize(3, &transfer)
-    io_stream_transfer_set_count(&transfer, 2)
+    io_stream_transfer_initialize(3, &mut transfer)
+    io_stream_transfer_set_count(&mut transfer, 2)
 
     return io_stream_transfer_percentage(transfer) == 66
 
@@ -3482,21 +3480,21 @@ proc io_stream_test_transfer_percentage() -> Bool
 proc io_stream_test_statistics() -> Bool
     mut statistics: IoStreamStatistics
 
-    io_stream_statistics_initialize(&statistics)
+    io_stream_statistics_initialize(&mut statistics)
 
     if not io_stream_statistics_empty(statistics)
         return false
 
-    io_stream_statistics_record_read(&statistics, 100)
-    io_stream_statistics_record_write(&statistics, 200)
+    io_stream_statistics_record_read(&mut statistics, 100)
+    io_stream_statistics_record_write(&mut statistics, 200)
 
     return statistics.bytes_read == 100 and statistics.bytes_written == 200
 
 proc io_stream_test_statistics_failure() -> Bool
     mut statistics: IoStreamStatistics
 
-    io_stream_statistics_initialize(&statistics)
-    io_stream_statistics_record_read(&statistics, -1)
+    io_stream_statistics_initialize(&mut statistics)
+    io_stream_statistics_record_read(&mut statistics, -1)
 
     return statistics.failures == 1 and statistics.read_operations == 1
 
@@ -3504,11 +3502,11 @@ proc io_stream_test_statistics_total() -> Bool
     mut statistics: IoStreamStatistics
     mut total: u64 = 0
 
-    io_stream_statistics_initialize(&statistics)
-    io_stream_statistics_record_read(&statistics, 100)
-    io_stream_statistics_record_write(&statistics, 200)
+    io_stream_statistics_initialize(&mut statistics)
+    io_stream_statistics_record_read(&mut statistics, 100)
+    io_stream_statistics_record_write(&mut statistics, 200)
 
-    if not io_stream_statistics_total_bytes(statistics, &total)
+    if not io_stream_statistics_total_bytes(statistics, &mut total)
         return false
 
     return total == 300
@@ -3518,7 +3516,7 @@ proc io_stream_test_statistics_overflow() -> Bool
 
     mut counter: u64 = maximum
 
-    if io_stream_statistics_add(&counter, 1)
+    if io_stream_statistics_add(&mut counter, 1)
         return false
 
     return counter == maximum

@@ -1,0 +1,2059 @@
+# Vitte Standard Library
+# Module: math/sequence
+
+const MATH_SEQUENCE_OK: i32 = 0
+const MATH_SEQUENCE_INVALID: i32 = -1
+const MATH_SEQUENCE_OVERFLOW: i32 = -2
+const MATH_SEQUENCE_UNDERFLOW: i32 = -3
+const MATH_SEQUENCE_DOMAIN: i32 = -4
+const MATH_SEQUENCE_BUFFER_SMALL: i32 = -5
+const MATH_SEQUENCE_NOT_CONVERGED: i32 = -6
+const MATH_SEQUENCE_NON_FINITE: i32 = -7
+const MATH_SEQUENCE_EMPTY: i32 = -8
+const MATH_SEQUENCE_LIMIT_REACHED: i32 = -9
+
+const MATH_SEQUENCE_I64_MAX: i64 = 9223372036854775807
+const MATH_SEQUENCE_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_SEQUENCE_U64_MAX: u64 = 18446744073709551615
+const MATH_SEQUENCE_F64_MAX: f64 = 1.7976931348623157e308
+
+const MATH_SEQUENCE_EPSILON: f64 = 1.0e-12
+const MATH_SEQUENCE_MAX_ITERATIONS: u64 = 1000000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathSequenceI64Result
+    value: i64
+    status: i32
+
+struct MathSequenceU64Result
+    value: u64
+    status: i32
+
+struct MathSequenceF64Result
+    value: f64
+    status: i32
+
+struct MathSequenceArithmetic
+    first: f64
+    difference: f64
+
+struct MathSequenceGeometric
+    first: f64
+    ratio: f64
+
+struct MathSequenceRecurrence
+    first: f64
+    second: f64
+    coefficient_a: f64
+    coefficient_b: f64
+    constant: f64
+
+struct MathSequenceIterator
+    current: f64
+    parameter: f64
+    index: u64
+    geometric: Bool
+    finished: Bool
+
+struct MathSequenceFillResult
+    written: u64
+    status: i32
+
+struct MathSequenceConvergence
+    value: f64
+    error: f64
+    iterations: u64
+    converged: Bool
+    status: i32
+
+struct MathSequenceStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    variance: f64
+    status: i32
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_sequence_i64_result(value: i64, status: i32) -> MathSequenceI64Result
+    mut result: MathSequenceI64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_sequence_u64_result(value: u64, status: i32) -> MathSequenceU64Result
+    mut result: MathSequenceU64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_sequence_f64_result(value: f64, status: i32) -> MathSequenceF64Result
+    mut result: MathSequenceF64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_sequence_success(value: f64) -> MathSequenceF64Result
+    return math_sequence_f64_result(value, MATH_SEQUENCE_OK)
+
+proc math_sequence_failure(status: i32) -> MathSequenceF64Result
+    return math_sequence_f64_result(0.0, status)
+
+proc math_sequence_fill_result(written: u64, status: i32) -> MathSequenceFillResult
+    mut result: MathSequenceFillResult
+    result.written = written
+    result.status = status
+    return result
+
+# ============================================================
+# Numeric utilities
+# ============================================================
+
+proc math_sequence_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_sequence_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_SEQUENCE_F64_MAX and value >= -MATH_SEQUENCE_F64_MAX
+
+proc math_sequence_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_sequence_is_finite(a)
+        return false
+
+    if not math_sequence_is_finite(b)
+        return false
+
+    if not math_sequence_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    return math_sequence_abs(a - b) <= tolerance
+
+proc math_sequence_add_u64(a: u64, b: u64) -> MathSequenceU64Result
+    if a > MATH_SEQUENCE_U64_MAX - b
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_u64_result(a + b, MATH_SEQUENCE_OK)
+
+proc math_sequence_multiply_u64(a: u64, b: u64) -> MathSequenceU64Result
+    if a == 0 or b == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OK)
+
+    if a > MATH_SEQUENCE_U64_MAX / b
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_u64_result(a * b, MATH_SEQUENCE_OK)
+
+proc math_sequence_checked_f64(value: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(value)
+        return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_success(value)
+
+proc math_sequence_power(base: f64, exponent: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(base)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= factor
+
+            if not math_sequence_is_finite(result)
+                return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+            if result == 0.0 and base != 0.0
+                return math_sequence_failure(MATH_SEQUENCE_UNDERFLOW)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+            if not math_sequence_is_finite(factor)
+                return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+            if factor == 0.0 and base != 0.0
+                return math_sequence_failure(MATH_SEQUENCE_UNDERFLOW)
+
+    return math_sequence_success(result)
+
+# ============================================================
+# Arithmetic sequences
+# ============================================================
+
+proc math_sequence_arithmetic_create(first: f64, difference: f64) -> MathSequenceArithmetic
+    mut result: MathSequenceArithmetic
+    result.first = first
+    result.difference = difference
+    return result
+
+proc math_sequence_arithmetic_valid(sequence: MathSequenceArithmetic) -> Bool
+    return math_sequence_is_finite(sequence.first) and math_sequence_is_finite(sequence.difference)
+
+proc math_sequence_arithmetic_term(first: f64, difference: f64, index: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(difference)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    const position: f64 = (index) as f64
+
+    return math_sequence_checked_f64(first + difference * position)
+
+proc math_sequence_arithmetic_at(sequence: MathSequenceArithmetic, index: u64) -> MathSequenceF64Result
+    return math_sequence_arithmetic_term(sequence.first, sequence.difference, index)
+
+proc math_sequence_arithmetic_sum(first: f64, difference: f64, count: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(difference)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if count == 0
+        return math_sequence_success(0.0)
+
+    const last = math_sequence_arithmetic_term(first, difference, count - 1)
+
+    if last.status != MATH_SEQUENCE_OK
+        return last
+
+    const length: f64 = (count) as f64
+    const average = first / 2.0 + last.value / 2.0
+
+    return math_sequence_checked_f64(length * average)
+
+proc math_sequence_arithmetic_mean(first: f64, difference: f64, count: u64) -> MathSequenceF64Result
+    if count == 0
+        return math_sequence_failure(MATH_SEQUENCE_EMPTY)
+
+    const last = math_sequence_arithmetic_term(first, difference, count - 1)
+
+    if last.status != MATH_SEQUENCE_OK
+        return last
+
+    return math_sequence_checked_f64(first / 2.0 + last.value / 2.0)
+
+proc math_sequence_arithmetic_difference(first: f64, last: f64, count: u64) -> MathSequenceF64Result
+    if count < 2
+        return math_sequence_failure(MATH_SEQUENCE_INVALID)
+
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(last)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    const intervals: f64 = (count - 1) as f64
+
+    return math_sequence_checked_f64(last / intervals - first / intervals)
+
+proc math_sequence_arithmetic_increasing(sequence: MathSequenceArithmetic) -> Bool
+    return math_sequence_arithmetic_valid(sequence) and sequence.difference > 0.0
+
+proc math_sequence_arithmetic_decreasing(sequence: MathSequenceArithmetic) -> Bool
+    return math_sequence_arithmetic_valid(sequence) and sequence.difference < 0.0
+
+proc math_sequence_arithmetic_constant(sequence: MathSequenceArithmetic) -> Bool
+    return math_sequence_arithmetic_valid(sequence) and sequence.difference == 0.0
+
+# ============================================================
+# Geometric sequences
+# ============================================================
+
+proc math_sequence_geometric_create(first: f64, ratio: f64) -> MathSequenceGeometric
+    mut result: MathSequenceGeometric
+    result.first = first
+    result.ratio = ratio
+    return result
+
+proc math_sequence_geometric_valid(sequence: MathSequenceGeometric) -> Bool
+    return math_sequence_is_finite(sequence.first) and math_sequence_is_finite(sequence.ratio)
+
+proc math_sequence_geometric_term(first: f64, ratio: f64, index: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if first == 0.0
+        return math_sequence_success(0.0)
+
+    const power = math_sequence_power(ratio, index)
+
+    if power.status != MATH_SEQUENCE_OK
+        return power
+
+    const result = first * power.value
+
+    if result == 0.0 and power.value != 0.0
+        return math_sequence_failure(MATH_SEQUENCE_UNDERFLOW)
+
+    return math_sequence_checked_f64(result)
+
+proc math_sequence_geometric_at(sequence: MathSequenceGeometric, index: u64) -> MathSequenceF64Result
+    return math_sequence_geometric_term(sequence.first, sequence.ratio, index)
+
+proc math_sequence_geometric_sum(first: f64, ratio: f64, count: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if count == 0 or first == 0.0
+        return math_sequence_success(0.0)
+
+    if ratio == 1.0
+        const length: f64 = (count) as f64
+        return math_sequence_checked_f64(first * length)
+
+    if ratio == -1.0
+        if count % 2 == 0
+            return math_sequence_success(0.0)
+
+        return math_sequence_success(first)
+
+    if count > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut term = first
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const adjusted = term - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        if not math_sequence_is_finite(sum)
+            return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+        index += 1
+
+        if index < count
+            term *= ratio
+
+            if not math_sequence_is_finite(term)
+                return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_success(sum)
+
+proc math_sequence_geometric_converges(first: f64, ratio: f64) -> Bool
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return false
+
+    return first == 0.0 or math_sequence_abs(ratio) < 1.0
+
+proc math_sequence_geometric_infinite_sum(first: f64, ratio: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if first == 0.0
+        return math_sequence_success(0.0)
+
+    if math_sequence_abs(ratio) >= 1.0
+        return math_sequence_failure(MATH_SEQUENCE_NOT_CONVERGED)
+
+    return math_sequence_checked_f64(first / (1.0 - ratio))
+
+proc math_sequence_geometric_limit(first: f64, ratio: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if first == 0.0 or math_sequence_abs(ratio) < 1.0
+        return math_sequence_success(0.0)
+
+    if ratio == 1.0
+        return math_sequence_success(first)
+
+    return math_sequence_failure(MATH_SEQUENCE_NOT_CONVERGED)
+
+# ============================================================
+# Harmonic sequences
+# ============================================================
+
+proc math_sequence_harmonic_term(index: u64) -> MathSequenceF64Result
+    if index == 0
+        return math_sequence_failure(MATH_SEQUENCE_DOMAIN)
+
+    const denominator: f64 = (index) as f64
+
+    return math_sequence_success(1.0 / denominator)
+
+proc math_sequence_harmonic_sum(count: u64) -> MathSequenceF64Result
+    if count > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut result: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const term = 1.0 / denominator
+        const adjusted = term - correction
+        const next = result + adjusted
+
+        correction = (next - result) - adjusted
+        result = next
+
+        index -= 1
+
+    return math_sequence_success(result)
+
+proc math_sequence_generalized_harmonic(count: u64, order: u64) -> MathSequenceF64Result
+    if count > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    if order == 0
+        const result: f64 = (count) as f64
+        return math_sequence_success(result)
+
+    mut result: f64 = 0.0
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+        const power = math_sequence_power(1.0 / denominator, order)
+
+        if power.status == MATH_SEQUENCE_OK
+            result += power.value
+
+        elif power.status != MATH_SEQUENCE_UNDERFLOW
+            return power
+
+        index -= 1
+
+    return math_sequence_success(result)
+
+proc math_sequence_alternating_harmonic(count: u64) -> MathSequenceF64Result
+    if count > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut result: f64 = 0.0
+    mut index = count
+
+    while index > 0
+        const denominator: f64 = (index) as f64
+
+        if index % 2 == 0
+            result -= 1.0 / denominator
+        else
+            result += 1.0 / denominator
+
+        index -= 1
+
+    return math_sequence_success(result)
+
+# ============================================================
+# Fibonacci sequence
+# ============================================================
+
+proc math_sequence_fibonacci(index: u64) -> MathSequenceU64Result
+    if index > 93
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    if index == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OK)
+
+    mut previous: u64 = 0
+    mut current: u64 = 1
+    mut position: u64 = 1
+
+    while position < index
+        const next = math_sequence_add_u64(previous, current)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        previous = current
+        current = next.value
+        position += 1
+
+    return math_sequence_u64_result(current, MATH_SEQUENCE_OK)
+
+proc math_sequence_fibonacci_sum(count: u64) -> MathSequenceU64Result
+    if count == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OK)
+
+    if count > 92
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    const result = math_sequence_fibonacci(count + 1)
+
+    if result.status != MATH_SEQUENCE_OK
+        return result
+
+    return math_sequence_u64_result(result.value - 1, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Integer recurrence
+# ============================================================
+
+proc math_sequence_recurrence_u64(first: u64, second: u64, coefficient_a: u64, coefficient_b: u64, index: u64) -> MathSequenceU64Result
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_u64_result(0, MATH_SEQUENCE_LIMIT_REACHED)
+
+    if index == 0
+        return math_sequence_u64_result(first, MATH_SEQUENCE_OK)
+
+    if index == 1
+        return math_sequence_u64_result(second, MATH_SEQUENCE_OK)
+
+    mut previous = first
+    mut current = second
+    mut position: u64 = 1
+
+    while position < index
+        const a = math_sequence_multiply_u64(coefficient_a, current)
+        const b = math_sequence_multiply_u64(coefficient_b, previous)
+
+        if a.status != MATH_SEQUENCE_OK
+            return a
+
+        if b.status != MATH_SEQUENCE_OK
+            return b
+
+        const next = math_sequence_add_u64(a.value, b.value)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        previous = current
+        current = next.value
+        position += 1
+
+    return math_sequence_u64_result(current, MATH_SEQUENCE_OK)
+
+proc math_sequence_lucas(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence_u64(2, 1, 1, 1, index)
+
+proc math_sequence_pell(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence_u64(0, 1, 2, 1, index)
+
+proc math_sequence_pell_lucas(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence_u64(2, 2, 2, 1, index)
+
+proc math_sequence_jacobsthal(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence_u64(0, 1, 1, 2, index)
+
+proc math_sequence_jacobsthal_lucas(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence_u64(2, 1, 1, 2, index)
+
+# ============================================================
+# Third-order recurrence
+# ============================================================
+
+proc math_sequence_recurrence3_u64(first: u64, second: u64, third: u64, coefficient_a: u64, coefficient_b: u64, coefficient_c: u64, index: u64) -> MathSequenceU64Result
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_u64_result(0, MATH_SEQUENCE_LIMIT_REACHED)
+
+    if index == 0
+        return math_sequence_u64_result(first, MATH_SEQUENCE_OK)
+
+    if index == 1
+        return math_sequence_u64_result(second, MATH_SEQUENCE_OK)
+
+    if index == 2
+        return math_sequence_u64_result(third, MATH_SEQUENCE_OK)
+
+    mut a = first
+    mut b = second
+    mut c = third
+    mut position: u64 = 2
+
+    while position < index
+        const x = math_sequence_multiply_u64(c, coefficient_a)
+        const y = math_sequence_multiply_u64(b, coefficient_b)
+        const z = math_sequence_multiply_u64(a, coefficient_c)
+
+        if x.status != MATH_SEQUENCE_OK
+            return x
+
+        if y.status != MATH_SEQUENCE_OK
+            return y
+
+        if z.status != MATH_SEQUENCE_OK
+            return z
+
+        const partial = math_sequence_add_u64(x.value, y.value)
+
+        if partial.status != MATH_SEQUENCE_OK
+            return partial
+
+        const next = math_sequence_add_u64(partial.value, z.value)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        a = b
+        b = c
+        c = next.value
+        position += 1
+
+    return math_sequence_u64_result(c, MATH_SEQUENCE_OK)
+
+proc math_sequence_tribonacci(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence3_u64(0, 0, 1, 1, 1, 1, index)
+
+proc math_sequence_padovan(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence3_u64(1, 1, 1, 0, 1, 1, index)
+
+proc math_sequence_perrin(index: u64) -> MathSequenceU64Result
+    return math_sequence_recurrence3_u64(3, 0, 2, 0, 1, 1, index)
+
+# ============================================================
+# Polygonal numbers
+# ============================================================
+
+proc math_sequence_triangular(index: u64) -> MathSequenceU64Result
+    if index == MATH_SEQUENCE_U64_MAX
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    mut a = index
+    mut b = index + 1
+
+    if a % 2 == 0
+        a /= 2
+    else
+        b /= 2
+
+    return math_sequence_multiply_u64(a, b)
+
+proc math_sequence_square(index: u64) -> MathSequenceU64Result
+    return math_sequence_multiply_u64(index, index)
+
+proc math_sequence_cube(index: u64) -> MathSequenceU64Result
+    const square = math_sequence_square(index)
+
+    if square.status != MATH_SEQUENCE_OK
+        return square
+
+    return math_sequence_multiply_u64(square.value, index)
+
+proc math_sequence_polygonal(sides: u64, index: u64) -> MathSequenceU64Result
+    if sides < 3
+        return math_sequence_u64_result(0, MATH_SEQUENCE_INVALID)
+
+    if index == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OK)
+
+    if index == 1
+        return math_sequence_u64_result(1, MATH_SEQUENCE_OK)
+
+    mut a = index
+    mut b = index - 1
+
+    if a % 2 == 0
+        a /= 2
+    else
+        b /= 2
+
+    const triangular = math_sequence_multiply_u64(a, b)
+
+    if triangular.status != MATH_SEQUENCE_OK
+        return triangular
+
+    const product = math_sequence_multiply_u64(triangular.value, sides - 2)
+
+    if product.status != MATH_SEQUENCE_OK
+        return product
+
+    return math_sequence_add_u64(product.value, index)
+
+proc math_sequence_pentagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(5, index)
+
+proc math_sequence_hexagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(6, index)
+
+proc math_sequence_heptagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(7, index)
+
+proc math_sequence_octagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(8, index)
+
+proc math_sequence_nonagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(9, index)
+
+proc math_sequence_decagonal(index: u64) -> MathSequenceU64Result
+    return math_sequence_polygonal(10, index)
+
+proc math_sequence_centered_polygonal(sides: u64, index: u64) -> MathSequenceU64Result
+    if sides < 3 or index == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_INVALID)
+
+    const triangle = math_sequence_triangular(index - 1)
+
+    if triangle.status != MATH_SEQUENCE_OK
+        return triangle
+
+    const product = math_sequence_multiply_u64(sides, triangle.value)
+
+    if product.status != MATH_SEQUENCE_OK
+        return product
+
+    return math_sequence_add_u64(product.value, 1)
+
+# ============================================================
+# Factorial sequences
+# ============================================================
+
+proc math_sequence_factorial(index: u64) -> MathSequenceU64Result
+    if index > 20
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    mut result: u64 = 1
+    mut position: u64 = 2
+
+    while position <= index
+        result *= position
+        position += 1
+
+    return math_sequence_u64_result(result, MATH_SEQUENCE_OK)
+
+proc math_sequence_double_factorial(index: u64) -> MathSequenceU64Result
+    mut result: u64 = 1
+    mut position = index
+
+    while position > 1
+        const next = math_sequence_multiply_u64(result, position)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        result = next.value
+        position -= 2
+
+    return math_sequence_u64_result(result, MATH_SEQUENCE_OK)
+
+proc math_sequence_gcd(a: u64, b: u64) -> u64
+    mut x = a
+    mut y = b
+
+    while y != 0
+        const remainder = x % y
+        x = y
+        y = remainder
+
+    return x
+
+# ============================================================
+# Catalan sequence
+# ============================================================
+
+proc math_sequence_catalan(index: u64) -> MathSequenceU64Result
+    if index > 36
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    mut result: u64 = 1
+    mut position: u64 = 0
+
+    while position < index
+        mut numerator = 4 * position + 2
+        mut denominator = position + 2
+
+        const common = math_sequence_gcd(numerator, denominator)
+
+        numerator /= common
+        denominator /= common
+
+        const reduced = math_sequence_gcd(result, denominator)
+
+        result /= reduced
+        denominator /= reduced
+
+        if denominator != 1
+            return math_sequence_u64_result(0, MATH_SEQUENCE_INVALID)
+
+        const next = math_sequence_multiply_u64(result, numerator)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        result = next.value
+        position += 1
+
+    return math_sequence_u64_result(result, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Derangements
+# ============================================================
+
+proc math_sequence_derangement(index: u64) -> MathSequenceU64Result
+    if index == 0
+        return math_sequence_u64_result(1, MATH_SEQUENCE_OK)
+
+    if index == 1
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OK)
+
+    mut previous: u64 = 1
+    mut current: u64 = 0
+    mut position: u64 = 2
+
+    while position <= index
+        const sum = math_sequence_add_u64(previous, current)
+
+        if sum.status != MATH_SEQUENCE_OK
+            return sum
+
+        const next = math_sequence_multiply_u64(position - 1, sum.value)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        previous = current
+        current = next.value
+        position += 1
+
+    return math_sequence_u64_result(current, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Collatz sequence
+# ============================================================
+
+proc math_sequence_collatz_next(value: u64) -> MathSequenceU64Result
+    if value == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_DOMAIN)
+
+    if value % 2 == 0
+        return math_sequence_u64_result(value / 2, MATH_SEQUENCE_OK)
+
+    if value > (MATH_SEQUENCE_U64_MAX - 1) / 3
+        return math_sequence_u64_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_u64_result(value * 3 + 1, MATH_SEQUENCE_OK)
+
+proc math_sequence_collatz_term(first: u64, index: u64) -> MathSequenceU64Result
+    if first == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_DOMAIN)
+
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_u64_result(0, MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut value = first
+    mut position: u64 = 0
+
+    while position < index
+        const next = math_sequence_collatz_next(value)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        value = next.value
+        position += 1
+
+    return math_sequence_u64_result(value, MATH_SEQUENCE_OK)
+
+proc math_sequence_collatz_stopping_time(first: u64, maximum_iterations: u64) -> MathSequenceU64Result
+    if first == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_DOMAIN)
+
+    mut value = first
+    mut iterations: u64 = 0
+
+    while value != 1
+        if iterations >= maximum_iterations
+            return math_sequence_u64_result(iterations, MATH_SEQUENCE_LIMIT_REACHED)
+
+        const next = math_sequence_collatz_next(value)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        value = next.value
+        iterations += 1
+
+    return math_sequence_u64_result(iterations, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Thue-Morse and ruler sequences
+# ============================================================
+
+proc math_sequence_thue_morse(index: u64) -> u64
+    mut value = index
+    mut parity: u64 = 0
+
+    while value > 0
+        parity = (parity + value % 2) % 2
+        value /= 2
+
+    return parity
+
+proc math_sequence_ruler(index: u64) -> MathSequenceU64Result
+    if index == 0
+        return math_sequence_u64_result(0, MATH_SEQUENCE_DOMAIN)
+
+    mut value = index
+    mut exponent: u64 = 0
+
+    while value % 2 == 0
+        value /= 2
+        exponent += 1
+
+    return math_sequence_u64_result(exponent, MATH_SEQUENCE_OK)
+
+proc math_sequence_alternating_sign(index: u64) -> i32
+    if index % 2 == 0
+        return 1
+
+    return -1
+
+proc math_sequence_binary_digit_sum(index: u64) -> u64
+    mut value = index
+    mut result: u64 = 0
+
+    while value > 0
+        result += value % 2
+        value /= 2
+
+    return result
+
+# ============================================================
+# Floating-point recurrence
+# ============================================================
+
+proc math_sequence_recurrence_create(first: f64, second: f64, coefficient_a: f64, coefficient_b: f64, constant: f64) -> MathSequenceRecurrence
+    mut result: MathSequenceRecurrence
+
+    result.first = first
+    result.second = second
+    result.coefficient_a = coefficient_a
+    result.coefficient_b = coefficient_b
+    result.constant = constant
+
+    return result
+
+proc math_sequence_recurrence_valid(sequence: MathSequenceRecurrence) -> Bool
+    if not math_sequence_is_finite(sequence.first)
+        return false
+
+    if not math_sequence_is_finite(sequence.second)
+        return false
+
+    if not math_sequence_is_finite(sequence.coefficient_a)
+        return false
+
+    if not math_sequence_is_finite(sequence.coefficient_b)
+        return false
+
+    return math_sequence_is_finite(sequence.constant)
+
+proc math_sequence_recurrence_at(sequence: MathSequenceRecurrence, index: u64) -> MathSequenceF64Result
+    if not math_sequence_recurrence_valid(sequence)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    if index == 0
+        return math_sequence_success(sequence.first)
+
+    if index == 1
+        return math_sequence_success(sequence.second)
+
+    mut previous = sequence.first
+    mut current = sequence.second
+    mut position: u64 = 1
+
+    while position < index
+        const next = sequence.coefficient_a * current + sequence.coefficient_b * previous + sequence.constant
+
+        if not math_sequence_is_finite(next)
+            return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+        previous = current
+        current = next
+        position += 1
+
+    return math_sequence_success(current)
+
+proc math_sequence_affine_term(first: f64, coefficient: f64, constant: f64, index: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if not math_sequence_is_finite(coefficient) or not math_sequence_is_finite(constant)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut result = first
+    mut position: u64 = 0
+
+    while position < index
+        result = coefficient * result + constant
+
+        if not math_sequence_is_finite(result)
+            return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+        position += 1
+
+    return math_sequence_success(result)
+
+proc math_sequence_affine_limit(first: f64, coefficient: f64, constant: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if not math_sequence_is_finite(coefficient) or not math_sequence_is_finite(constant)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if coefficient == 1.0 and constant == 0.0
+        return math_sequence_success(first)
+
+    if math_sequence_abs(coefficient) >= 1.0
+        return math_sequence_failure(MATH_SEQUENCE_NOT_CONVERGED)
+
+    return math_sequence_checked_f64(constant / (1.0 - coefficient))
+
+# ============================================================
+# Logistic map
+# ============================================================
+
+proc math_sequence_logistic_next(value: f64, parameter: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(value) or not math_sequence_is_finite(parameter)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if value < 0.0 or value > 1.0
+        return math_sequence_failure(MATH_SEQUENCE_DOMAIN)
+
+    if parameter < 0.0 or parameter > 4.0
+        return math_sequence_failure(MATH_SEQUENCE_DOMAIN)
+
+    return math_sequence_success(parameter * value * (1.0 - value))
+
+proc math_sequence_logistic_term(first: f64, parameter: f64, index: u64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(parameter)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    if first < 0.0 or first > 1.0 or parameter < 0.0 or parameter > 4.0
+        return math_sequence_failure(MATH_SEQUENCE_DOMAIN)
+
+    if index > MATH_SEQUENCE_MAX_ITERATIONS
+        return math_sequence_failure(MATH_SEQUENCE_LIMIT_REACHED)
+
+    mut value = first
+    mut position: u64 = 0
+
+    while position < index
+        const next = math_sequence_logistic_next(value, parameter)
+
+        if next.status != MATH_SEQUENCE_OK
+            return next
+
+        value = next.value
+        position += 1
+
+    return math_sequence_success(value)
+
+# ============================================================
+# Iterators
+# ============================================================
+
+proc math_sequence_iterator_arithmetic(first: f64, difference: f64) -> MathSequenceIterator
+    mut result: MathSequenceIterator
+
+    result.current = first
+    result.parameter = difference
+    result.index = 0
+    result.geometric = false
+    result.finished = not math_sequence_is_finite(first) or not math_sequence_is_finite(difference)
+
+    return result
+
+proc math_sequence_iterator_geometric(first: f64, ratio: f64) -> MathSequenceIterator
+    mut result: MathSequenceIterator
+
+    result.current = first
+    result.parameter = ratio
+    result.index = 0
+    result.geometric = true
+    result.finished = not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+
+    return result
+
+proc math_sequence_iterator_has_next(iterator: MathSequenceIterator) -> Bool
+    return not iterator.finished
+
+proc math_sequence_iterator_next(iterator: *MathSequenceIterator) -> MathSequenceF64Result
+    if iterator == null
+        return math_sequence_failure(MATH_SEQUENCE_INVALID)
+
+    if iterator[0].finished
+        return math_sequence_failure(MATH_SEQUENCE_EMPTY)
+
+    const value = iterator[0].current
+
+    mut next: f64 = 0.0
+
+    if iterator[0].geometric
+        next = value * iterator[0].parameter
+    else
+        next = value + iterator[0].parameter
+
+    if not math_sequence_is_finite(next)
+        iterator[0].finished = true
+
+    elif iterator[0].index == MATH_SEQUENCE_U64_MAX
+        iterator[0].finished = true
+
+    else
+        iterator[0].current = next
+        iterator[0].index += 1
+
+    return math_sequence_success(value)
+
+# ============================================================
+# Buffer generation
+# ============================================================
+
+proc math_sequence_fill_arithmetic(destination: *f64, capacity: u64, count: u64, first: f64, difference: f64) -> MathSequenceFillResult
+    if count > capacity
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(difference)
+        return math_sequence_fill_result(0, MATH_SEQUENCE_NON_FINITE)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count
+        const term = math_sequence_arithmetic_term(first, difference, index)
+
+        if term.status != MATH_SEQUENCE_OK
+            return math_sequence_fill_result(index, term.status)
+
+        destination[index] = term.value
+        index += 1
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+proc math_sequence_fill_geometric(destination: *f64, capacity: u64, count: u64, first: f64, ratio: f64) -> MathSequenceFillResult
+    if count > capacity
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(ratio)
+        return math_sequence_fill_result(0, MATH_SEQUENCE_NON_FINITE)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    mut value = first
+    mut index: u64 = 0
+
+    while index < count
+        if not math_sequence_is_finite(value)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_OVERFLOW)
+
+        destination[index] = value
+        index += 1
+
+        if index < count
+            value *= ratio
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+proc math_sequence_fill_fibonacci(destination: *u64, capacity: u64, count: u64) -> MathSequenceFillResult
+    if count > capacity
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if count > 94
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OVERFLOW)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    destination[0] = 0
+
+    if count == 1
+        return math_sequence_fill_result(1, MATH_SEQUENCE_OK)
+
+    destination[1] = 1
+
+    mut index: u64 = 2
+
+    while index < count
+        destination[index] = destination[index - 1] + destination[index - 2]
+        index += 1
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+proc math_sequence_fill_constant(destination: *f64, capacity: u64, count: u64, value: f64) -> MathSequenceFillResult
+    return math_sequence_fill_arithmetic(destination, capacity, count, value, 0.0)
+
+proc math_sequence_fill_zeros(destination: *f64, capacity: u64, count: u64) -> MathSequenceFillResult
+    return math_sequence_fill_constant(destination, capacity, count, 0.0)
+
+proc math_sequence_fill_ones(destination: *f64, capacity: u64, count: u64) -> MathSequenceFillResult
+    return math_sequence_fill_constant(destination, capacity, count, 1.0)
+
+# ============================================================
+# Linear spacing
+# ============================================================
+
+proc math_sequence_linspace(destination: *f64, capacity: u64, count: u64, first: f64, last: f64) -> MathSequenceFillResult
+    if count > capacity
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(last)
+        return math_sequence_fill_result(0, MATH_SEQUENCE_NON_FINITE)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    destination[0] = first
+
+    if count == 1
+        return math_sequence_fill_result(1, MATH_SEQUENCE_OK)
+
+    const denominator: f64 = (count - 1) as f64
+
+    mut index: u64 = 1
+
+    while index < count - 1
+        const position: f64 = (index) as f64
+        const t = position / denominator
+
+        destination[index] = first * (1.0 - t) + last * t
+
+        index += 1
+
+    destination[count - 1] = last
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Sequence transformations
+# ============================================================
+
+proc math_sequence_difference(source: *const f64, count: u64, destination: *f64, capacity: u64) -> MathSequenceFillResult
+    if count < 2
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if source == null or destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    if capacity < count - 1
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count - 1
+        const value = source[index + 1] - source[index]
+
+        if not math_sequence_is_finite(value)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_NON_FINITE)
+
+        destination[index] = value
+        index += 1
+
+    return math_sequence_fill_result(count - 1, MATH_SEQUENCE_OK)
+
+proc math_sequence_second_difference(source: *const f64, count: u64, destination: *f64, capacity: u64) -> MathSequenceFillResult
+    if count < 3
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if source == null or destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    if capacity < count - 2
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count - 2
+        const left = source[index + 1] - source[index]
+        const right = source[index + 2] - source[index + 1]
+        const value = right - left
+
+        if not math_sequence_is_finite(value)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_NON_FINITE)
+
+        destination[index] = value
+        index += 1
+
+    return math_sequence_fill_result(count - 2, MATH_SEQUENCE_OK)
+
+proc math_sequence_cumulative_sum(source: *const f64, count: u64, destination: *f64, capacity: u64) -> MathSequenceFillResult
+    if capacity < count
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if source == null or destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_sequence_is_finite(source[index])
+            return math_sequence_fill_result(index, MATH_SEQUENCE_NON_FINITE)
+
+        const adjusted = source[index] - correction
+        const next = sum + adjusted
+
+        if not math_sequence_is_finite(next)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_OVERFLOW)
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        destination[index] = sum
+        index += 1
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+proc math_sequence_cumulative_product(source: *const f64, count: u64, destination: *f64, capacity: u64) -> MathSequenceFillResult
+    if capacity < count
+        return math_sequence_fill_result(0, MATH_SEQUENCE_BUFFER_SMALL)
+
+    if count == 0
+        return math_sequence_fill_result(0, MATH_SEQUENCE_OK)
+
+    if source == null or destination == null
+        return math_sequence_fill_result(0, MATH_SEQUENCE_INVALID)
+
+    mut product: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_sequence_is_finite(value)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_NON_FINITE)
+
+        const next = product * value
+
+        if not math_sequence_is_finite(next)
+            return math_sequence_fill_result(index, MATH_SEQUENCE_OVERFLOW)
+
+        if next == 0.0 and product != 0.0 and value != 0.0
+            return math_sequence_fill_result(index, MATH_SEQUENCE_UNDERFLOW)
+
+        product = next
+        destination[index] = product
+        index += 1
+
+    return math_sequence_fill_result(count, MATH_SEQUENCE_OK)
+
+# ============================================================
+# Sequence classification
+# ============================================================
+
+proc math_sequence_all_finite(source: *const f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if source == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_sequence_is_finite(source[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_increasing(source: *const f64, count: u64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        if source[index] <= source[index - 1]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_decreasing(source: *const f64, count: u64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        if source[index] >= source[index - 1]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_nondecreasing(source: *const f64, count: u64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        if source[index] < source[index - 1]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_nonincreasing(source: *const f64, count: u64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        if source[index] > source[index - 1]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_monotonic(source: *const f64, count: u64) -> Bool
+    return math_sequence_is_nondecreasing(source, count) or math_sequence_is_nonincreasing(source, count)
+
+proc math_sequence_is_constant(source: *const f64, count: u64, tolerance: f64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    if not math_sequence_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        if not math_sequence_near(source[index], source[0], tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_arithmetic(source: *const f64, count: u64, tolerance: f64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    if not math_sequence_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    if count < 3
+        return true
+
+    const difference = source[1] - source[0]
+
+    mut index: u64 = 2
+
+    while index < count
+        const current = source[index] - source[index - 1]
+
+        if not math_sequence_near(current, difference, tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_sequence_is_geometric(source: *const f64, count: u64, tolerance: f64) -> Bool
+    if not math_sequence_all_finite(source, count)
+        return false
+
+    if not math_sequence_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    if count < 2
+        return true
+
+    if source[0] == 0.0
+        return math_sequence_is_constant(source, count, tolerance)
+
+    const ratio = source[1] / source[0]
+
+    if not math_sequence_is_finite(ratio)
+        return false
+
+    mut index: u64 = 1
+
+    while index < count
+        const expected = source[index - 1] * ratio
+
+        if not math_sequence_near(source[index], expected, tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Convergence analysis
+# ============================================================
+
+proc math_sequence_convergence_result(value: f64, error: f64, iterations: u64, converged: Bool, status: i32) -> MathSequenceConvergence
+    mut result: MathSequenceConvergence
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.converged = converged
+    result.status = status
+
+    return result
+
+proc math_sequence_tail_stable(source: *const f64, count: u64, window: u64, tolerance: f64) -> MathSequenceConvergence
+    if source == null or window < 2 or count < window
+        return math_sequence_convergence_result(0.0, 0.0, 0, false, MATH_SEQUENCE_INVALID)
+
+    if not math_sequence_is_finite(tolerance) or tolerance < 0.0
+        return math_sequence_convergence_result(0.0, 0.0, 0, false, MATH_SEQUENCE_INVALID)
+
+    const last = source[count - 1]
+
+    if not math_sequence_is_finite(last)
+        return math_sequence_convergence_result(0.0, 0.0, 0, false, MATH_SEQUENCE_NON_FINITE)
+
+    mut maximum_error: f64 = 0.0
+    mut index = count - window
+
+    while index < count
+        if not math_sequence_is_finite(source[index])
+            return math_sequence_convergence_result(last, maximum_error, index, false, MATH_SEQUENCE_NON_FINITE)
+
+        const error = math_sequence_abs(source[index] - last)
+
+        if not math_sequence_is_finite(error)
+            return math_sequence_convergence_result(last, 0.0, index, false, MATH_SEQUENCE_OVERFLOW)
+
+        if error > maximum_error
+            maximum_error = error
+
+        index += 1
+
+    if maximum_error <= tolerance
+        return math_sequence_convergence_result(last, maximum_error, window, true, MATH_SEQUENCE_OK)
+
+    return math_sequence_convergence_result(last, maximum_error, window, false, MATH_SEQUENCE_NOT_CONVERGED)
+
+proc math_sequence_aitken(first: f64, second: f64, third: f64) -> MathSequenceF64Result
+    if not math_sequence_is_finite(first) or not math_sequence_is_finite(second) or not math_sequence_is_finite(third)
+        return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+    const delta = second - first
+    const denominator = (third - second) - delta
+
+    if denominator == 0.0
+        return math_sequence_failure(MATH_SEQUENCE_DOMAIN)
+
+    if not math_sequence_is_finite(delta) or not math_sequence_is_finite(denominator)
+        return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+    return math_sequence_checked_f64(first - delta * (delta / denominator))
+
+# ============================================================
+# Statistical analysis
+# ============================================================
+
+proc math_sequence_statistics_empty(status: i32) -> MathSequenceStatistics
+    mut result: MathSequenceStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.status = status
+
+    return result
+
+proc math_sequence_statistics(source: *const f64, count: u64) -> MathSequenceStatistics
+    if count == 0
+        return math_sequence_statistics_empty(MATH_SEQUENCE_EMPTY)
+
+    if source == null
+        return math_sequence_statistics_empty(MATH_SEQUENCE_INVALID)
+
+    if not math_sequence_is_finite(source[0])
+        return math_sequence_statistics_empty(MATH_SEQUENCE_NON_FINITE)
+
+    mut result = math_sequence_statistics_empty(MATH_SEQUENCE_OK)
+
+    result.minimum = source[0]
+    result.maximum = source[0]
+
+    mut m2: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_sequence_is_finite(value)
+            return math_sequence_statistics_empty(MATH_SEQUENCE_NON_FINITE)
+
+        if value < result.minimum
+            result.minimum = value
+
+        if value > result.maximum
+            result.maximum = value
+
+        const adjusted = value - correction
+        const next_sum = result.sum + adjusted
+
+        correction = (next_sum - result.sum) - adjusted
+        result.sum = next_sum
+
+        result.count += 1
+
+        const length: f64 = (result.count) as f64
+        const delta = value - result.mean
+
+        result.mean += delta / length
+
+        const delta2 = value - result.mean
+
+        m2 += delta * delta2
+
+        if not math_sequence_is_finite(result.sum)
+            return math_sequence_statistics_empty(MATH_SEQUENCE_OVERFLOW)
+
+        if not math_sequence_is_finite(result.mean) or not math_sequence_is_finite(m2)
+            return math_sequence_statistics_empty(MATH_SEQUENCE_OVERFLOW)
+
+        index += 1
+
+    const length: f64 = (count) as f64
+
+    result.variance = m2 / length
+
+    if result.variance < 0.0
+        result.variance = 0.0
+
+    return result
+
+proc math_sequence_sum(source: *const f64, count: u64) -> MathSequenceF64Result
+    if count == 0
+        return math_sequence_success(0.0)
+
+    if source == null
+        return math_sequence_failure(MATH_SEQUENCE_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_sequence_is_finite(source[index])
+            return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+        const adjusted = source[index] - correction
+        const next = sum + adjusted
+
+        if not math_sequence_is_finite(next)
+            return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_sequence_success(sum)
+
+proc math_sequence_mean(source: *const f64, count: u64) -> MathSequenceF64Result
+    if count == 0
+        return math_sequence_failure(MATH_SEQUENCE_EMPTY)
+
+    if source == null
+        return math_sequence_failure(MATH_SEQUENCE_INVALID)
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_sequence_is_finite(value)
+            return math_sequence_failure(MATH_SEQUENCE_NON_FINITE)
+
+        const length: f64 = (index + 1) as f64
+
+        mean = mean * ((length - 1.0) / length) + value / length
+
+        if not math_sequence_is_finite(mean)
+            return math_sequence_failure(MATH_SEQUENCE_OVERFLOW)
+
+        index += 1
+
+    return math_sequence_success(mean)
+
+proc math_sequence_variance(source: *const f64, count: u64) -> MathSequenceF64Result
+    const result = math_sequence_statistics(source, count)
+
+    if result.status != MATH_SEQUENCE_OK
+        return math_sequence_failure(result.status)
+
+    return math_sequence_success(result.variance)
+
+proc math_sequence_sample_variance(source: *const f64, count: u64) -> MathSequenceF64Result
+    if count < 2
+        return math_sequence_failure(MATH_SEQUENCE_INVALID)
+
+    const result = math_sequence_statistics(source, count)
+
+    if result.status != MATH_SEQUENCE_OK
+        return math_sequence_failure(result.status)
+
+    const length: f64 = (count) as f64
+    const denominator: f64 = (count - 1) as f64
+
+    return math_sequence_checked_f64(result.variance * (length / denominator))
+
+# ============================================================
+# Status handling
+# ============================================================
+
+proc math_sequence_status_ok(status: i32) -> Bool
+    return status == MATH_SEQUENCE_OK
+
+proc math_sequence_status_name(status: i32) -> String
+    if status == MATH_SEQUENCE_OK
+        return "success"
+
+    if status == MATH_SEQUENCE_INVALID
+        return "invalid argument"
+
+    if status == MATH_SEQUENCE_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_SEQUENCE_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_SEQUENCE_DOMAIN
+        return "domain error"
+
+    if status == MATH_SEQUENCE_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_SEQUENCE_NOT_CONVERGED
+        return "sequence not converged"
+
+    if status == MATH_SEQUENCE_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_SEQUENCE_EMPTY
+        return "empty sequence"
+
+    if status == MATH_SEQUENCE_LIMIT_REACHED
+        return "iteration limit reached"
+
+    return "unknown status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_sequence_test_arithmetic() -> Bool
+    const result = math_sequence_arithmetic_term(2.0, 3.0, 5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 17.0
+
+proc math_sequence_test_arithmetic_sum() -> Bool
+    const result = math_sequence_arithmetic_sum(1.0, 1.0, 100)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 5050.0
+
+proc math_sequence_test_geometric() -> Bool
+    const result = math_sequence_geometric_term(2.0, 3.0, 4)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 162.0
+
+proc math_sequence_test_geometric_sum() -> Bool
+    const result = math_sequence_geometric_sum(1.0, 2.0, 5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 31.0
+
+proc math_sequence_test_geometric_infinite() -> Bool
+    const result = math_sequence_geometric_infinite_sum(1.0, 0.5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 2.0
+
+proc math_sequence_test_geometric_divergence() -> Bool
+    const result = math_sequence_geometric_infinite_sum(1.0, 2.0)
+
+    return result.status == MATH_SEQUENCE_NOT_CONVERGED
+
+proc math_sequence_test_harmonic() -> Bool
+    const result = math_sequence_harmonic_sum(3)
+
+    return result.status == MATH_SEQUENCE_OK and math_sequence_near(result.value, 1.8333333333333333, MATH_SEQUENCE_EPSILON)
+
+proc math_sequence_test_fibonacci() -> Bool
+    const result = math_sequence_fibonacci(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 55
+
+proc math_sequence_test_fibonacci_maximum() -> Bool
+    const result = math_sequence_fibonacci(93)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 12200160415121876738
+
+proc math_sequence_test_fibonacci_overflow() -> Bool
+    const result = math_sequence_fibonacci(94)
+
+    return result.status == MATH_SEQUENCE_OVERFLOW
+
+proc math_sequence_test_fibonacci_sum() -> Bool
+    const result = math_sequence_fibonacci_sum(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 88
+
+proc math_sequence_test_lucas() -> Bool
+    const result = math_sequence_lucas(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 123
+
+proc math_sequence_test_pell() -> Bool
+    const result = math_sequence_pell(5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 29
+
+proc math_sequence_test_jacobsthal() -> Bool
+    const result = math_sequence_jacobsthal(5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 11
+
+proc math_sequence_test_tribonacci() -> Bool
+    const result = math_sequence_tribonacci(7)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 13
+
+proc math_sequence_test_padovan() -> Bool
+    const result = math_sequence_padovan(7)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 4
+
+proc math_sequence_test_triangular() -> Bool
+    const result = math_sequence_triangular(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 55
+
+proc math_sequence_test_polygonal() -> Bool
+    const result = math_sequence_pentagonal(5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 35
+
+proc math_sequence_test_factorial() -> Bool
+    const result = math_sequence_factorial(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 3628800
+
+proc math_sequence_test_catalan() -> Bool
+    const result = math_sequence_catalan(10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 16796
+
+proc math_sequence_test_derangement() -> Bool
+    const result = math_sequence_derangement(5)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 44
+
+proc math_sequence_test_collatz() -> Bool
+    const result = math_sequence_collatz_stopping_time(27, 1000)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 111
+
+proc math_sequence_test_thue_morse() -> Bool
+    return math_sequence_thue_morse(0) == 0 and math_sequence_thue_morse(1) == 1 and math_sequence_thue_morse(3) == 0
+
+proc math_sequence_test_ruler() -> Bool
+    const result = math_sequence_ruler(16)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 4
+
+proc math_sequence_test_recurrence() -> Bool
+    const sequence = math_sequence_recurrence_create(0.0, 1.0, 1.0, 1.0, 0.0)
+    const result = math_sequence_recurrence_at(sequence, 10)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 55.0
+
+proc math_sequence_test_affine_limit() -> Bool
+    const result = math_sequence_affine_limit(0.0, 0.5, 1.0)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 2.0
+
+proc math_sequence_test_logistic() -> Bool
+    const result = math_sequence_logistic_next(0.5, 4.0)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 1.0
+
+proc math_sequence_test_aitken() -> Bool
+    const result = math_sequence_aitken(0.5, 0.75, 0.875)
+
+    return result.status == MATH_SEQUENCE_OK and result.value == 1.0
+
+proc math_sequence_test_linspace() -> Bool
+    mut values: f64[5]
+
+    const result = math_sequence_linspace(&mut values[0], 5, 5, 0.0, 1.0)
+
+    return result.status == MATH_SEQUENCE_OK and values[0] == 0.0 and values[2] == 0.5 and values[4] == 1.0
+
+proc math_sequence_test_statistics() -> Bool
+    mut values: f64[5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+
+    const result = math_sequence_statistics(&mut values[0], 5)
+
+    return result.status == MATH_SEQUENCE_OK and result.mean == 3.0 and result.variance == 2.0
+
+proc math_sequence_test_classification() -> Bool
+    mut values: f64[4] = [2.0, 4.0, 8.0, 16.0]
+
+    return math_sequence_is_geometric(&mut values[0], 4, MATH_SEQUENCE_EPSILON) and math_sequence_is_increasing(&mut values[0], 4)
+
+proc math_sequence_test_cumulative_sum() -> Bool
+    mut source: f64[4] = [1.0, 2.0, 3.0, 4.0]
+    mut destination: f64[4]
+
+    const result = math_sequence_cumulative_sum(&mut source[0], 4, &mut destination[0], 4)
+
+    return result.status == MATH_SEQUENCE_OK and destination[3] == 10.0
+
+proc math_sequence_self_test() -> Bool
+    if not math_sequence_test_arithmetic()
+        return false
+
+    if not math_sequence_test_arithmetic_sum()
+        return false
+
+    if not math_sequence_test_geometric()
+        return false
+
+    if not math_sequence_test_geometric_sum()
+        return false
+
+    if not math_sequence_test_geometric_infinite()
+        return false
+
+    if not math_sequence_test_geometric_divergence()
+        return false
+
+    if not math_sequence_test_harmonic()
+        return false
+
+    if not math_sequence_test_fibonacci()
+        return false
+
+    if not math_sequence_test_fibonacci_maximum()
+        return false
+
+    if not math_sequence_test_fibonacci_overflow()
+        return false
+
+    if not math_sequence_test_fibonacci_sum()
+        return false
+
+    if not math_sequence_test_lucas()
+        return false
+
+    if not math_sequence_test_pell()
+        return false
+
+    if not math_sequence_test_jacobsthal()
+        return false
+
+    if not math_sequence_test_tribonacci()
+        return false
+
+    if not math_sequence_test_padovan()
+        return false
+
+    if not math_sequence_test_triangular()
+        return false
+
+    if not math_sequence_test_polygonal()
+        return false
+
+    if not math_sequence_test_factorial()
+        return false
+
+    if not math_sequence_test_catalan()
+        return false
+
+    if not math_sequence_test_derangement()
+        return false
+
+    if not math_sequence_test_collatz()
+        return false
+
+    if not math_sequence_test_thue_morse()
+        return false
+
+    if not math_sequence_test_ruler()
+        return false
+
+    if not math_sequence_test_recurrence()
+        return false
+
+    if not math_sequence_test_affine_limit()
+        return false
+
+    if not math_sequence_test_logistic()
+        return false
+
+    if not math_sequence_test_aitken()
+        return false
+
+    if not math_sequence_test_linspace()
+        return false
+
+    if not math_sequence_test_statistics()
+        return false
+
+    if not math_sequence_test_classification()
+        return false
+
+    if not math_sequence_test_cumulative_sum()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_sequence_module_name() -> String
+    return "math/sequence"
+
+proc math_sequence_version() -> String
+    return "1.0.0"
+
+proc math_sequence_self_test_count() -> i32
+    return 32
+
+proc math_sequence_has_native_dependency() -> Bool
+    return false
+
+proc math_sequence_has_dynamic_allocation() -> Bool
+    return false

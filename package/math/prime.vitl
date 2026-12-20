@@ -1,0 +1,2784 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/prime
+# ============================================================
+
+const MATH_PRIME_OK: i32 = 0
+const MATH_PRIME_INVALID: i32 = -1
+const MATH_PRIME_OVERFLOW: i32 = -2
+const MATH_PRIME_NOT_FOUND: i32 = -3
+const MATH_PRIME_BUFFER_SMALL: i32 = -4
+const MATH_PRIME_LIMIT_REACHED: i32 = -5
+const MATH_PRIME_DOMAIN: i32 = -6
+
+const MATH_PRIME_U64_MAX: u64 = 18446744073709551615
+const MATH_PRIME_LARGEST_U64: u64 = 18446744073709551557
+const MATH_PRIME_MAX_FACTORS: u32 = 64
+const MATH_PRIME_DEFAULT_SEARCH_LIMIT: u64 = 1000000
+const MATH_PRIME_DEFAULT_FACTOR_LIMIT: u64 = 10000000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathPrimeResult
+    value: u64
+    status: i32
+
+struct MathPrimePair
+    first: u64
+    second: u64
+    status: i32
+
+struct MathPrimeFactor
+    prime: u64
+    exponent: u32
+
+struct MathPrimeFactorization
+    factors: u64[64]
+    exponents: u32[64]
+    count: u32
+    remaining: u64
+    status: i32
+
+struct MathPrimeSieveResult
+    count: u64
+    limit: u64
+    status: i32
+
+struct MathPrimeStatistics
+    count: u64
+    minimum: u64
+    maximum: u64
+    sum: u64
+    maximum_gap: u64
+    mean: f64
+    status: i32
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_prime_result(value: u64, status: i32) -> MathPrimeResult
+    mut result: MathPrimeResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_prime_success(value: u64) -> MathPrimeResult
+    return math_prime_result(value, MATH_PRIME_OK)
+
+proc math_prime_failure(status: i32) -> MathPrimeResult
+    return math_prime_result(0, status)
+
+proc math_prime_pair(first: u64, second: u64, status: i32) -> MathPrimePair
+    mut result: MathPrimePair
+
+    result.first = first
+    result.second = second
+    result.status = status
+
+    return result
+
+# ============================================================
+# Integer utilities
+# ============================================================
+
+proc math_prime_min(a: u64, b: u64) -> u64
+    if a < b
+        return a
+
+    return b
+
+proc math_prime_max(a: u64, b: u64) -> u64
+    if a > b
+        return a
+
+    return b
+
+proc math_prime_distance(a: u64, b: u64) -> u64
+    if a >= b
+        return a - b
+
+    return b - a
+
+proc math_prime_is_even(value: u64) -> Bool
+    return value % 2 == 0
+
+proc math_prime_is_odd(value: u64) -> Bool
+    return value % 2 != 0
+
+proc math_prime_gcd(a: u64, b: u64) -> u64
+    mut left = a
+    mut right = b
+
+    while right != 0
+        const remainder = left % right
+
+        left = right
+        right = remainder
+
+    return left
+
+proc math_prime_coprime(a: u64, b: u64) -> Bool
+    return math_prime_gcd(a, b) == 1
+
+proc math_prime_checked_add(a: u64, b: u64) -> MathPrimeResult
+    if a > MATH_PRIME_U64_MAX - b
+        return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+    return math_prime_success(a + b)
+
+proc math_prime_checked_multiply(a: u64, b: u64) -> MathPrimeResult
+    if a == 0 or b == 0
+        return math_prime_success(0)
+
+    if a > MATH_PRIME_U64_MAX / b
+        return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+    return math_prime_success(a * b)
+
+proc math_prime_lcm(a: u64, b: u64) -> MathPrimeResult
+    if a == 0 or b == 0
+        return math_prime_success(0)
+
+    const divisor = math_prime_gcd(a, b)
+
+    return math_prime_checked_multiply(a / divisor, b)
+
+# ============================================================
+# Integer square root
+# ============================================================
+
+proc math_prime_integer_sqrt(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut lower: u64 = 1
+    mut upper: u64 = 4294967295
+    mut result: u64 = 1
+
+    if value < upper
+        upper = value
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if middle <= value / middle
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return result
+
+proc math_prime_is_square(value: u64) -> Bool
+    const root = math_prime_integer_sqrt(value)
+
+    return root * root == value
+
+# ============================================================
+# Overflow-safe modular arithmetic
+# ============================================================
+
+proc math_prime_mod_add_raw(a: u64, b: u64, modulus: u64) -> u64
+    const left = a % modulus
+    const right = b % modulus
+
+    if left >= modulus - right
+        return left - (modulus - right)
+
+    return left + right
+
+proc math_prime_mod_subtract_raw(a: u64, b: u64, modulus: u64) -> u64
+    const left = a % modulus
+    const right = b % modulus
+
+    if left >= right
+        return left - right
+
+    return modulus - (right - left)
+
+proc math_prime_mod_multiply_raw(a: u64, b: u64, modulus: u64) -> u64
+    mut result: u64 = 0
+    mut factor = a % modulus
+    mut remaining = b % modulus
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result = math_prime_mod_add_raw(result, factor, modulus)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_prime_mod_add_raw(factor, factor, modulus)
+
+    return result
+
+proc math_prime_mod_power_raw(base: u64, exponent: u64, modulus: u64) -> u64
+    mut result: u64 = 1 % modulus
+    mut factor = base % modulus
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result = math_prime_mod_multiply_raw(result, factor, modulus)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_prime_mod_multiply_raw(factor, factor, modulus)
+
+    return result
+
+proc math_prime_mod_add(a: u64, b: u64, modulus: u64) -> MathPrimeResult
+    if modulus == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    return math_prime_success(math_prime_mod_add_raw(a, b, modulus))
+
+proc math_prime_mod_subtract(a: u64, b: u64, modulus: u64) -> MathPrimeResult
+    if modulus == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    return math_prime_success(math_prime_mod_subtract_raw(a, b, modulus))
+
+proc math_prime_mod_multiply(a: u64, b: u64, modulus: u64) -> MathPrimeResult
+    if modulus == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    return math_prime_success(math_prime_mod_multiply_raw(a, b, modulus))
+
+proc math_prime_mod_power(base: u64, exponent: u64, modulus: u64) -> MathPrimeResult
+    if modulus == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    return math_prime_success(math_prime_mod_power_raw(base, exponent, modulus))
+
+# ============================================================
+# Trial division
+# ============================================================
+
+proc math_prime_trial_division(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0 or value % 3 == 0
+        return false
+
+    mut divisor: u64 = 5
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            return false
+
+        if value % (divisor + 2) == 0
+            return false
+
+        divisor += 6
+
+    return true
+
+# ============================================================
+# Fermat primality test
+#
+# Probabilistic condition only.
+# Carmichael numbers can pass this test.
+# ============================================================
+
+proc math_prime_fermat(value: u64, base: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2
+        return true
+
+    if base < 2 or base >= value
+        return false
+
+    if math_prime_gcd(value, base) != 1
+        return false
+
+    return math_prime_mod_power_raw(base, value - 1, value) == 1
+
+# ============================================================
+# Miller-Rabin witness
+# ============================================================
+
+proc math_prime_miller_rabin_round(value: u64, base: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0
+        return false
+
+    const witness = base % value
+
+    if witness == 0
+        return true
+
+    mut odd_part = value - 1
+    mut powers: u32 = 0
+
+    while odd_part % 2 == 0
+        odd_part /= 2
+        powers += 1
+
+    mut x = math_prime_mod_power_raw(witness, odd_part, value)
+
+    if x == 1 or x == value - 1
+        return true
+
+    mut index: u32 = 1
+
+    while index < powers
+        x = math_prime_mod_multiply_raw(x, x, value)
+
+        if x == value - 1
+            return true
+
+        if x == 1
+            return false
+
+        index += 1
+
+    return false
+
+# ============================================================
+# Deterministic primality test for unsigned 64-bit integers
+# ============================================================
+
+proc math_prime_is_prime(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const small_primes: u64[12] = [
+        2, 3, 5, 7, 11, 13,
+        17, 19, 23, 29, 31, 37
+    ]
+
+    mut index: u32 = 0
+
+    while index < 12
+        const prime = small_primes[index]
+
+        if value == prime
+            return true
+
+        if value % prime == 0
+            return false
+
+        index += 1
+
+    const witnesses: u64[7] = [
+        2,
+        325,
+        9375,
+        28178,
+        450775,
+        9780504,
+        1795265022
+    ]
+
+    index = 0
+
+    while index < 7
+        if not math_prime_miller_rabin_round(value, witnesses[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_prime_is_prime_i64(value: i64) -> Bool
+    if value < 2
+        return false
+
+    const converted: u64 = (value) as u64
+
+    return math_prime_is_prime(converted)
+
+proc math_prime_is_composite(value: u64) -> Bool
+    return value > 1 and not math_prime_is_prime(value)
+
+proc math_prime_is_unit(value: u64) -> Bool
+    return value == 1
+
+# ============================================================
+# Prime search
+# ============================================================
+
+proc math_prime_next_bounded(value: u64, maximum_attempts: u64) -> MathPrimeResult
+    if value < 2
+        return math_prime_success(2)
+
+    if value >= MATH_PRIME_LARGEST_U64
+        return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+    mut candidate = value + 1
+
+    if candidate % 2 == 0
+        candidate += 1
+
+    mut attempts: u64 = 0
+
+    while candidate <= MATH_PRIME_LARGEST_U64
+        if attempts >= maximum_attempts
+            return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+        if math_prime_is_prime(candidate)
+            return math_prime_success(candidate)
+
+        candidate += 2
+        attempts += 1
+
+    return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+proc math_prime_next(value: u64) -> MathPrimeResult
+    return math_prime_next_bounded(value, MATH_PRIME_DEFAULT_SEARCH_LIMIT)
+
+proc math_prime_previous_bounded(value: u64, maximum_attempts: u64) -> MathPrimeResult
+    if value <= 2
+        return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+    if value == 3
+        return math_prime_success(2)
+
+    mut candidate = value - 1
+
+    if candidate % 2 == 0
+        candidate -= 1
+
+    mut attempts: u64 = 0
+
+    while candidate >= 3
+        if attempts >= maximum_attempts
+            return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+        if math_prime_is_prime(candidate)
+            return math_prime_success(candidate)
+
+        candidate -= 2
+        attempts += 1
+
+    return math_prime_success(2)
+
+proc math_prime_previous(value: u64) -> MathPrimeResult
+    return math_prime_previous_bounded(value, MATH_PRIME_DEFAULT_SEARCH_LIMIT)
+
+proc math_prime_at_least(value: u64) -> MathPrimeResult
+    if math_prime_is_prime(value)
+        return math_prime_success(value)
+
+    return math_prime_next(value)
+
+proc math_prime_at_most(value: u64) -> MathPrimeResult
+    if math_prime_is_prime(value)
+        return math_prime_success(value)
+
+    return math_prime_previous(value)
+
+proc math_prime_nearest(value: u64) -> MathPrimeResult
+    if value <= 2
+        return math_prime_success(2)
+
+    if math_prime_is_prime(value)
+        return math_prime_success(value)
+
+    const lower = math_prime_previous(value)
+    const upper = math_prime_next(value)
+
+    if lower.status == MATH_PRIME_LIMIT_REACHED
+        return lower
+
+    if upper.status == MATH_PRIME_LIMIT_REACHED
+        return upper
+
+    if lower.status != MATH_PRIME_OK
+        return upper
+
+    if upper.status != MATH_PRIME_OK
+        return lower
+
+    if value - lower.value <= upper.value - value
+        return lower
+
+    return upper
+
+# ============================================================
+# Prime gaps
+# ============================================================
+
+proc math_prime_gap_after(value: u64) -> MathPrimeResult
+    if not math_prime_is_prime(value)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    const next = math_prime_next(value)
+
+    if next.status != MATH_PRIME_OK
+        return next
+
+    return math_prime_success(next.value - value)
+
+proc math_prime_gap_before(value: u64) -> MathPrimeResult
+    if not math_prime_is_prime(value)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    const previous = math_prime_previous(value)
+
+    if previous.status != MATH_PRIME_OK
+        return previous
+
+    return math_prime_success(value - previous.value)
+
+proc math_prime_neighbors(value: u64) -> MathPrimePair
+    const lower = math_prime_previous(value)
+    const upper = math_prime_next(value)
+
+    if lower.status != MATH_PRIME_OK
+        return math_prime_pair(0, 0, lower.status)
+
+    if upper.status != MATH_PRIME_OK
+        return math_prime_pair(0, 0, upper.status)
+
+    return math_prime_pair(lower.value, upper.value, MATH_PRIME_OK)
+
+# ============================================================
+# Prime pairs
+# ============================================================
+
+proc math_prime_is_twin_pair(a: u64, b: u64) -> Bool
+    return math_prime_distance(a, b) == 2 and math_prime_is_prime(a) and math_prime_is_prime(b)
+
+proc math_prime_is_cousin_pair(a: u64, b: u64) -> Bool
+    return math_prime_distance(a, b) == 4 and math_prime_is_prime(a) and math_prime_is_prime(b)
+
+proc math_prime_is_sexy_pair(a: u64, b: u64) -> Bool
+    return math_prime_distance(a, b) == 6 and math_prime_is_prime(a) and math_prime_is_prime(b)
+
+proc math_prime_is_twin(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    if value >= 4
+        if math_prime_is_prime(value - 2)
+            return true
+
+    if value <= MATH_PRIME_U64_MAX - 2
+        return math_prime_is_prime(value + 2)
+
+    return false
+
+proc math_prime_is_cousin(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    if value >= 6
+        if math_prime_is_prime(value - 4)
+            return true
+
+    if value <= MATH_PRIME_U64_MAX - 4
+        return math_prime_is_prime(value + 4)
+
+    return false
+
+proc math_prime_is_sexy(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    if value >= 8
+        if math_prime_is_prime(value - 6)
+            return true
+
+    if value <= MATH_PRIME_U64_MAX - 6
+        return math_prime_is_prime(value + 6)
+
+    return false
+
+# ============================================================
+# Special prime classifications
+# ============================================================
+
+proc math_prime_is_sophie_germain(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    if value > (MATH_PRIME_U64_MAX - 1) / 2
+        return false
+
+    return math_prime_is_prime(2 * value + 1)
+
+proc math_prime_is_safe(value: u64) -> Bool
+    if value < 5
+        return false
+
+    return math_prime_is_prime(value) and math_prime_is_prime((value - 1) / 2)
+
+proc math_prime_is_blum(value: u64) -> Bool
+    return value % 4 == 3 and math_prime_is_prime(value)
+
+proc math_prime_is_pythagorean(value: u64) -> Bool
+    return value % 4 == 1 and math_prime_is_prime(value)
+
+proc math_prime_is_eisenstein(value: u64) -> Bool
+    return value % 3 == 2 and math_prime_is_prime(value)
+
+proc math_prime_is_balanced(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    const previous = math_prime_previous(value)
+    const next = math_prime_next(value)
+
+    if previous.status != MATH_PRIME_OK
+        return false
+
+    if next.status != MATH_PRIME_OK
+        return false
+
+    return value - previous.value == next.value - value
+
+proc math_prime_is_strong(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    const previous = math_prime_previous(value)
+    const next = math_prime_next(value)
+
+    if previous.status != MATH_PRIME_OK
+        return false
+
+    if next.status != MATH_PRIME_OK
+        return false
+
+    return value - previous.value > next.value - value
+
+proc math_prime_is_weak(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    const previous = math_prime_previous(value)
+    const next = math_prime_next(value)
+
+    if previous.status != MATH_PRIME_OK
+        return false
+
+    if next.status != MATH_PRIME_OK
+        return false
+
+    return value - previous.value < next.value - value
+
+# ============================================================
+# Mersenne numbers
+# ============================================================
+
+proc math_prime_mersenne(exponent: u32) -> MathPrimeResult
+    if exponent == 0
+        return math_prime_success(0)
+
+    if exponent > 64
+        return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+    if exponent == 64
+        return math_prime_success(MATH_PRIME_U64_MAX)
+
+    mut result: u64 = 0
+    mut index: u32 = 0
+
+    while index < exponent
+        result = result * 2 + 1
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Lucas-Lehmer primality test
+# ============================================================
+
+proc math_prime_lucas_lehmer(exponent: u32) -> Bool
+    if exponent == 2
+        return true
+
+    if exponent < 2 or exponent > 64
+        return false
+
+    if not math_prime_is_prime(exponent)
+        return false
+
+    const mersenne = math_prime_mersenne(exponent)
+
+    if mersenne.status != MATH_PRIME_OK
+        return false
+
+    const modulus = mersenne.value
+
+    mut state: u64 = 4
+    mut index: u32 = 0
+
+    while index < exponent - 2
+        const square = math_prime_mod_multiply_raw(state, state, modulus)
+
+        state = math_prime_mod_subtract_raw(square, 2, modulus)
+
+        index += 1
+
+    return state == 0
+
+proc math_prime_is_mersenne(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    mut remaining = value
+
+    while remaining > 0
+        if remaining % 2 == 0
+            return false
+
+        remaining /= 2
+
+    return true
+
+# ============================================================
+# Fermat numbers
+#
+# F(n) = 2^(2^n) + 1
+# ============================================================
+
+proc math_prime_fermat_number(index: u32) -> MathPrimeResult
+    if index > 5
+        return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+    mut exponent: u32 = 1
+    mut iteration: u32 = 0
+
+    while iteration < index
+        exponent *= 2
+        iteration += 1
+
+    mut value: u64 = 1
+
+    iteration = 0
+
+    while iteration < exponent
+        value *= 2
+        iteration += 1
+
+    return math_prime_success(value + 1)
+
+proc math_prime_pepin(index: u32) -> Bool
+    if index == 0
+        return true
+
+    const result = math_prime_fermat_number(index)
+
+    if result.status != MATH_PRIME_OK
+        return false
+
+    const value = result.value
+
+    return math_prime_mod_power_raw(3, (value - 1) / 2, value) == value - 1
+
+proc math_prime_is_fermat_prime(value: u64) -> Bool
+    mut index: u32 = 0
+
+    while index <= 5
+        const result = math_prime_fermat_number(index)
+
+        if result.value == value
+            return math_prime_is_prime(value)
+
+        index += 1
+
+    return false
+
+# ============================================================
+# Decimal digit utilities
+# ============================================================
+
+proc math_prime_digit_sum(value: u64) -> u64
+    mut remaining = value
+    mut result: u64 = 0
+
+    while remaining > 0
+        result += remaining % 10
+        remaining /= 10
+
+    return result
+
+proc math_prime_digit_count(value: u64) -> u32
+    mut remaining = value
+    mut count: u32 = 1
+
+    while remaining >= 10
+        remaining /= 10
+        count += 1
+
+    return count
+
+proc math_prime_reverse_digits(value: u64) -> MathPrimeResult
+    mut remaining = value
+    mut result: u64 = 0
+
+    while remaining > 0
+        const digit = remaining % 10
+
+        if result > (MATH_PRIME_U64_MAX - digit) / 10
+            return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+        result = result * 10 + digit
+        remaining /= 10
+
+    return math_prime_success(result)
+
+proc math_prime_is_palindromic(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    const reversed = math_prime_reverse_digits(value)
+
+    return reversed.status == MATH_PRIME_OK and reversed.value == value
+
+proc math_prime_is_emirp(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    const reversed = math_prime_reverse_digits(value)
+
+    if reversed.status != MATH_PRIME_OK
+        return false
+
+    if reversed.value == value
+        return false
+
+    return math_prime_is_prime(reversed.value)
+
+proc math_prime_is_additive(value: u64) -> Bool
+    return math_prime_is_prime(value) and math_prime_is_prime(math_prime_digit_sum(value))
+
+# ============================================================
+# Truncatable primes
+# ============================================================
+
+proc math_prime_is_right_truncatable(value: u64) -> Bool
+    if value < 2
+        return false
+
+    mut remaining = value
+
+    while remaining > 0
+        if not math_prime_is_prime(remaining)
+            return false
+
+        remaining /= 10
+
+    return true
+
+proc math_prime_is_left_truncatable(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    mut remaining = value
+    mut divisor: u64 = 1
+
+    while divisor <= value / 10
+        divisor *= 10
+
+    while divisor > 1
+        remaining %= divisor
+        divisor /= 10
+
+        if remaining < divisor
+            return false
+
+        if not math_prime_is_prime(remaining)
+            return false
+
+    return true
+
+proc math_prime_is_two_sided_truncatable(value: u64) -> Bool
+    return math_prime_is_left_truncatable(value) and math_prime_is_right_truncatable(value)
+
+# ============================================================
+# Circular primes
+# ============================================================
+
+proc math_prime_is_circular(value: u64) -> Bool
+    if not math_prime_is_prime(value)
+        return false
+
+    if value < 10
+        return true
+
+    mut scale: u64 = 1
+    mut remaining = value
+
+    while remaining >= 10
+        remaining /= 10
+        scale *= 10
+
+    const digits = math_prime_digit_count(value)
+
+    mut rotated = value
+    mut index: u32 = 1
+
+    while index < digits
+        const last = rotated % 10
+
+        if last == 0
+            return false
+
+        if last > MATH_PRIME_U64_MAX / scale
+            return false
+
+        const prefix = last * scale
+        const suffix = rotated / 10
+
+        if prefix > MATH_PRIME_U64_MAX - suffix
+            return false
+
+        rotated = prefix + suffix
+
+        if not math_prime_is_prime(rotated)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Factorization constructors
+# ============================================================
+
+proc math_prime_factorization_empty() -> MathPrimeFactorization
+    mut result: MathPrimeFactorization
+
+    result.count = 0
+    result.remaining = 1
+    result.status = MATH_PRIME_OK
+
+    mut index: u32 = 0
+
+    while index < MATH_PRIME_MAX_FACTORS
+        result.factors[index] = 0
+        result.exponents[index] = 0
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Bounded prime factorization
+#
+# Uses trial division and deterministic primality tests.
+# Partial results retain the unfactored remainder.
+# ============================================================
+
+proc math_prime_factorize_bounded(value: u64, maximum_attempts: u64) -> MathPrimeFactorization
+    mut result = math_prime_factorization_empty()
+
+    if value == 0
+        result.status = MATH_PRIME_DOMAIN
+        result.remaining = 0
+        return result
+
+    if value == 1
+        return result
+
+    mut remaining = value
+    mut divisor: u64 = 2
+    mut attempts: u64 = 0
+
+    while remaining > 1
+        if math_prime_is_prime(remaining)
+            result.factors[result.count] = remaining
+            result.exponents[result.count] = 1
+            result.count += 1
+            result.remaining = 1
+
+            return result
+
+        if attempts >= maximum_attempts
+            result.remaining = remaining
+            result.status = MATH_PRIME_LIMIT_REACHED
+
+            return result
+
+        if divisor > remaining / divisor
+            result.factors[result.count] = remaining
+            result.exponents[result.count] = 1
+            result.count += 1
+            result.remaining = 1
+
+            return result
+
+        if remaining % divisor == 0
+            mut exponent: u32 = 0
+
+            while remaining % divisor == 0
+                remaining /= divisor
+                exponent += 1
+
+            result.factors[result.count] = divisor
+            result.exponents[result.count] = exponent
+            result.count += 1
+
+        if divisor == 2
+            divisor = 3
+        else
+            divisor += 2
+
+        attempts += 1
+
+    result.remaining = 1
+
+    return result
+
+proc math_prime_factorize(value: u64) -> MathPrimeFactorization
+    return math_prime_factorize_bounded(value, MATH_PRIME_DEFAULT_FACTOR_LIMIT)
+
+proc math_prime_smallest_factor(value: u64) -> MathPrimeResult
+    if value < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if math_prime_is_prime(value)
+        return math_prime_success(value)
+
+    if value % 2 == 0
+        return math_prime_success(2)
+
+    mut divisor: u64 = 3
+    mut attempts: u64 = 0
+
+    while divisor <= value / divisor
+        if attempts >= MATH_PRIME_DEFAULT_FACTOR_LIMIT
+            return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+        if value % divisor == 0
+            return math_prime_success(divisor)
+
+        divisor += 2
+        attempts += 1
+
+    return math_prime_success(value)
+
+proc math_prime_largest_factor(value: u64) -> MathPrimeResult
+    if value < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    return math_prime_success(factors.factors[factors.count - 1])
+
+# ============================================================
+# Prime valuations
+# ============================================================
+
+proc math_prime_valuation(value: u64, prime: u64) -> MathPrimeResult
+    if value == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if not math_prime_is_prime(prime)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    mut remaining = value
+    mut exponent: u64 = 0
+
+    while remaining % prime == 0
+        remaining /= prime
+        exponent += 1
+
+    return math_prime_success(exponent)
+
+proc math_prime_factorial_valuation(value: u64, prime: u64) -> MathPrimeResult
+    if not math_prime_is_prime(prime)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    mut remaining = value
+    mut exponent: u64 = 0
+
+    while remaining > 0
+        remaining /= prime
+        exponent += remaining
+
+    return math_prime_success(exponent)
+
+# ============================================================
+# Distinct and total prime factors
+# ============================================================
+
+proc math_prime_omega(value: u64) -> MathPrimeResult
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    const count: u64 = factors.count
+
+    return math_prime_success(count)
+
+proc math_prime_big_omega(value: u64) -> MathPrimeResult
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut count: u64 = 0
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+
+        count += exponent
+        index += 1
+
+    return math_prime_success(count)
+
+proc math_prime_is_semiprime(value: u64) -> Bool
+    const result = math_prime_big_omega(value)
+
+    return result.status == MATH_PRIME_OK and result.value == 2
+
+proc math_prime_is_sphenic(value: u64) -> Bool
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return false
+
+    if factors.count != 3
+        return false
+
+    return factors.exponents[0] == 1 and factors.exponents[1] == 1 and factors.exponents[2] == 1
+
+proc math_prime_is_prime_power(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const factors = math_prime_factorize(value)
+
+    return factors.status == MATH_PRIME_OK and factors.count == 1
+
+proc math_prime_is_square_free(value: u64) -> Bool
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return false
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] > 1
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Euler totient
+# ============================================================
+
+proc math_prime_totient(value: u64) -> MathPrimeResult
+    if value == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut result = value
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+
+        result -= result / prime
+
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Jordan totient
+# ============================================================
+
+proc math_prime_jordan_totient(value: u64, order: u32) -> MathPrimeResult
+    if value == 0 or order == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if order > 64
+        return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+        const exponent = factors.exponents[index]
+
+        mut prime_power: u64 = 1
+        mut iteration: u32 = 0
+
+        while iteration < order
+            const product = math_prime_checked_multiply(prime_power, prime)
+
+            if product.status != MATH_PRIME_OK
+                return product
+
+            prime_power = product.value
+            iteration += 1
+
+        const initial = math_prime_checked_multiply(result, prime_power - 1)
+
+        if initial.status != MATH_PRIME_OK
+            return initial
+
+        result = initial.value
+
+        iteration = 1
+
+        while iteration < exponent
+            const product = math_prime_checked_multiply(result, prime_power)
+
+            if product.status != MATH_PRIME_OK
+                return product
+
+            result = product.value
+            iteration += 1
+
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Möbius and Liouville functions
+#
+# Return 2 when factorization fails.
+# ============================================================
+
+proc math_prime_mobius(value: u64) -> i32
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return 2
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] > 1
+            return 0
+
+        index += 1
+
+    if factors.count % 2 == 0
+        return 1
+
+    return -1
+
+proc math_prime_liouville(value: u64) -> i32
+    const result = math_prime_big_omega(value)
+
+    if result.status != MATH_PRIME_OK
+        return 2
+
+    if result.value % 2 == 0
+        return 1
+
+    return -1
+
+# ============================================================
+# Radical of an integer
+# ============================================================
+
+proc math_prime_radical(value: u64) -> MathPrimeResult
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const product = math_prime_checked_multiply(result, factors.factors[index])
+
+        if product.status != MATH_PRIME_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Divisor count
+# ============================================================
+
+proc math_prime_divisor_count(value: u64) -> MathPrimeResult
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+
+        const product = math_prime_checked_multiply(result, exponent + 1)
+
+        if product.status != MATH_PRIME_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Sum of divisors
+# ============================================================
+
+proc math_prime_divisor_sum(value: u64) -> MathPrimeResult
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+        const exponent = factors.exponents[index]
+
+        mut power: u64 = 1
+        mut sum: u64 = 1
+        mut iteration: u32 = 0
+
+        while iteration < exponent
+            const next_power = math_prime_checked_multiply(power, prime)
+
+            if next_power.status != MATH_PRIME_OK
+                return next_power
+
+            power = next_power.value
+
+            const next_sum = math_prime_checked_add(sum, power)
+
+            if next_sum.status != MATH_PRIME_OK
+                return next_sum
+
+            sum = next_sum.value
+            iteration += 1
+
+        const product = math_prime_checked_multiply(result, sum)
+
+        if product.status != MATH_PRIME_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_prime_success(result)
+
+proc math_prime_proper_divisor_sum(value: u64) -> MathPrimeResult
+    const result = math_prime_divisor_sum(value)
+
+    if result.status != MATH_PRIME_OK
+        return result
+
+    return math_prime_success(result.value - value)
+
+proc math_prime_is_perfect(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const result = math_prime_proper_divisor_sum(value)
+
+    return result.status == MATH_PRIME_OK and result.value == value
+
+proc math_prime_is_abundant(value: u64) -> Bool
+    const result = math_prime_proper_divisor_sum(value)
+
+    return result.status == MATH_PRIME_OK and result.value > value
+
+proc math_prime_is_deficient(value: u64) -> Bool
+    const result = math_prime_proper_divisor_sum(value)
+
+    return result.status == MATH_PRIME_OK and result.value < value
+
+proc math_prime_are_amicable(a: u64, b: u64) -> Bool
+    if a == b
+        return false
+
+    const left = math_prime_proper_divisor_sum(a)
+    const right = math_prime_proper_divisor_sum(b)
+
+    return left.status == MATH_PRIME_OK and right.status == MATH_PRIME_OK and left.value == b and right.value == a
+
+# ============================================================
+# Carmichael numbers
+#
+# Korselt's criterion.
+# ============================================================
+
+proc math_prime_is_carmichael(value: u64) -> Bool
+    if value < 3 or math_prime_is_prime(value)
+        return false
+
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return false
+
+    if factors.count < 3
+        return false
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] != 1
+            return false
+
+        const prime = factors.factors[index]
+
+        if (value - 1) % (prime - 1) != 0
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Smith numbers
+# ============================================================
+
+proc math_prime_is_smith(value: u64) -> Bool
+    if not math_prime_is_composite(value)
+        return false
+
+    const factors = math_prime_factorize(value)
+
+    if factors.status != MATH_PRIME_OK
+        return false
+
+    mut sum: u64 = 0
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+
+        sum += math_prime_digit_sum(factors.factors[index]) * exponent
+
+        index += 1
+
+    return sum == math_prime_digit_sum(value)
+
+# ============================================================
+# Legendre symbol
+#
+# Returns -1, 0, 1 or 2 on invalid input.
+# ============================================================
+
+proc math_prime_legendre(value: u64, prime: u64) -> i32
+    if prime == 2 or not math_prime_is_prime(prime)
+        return 2
+
+    if value % prime == 0
+        return 0
+
+    const result = math_prime_mod_power_raw(value, (prime - 1) / 2, prime)
+
+    if result == 1
+        return 1
+
+    if result == prime - 1
+        return -1
+
+    return 2
+
+# ============================================================
+# Jacobi symbol
+# ============================================================
+
+proc math_prime_jacobi(value: u64, modulus: u64) -> i32
+    if modulus == 0 or modulus % 2 == 0
+        return 2
+
+    mut a = value % modulus
+    mut n = modulus
+    mut result: i32 = 1
+
+    while a != 0
+        while a % 2 == 0
+            a /= 2
+
+            const remainder = n % 8
+
+            if remainder == 3 or remainder == 5
+                result = -result
+
+        const temporary = a
+
+        a = n
+        n = temporary
+
+        if a % 4 == 3 and n % 4 == 3
+            result = -result
+
+        a %= n
+
+    if n == 1
+        return result
+
+    return 0
+
+proc math_prime_is_quadratic_residue(value: u64, prime: u64) -> Bool
+    if prime == 2
+        return true
+
+    const symbol = math_prime_legendre(value, prime)
+
+    return symbol == 0 or symbol == 1
+
+# ============================================================
+# Modular inverse for prime modulus
+# ============================================================
+
+proc math_prime_mod_inverse(value: u64, prime: u64) -> MathPrimeResult
+    if not math_prime_is_prime(prime)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    if value % prime == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    return math_prime_success(math_prime_mod_power_raw(value, prime - 2, prime))
+
+# ============================================================
+# Tonelli-Shanks modular square root
+# ============================================================
+
+proc math_prime_mod_sqrt(value: u64, prime: u64) -> MathPrimeResult
+    if not math_prime_is_prime(prime)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    const a = value % prime
+
+    if a == 0 or prime == 2
+        return math_prime_success(a)
+
+    if math_prime_legendre(a, prime) != 1
+        return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+    if prime % 4 == 3
+        const root = math_prime_mod_power_raw(a, prime / 4 + 1, prime)
+
+        return math_prime_success(math_prime_min(root, prime - root))
+
+    mut q = prime - 1
+    mut s: u32 = 0
+
+    while q % 2 == 0
+        q /= 2
+        s += 1
+
+    mut z: u64 = 2
+
+    while z < prime
+        if math_prime_legendre(z, prime) == -1
+            break
+
+        z += 1
+
+    if z == prime
+        return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+    mut c = math_prime_mod_power_raw(z, q, prime)
+    mut x = math_prime_mod_power_raw(a, (q + 1) / 2, prime)
+    mut t = math_prime_mod_power_raw(a, q, prime)
+    mut m = s
+
+    while t != 1
+        mut i: u32 = 0
+        mut temporary = t
+
+        while temporary != 1 and i < m
+            temporary = math_prime_mod_multiply_raw(temporary, temporary, prime)
+            i += 1
+
+        if i >= m
+            return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+        mut b = c
+        mut iteration: u32 = 0
+
+        while iteration < m - i - 1
+            b = math_prime_mod_multiply_raw(b, b, prime)
+            iteration += 1
+
+        x = math_prime_mod_multiply_raw(x, b, prime)
+        c = math_prime_mod_multiply_raw(b, b, prime)
+        t = math_prime_mod_multiply_raw(t, c, prime)
+        m = i
+
+    return math_prime_success(math_prime_min(x, prime - x))
+
+# ============================================================
+# Multiplicative order
+# ============================================================
+
+proc math_prime_multiplicative_order(value: u64, modulus: u64) -> MathPrimeResult
+    if modulus < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if math_prime_gcd(value, modulus) != 1
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    const totient = math_prime_totient(modulus)
+
+    if totient.status != MATH_PRIME_OK
+        return totient
+
+    const factors = math_prime_factorize(totient.value)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut order = totient.value
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+
+        while order % prime == 0
+            const candidate = order / prime
+
+            if math_prime_mod_power_raw(value, candidate, modulus) != 1
+                break
+
+            order = candidate
+
+        index += 1
+
+    return math_prime_success(order)
+
+# ============================================================
+# Primitive roots modulo a prime
+# ============================================================
+
+proc math_prime_is_primitive_root(value: u64, prime: u64) -> Bool
+    if not math_prime_is_prime(prime)
+        return false
+
+    const result = math_prime_multiplicative_order(value, prime)
+
+    return result.status == MATH_PRIME_OK and result.value == prime - 1
+
+proc math_prime_primitive_root(prime: u64, maximum_attempts: u64) -> MathPrimeResult
+    if not math_prime_is_prime(prime)
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    if prime == 2
+        return math_prime_success(1)
+
+    const factors = math_prime_factorize(prime - 1)
+
+    if factors.status != MATH_PRIME_OK
+        return math_prime_failure(factors.status)
+
+    mut candidate: u64 = 2
+    mut attempts: u64 = 0
+
+    while candidate < prime
+        if attempts >= maximum_attempts
+            return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+        mut valid = true
+        mut index: u32 = 0
+
+        while index < factors.count
+            const divisor = factors.factors[index]
+
+            if math_prime_mod_power_raw(candidate, (prime - 1) / divisor, prime) == 1
+                valid = false
+                break
+
+            index += 1
+
+        if valid
+            return math_prime_success(candidate)
+
+        candidate += 1
+        attempts += 1
+
+    return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+# ============================================================
+# Crible d'Ératosthène
+#
+# flags[n] = 1 when n is prime.
+# flags[n] = 0 otherwise.
+# Caller supplies limit + 1 bytes.
+# ============================================================
+
+proc math_prime_sieve_result(count: u64, limit: u64, status: i32) -> MathPrimeSieveResult
+    mut result: MathPrimeSieveResult
+
+    result.count = count
+    result.limit = limit
+    result.status = status
+
+    return result
+
+proc math_prime_sieve(limit: u64, flags: *u8, capacity: u64) -> MathPrimeSieveResult
+    if flags == null
+        return math_prime_sieve_result(0, limit, MATH_PRIME_INVALID)
+
+    if limit == MATH_PRIME_U64_MAX
+        return math_prime_sieve_result(0, limit, MATH_PRIME_OVERFLOW)
+
+    if capacity < limit + 1
+        return math_prime_sieve_result(0, limit, MATH_PRIME_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index <= limit
+        flags[index] = 1
+        index += 1
+
+    flags[0] = 0
+
+    if limit >= 1
+        flags[1] = 0
+
+    mut prime: u64 = 2
+
+    while prime <= limit / prime
+        if flags[prime] == 1
+            mut multiple = prime * prime
+
+            while multiple <= limit
+                flags[multiple] = 0
+
+                if prime > limit - multiple
+                    break
+
+                multiple += prime
+
+        prime += 1
+
+    mut count: u64 = 0
+
+    index = 2
+
+    while index <= limit
+        if flags[index] == 1
+            count += 1
+
+        index += 1
+
+    return math_prime_sieve_result(count, limit, MATH_PRIME_OK)
+
+# ============================================================
+# Extract primes from sieve
+# ============================================================
+
+proc math_prime_sieve_extract(flags: *const u8, limit: u64, flags_capacity: u64, destination: *u64, capacity: u64) -> MathPrimeResult
+    if flags == null or destination == null
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    if limit == MATH_PRIME_U64_MAX
+        return math_prime_failure(MATH_PRIME_OVERFLOW)
+
+    if flags_capacity < limit + 1
+        return math_prime_failure(MATH_PRIME_BUFFER_SMALL)
+
+    mut index: u64 = 2
+    mut count: u64 = 0
+
+    while index <= limit
+        if flags[index] == 1
+            if count >= capacity
+                return math_prime_result(count, MATH_PRIME_BUFFER_SMALL)
+
+            destination[count] = index
+            count += 1
+
+        index += 1
+
+    return math_prime_success(count)
+
+# ============================================================
+# Prime enumeration
+# ============================================================
+
+proc math_prime_collect(lower: u64, upper: u64, destination: *u64, capacity: u64) -> MathPrimeResult
+    if lower > upper or destination == null
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    mut candidate = math_prime_max(lower, 2)
+    mut count: u64 = 0
+
+    while candidate <= upper
+        if math_prime_is_prime(candidate)
+            if count >= capacity
+                return math_prime_result(count, MATH_PRIME_BUFFER_SMALL)
+
+            destination[count] = candidate
+            count += 1
+
+        if candidate == MATH_PRIME_U64_MAX
+            break
+
+        candidate += 1
+
+    return math_prime_success(count)
+
+proc math_prime_first(count: u64, destination: *u64, capacity: u64) -> MathPrimeResult
+    if count == 0
+        return math_prime_success(0)
+
+    if destination == null
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    if capacity < count
+        return math_prime_failure(MATH_PRIME_BUFFER_SMALL)
+
+    mut index: u64 = 0
+    mut current: u64 = 1
+
+    while index < count
+        const next = math_prime_next(current)
+
+        if next.status != MATH_PRIME_OK
+            return math_prime_result(index, next.status)
+
+        current = next.value
+
+        destination[index] = current
+        index += 1
+
+    return math_prime_success(count)
+
+proc math_prime_nth(index: u64) -> MathPrimeResult
+    if index == 0
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    mut current: u64 = 1
+    mut count: u64 = 0
+
+    while count < index
+        const next = math_prime_next(current)
+
+        if next.status != MATH_PRIME_OK
+            return next
+
+        current = next.value
+        count += 1
+
+    return math_prime_success(current)
+
+# ============================================================
+# Prime counting function
+#
+# pi(n) = number of primes <= n.
+# ============================================================
+
+proc math_prime_count(limit: u64) -> u64
+    if limit < 2
+        return 0
+
+    mut count: u64 = 1
+    mut candidate: u64 = 3
+
+    while candidate <= limit
+        if math_prime_is_prime(candidate)
+            count += 1
+
+        if limit - candidate < 2
+            break
+
+        candidate += 2
+
+    return count
+
+proc math_prime_count_range(lower: u64, upper: u64) -> MathPrimeResult
+    if lower > upper
+        return math_prime_failure(MATH_PRIME_INVALID)
+
+    mut count: u64 = 0
+    mut candidate = math_prime_max(lower, 2)
+
+    while candidate <= upper
+        if math_prime_is_prime(candidate)
+            count += 1
+
+        if candidate == MATH_PRIME_U64_MAX
+            break
+
+        candidate += 1
+
+    return math_prime_success(count)
+
+# ============================================================
+# Primorial
+#
+# Product of all primes <= limit.
+# ============================================================
+
+proc math_prime_primorial(limit: u64) -> MathPrimeResult
+    mut result: u64 = 1
+    mut current: u64 = 1
+
+    while current < limit
+        const next = math_prime_next(current)
+
+        if next.status != MATH_PRIME_OK
+            return next
+
+        if next.value > limit
+            break
+
+        const product = math_prime_checked_multiply(result, next.value)
+
+        if product.status != MATH_PRIME_OK
+            return product
+
+        result = product.value
+        current = next.value
+
+    return math_prime_success(result)
+
+proc math_prime_primorial_nth(count: u64) -> MathPrimeResult
+    mut result: u64 = 1
+    mut current: u64 = 1
+    mut index: u64 = 0
+
+    while index < count
+        const next = math_prime_next(current)
+
+        if next.status != MATH_PRIME_OK
+            return next
+
+        const product = math_prime_checked_multiply(result, next.value)
+
+        if product.status != MATH_PRIME_OK
+            return product
+
+        result = product.value
+        current = next.value
+        index += 1
+
+    return math_prime_success(result)
+
+# ============================================================
+# Goldbach decomposition
+#
+# Searches for p + q = value.
+# Does not assume Goldbach's conjecture is proven.
+# ============================================================
+
+proc math_prime_goldbach(value: u64, maximum_attempts: u64) -> MathPrimePair
+    if value < 4 or value % 2 != 0
+        return math_prime_pair(0, 0, MATH_PRIME_DOMAIN)
+
+    if math_prime_is_prime(value - 2)
+        return math_prime_pair(2, value - 2, MATH_PRIME_OK)
+
+    mut candidate: u64 = 3
+    mut attempts: u64 = 0
+
+    while candidate <= value / 2
+        if attempts >= maximum_attempts
+            return math_prime_pair(0, 0, MATH_PRIME_LIMIT_REACHED)
+
+        if math_prime_is_prime(candidate)
+            const complement = value - candidate
+
+            if math_prime_is_prime(complement)
+                return math_prime_pair(candidate, complement, MATH_PRIME_OK)
+
+        candidate += 2
+        attempts += 1
+
+    return math_prime_pair(0, 0, MATH_PRIME_NOT_FOUND)
+
+# ============================================================
+# Wilson's theorem
+#
+# Intended for small inputs.
+# ============================================================
+
+proc math_prime_wilson(value: u64, maximum_iterations: u64) -> MathPrimeResult
+    if value < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if value - 1 > maximum_iterations
+        return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+    mut factorial: u64 = 1
+    mut index: u64 = 2
+
+    while index < value
+        factorial = math_prime_mod_multiply_raw(factorial, index, value)
+        index += 1
+
+    if factorial == value - 1
+        return math_prime_success(1)
+
+    return math_prime_success(0)
+
+# ============================================================
+# Pollard rho factor search
+#
+# Bounded, deterministic parameter selection.
+# May fail to find a factor within the supplied budget.
+# ============================================================
+
+proc math_prime_pollard_step(value: u64, constant: u64, modulus: u64) -> u64
+    const square = math_prime_mod_multiply_raw(value, value, modulus)
+
+    return math_prime_mod_add_raw(square, constant, modulus)
+
+proc math_prime_pollard_rho(value: u64, seed: u64, constant: u64, maximum_iterations: u64) -> MathPrimeResult
+    if value < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    if math_prime_is_prime(value)
+        return math_prime_success(value)
+
+    if value % 2 == 0
+        return math_prime_success(2)
+
+    if value % 3 == 0
+        return math_prime_success(3)
+
+    mut x = seed % value
+    mut y = x
+    mut divisor: u64 = 1
+    mut iteration: u64 = 0
+
+    while divisor == 1 and iteration < maximum_iterations
+        x = math_prime_pollard_step(x, constant, value)
+
+        y = math_prime_pollard_step(y, constant, value)
+        y = math_prime_pollard_step(y, constant, value)
+
+        const distance = math_prime_distance(x, y)
+
+        divisor = math_prime_gcd(distance, value)
+
+        iteration += 1
+
+    if divisor == 1
+        return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+    if divisor == value
+        return math_prime_failure(MATH_PRIME_NOT_FOUND)
+
+    return math_prime_success(divisor)
+
+proc math_prime_pollard_factor(value: u64, maximum_iterations: u64, retries: u32) -> MathPrimeResult
+    if value < 2
+        return math_prime_failure(MATH_PRIME_DOMAIN)
+
+    mut attempt: u32 = 0
+
+    while attempt < retries
+        const parameter: u64 = attempt
+
+        const result = math_prime_pollard_rho(
+            value,
+            parameter + 2,
+            parameter * 2 + 1,
+            maximum_iterations
+        )
+
+        if result.status == MATH_PRIME_OK
+            return result
+
+        attempt += 1
+
+    return math_prime_failure(MATH_PRIME_LIMIT_REACHED)
+
+# ============================================================
+# Prime statistics
+#
+# Input must be a strictly increasing prime sequence.
+# ============================================================
+
+proc math_prime_statistics(source: *const u64, count: u64) -> MathPrimeStatistics
+    mut result: MathPrimeStatistics
+
+    result.count = 0
+    result.minimum = 0
+    result.maximum = 0
+    result.sum = 0
+    result.maximum_gap = 0
+    result.mean = 0.0
+    result.status = MATH_PRIME_OK
+
+    if source == null or count == 0
+        result.status = MATH_PRIME_INVALID
+
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_prime_is_prime(value)
+            result.status = MATH_PRIME_INVALID
+            return result
+
+        if index == 0
+            result.minimum = value
+        else
+            const previous = source[index - 1]
+
+            if value <= previous
+                result.status = MATH_PRIME_INVALID
+                return result
+
+            const gap = value - previous
+
+            if gap > result.maximum_gap
+                result.maximum_gap = gap
+
+        if result.sum > MATH_PRIME_U64_MAX - value
+            result.status = MATH_PRIME_OVERFLOW
+            return result
+
+        result.maximum = value
+        result.sum += value
+        result.count += 1
+
+        index += 1
+
+    const sum: f64 = (result.sum) as f64
+    const divisor: f64 = (result.count) as f64
+
+    result.mean = sum / divisor
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_prime_status_ok(status: i32) -> Bool
+    return status == MATH_PRIME_OK
+
+proc math_prime_status_name(status: i32) -> String
+    if status == MATH_PRIME_OK
+        return "success"
+
+    if status == MATH_PRIME_INVALID
+        return "invalid argument"
+
+    if status == MATH_PRIME_OVERFLOW
+        return "integer overflow"
+
+    if status == MATH_PRIME_NOT_FOUND
+        return "result not found"
+
+    if status == MATH_PRIME_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_PRIME_LIMIT_REACHED
+        return "iteration limit reached"
+
+    if status == MATH_PRIME_DOMAIN
+        return "invalid mathematical domain"
+
+    return "unknown prime status"
+
+# ============================================================
+# Self-tests: primality
+# ============================================================
+
+proc math_prime_test_basic() -> Bool
+    return not math_prime_is_prime(0) and not math_prime_is_prime(1) and math_prime_is_prime(2) and math_prime_is_prime(3)
+
+proc math_prime_test_small() -> Bool
+    return math_prime_is_prime(97) and not math_prime_is_prime(99)
+
+proc math_prime_test_large() -> Bool
+    return math_prime_is_prime(4294967291)
+
+proc math_prime_test_u64_maximum() -> Bool
+    return math_prime_is_prime(MATH_PRIME_LARGEST_U64) and not math_prime_is_prime(MATH_PRIME_U64_MAX)
+
+proc math_prime_test_pseudoprime() -> Bool
+    return not math_prime_is_prime(3215031751)
+
+proc math_prime_test_strong_pseudoprime() -> Bool
+    return not math_prime_is_prime(341550071728321)
+
+proc math_prime_test_trial_division() -> Bool
+    return math_prime_trial_division(997) and not math_prime_trial_division(999)
+
+proc math_prime_test_fermat() -> Bool
+    return math_prime_fermat(17, 3)
+
+# ============================================================
+# Self-tests: search
+# ============================================================
+
+proc math_prime_test_next() -> Bool
+    const result = math_prime_next(100)
+
+    return result.status == MATH_PRIME_OK and result.value == 101
+
+proc math_prime_test_previous() -> Bool
+    const result = math_prime_previous(100)
+
+    return result.status == MATH_PRIME_OK and result.value == 97
+
+proc math_prime_test_nearest() -> Bool
+    const result = math_prime_nearest(100)
+
+    return result.status == MATH_PRIME_OK and result.value == 101
+
+proc math_prime_test_gap() -> Bool
+    const result = math_prime_gap_after(89)
+
+    return result.status == MATH_PRIME_OK and result.value == 8
+
+proc math_prime_test_nth() -> Bool
+    const result = math_prime_nth(100)
+
+    return result.status == MATH_PRIME_OK and result.value == 541
+
+proc math_prime_test_count() -> Bool
+    return math_prime_count(100) == 25
+
+# ============================================================
+# Self-tests: special primes
+# ============================================================
+
+proc math_prime_test_twin() -> Bool
+    return math_prime_is_twin_pair(11, 13)
+
+proc math_prime_test_cousin() -> Bool
+    return math_prime_is_cousin_pair(7, 11)
+
+proc math_prime_test_sexy() -> Bool
+    return math_prime_is_sexy_pair(5, 11)
+
+proc math_prime_test_safe() -> Bool
+    return math_prime_is_safe(23)
+
+proc math_prime_test_sophie_germain() -> Bool
+    return math_prime_is_sophie_germain(11)
+
+proc math_prime_test_blum() -> Bool
+    return math_prime_is_blum(7)
+
+proc math_prime_test_pythagorean() -> Bool
+    return math_prime_is_pythagorean(13)
+
+proc math_prime_test_mersenne() -> Bool
+    return math_prime_is_mersenne(127)
+
+proc math_prime_test_lucas_lehmer() -> Bool
+    return math_prime_lucas_lehmer(31) and not math_prime_lucas_lehmer(11)
+
+proc math_prime_test_fermat_number() -> Bool
+    const result = math_prime_fermat_number(4)
+
+    return result.status == MATH_PRIME_OK and result.value == 65537
+
+proc math_prime_test_pepin() -> Bool
+    return math_prime_pepin(4) and not math_prime_pepin(5)
+
+proc math_prime_test_palindrome() -> Bool
+    return math_prime_is_palindromic(131)
+
+proc math_prime_test_emirp() -> Bool
+    return math_prime_is_emirp(13)
+
+proc math_prime_test_circular() -> Bool
+    return math_prime_is_circular(197)
+
+proc math_prime_test_truncatable() -> Bool
+    return math_prime_is_two_sided_truncatable(3797)
+
+# ============================================================
+# Self-tests: factorization
+# ============================================================
+
+proc math_prime_test_factorization() -> Bool
+    const result = math_prime_factorize(360)
+
+    if result.status != MATH_PRIME_OK
+        return false
+
+    if result.count != 3
+        return false
+
+    return result.factors[0] == 2 and result.exponents[0] == 3 and result.factors[1] == 3 and result.exponents[1] == 2 and result.factors[2] == 5 and result.exponents[2] == 1
+
+proc math_prime_test_smallest_factor() -> Bool
+    const result = math_prime_smallest_factor(91)
+
+    return result.status == MATH_PRIME_OK and result.value == 7
+
+proc math_prime_test_largest_factor() -> Bool
+    const result = math_prime_largest_factor(13195)
+
+    return result.status == MATH_PRIME_OK and result.value == 29
+
+proc math_prime_test_valuation() -> Bool
+    const result = math_prime_valuation(72, 2)
+
+    return result.status == MATH_PRIME_OK and result.value == 3
+
+proc math_prime_test_factorial_valuation() -> Bool
+    const result = math_prime_factorial_valuation(10, 2)
+
+    return result.status == MATH_PRIME_OK and result.value == 8
+
+proc math_prime_test_semiprime() -> Bool
+    return math_prime_is_semiprime(77) and math_prime_is_semiprime(49)
+
+proc math_prime_test_sphenic() -> Bool
+    return math_prime_is_sphenic(30) and not math_prime_is_sphenic(60)
+
+proc math_prime_test_prime_power() -> Bool
+    return math_prime_is_prime_power(81) and not math_prime_is_prime_power(12)
+
+proc math_prime_test_square_free() -> Bool
+    return math_prime_is_square_free(30) and not math_prime_is_square_free(12)
+
+# ============================================================
+# Self-tests: arithmetic functions
+# ============================================================
+
+proc math_prime_test_totient() -> Bool
+    const result = math_prime_totient(36)
+
+    return result.status == MATH_PRIME_OK and result.value == 12
+
+proc math_prime_test_jordan() -> Bool
+    const result = math_prime_jordan_totient(6, 2)
+
+    return result.status == MATH_PRIME_OK and result.value == 24
+
+proc math_prime_test_mobius() -> Bool
+    return math_prime_mobius(30) == -1 and math_prime_mobius(12) == 0
+
+proc math_prime_test_liouville() -> Bool
+    return math_prime_liouville(12) == -1
+
+proc math_prime_test_radical() -> Bool
+    const result = math_prime_radical(360)
+
+    return result.status == MATH_PRIME_OK and result.value == 30
+
+proc math_prime_test_divisor_count() -> Bool
+    const result = math_prime_divisor_count(36)
+
+    return result.status == MATH_PRIME_OK and result.value == 9
+
+proc math_prime_test_divisor_sum() -> Bool
+    const result = math_prime_divisor_sum(28)
+
+    return result.status == MATH_PRIME_OK and result.value == 56
+
+proc math_prime_test_perfect() -> Bool
+    return math_prime_is_perfect(6) and math_prime_is_perfect(28)
+
+proc math_prime_test_abundant() -> Bool
+    return math_prime_is_abundant(12)
+
+proc math_prime_test_deficient() -> Bool
+    return math_prime_is_deficient(13)
+
+proc math_prime_test_amicable() -> Bool
+    return math_prime_are_amicable(220, 284)
+
+proc math_prime_test_carmichael() -> Bool
+    return math_prime_is_carmichael(561) and math_prime_is_carmichael(1105)
+
+proc math_prime_test_smith() -> Bool
+    return math_prime_is_smith(22)
+
+# ============================================================
+# Self-tests: modular arithmetic
+# ============================================================
+
+proc math_prime_test_modular_power() -> Bool
+    const result = math_prime_mod_power(4, 13, 497)
+
+    return result.status == MATH_PRIME_OK and result.value == 445
+
+proc math_prime_test_modular_overflow() -> Bool
+    const modulus = MATH_PRIME_U64_MAX
+
+    const result = math_prime_mod_multiply(modulus - 1, modulus - 1, modulus)
+
+    return result.status == MATH_PRIME_OK and result.value == 1
+
+proc math_prime_test_legendre() -> Bool
+    return math_prime_legendre(4, 7) == 1 and math_prime_legendre(3, 7) == -1
+
+proc math_prime_test_jacobi() -> Bool
+    return math_prime_jacobi(5, 21) == 1
+
+proc math_prime_test_inverse() -> Bool
+    const result = math_prime_mod_inverse(3, 11)
+
+    return result.status == MATH_PRIME_OK and result.value == 4
+
+proc math_prime_test_modular_sqrt() -> Bool
+    const result = math_prime_mod_sqrt(10, 13)
+
+    return result.status == MATH_PRIME_OK and result.value == 6
+
+proc math_prime_test_modular_sqrt_general() -> Bool
+    const result = math_prime_mod_sqrt(13, 17)
+
+    return result.status == MATH_PRIME_OK and result.value == 8
+
+proc math_prime_test_order() -> Bool
+    const result = math_prime_multiplicative_order(2, 7)
+
+    return result.status == MATH_PRIME_OK and result.value == 3
+
+proc math_prime_test_primitive_root() -> Bool
+    return math_prime_is_primitive_root(3, 7)
+
+# ============================================================
+# Self-tests: sieve and enumeration
+# ============================================================
+
+proc math_prime_test_sieve() -> Bool
+    mut flags: u8[101]
+
+    const result = math_prime_sieve(100, &mut flags[0], 101)
+
+    return result.status == MATH_PRIME_OK and result.count == 25 and flags[97] == 1 and flags[99] == 0
+
+proc math_prime_test_sieve_capacity() -> Bool
+    mut flags: u8[10]
+
+    const result = math_prime_sieve(100, &mut flags[0], 10)
+
+    return result.status == MATH_PRIME_BUFFER_SMALL
+
+proc math_prime_test_first() -> Bool
+    mut destination: u64[5]
+
+    const result = math_prime_first(5, &mut destination[0], 5)
+
+    return result.status == MATH_PRIME_OK and destination[0] == 2 and destination[4] == 11
+
+proc math_prime_test_primorial() -> Bool
+    const result = math_prime_primorial(11)
+
+    return result.status == MATH_PRIME_OK and result.value == 2310
+
+proc math_prime_test_goldbach() -> Bool
+    const result = math_prime_goldbach(100, 1000)
+
+    return result.status == MATH_PRIME_OK and result.first + result.second == 100
+
+proc math_prime_test_wilson() -> Bool
+    const result = math_prime_wilson(13, 100)
+
+    return result.status == MATH_PRIME_OK and result.value == 1
+
+proc math_prime_test_pollard() -> Bool
+    const result = math_prime_pollard_factor(8051, 10000, 8)
+
+    if result.status != MATH_PRIME_OK
+        return false
+
+    return result.value > 1 and result.value < 8051 and 8051 % result.value == 0
+
+proc math_prime_test_statistics() -> Bool
+    mut values: u64[5] = [2, 3, 5, 7, 11]
+
+    const result = math_prime_statistics(&mut values[0], 5)
+
+    return result.status == MATH_PRIME_OK and result.count == 5 and result.sum == 28 and result.maximum_gap == 4
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_prime_self_test() -> Bool
+    if not math_prime_test_basic()
+        return false
+
+    if not math_prime_test_small()
+        return false
+
+    if not math_prime_test_large()
+        return false
+
+    if not math_prime_test_u64_maximum()
+        return false
+
+    if not math_prime_test_pseudoprime()
+        return false
+
+    if not math_prime_test_strong_pseudoprime()
+        return false
+
+    if not math_prime_test_trial_division()
+        return false
+
+    if not math_prime_test_fermat()
+        return false
+
+    if not math_prime_test_next()
+        return false
+
+    if not math_prime_test_previous()
+        return false
+
+    if not math_prime_test_nearest()
+        return false
+
+    if not math_prime_test_gap()
+        return false
+
+    if not math_prime_test_nth()
+        return false
+
+    if not math_prime_test_count()
+        return false
+
+    if not math_prime_test_twin()
+        return false
+
+    if not math_prime_test_cousin()
+        return false
+
+    if not math_prime_test_sexy()
+        return false
+
+    if not math_prime_test_safe()
+        return false
+
+    if not math_prime_test_sophie_germain()
+        return false
+
+    if not math_prime_test_blum()
+        return false
+
+    if not math_prime_test_pythagorean()
+        return false
+
+    if not math_prime_test_mersenne()
+        return false
+
+    if not math_prime_test_lucas_lehmer()
+        return false
+
+    if not math_prime_test_fermat_number()
+        return false
+
+    if not math_prime_test_pepin()
+        return false
+
+    if not math_prime_test_palindrome()
+        return false
+
+    if not math_prime_test_emirp()
+        return false
+
+    if not math_prime_test_circular()
+        return false
+
+    if not math_prime_test_truncatable()
+        return false
+
+    if not math_prime_test_factorization()
+        return false
+
+    if not math_prime_test_smallest_factor()
+        return false
+
+    if not math_prime_test_largest_factor()
+        return false
+
+    if not math_prime_test_valuation()
+        return false
+
+    if not math_prime_test_factorial_valuation()
+        return false
+
+    if not math_prime_test_semiprime()
+        return false
+
+    if not math_prime_test_sphenic()
+        return false
+
+    if not math_prime_test_prime_power()
+        return false
+
+    if not math_prime_test_square_free()
+        return false
+
+    if not math_prime_test_totient()
+        return false
+
+    if not math_prime_test_jordan()
+        return false
+
+    if not math_prime_test_mobius()
+        return false
+
+    if not math_prime_test_liouville()
+        return false
+
+    if not math_prime_test_radical()
+        return false
+
+    if not math_prime_test_divisor_count()
+        return false
+
+    if not math_prime_test_divisor_sum()
+        return false
+
+    if not math_prime_test_perfect()
+        return false
+
+    if not math_prime_test_abundant()
+        return false
+
+    if not math_prime_test_deficient()
+        return false
+
+    if not math_prime_test_amicable()
+        return false
+
+    if not math_prime_test_carmichael()
+        return false
+
+    if not math_prime_test_smith()
+        return false
+
+    if not math_prime_test_modular_power()
+        return false
+
+    if not math_prime_test_modular_overflow()
+        return false
+
+    if not math_prime_test_legendre()
+        return false
+
+    if not math_prime_test_jacobi()
+        return false
+
+    if not math_prime_test_inverse()
+        return false
+
+    if not math_prime_test_modular_sqrt()
+        return false
+
+    if not math_prime_test_modular_sqrt_general()
+        return false
+
+    if not math_prime_test_order()
+        return false
+
+    if not math_prime_test_primitive_root()
+        return false
+
+    if not math_prime_test_sieve()
+        return false
+
+    if not math_prime_test_sieve_capacity()
+        return false
+
+    if not math_prime_test_first()
+        return false
+
+    if not math_prime_test_primorial()
+        return false
+
+    if not math_prime_test_goldbach()
+        return false
+
+    if not math_prime_test_wilson()
+        return false
+
+    if not math_prime_test_pollard()
+        return false
+
+    if not math_prime_test_statistics()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_prime_version() -> String
+    return "1.0.0"
+
+proc math_prime_module_name() -> String
+    return "math/prime"
+
+proc math_prime_self_test_count() -> i32
+    return 68
+
+proc math_prime_integer_bits() -> i32
+    return 64
+
+proc math_prime_has_miller_rabin() -> Bool
+    return true
+
+proc math_prime_has_lucas_lehmer() -> Bool
+    return true
+
+proc math_prime_has_pepin() -> Bool
+    return true
+
+proc math_prime_has_pollard_rho() -> Bool
+    return true
+
+proc math_prime_has_tonelli_shanks() -> Bool
+    return true
+
+proc math_prime_has_sieve() -> Bool
+    return true
+
+proc math_prime_has_deterministic_primality() -> Bool
+    return true
+
+proc math_prime_has_arbitrary_precision() -> Bool
+    return false
+
+proc math_prime_has_constant_time_arithmetic() -> Bool
+    return false
+
+proc math_prime_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_prime_has_native_dependency() -> Bool
+    return false

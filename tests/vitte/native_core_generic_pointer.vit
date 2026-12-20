@@ -1,17 +1,20 @@
 #import <core/pointer>
 #import <core/nullable>
 
-extern proc vitte_test_core_box() -> *const CoreBox<i32>
-extern proc vitte_test_nested_core_box() -> *const CoreBox<CoreBox<i32>>
+extern proc vitte_test_core_pointer() -> *const i32
 
 proc main()
-    const pointer = vitte_test_core_box()
-    const returned = core_pointer_identity_box_i32(pointer)
-    const no_pointer: *const CoreBox<i32>? = null
-    const nested_pointer = vitte_test_nested_core_box()
-    const returned_nested = core_pointer_identity_nested_box_i32(nested_pointer)
-    const no_nested_pointer: *const CoreBox<CoreBox<i32>>? = null
-    if returned == pointer and core_pointer_is_null_box_i32(no_pointer) and returned_nested == nested_pointer and core_pointer_is_null_nested_box_i32(no_nested_pointer)
+    const pointer = vitte_test_core_pointer()
+    const returned = pointer_const_identity_i32(pointer)
+    const no_pointer: *const i32? = null
+    const returned_null = nullable_const_pointer_i32(no_pointer)
+
+    mut local: i32 = 42
+    mut generic_pointer: Pointer<i32>
+    generic_pointer.address = &mut local
+    *generic_pointer.address = 43
+
+    if returned == pointer and *returned == 42 and returned_null == null and *generic_pointer.address == 43
         println("core-generic-pointer-ok")
     else
         println("core-generic-pointer-failed")

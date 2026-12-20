@@ -1,0 +1,3086 @@
+#import <math/approximation>
+
+const MATH_DISTRIBUTION_PI: f64 = 3.14159265358979323846
+const MATH_DISTRIBUTION_E: f64 = 2.71828182845904523536
+const MATH_DISTRIBUTION_SQRT2: f64 = 1.41421356237309504880
+const MATH_DISTRIBUTION_SQRT2PI: f64 = 2.50662827463100050242
+const MATH_DISTRIBUTION_LN2: f64 = 0.69314718055994530942
+const MATH_DISTRIBUTION_LNPI: f64 = 1.14472988584940017414
+const MATH_DISTRIBUTION_LNSQRT2PI: f64 = 0.91893853320467274178
+const MATH_DISTRIBUTION_EULER: f64 = 0.57721566490153286060
+const MATH_DISTRIBUTION_EPSILON: f64 = 0.000000000001
+const MATH_DISTRIBUTION_TINY: f64 = 1.0e-300
+const MATH_DISTRIBUTION_MAX: f64 = 1.7976931348623157e308
+
+const MATH_DISTRIBUTION_OK: i32 = 0
+const MATH_DISTRIBUTION_INVALID: i32 = -1
+const MATH_DISTRIBUTION_DOMAIN_ERROR: i32 = -2
+const MATH_DISTRIBUTION_OVERFLOW: i32 = -3
+const MATH_DISTRIBUTION_UNDERFLOW: i32 = -4
+const MATH_DISTRIBUTION_NOT_CONVERGED: i32 = -5
+const MATH_DISTRIBUTION_UNDEFINED: i32 = -6
+const MATH_DISTRIBUTION_NON_FINITE: i32 = -7
+
+const MATH_DISTRIBUTION_MAX_ITERATIONS: i32 = 1024
+const MATH_DISTRIBUTION_QUANTILE_ITERATIONS: i32 = 256
+
+const MATH_DISTRIBUTION_NORMAL: i32 = 1
+const MATH_DISTRIBUTION_UNIFORM: i32 = 2
+const MATH_DISTRIBUTION_EXPONENTIAL: i32 = 3
+const MATH_DISTRIBUTION_BERNOULLI: i32 = 4
+const MATH_DISTRIBUTION_BINOMIAL: i32 = 5
+const MATH_DISTRIBUTION_POISSON: i32 = 6
+const MATH_DISTRIBUTION_GEOMETRIC: i32 = 7
+const MATH_DISTRIBUTION_GAMMA: i32 = 8
+const MATH_DISTRIBUTION_BETA: i32 = 9
+const MATH_DISTRIBUTION_CHI_SQUARED: i32 = 10
+const MATH_DISTRIBUTION_STUDENT: i32 = 11
+const MATH_DISTRIBUTION_FISHER: i32 = 12
+const MATH_DISTRIBUTION_LOGNORMAL: i32 = 13
+const MATH_DISTRIBUTION_WEIBULL: i32 = 14
+const MATH_DISTRIBUTION_CAUCHY: i32 = 15
+const MATH_DISTRIBUTION_LAPLACE: i32 = 16
+const MATH_DISTRIBUTION_LOGISTIC: i32 = 17
+const MATH_DISTRIBUTION_RAYLEIGH: i32 = 18
+const MATH_DISTRIBUTION_PARETO: i32 = 19
+const MATH_DISTRIBUTION_TRIANGULAR: i32 = 20
+const MATH_DISTRIBUTION_GUMBEL: i32 = 21
+const MATH_DISTRIBUTION_HYPERGEOMETRIC: i32 = 22
+const MATH_DISTRIBUTION_NEGATIVE_BINOMIAL: i32 = 23
+const MATH_DISTRIBUTION_DISCRETE_UNIFORM: i32 = 24
+const MATH_DISTRIBUTION_MAXWELL: i32 = 25
+
+struct MathDistributionResult
+    value: f64
+    status: i32
+
+struct MathDistributionDiscreteResult
+    value: i64
+    status: i32
+
+struct MathDistributionMoments
+    mean: f64
+    variance: f64
+    skewness: f64
+    excess_kurtosis: f64
+    mean_defined: Bool
+    variance_defined: Bool
+    skewness_defined: Bool
+    kurtosis_defined: Bool
+    status: i32
+
+struct MathDistributionNormal
+    mean: f64
+    deviation: f64
+
+struct MathDistributionUniform
+    lower: f64
+    upper: f64
+
+struct MathDistributionExponential
+    rate: f64
+
+struct MathDistributionBernoulli
+    probability: f64
+
+struct MathDistributionBinomial
+    trials: i64
+    probability: f64
+
+struct MathDistributionPoisson
+    rate: f64
+
+struct MathDistributionGeometric
+    probability: f64
+
+struct MathDistributionGamma
+    shape: f64
+    scale: f64
+
+struct MathDistributionBeta
+    alpha: f64
+    beta: f64
+
+struct MathDistributionChiSquared
+    degrees: f64
+
+struct MathDistributionStudent
+    degrees: f64
+
+struct MathDistributionFisher
+    degrees1: f64
+    degrees2: f64
+
+struct MathDistributionLognormal
+    mean: f64
+    deviation: f64
+
+struct MathDistributionWeibull
+    shape: f64
+    scale: f64
+
+struct MathDistributionCauchy
+    location: f64
+    scale: f64
+
+struct MathDistributionLaplace
+    location: f64
+    scale: f64
+
+struct MathDistributionLogistic
+    location: f64
+    scale: f64
+
+struct MathDistributionRayleigh
+    scale: f64
+
+struct MathDistributionPareto
+    minimum: f64
+    shape: f64
+
+struct MathDistributionTriangular
+    lower: f64
+    upper: f64
+    mode: f64
+
+struct MathDistributionGumbel
+    location: f64
+    scale: f64
+
+struct MathDistributionHypergeometric
+    population: i64
+    successes: i64
+    draws: i64
+
+struct MathDistributionNegativeBinomial
+    successes: i64
+    probability: f64
+
+struct MathDistributionDiscreteUniform
+    lower: i64
+    upper: i64
+
+struct MathDistributionMaxwell
+    scale: f64
+
+proc math_distribution_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+    return value
+
+proc math_distribution_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+    return b
+
+proc math_distribution_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+    return b
+
+proc math_distribution_min_i64(a: i64, b: i64) -> i64
+    if a < b
+        return a
+    return b
+
+proc math_distribution_max_i64(a: i64, b: i64) -> i64
+    if a > b
+        return a
+    return b
+
+proc math_distribution_finite(value: f64) -> Bool
+    return value == value and value <= MATH_DISTRIBUTION_MAX and value >= -MATH_DISTRIBUTION_MAX
+
+proc math_distribution_positive(value: f64) -> Bool
+    return math_distribution_finite(value) and value > 0.0
+
+proc math_distribution_probability_valid(value: f64) -> Bool
+    return math_distribution_finite(value) and value >= 0.0 and value <= 1.0
+
+proc math_distribution_open_probability(value: f64) -> Bool
+    return math_distribution_finite(value) and value > 0.0 and value < 1.0
+
+proc math_distribution_clamp_probability(value: f64) -> f64
+    if value < 0.0
+        return 0.0
+    if value > 1.0
+        return 1.0
+    return value
+
+proc math_distribution_result(value: f64, status: i32) -> MathDistributionResult
+    mut result: MathDistributionResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_distribution_success(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value)
+        return math_distribution_result(0.0, MATH_DISTRIBUTION_OVERFLOW)
+    return math_distribution_result(value, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_failure(status: i32) -> MathDistributionResult
+    return math_distribution_result(0.0, status)
+
+proc math_distribution_probability(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    return math_distribution_success(math_distribution_clamp_probability(value))
+
+proc math_distribution_discrete_result(value: i64, status: i32) -> MathDistributionDiscreteResult
+    mut result: MathDistributionDiscreteResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_distribution_complement(result: MathDistributionResult) -> MathDistributionResult
+    if result.status != MATH_DISTRIBUTION_OK
+        return result
+    return math_distribution_probability(1.0 - result.value)
+
+proc math_distribution_interval(lower: MathDistributionResult, upper: MathDistributionResult) -> MathDistributionResult
+    if lower.status != MATH_DISTRIBUTION_OK
+        return lower
+    if upper.status != MATH_DISTRIBUTION_OK
+        return upper
+    if upper.value < lower.value
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    return math_distribution_probability(upper.value - lower.value)
+
+proc math_distribution_exp(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if value < -745.1332191019411
+        return math_distribution_success(0.0)
+    if value > 709.782712893384
+        return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+    const result = math_approx_exp(value)
+    if result.status == -4
+        return math_distribution_success(0.0)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(result.value)
+
+proc math_distribution_log(value: f64) -> MathDistributionResult
+    if not math_distribution_positive(value)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const result = math_approx_ln(value)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(result.value)
+
+proc math_distribution_sqrt(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value) or value < 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const result = math_approx_sqrt(value)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(result.value)
+
+proc math_distribution_power(base: f64, exponent: f64) -> MathDistributionResult
+    if not math_distribution_finite(base) or not math_distribution_finite(exponent)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if base < 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if exponent == 0.0
+        return math_distribution_success(1.0)
+    if base == 0.0
+        if exponent > 0.0
+            return math_distribution_success(0.0)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const logarithm = math_distribution_log(base)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_exp(exponent * logarithm.value)
+
+proc math_distribution_log1p(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value) or value <= -1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const result = math_approx_log1p(value)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(result.value)
+
+proc math_distribution_expm1(value: f64) -> MathDistributionResult
+    if not math_distribution_finite(value)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if value < -745.0
+        return math_distribution_success(-1.0)
+    const result = math_approx_expm1(value)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(result.value)
+
+proc math_distribution_log_gamma(value: f64) -> MathDistributionResult
+    if not math_distribution_positive(value)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if value > 1.0e305
+        return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+    mut x = value
+    mut correction: f64 = 0.0
+    while x < 8.0
+        const logarithm = math_distribution_log(x)
+        if logarithm.status != 0
+            return logarithm
+        correction -= logarithm.value
+        x += 1.0
+    const logarithm = math_distribution_log(x)
+    if logarithm.status != 0
+        return logarithm
+    const inverse = 1.0 / x
+    const inverse2 = inverse * inverse
+    mut series: f64 = -691.0 / 360360.0
+    series = 1.0 / 1188.0 + inverse2 * series
+    series = -1.0 / 1680.0 + inverse2 * series
+    series = 1.0 / 1260.0 + inverse2 * series
+    series = -1.0 / 360.0 + inverse2 * series
+    series = 1.0 / 12.0 + inverse2 * series
+    const result = (x - 0.5) * logarithm.value - x + MATH_DISTRIBUTION_LNSQRT2PI + inverse * series + correction
+    return math_distribution_success(result)
+
+proc math_distribution_gamma_function(value: f64) -> MathDistributionResult
+    const logarithm = math_distribution_log_gamma(value)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_exp(logarithm.value)
+
+proc math_distribution_log_beta(a: f64, b: f64) -> MathDistributionResult
+    if not math_distribution_positive(a) or not math_distribution_positive(b)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const ga = math_distribution_log_gamma(a)
+    const gb = math_distribution_log_gamma(b)
+    const gab = math_distribution_log_gamma(a + b)
+    if ga.status != 0
+        return ga
+    if gb.status != 0
+        return gb
+    if gab.status != 0
+        return gab
+    return math_distribution_success(ga.value + gb.value - gab.value)
+
+proc math_distribution_beta_function(a: f64, b: f64) -> MathDistributionResult
+    const logarithm = math_distribution_log_beta(a, b)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_exp(logarithm.value)
+
+proc math_distribution_log_factorial(n: i64) -> MathDistributionResult
+    if n < 0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const value: f64 = (n) as f64
+    return math_distribution_log_gamma(value + 1.0)
+
+proc math_distribution_log_binomial(n: i64, k: i64) -> MathDistributionResult
+    if n < 0 or k < 0 or k > n
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if k == 0 or k == n
+        return math_distribution_success(0.0)
+    const count = math_distribution_min_i64(k, n - k)
+    if count <= 1024
+        mut index: i64 = 1
+        mut sum: f64 = 0.0
+        while index <= count
+            const numerator: f64 = (n - count + index) as f64
+            const denominator: f64 = (index) as f64
+            const logarithm = math_distribution_log(numerator / denominator)
+            if logarithm.status != 0
+                return logarithm
+            sum += logarithm.value
+            index += 1
+        return math_distribution_success(sum)
+    const a = math_distribution_log_factorial(n)
+    const b = math_distribution_log_factorial(k)
+    const c = math_distribution_log_factorial(n - k)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    if c.status != 0
+        return c
+    return math_distribution_success(a.value - b.value - c.value)
+
+proc math_distribution_gamma_series(a: f64, x: f64) -> MathDistributionResult
+    if not math_distribution_positive(a) or x < 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if x == 0.0
+        return math_distribution_success(0.0)
+    const logarithm = math_distribution_log(x)
+    const gamma = math_distribution_log_gamma(a)
+    if logarithm.status != 0
+        return logarithm
+    if gamma.status != 0
+        return gamma
+    mut ap = a
+    mut term: f64 = 1.0 / a
+    mut sum = term
+    mut iteration: i32 = 1
+    while iteration <= MATH_DISTRIBUTION_MAX_ITERATIONS
+        ap += 1.0
+        term *= x / ap
+        sum += term
+        if math_distribution_abs(term) <= math_distribution_abs(sum) * MATH_DISTRIBUTION_EPSILON
+            const factor = math_distribution_exp(a * logarithm.value - x - gamma.value)
+            if factor.status != 0
+                return factor
+            return math_distribution_probability(sum * factor.value)
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_nonzero(value: f64) -> f64
+    if math_distribution_abs(value) >= MATH_DISTRIBUTION_TINY
+        return value
+    if value < 0.0
+        return -MATH_DISTRIBUTION_TINY
+    return MATH_DISTRIBUTION_TINY
+
+proc math_distribution_gamma_fraction(a: f64, x: f64) -> MathDistributionResult
+    const logarithm = math_distribution_log(x)
+    const gamma = math_distribution_log_gamma(a)
+    if logarithm.status != 0
+        return logarithm
+    if gamma.status != 0
+        return gamma
+    mut b = x + 1.0 - a
+    mut c: f64 = 1.0 / MATH_DISTRIBUTION_TINY
+    mut d: f64 = 1.0 / math_distribution_nonzero(b)
+    mut h = d
+    mut iteration: i32 = 1
+    while iteration <= MATH_DISTRIBUTION_MAX_ITERATIONS
+        const i: f64 = (iteration) as f64
+        const an = -i * (i - a)
+        b += 2.0
+        d = math_distribution_nonzero(an * d + b)
+        c = math_distribution_nonzero(b + an / c)
+        d = 1.0 / d
+        const delta = d * c
+        h *= delta
+        if math_distribution_abs(delta - 1.0) <= MATH_DISTRIBUTION_EPSILON
+            const factor = math_distribution_exp(a * logarithm.value - x - gamma.value)
+            if factor.status != 0
+                return factor
+            return math_distribution_probability(h * factor.value)
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_gamma_p(a: f64, x: f64) -> MathDistributionResult
+    if not math_distribution_positive(a) or not math_distribution_finite(x) or x < 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if x == 0.0
+        return math_distribution_success(0.0)
+    if x < a + 1.0
+        return math_distribution_gamma_series(a, x)
+    return math_distribution_complement(math_distribution_gamma_fraction(a, x))
+
+proc math_distribution_gamma_q(a: f64, x: f64) -> MathDistributionResult
+    if not math_distribution_positive(a) or not math_distribution_finite(x) or x < 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if x == 0.0
+        return math_distribution_success(1.0)
+    if x < a + 1.0
+        return math_distribution_complement(math_distribution_gamma_series(a, x))
+    return math_distribution_gamma_fraction(a, x)
+
+proc math_distribution_beta_fraction(a: f64, b: f64, x: f64) -> MathDistributionResult
+    const qab = a + b
+    const qap = a + 1.0
+    const qam = a - 1.0
+    mut c: f64 = 1.0
+    mut d = math_distribution_nonzero(1.0 - qab * x / qap)
+    d = 1.0 / d
+    mut h = d
+    mut iteration: i32 = 1
+    while iteration <= MATH_DISTRIBUTION_MAX_ITERATIONS
+        const m: f64 = (iteration) as f64
+        const m2 = 2.0 * m
+        mut aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = math_distribution_nonzero(1.0 + aa * d)
+        c = math_distribution_nonzero(1.0 + aa / c)
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = math_distribution_nonzero(1.0 + aa * d)
+        c = math_distribution_nonzero(1.0 + aa / c)
+        d = 1.0 / d
+        const delta = d * c
+        h *= delta
+        if math_distribution_abs(delta - 1.0) <= MATH_DISTRIBUTION_EPSILON
+            return math_distribution_success(h)
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_beta_regularized(a: f64, b: f64, x: f64) -> MathDistributionResult
+    if not math_distribution_positive(a) or not math_distribution_positive(b)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if not math_distribution_probability_valid(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if x == 0.0
+        return math_distribution_success(0.0)
+    if x == 1.0
+        return math_distribution_success(1.0)
+    const beta = math_distribution_log_beta(a, b)
+    const lx = math_distribution_log(x)
+    const ly = math_distribution_log1p(-x)
+    if beta.status != 0
+        return beta
+    if lx.status != 0
+        return lx
+    if ly.status != 0
+        return ly
+    const factor = math_distribution_exp(a * lx.value + b * ly.value - beta.value)
+    if factor.status != 0
+        return factor
+    if x < (a + 1.0) / (a + b + 2.0)
+        const fraction = math_distribution_beta_fraction(a, b, x)
+        if fraction.status != 0
+            return fraction
+        return math_distribution_probability(factor.value * fraction.value / a)
+    const fraction = math_distribution_beta_fraction(b, a, 1.0 - x)
+    if fraction.status != 0
+        return fraction
+    return math_distribution_probability(1.0 - factor.value * fraction.value / b)
+
+proc math_distribution_erf(x: f64) -> MathDistributionResult
+    if not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if x > 27.0
+        return math_distribution_success(1.0)
+    if x < -27.0
+        return math_distribution_success(-1.0)
+    const result = math_distribution_gamma_p(0.5, x * x)
+    if result.status != 0
+        return result
+    if x < 0.0
+        return math_distribution_success(-result.value)
+    return result
+
+proc math_distribution_erfc(x: f64) -> MathDistributionResult
+    if not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if x > 27.0
+        return math_distribution_success(0.0)
+    if x < -27.0
+        return math_distribution_success(2.0)
+    const result = math_distribution_gamma_q(0.5, x * x)
+    if result.status != 0
+        return result
+    if x < 0.0
+        return math_distribution_success(2.0 - result.value)
+    return result
+
+proc math_distribution_normal_create(mean: f64, deviation: f64) -> MathDistributionNormal
+    mut distribution: MathDistributionNormal
+    distribution.mean = mean
+    distribution.deviation = deviation
+    return distribution
+
+proc math_distribution_normal_valid(distribution: MathDistributionNormal) -> Bool
+    return math_distribution_finite(distribution.mean) and math_distribution_positive(distribution.deviation)
+
+proc math_distribution_standard_normal_pdf(x: f64) -> MathDistributionResult
+    if not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_NON_FINITE)
+    if math_distribution_abs(x) > 40.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-0.5 * x * x)
+    if result.status != 0
+        return result
+    return math_distribution_success(result.value / MATH_DISTRIBUTION_SQRT2PI)
+
+proc math_distribution_standard_normal_cdf(x: f64) -> MathDistributionResult
+    const result = math_distribution_erfc(-x / MATH_DISTRIBUTION_SQRT2)
+    if result.status != 0
+        return result
+    return math_distribution_probability(0.5 * result.value)
+
+proc math_distribution_standard_normal_sf(x: f64) -> MathDistributionResult
+    const result = math_distribution_erfc(x / MATH_DISTRIBUTION_SQRT2)
+    if result.status != 0
+        return result
+    return math_distribution_probability(0.5 * result.value)
+
+proc math_distribution_standard_normal_ppf(p: f64) -> MathDistributionResult
+    if not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if p == 0.5
+        return math_distribution_success(0.0)
+    mut target = p
+    mut sign: f64 = -1.0
+    if p > 0.5
+        target = 1.0 - p
+        sign = 1.0
+    mut lower: f64 = 0.0
+    mut upper: f64 = 40.0
+    mut iteration: i32 = 0
+    while iteration < MATH_DISTRIBUTION_QUANTILE_ITERATIONS
+        const middle = lower + (upper - lower) * 0.5
+        const result = math_distribution_standard_normal_sf(middle)
+        if result.status != 0
+            return result
+        if result.value > target
+            lower = middle
+        else
+            upper = middle
+        if upper - lower <= MATH_DISTRIBUTION_EPSILON * math_distribution_max(1.0, middle)
+            return math_distribution_success(sign * (lower + (upper - lower) * 0.5))
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_normal_pdf(distribution: MathDistributionNormal, x: f64) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const result = math_distribution_standard_normal_pdf((x - distribution.mean) / distribution.deviation)
+    if result.status != 0
+        return result
+    return math_distribution_success(result.value / distribution.deviation)
+
+proc math_distribution_normal_logpdf(distribution: MathDistributionNormal, x: f64) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.mean) / distribution.deviation
+    const logarithm = math_distribution_log(distribution.deviation)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_success(-0.5 * z * z - logarithm.value - MATH_DISTRIBUTION_LNSQRT2PI)
+
+proc math_distribution_normal_cdf(distribution: MathDistributionNormal, x: f64) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_standard_normal_cdf((x - distribution.mean) / distribution.deviation)
+
+proc math_distribution_normal_sf(distribution: MathDistributionNormal, x: f64) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_standard_normal_sf((x - distribution.mean) / distribution.deviation)
+
+proc math_distribution_normal_ppf(distribution: MathDistributionNormal, p: f64) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const result = math_distribution_standard_normal_ppf(p)
+    if result.status != 0
+        return result
+    return math_distribution_success(distribution.mean + distribution.deviation * result.value)
+
+proc math_distribution_normal_mean(distribution: MathDistributionNormal) -> f64
+    return distribution.mean
+
+proc math_distribution_normal_variance(distribution: MathDistributionNormal) -> f64
+    return distribution.deviation * distribution.deviation
+
+proc math_distribution_normal_entropy(distribution: MathDistributionNormal) -> MathDistributionResult
+    if not math_distribution_normal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const logarithm = math_distribution_log(distribution.deviation)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_success(logarithm.value + MATH_DISTRIBUTION_LNSQRT2PI + 0.5)
+
+proc math_distribution_normal_interval(distribution: MathDistributionNormal, lower: f64, upper: f64) -> MathDistributionResult
+    if lower > upper
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    if lower >= distribution.mean
+        const a = math_distribution_normal_sf(distribution, upper)
+        const b = math_distribution_normal_sf(distribution, lower)
+        return math_distribution_interval(a, b)
+    return math_distribution_interval(math_distribution_normal_cdf(distribution, lower), math_distribution_normal_cdf(distribution, upper))
+
+proc math_distribution_uniform_create(lower: f64, upper: f64) -> MathDistributionUniform
+    mut distribution: MathDistributionUniform
+    distribution.lower = lower
+    distribution.upper = upper
+    return distribution
+
+proc math_distribution_uniform_valid(distribution: MathDistributionUniform) -> Bool
+    return math_distribution_finite(distribution.lower) and math_distribution_finite(distribution.upper) and distribution.upper > distribution.lower and math_distribution_finite(distribution.upper - distribution.lower)
+
+proc math_distribution_uniform_pdf(distribution: MathDistributionUniform, x: f64) -> MathDistributionResult
+    if not math_distribution_uniform_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < distribution.lower or x > distribution.upper
+        return math_distribution_success(0.0)
+    return math_distribution_success(1.0 / (distribution.upper - distribution.lower))
+
+proc math_distribution_uniform_cdf(distribution: MathDistributionUniform, x: f64) -> MathDistributionResult
+    if not math_distribution_uniform_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= distribution.lower
+        return math_distribution_success(0.0)
+    if x >= distribution.upper
+        return math_distribution_success(1.0)
+    return math_distribution_probability((x - distribution.lower) / (distribution.upper - distribution.lower))
+
+proc math_distribution_uniform_sf(distribution: MathDistributionUniform, x: f64) -> MathDistributionResult
+    return math_distribution_complement(math_distribution_uniform_cdf(distribution, x))
+
+proc math_distribution_uniform_ppf(distribution: MathDistributionUniform, p: f64) -> MathDistributionResult
+    if not math_distribution_uniform_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_success(distribution.lower * (1.0 - p) + distribution.upper * p)
+
+proc math_distribution_uniform_mean(distribution: MathDistributionUniform) -> f64
+    return distribution.lower * 0.5 + distribution.upper * 0.5
+
+proc math_distribution_uniform_variance(distribution: MathDistributionUniform) -> f64
+    const width = distribution.upper - distribution.lower
+    return width * width / 12.0
+
+proc math_distribution_uniform_entropy(distribution: MathDistributionUniform) -> MathDistributionResult
+    if not math_distribution_uniform_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_log(distribution.upper - distribution.lower)
+
+proc math_distribution_exponential_create(rate: f64) -> MathDistributionExponential
+    mut distribution: MathDistributionExponential
+    distribution.rate = rate
+    return distribution
+
+proc math_distribution_exponential_valid(distribution: MathDistributionExponential) -> Bool
+    return math_distribution_positive(distribution.rate)
+
+proc math_distribution_exponential_pdf(distribution: MathDistributionExponential, x: f64) -> MathDistributionResult
+    if not math_distribution_exponential_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < 0.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-distribution.rate * x)
+    if result.status != 0
+        return result
+    return math_distribution_success(distribution.rate * result.value)
+
+proc math_distribution_exponential_cdf(distribution: MathDistributionExponential, x: f64) -> MathDistributionResult
+    if not math_distribution_exponential_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_expm1(-distribution.rate * x)
+    if result.status != 0
+        return result
+    return math_distribution_probability(-result.value)
+
+proc math_distribution_exponential_sf(distribution: MathDistributionExponential, x: f64) -> MathDistributionResult
+    if not math_distribution_exponential_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    return math_distribution_exp(-distribution.rate * x)
+
+proc math_distribution_exponential_ppf(distribution: MathDistributionExponential, p: f64) -> MathDistributionResult
+    if not math_distribution_exponential_valid(distribution) or p < 0.0 or p >= 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const result = math_distribution_log1p(-p)
+    if result.status != 0
+        return result
+    return math_distribution_success(-result.value / distribution.rate)
+
+proc math_distribution_exponential_mean(distribution: MathDistributionExponential) -> f64
+    return 1.0 / distribution.rate
+
+proc math_distribution_exponential_variance(distribution: MathDistributionExponential) -> f64
+    const mean = 1.0 / distribution.rate
+    return mean * mean
+
+proc math_distribution_exponential_median(distribution: MathDistributionExponential) -> f64
+    return MATH_DISTRIBUTION_LN2 / distribution.rate
+
+proc math_distribution_exponential_hazard(distribution: MathDistributionExponential) -> f64
+    return distribution.rate
+
+proc math_distribution_exponential_entropy(distribution: MathDistributionExponential) -> MathDistributionResult
+    const logarithm = math_distribution_log(distribution.rate)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_success(1.0 - logarithm.value)
+
+proc math_distribution_bernoulli_create(probability: f64) -> MathDistributionBernoulli
+    mut distribution: MathDistributionBernoulli
+    distribution.probability = probability
+    return distribution
+
+proc math_distribution_bernoulli_valid(distribution: MathDistributionBernoulli) -> Bool
+    return math_distribution_probability_valid(distribution.probability)
+
+proc math_distribution_bernoulli_pmf(distribution: MathDistributionBernoulli, k: i64) -> MathDistributionResult
+    if not math_distribution_bernoulli_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k == 0
+        return math_distribution_success(1.0 - distribution.probability)
+    if k == 1
+        return math_distribution_success(distribution.probability)
+    return math_distribution_success(0.0)
+
+proc math_distribution_bernoulli_cdf(distribution: MathDistributionBernoulli, k: i64) -> MathDistributionResult
+    if not math_distribution_bernoulli_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    if k == 0
+        return math_distribution_success(1.0 - distribution.probability)
+    return math_distribution_success(1.0)
+
+proc math_distribution_bernoulli_sf(distribution: MathDistributionBernoulli, k: i64) -> MathDistributionResult
+    return math_distribution_complement(math_distribution_bernoulli_cdf(distribution, k))
+
+proc math_distribution_bernoulli_ppf(distribution: MathDistributionBernoulli, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_bernoulli_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    if p <= 1.0 - distribution.probability
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OK)
+    return math_distribution_discrete_result(1, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_bernoulli_mean(distribution: MathDistributionBernoulli) -> f64
+    return distribution.probability
+
+proc math_distribution_bernoulli_variance(distribution: MathDistributionBernoulli) -> f64
+    return distribution.probability * (1.0 - distribution.probability)
+
+proc math_distribution_bernoulli_entropy(distribution: MathDistributionBernoulli) -> MathDistributionResult
+    if not math_distribution_bernoulli_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const p = distribution.probability
+    if p == 0.0 or p == 1.0
+        return math_distribution_success(0.0)
+    const a = math_distribution_log(p)
+    const b = math_distribution_log1p(-p)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    return math_distribution_success(-p * a.value - (1.0 - p) * b.value)
+
+proc math_distribution_binomial_create(trials: i64, probability: f64) -> MathDistributionBinomial
+    mut distribution: MathDistributionBinomial
+    distribution.trials = trials
+    distribution.probability = probability
+    return distribution
+
+proc math_distribution_binomial_valid(distribution: MathDistributionBinomial) -> Bool
+    return distribution.trials >= 0 and math_distribution_probability_valid(distribution.probability)
+
+proc math_distribution_binomial_logpmf(distribution: MathDistributionBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0 or k > distribution.trials
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const p = distribution.probability
+    if p == 0.0
+        if k == 0
+            return math_distribution_success(0.0)
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    if p == 1.0
+        if k == distribution.trials
+            return math_distribution_success(0.0)
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    const coefficient = math_distribution_log_binomial(distribution.trials, k)
+    const lp = math_distribution_log(p)
+    const lq = math_distribution_log1p(-p)
+    if coefficient.status != 0
+        return coefficient
+    if lp.status != 0
+        return lp
+    if lq.status != 0
+        return lq
+    const successes: f64 = (k) as f64
+    const failures: f64 = (distribution.trials - k) as f64
+    return math_distribution_success(coefficient.value + successes * lp.value + failures * lq.value)
+
+proc math_distribution_binomial_pmf(distribution: MathDistributionBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0 or k > distribution.trials
+        return math_distribution_success(0.0)
+    if distribution.probability == 0.0
+        if k == 0
+            return math_distribution_success(1.0)
+        return math_distribution_success(0.0)
+    if distribution.probability == 1.0
+        if k == distribution.trials
+            return math_distribution_success(1.0)
+        return math_distribution_success(0.0)
+    const result = math_distribution_binomial_logpmf(distribution, k)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_binomial_cdf(distribution: MathDistributionBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    if k >= distribution.trials
+        return math_distribution_success(1.0)
+    const a: f64 = (distribution.trials - k) as f64
+    const b: f64 = (k + 1) as f64
+    return math_distribution_beta_regularized(a, b, 1.0 - distribution.probability)
+
+proc math_distribution_binomial_sf(distribution: MathDistributionBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(1.0)
+    if k >= distribution.trials
+        return math_distribution_success(0.0)
+    const a: f64 = (k + 1) as f64
+    const b: f64 = (distribution.trials - k) as f64
+    return math_distribution_beta_regularized(a, b, distribution.probability)
+
+proc math_distribution_binomial_ppf(distribution: MathDistributionBinomial, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_binomial_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    if p == 0.0 or distribution.probability == 0.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OK)
+    if p == 1.0 or distribution.probability == 1.0
+        return math_distribution_discrete_result(distribution.trials, MATH_DISTRIBUTION_OK)
+    mut lower: i64 = 0
+    mut upper = distribution.trials
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_binomial_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_binomial_mean(distribution: MathDistributionBinomial) -> f64
+    const n: f64 = (distribution.trials) as f64
+    return n * distribution.probability
+
+proc math_distribution_binomial_variance(distribution: MathDistributionBinomial) -> f64
+    return math_distribution_binomial_mean(distribution) * (1.0 - distribution.probability)
+
+proc math_distribution_poisson_create(rate: f64) -> MathDistributionPoisson
+    mut distribution: MathDistributionPoisson
+    distribution.rate = rate
+    return distribution
+
+proc math_distribution_poisson_valid(distribution: MathDistributionPoisson) -> Bool
+    return math_distribution_finite(distribution.rate) and distribution.rate >= 0.0
+
+proc math_distribution_poisson_logpmf(distribution: MathDistributionPoisson, k: i64) -> MathDistributionResult
+    if not math_distribution_poisson_valid(distribution) or k < 0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.rate == 0.0
+        if k == 0
+            return math_distribution_success(0.0)
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    const logarithm = math_distribution_log(distribution.rate)
+    const factorial = math_distribution_log_factorial(k)
+    if logarithm.status != 0
+        return logarithm
+    if factorial.status != 0
+        return factorial
+    const value: f64 = (k) as f64
+    return math_distribution_success(value * logarithm.value - distribution.rate - factorial.value)
+
+proc math_distribution_poisson_pmf(distribution: MathDistributionPoisson, k: i64) -> MathDistributionResult
+    if not math_distribution_poisson_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    if distribution.rate == 0.0
+        if k == 0
+            return math_distribution_success(1.0)
+        return math_distribution_success(0.0)
+    const result = math_distribution_poisson_logpmf(distribution, k)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_poisson_cdf(distribution: MathDistributionPoisson, k: i64) -> MathDistributionResult
+    if not math_distribution_poisson_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    const value: f64 = (k) as f64
+    return math_distribution_gamma_q(value + 1.0, distribution.rate)
+
+proc math_distribution_poisson_sf(distribution: MathDistributionPoisson, k: i64) -> MathDistributionResult
+    if not math_distribution_poisson_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(1.0)
+    const value: f64 = (k) as f64
+    return math_distribution_gamma_p(value + 1.0, distribution.rate)
+
+proc math_distribution_poisson_ppf(distribution: MathDistributionPoisson, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_poisson_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    if p == 0.0 or distribution.rate == 0.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OK)
+    if p == 1.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_UNDEFINED)
+    mut lower: i64 = 0
+    mut upper: i64 = 1
+    mut found = false
+    while not found
+        const result = math_distribution_poisson_cdf(distribution, upper)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value >= p
+            found = true
+        else
+            if upper > 4611686018427387903
+                return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OVERFLOW)
+            upper *= 2
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_poisson_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_poisson_mean(distribution: MathDistributionPoisson) -> f64
+    return distribution.rate
+
+proc math_distribution_poisson_variance(distribution: MathDistributionPoisson) -> f64
+    return distribution.rate
+
+proc math_distribution_geometric_create(probability: f64) -> MathDistributionGeometric
+    mut distribution: MathDistributionGeometric
+    distribution.probability = probability
+    return distribution
+
+proc math_distribution_geometric_valid(distribution: MathDistributionGeometric) -> Bool
+    return math_distribution_probability_valid(distribution.probability) and distribution.probability > 0.0
+
+proc math_distribution_geometric_pmf(distribution: MathDistributionGeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_geometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 1
+        return math_distribution_success(0.0)
+    const exponent: f64 = (k - 1) as f64
+    const result = math_distribution_power(1.0 - distribution.probability, exponent)
+    if result.status != 0
+        return result
+    return math_distribution_probability(distribution.probability * result.value)
+
+proc math_distribution_geometric_cdf(distribution: MathDistributionGeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_geometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 1
+        return math_distribution_success(0.0)
+    if distribution.probability == 1.0
+        return math_distribution_success(1.0)
+    const logarithm = math_distribution_log1p(-distribution.probability)
+    if logarithm.status != 0
+        return logarithm
+    const exponent: f64 = (k) as f64
+    const result = math_distribution_expm1(exponent * logarithm.value)
+    if result.status != 0
+        return result
+    return math_distribution_probability(-result.value)
+
+proc math_distribution_geometric_sf(distribution: MathDistributionGeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_geometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 1
+        return math_distribution_success(1.0)
+    const exponent: f64 = (k) as f64
+    return math_distribution_power(1.0 - distribution.probability, exponent)
+
+proc math_distribution_geometric_ppf(distribution: MathDistributionGeometric, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_geometric_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    if p == 0.0 or distribution.probability == 1.0
+        return math_distribution_discrete_result(1, MATH_DISTRIBUTION_OK)
+    if p == 1.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_UNDEFINED)
+    mut lower: i64 = 1
+    mut upper: i64 = 1
+    mut found = false
+    while not found
+        const result = math_distribution_geometric_cdf(distribution, upper)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value >= p
+            found = true
+        else
+            if upper > 4611686018427387903
+                return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OVERFLOW)
+            upper *= 2
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_geometric_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_geometric_mean(distribution: MathDistributionGeometric) -> f64
+    return 1.0 / distribution.probability
+
+proc math_distribution_geometric_variance(distribution: MathDistributionGeometric) -> f64
+    const p = distribution.probability
+    return (1.0 - p) / (p * p)
+
+proc math_distribution_gamma_create(shape: f64, scale: f64) -> MathDistributionGamma
+    mut distribution: MathDistributionGamma
+    distribution.shape = shape
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_gamma_valid(distribution: MathDistributionGamma) -> Bool
+    return math_distribution_positive(distribution.shape) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_gamma_logpdf(distribution: MathDistributionGamma, x: f64) -> MathDistributionResult
+    if not math_distribution_gamma_valid(distribution) or not math_distribution_positive(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const lx = math_distribution_log(x)
+    const ls = math_distribution_log(distribution.scale)
+    const lg = math_distribution_log_gamma(distribution.shape)
+    if lx.status != 0
+        return lx
+    if ls.status != 0
+        return ls
+    if lg.status != 0
+        return lg
+    return math_distribution_success((distribution.shape - 1.0) * lx.value - x / distribution.scale - lg.value - distribution.shape * ls.value)
+
+proc math_distribution_gamma_pdf(distribution: MathDistributionGamma, x: f64) -> MathDistributionResult
+    if not math_distribution_gamma_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < 0.0
+        return math_distribution_success(0.0)
+    if x == 0.0
+        if distribution.shape < 1.0
+            return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+        if distribution.shape == 1.0
+            return math_distribution_success(1.0 / distribution.scale)
+        return math_distribution_success(0.0)
+    const result = math_distribution_gamma_logpdf(distribution, x)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_gamma_cdf(distribution: MathDistributionGamma, x: f64) -> MathDistributionResult
+    if not math_distribution_gamma_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    return math_distribution_gamma_p(distribution.shape, x / distribution.scale)
+
+proc math_distribution_gamma_sf(distribution: MathDistributionGamma, x: f64) -> MathDistributionResult
+    if not math_distribution_gamma_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    return math_distribution_gamma_q(distribution.shape, x / distribution.scale)
+
+proc math_distribution_gamma_ppf(distribution: MathDistributionGamma, p: f64) -> MathDistributionResult
+    if not math_distribution_gamma_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 0.0
+        return math_distribution_success(0.0)
+    if p == 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    mut lower: f64 = 0.0
+    mut upper = math_distribution_max(distribution.scale, distribution.shape * distribution.scale)
+    mut found = false
+    while not found
+        const result = math_distribution_gamma_cdf(distribution, upper)
+        if result.status != 0
+            return result
+        if result.value >= p
+            found = true
+        else
+            if upper > MATH_DISTRIBUTION_MAX * 0.5
+                return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+            upper *= 2.0
+    mut iteration: i32 = 0
+    while iteration < MATH_DISTRIBUTION_QUANTILE_ITERATIONS
+        const middle = lower + (upper - lower) * 0.5
+        const result = math_distribution_gamma_cdf(distribution, middle)
+        if result.status != 0
+            return result
+        if result.value < p
+            lower = middle
+        else
+            upper = middle
+        if upper - lower <= MATH_DISTRIBUTION_EPSILON * math_distribution_max(MATH_DISTRIBUTION_TINY, upper)
+            return math_distribution_success(lower + (upper - lower) * 0.5)
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_gamma_mean(distribution: MathDistributionGamma) -> f64
+    return distribution.shape * distribution.scale
+
+proc math_distribution_gamma_variance(distribution: MathDistributionGamma) -> f64
+    return distribution.shape * distribution.scale * distribution.scale
+
+proc math_distribution_gamma_mode(distribution: MathDistributionGamma) -> f64
+    if distribution.shape <= 1.0
+        return 0.0
+    return (distribution.shape - 1.0) * distribution.scale
+
+proc math_distribution_gamma_skewness(distribution: MathDistributionGamma) -> MathDistributionResult
+    const root = math_distribution_sqrt(distribution.shape)
+    if root.status != 0 or root.value == 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_success(2.0 / root.value)
+
+proc math_distribution_gamma_kurtosis(distribution: MathDistributionGamma) -> f64
+    return 6.0 / distribution.shape
+
+proc math_distribution_beta_create(alpha: f64, beta: f64) -> MathDistributionBeta
+    mut distribution: MathDistributionBeta
+    distribution.alpha = alpha
+    distribution.beta = beta
+    return distribution
+
+proc math_distribution_beta_valid(distribution: MathDistributionBeta) -> Bool
+    return math_distribution_positive(distribution.alpha) and math_distribution_positive(distribution.beta)
+
+proc math_distribution_beta_logpdf(distribution: MathDistributionBeta, x: f64) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution) or not math_distribution_open_probability(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const lx = math_distribution_log(x)
+    const ly = math_distribution_log1p(-x)
+    const lb = math_distribution_log_beta(distribution.alpha, distribution.beta)
+    if lx.status != 0
+        return lx
+    if ly.status != 0
+        return ly
+    if lb.status != 0
+        return lb
+    return math_distribution_success((distribution.alpha - 1.0) * lx.value + (distribution.beta - 1.0) * ly.value - lb.value)
+
+proc math_distribution_beta_pdf(distribution: MathDistributionBeta, x: f64) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < 0.0 or x > 1.0
+        return math_distribution_success(0.0)
+    if x == 0.0
+        if distribution.alpha < 1.0
+            return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+        if distribution.alpha == 1.0
+            return math_distribution_success(distribution.beta)
+        return math_distribution_success(0.0)
+    if x == 1.0
+        if distribution.beta < 1.0
+            return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+        if distribution.beta == 1.0
+            return math_distribution_success(distribution.alpha)
+        return math_distribution_success(0.0)
+    const result = math_distribution_beta_logpdf(distribution, x)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_beta_cdf(distribution: MathDistributionBeta, x: f64) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    if x >= 1.0
+        return math_distribution_success(1.0)
+    return math_distribution_beta_regularized(distribution.alpha, distribution.beta, x)
+
+proc math_distribution_beta_sf(distribution: MathDistributionBeta, x: f64) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    if x >= 1.0
+        return math_distribution_success(0.0)
+    return math_distribution_beta_regularized(distribution.beta, distribution.alpha, 1.0 - x)
+
+proc math_distribution_beta_ppf(distribution: MathDistributionBeta, p: f64) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 0.0 or p == 1.0
+        return math_distribution_success(p)
+    mut lower: f64 = 0.0
+    mut upper: f64 = 1.0
+    mut iteration: i32 = 0
+    while iteration < MATH_DISTRIBUTION_QUANTILE_ITERATIONS
+        const middle = lower + (upper - lower) * 0.5
+        const result = math_distribution_beta_cdf(distribution, middle)
+        if result.status != 0
+            return result
+        if result.value < p
+            lower = middle
+        else
+            upper = middle
+        if upper - lower <= MATH_DISTRIBUTION_EPSILON * math_distribution_max(MATH_DISTRIBUTION_TINY, upper)
+            return math_distribution_success(lower + (upper - lower) * 0.5)
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_beta_mean(distribution: MathDistributionBeta) -> f64
+    return distribution.alpha / (distribution.alpha + distribution.beta)
+
+proc math_distribution_beta_variance(distribution: MathDistributionBeta) -> f64
+    const mean = math_distribution_beta_mean(distribution)
+    return mean * (1.0 - mean) / (distribution.alpha + distribution.beta + 1.0)
+
+proc math_distribution_beta_mode(distribution: MathDistributionBeta) -> MathDistributionResult
+    if not math_distribution_beta_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.alpha > 1.0 and distribution.beta > 1.0
+        return math_distribution_success((distribution.alpha - 1.0) / (distribution.alpha + distribution.beta - 2.0))
+    if distribution.alpha <= 1.0 and distribution.beta > 1.0
+        return math_distribution_success(0.0)
+    if distribution.alpha > 1.0 and distribution.beta <= 1.0
+        return math_distribution_success(1.0)
+    return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+
+proc math_distribution_chi_squared_create(degrees: f64) -> MathDistributionChiSquared
+    mut distribution: MathDistributionChiSquared
+    distribution.degrees = degrees
+    return distribution
+
+proc math_distribution_chi_squared_valid(distribution: MathDistributionChiSquared) -> Bool
+    return math_distribution_positive(distribution.degrees)
+
+proc math_distribution_chi_squared_gamma(distribution: MathDistributionChiSquared) -> MathDistributionGamma
+    return math_distribution_gamma_create(distribution.degrees * 0.5, 2.0)
+
+proc math_distribution_chi_squared_pdf(distribution: MathDistributionChiSquared, x: f64) -> MathDistributionResult
+    return math_distribution_gamma_pdf(math_distribution_chi_squared_gamma(distribution), x)
+
+proc math_distribution_chi_squared_cdf(distribution: MathDistributionChiSquared, x: f64) -> MathDistributionResult
+    return math_distribution_gamma_cdf(math_distribution_chi_squared_gamma(distribution), x)
+
+proc math_distribution_chi_squared_sf(distribution: MathDistributionChiSquared, x: f64) -> MathDistributionResult
+    return math_distribution_gamma_sf(math_distribution_chi_squared_gamma(distribution), x)
+
+proc math_distribution_chi_squared_ppf(distribution: MathDistributionChiSquared, p: f64) -> MathDistributionResult
+    return math_distribution_gamma_ppf(math_distribution_chi_squared_gamma(distribution), p)
+
+proc math_distribution_chi_squared_mean(distribution: MathDistributionChiSquared) -> f64
+    return distribution.degrees
+
+proc math_distribution_chi_squared_variance(distribution: MathDistributionChiSquared) -> f64
+    return 2.0 * distribution.degrees
+
+proc math_distribution_chi_squared_mode(distribution: MathDistributionChiSquared) -> f64
+    return math_distribution_max(0.0, distribution.degrees - 2.0)
+
+proc math_distribution_student_create(degrees: f64) -> MathDistributionStudent
+    mut distribution: MathDistributionStudent
+    distribution.degrees = degrees
+    return distribution
+
+proc math_distribution_student_valid(distribution: MathDistributionStudent) -> Bool
+    return math_distribution_positive(distribution.degrees)
+
+proc math_distribution_student_logpdf(distribution: MathDistributionStudent, x: f64) -> MathDistributionResult
+    if not math_distribution_student_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const v = distribution.degrees
+    const a = math_distribution_log_gamma((v + 1.0) * 0.5)
+    const b = math_distribution_log_gamma(v * 0.5)
+    const c = math_distribution_log(v)
+    const d = math_distribution_log1p(x * x / v)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    if c.status != 0
+        return c
+    if d.status != 0
+        return d
+    return math_distribution_success(a.value - b.value - 0.5 * (c.value + MATH_DISTRIBUTION_LNPI) - (v + 1.0) * 0.5 * d.value)
+
+proc math_distribution_student_pdf(distribution: MathDistributionStudent, x: f64) -> MathDistributionResult
+    const result = math_distribution_student_logpdf(distribution, x)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_student_tail(distribution: MathDistributionStudent, x: f64) -> MathDistributionResult
+    if not math_distribution_student_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const v = distribution.degrees
+    const ratio = v / (v + x * x)
+    const result = math_distribution_beta_regularized(v * 0.5, 0.5, ratio)
+    if result.status != 0
+        return result
+    return math_distribution_probability(result.value * 0.5)
+
+proc math_distribution_student_cdf(distribution: MathDistributionStudent, x: f64) -> MathDistributionResult
+    const result = math_distribution_student_tail(distribution, x)
+    if result.status != 0
+        return result
+    if x < 0.0
+        return result
+    return math_distribution_complement(result)
+
+proc math_distribution_student_sf(distribution: MathDistributionStudent, x: f64) -> MathDistributionResult
+    const result = math_distribution_student_tail(distribution, x)
+    if result.status != 0
+        return result
+    if x >= 0.0
+        return result
+    return math_distribution_complement(result)
+
+proc math_distribution_student_ppf(distribution: MathDistributionStudent, p: f64) -> MathDistributionResult
+    if not math_distribution_student_valid(distribution) or not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 0.5
+        return math_distribution_success(0.0)
+    mut target = p
+    mut sign: f64 = -1.0
+    if p > 0.5
+        target = 1.0 - p
+        sign = 1.0
+    mut lower: f64 = 0.0
+    mut upper: f64 = 1.0
+    mut found = false
+    while not found
+        const result = math_distribution_student_sf(distribution, upper)
+        if result.status != 0
+            return result
+        if result.value <= target
+            found = true
+        else
+            if upper > 1.0e150
+                return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+            upper *= 2.0
+    mut iteration: i32 = 0
+    while iteration < MATH_DISTRIBUTION_QUANTILE_ITERATIONS
+        const middle = lower + (upper - lower) * 0.5
+        const result = math_distribution_student_sf(distribution, middle)
+        if result.status != 0
+            return result
+        if result.value > target
+            lower = middle
+        else
+            upper = middle
+        if upper - lower <= MATH_DISTRIBUTION_EPSILON * math_distribution_max(1.0, middle)
+            return math_distribution_success(sign * (lower + (upper - lower) * 0.5))
+        iteration += 1
+    return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+
+proc math_distribution_student_mean(distribution: MathDistributionStudent) -> MathDistributionResult
+    if distribution.degrees <= 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(0.0)
+
+proc math_distribution_student_variance(distribution: MathDistributionStudent) -> MathDistributionResult
+    if distribution.degrees <= 2.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(distribution.degrees / (distribution.degrees - 2.0))
+
+proc math_distribution_student_kurtosis(distribution: MathDistributionStudent) -> MathDistributionResult
+    if distribution.degrees <= 4.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(6.0 / (distribution.degrees - 4.0))
+
+proc math_distribution_fisher_create(degrees1: f64, degrees2: f64) -> MathDistributionFisher
+    mut distribution: MathDistributionFisher
+    distribution.degrees1 = degrees1
+    distribution.degrees2 = degrees2
+    return distribution
+
+proc math_distribution_fisher_valid(distribution: MathDistributionFisher) -> Bool
+    return math_distribution_positive(distribution.degrees1) and math_distribution_positive(distribution.degrees2)
+
+proc math_distribution_fisher_logpdf(distribution: MathDistributionFisher, x: f64) -> MathDistributionResult
+    if not math_distribution_fisher_valid(distribution) or not math_distribution_positive(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const a = distribution.degrees1 * 0.5
+    const b = distribution.degrees2 * 0.5
+    const ratio = distribution.degrees1 / distribution.degrees2
+    const lr = math_distribution_log(ratio)
+    const lx = math_distribution_log(x)
+    const lz = math_distribution_log1p(ratio * x)
+    const lb = math_distribution_log_beta(a, b)
+    if lr.status != 0
+        return lr
+    if lx.status != 0
+        return lx
+    if lz.status != 0
+        return lz
+    if lb.status != 0
+        return lb
+    return math_distribution_success(a * lr.value + (a - 1.0) * lx.value - (a + b) * lz.value - lb.value)
+
+proc math_distribution_fisher_pdf(distribution: MathDistributionFisher, x: f64) -> MathDistributionResult
+    if not math_distribution_fisher_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < 0.0
+        return math_distribution_success(0.0)
+    if x == 0.0
+        if distribution.degrees1 < 2.0
+            return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+        if distribution.degrees1 == 2.0
+            return math_distribution_success(1.0)
+        return math_distribution_success(0.0)
+    const result = math_distribution_fisher_logpdf(distribution, x)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_fisher_cdf(distribution: MathDistributionFisher, x: f64) -> MathDistributionResult
+    if not math_distribution_fisher_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const ratio = distribution.degrees2 / distribution.degrees1 / x
+    const z = 1.0 / (1.0 + ratio)
+    return math_distribution_beta_regularized(distribution.degrees1 * 0.5, distribution.degrees2 * 0.5, z)
+
+proc math_distribution_fisher_sf(distribution: MathDistributionFisher, x: f64) -> MathDistributionResult
+    if not math_distribution_fisher_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    const ratio = distribution.degrees1 / distribution.degrees2 * x
+    const z = 1.0 / (1.0 + ratio)
+    return math_distribution_beta_regularized(distribution.degrees2 * 0.5, distribution.degrees1 * 0.5, z)
+
+proc math_distribution_fisher_ppf(distribution: MathDistributionFisher, p: f64) -> MathDistributionResult
+    if not math_distribution_fisher_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    const beta = math_distribution_beta_create(distribution.degrees1 * 0.5, distribution.degrees2 * 0.5)
+    const result = math_distribution_beta_ppf(beta, p)
+    if result.status != 0
+        return result
+    if result.value >= 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+    return math_distribution_success(distribution.degrees2 / distribution.degrees1 * result.value / (1.0 - result.value))
+
+proc math_distribution_fisher_mean(distribution: MathDistributionFisher) -> MathDistributionResult
+    if distribution.degrees2 <= 2.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(distribution.degrees2 / (distribution.degrees2 - 2.0))
+
+proc math_distribution_fisher_variance(distribution: MathDistributionFisher) -> MathDistributionResult
+    const a = distribution.degrees1
+    const b = distribution.degrees2
+    if a <= 0.0 or b <= 4.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(2.0 * b * b * (a + b - 2.0) / (a * (b - 2.0) * (b - 2.0) * (b - 4.0)))
+
+proc math_distribution_lognormal_create(mean: f64, deviation: f64) -> MathDistributionLognormal
+    mut distribution: MathDistributionLognormal
+    distribution.mean = mean
+    distribution.deviation = deviation
+    return distribution
+
+proc math_distribution_lognormal_valid(distribution: MathDistributionLognormal) -> Bool
+    return math_distribution_finite(distribution.mean) and math_distribution_positive(distribution.deviation)
+
+proc math_distribution_lognormal_pdf(distribution: MathDistributionLognormal, x: f64) -> MathDistributionResult
+    if not math_distribution_lognormal_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const logarithm = math_distribution_log(x)
+    if logarithm.status != 0
+        return logarithm
+    const normal = math_distribution_normal_create(distribution.mean, distribution.deviation)
+    const result = math_distribution_normal_logpdf(normal, logarithm.value)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value - logarithm.value)
+
+proc math_distribution_lognormal_cdf(distribution: MathDistributionLognormal, x: f64) -> MathDistributionResult
+    if not math_distribution_lognormal_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const logarithm = math_distribution_log(x)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_standard_normal_cdf((logarithm.value - distribution.mean) / distribution.deviation)
+
+proc math_distribution_lognormal_sf(distribution: MathDistributionLognormal, x: f64) -> MathDistributionResult
+    if not math_distribution_lognormal_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    const logarithm = math_distribution_log(x)
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_standard_normal_sf((logarithm.value - distribution.mean) / distribution.deviation)
+
+proc math_distribution_lognormal_ppf(distribution: MathDistributionLognormal, p: f64) -> MathDistributionResult
+    if not math_distribution_lognormal_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 0.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_standard_normal_ppf(p)
+    if result.status != 0
+        return result
+    return math_distribution_exp(distribution.mean + distribution.deviation * result.value)
+
+proc math_distribution_lognormal_mean(distribution: MathDistributionLognormal) -> MathDistributionResult
+    const variance = distribution.deviation * distribution.deviation
+    return math_distribution_exp(distribution.mean + variance * 0.5)
+
+proc math_distribution_lognormal_variance(distribution: MathDistributionLognormal) -> MathDistributionResult
+    const variance = distribution.deviation * distribution.deviation
+    const a = math_distribution_expm1(variance)
+    const b = math_distribution_exp(2.0 * distribution.mean + variance)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    return math_distribution_success(a.value * b.value)
+
+proc math_distribution_lognormal_median(distribution: MathDistributionLognormal) -> MathDistributionResult
+    return math_distribution_exp(distribution.mean)
+
+proc math_distribution_lognormal_mode(distribution: MathDistributionLognormal) -> MathDistributionResult
+    return math_distribution_exp(distribution.mean - distribution.deviation * distribution.deviation)
+
+proc math_distribution_weibull_create(shape: f64, scale: f64) -> MathDistributionWeibull
+    mut distribution: MathDistributionWeibull
+    distribution.shape = shape
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_weibull_valid(distribution: MathDistributionWeibull) -> Bool
+    return math_distribution_positive(distribution.shape) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_weibull_pdf(distribution: MathDistributionWeibull, x: f64) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < 0.0
+        return math_distribution_success(0.0)
+    if x == 0.0
+        if distribution.shape < 1.0
+            return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+        if distribution.shape == 1.0
+            return math_distribution_success(1.0 / distribution.scale)
+        return math_distribution_success(0.0)
+    const z = x / distribution.scale
+    const power = math_distribution_power(z, distribution.shape)
+    const logarithm = math_distribution_log(z)
+    const lk = math_distribution_log(distribution.shape)
+    const ls = math_distribution_log(distribution.scale)
+    if power.status != 0
+        return power
+    if logarithm.status != 0
+        return logarithm
+    if lk.status != 0
+        return lk
+    if ls.status != 0
+        return ls
+    return math_distribution_exp(lk.value - ls.value + (distribution.shape - 1.0) * logarithm.value - power.value)
+
+proc math_distribution_weibull_cdf(distribution: MathDistributionWeibull, x: f64) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const power = math_distribution_power(x / distribution.scale, distribution.shape)
+    if power.status == MATH_DISTRIBUTION_OVERFLOW
+        return math_distribution_success(1.0)
+    if power.status != 0
+        return power
+    const result = math_distribution_expm1(-power.value)
+    if result.status != 0
+        return result
+    return math_distribution_probability(-result.value)
+
+proc math_distribution_weibull_sf(distribution: MathDistributionWeibull, x: f64) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    const power = math_distribution_power(x / distribution.scale, distribution.shape)
+    if power.status == MATH_DISTRIBUTION_OVERFLOW
+        return math_distribution_success(0.0)
+    if power.status != 0
+        return power
+    return math_distribution_exp(-power.value)
+
+proc math_distribution_weibull_ppf(distribution: MathDistributionWeibull, p: f64) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution) or not math_distribution_probability_valid(p) or p == 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const logarithm = math_distribution_log1p(-p)
+    if logarithm.status != 0
+        return logarithm
+    const result = math_distribution_power(-logarithm.value, 1.0 / distribution.shape)
+    if result.status != 0
+        return result
+    return math_distribution_success(distribution.scale * result.value)
+
+proc math_distribution_weibull_mean(distribution: MathDistributionWeibull) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const gamma = math_distribution_gamma_function(1.0 + 1.0 / distribution.shape)
+    if gamma.status != 0
+        return gamma
+    return math_distribution_success(distribution.scale * gamma.value)
+
+proc math_distribution_weibull_variance(distribution: MathDistributionWeibull) -> MathDistributionResult
+    if not math_distribution_weibull_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const a = math_distribution_gamma_function(1.0 + 1.0 / distribution.shape)
+    const b = math_distribution_gamma_function(1.0 + 2.0 / distribution.shape)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    return math_distribution_success(distribution.scale * distribution.scale * math_distribution_max(0.0, b.value - a.value * a.value))
+
+proc math_distribution_weibull_median(distribution: MathDistributionWeibull) -> MathDistributionResult
+    return math_distribution_weibull_ppf(distribution, 0.5)
+
+proc math_distribution_cauchy_create(location: f64, scale: f64) -> MathDistributionCauchy
+    mut distribution: MathDistributionCauchy
+    distribution.location = location
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_cauchy_valid(distribution: MathDistributionCauchy) -> Bool
+    return math_distribution_finite(distribution.location) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_cauchy_pdf(distribution: MathDistributionCauchy, x: f64) -> MathDistributionResult
+    if not math_distribution_cauchy_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    return math_distribution_success(1.0 / MATH_DISTRIBUTION_PI / distribution.scale / (1.0 + z * z))
+
+proc math_distribution_cauchy_cdf(distribution: MathDistributionCauchy, x: f64) -> MathDistributionResult
+    if not math_distribution_cauchy_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    if z < -1.0
+        const result = math_approx_atan(-1.0 / z)
+        if result.status != 0
+            return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+        return math_distribution_probability(result.value / MATH_DISTRIBUTION_PI)
+    const result = math_approx_atan(z)
+    if result.status != 0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_probability(0.5 + result.value / MATH_DISTRIBUTION_PI)
+
+proc math_distribution_cauchy_sf(distribution: MathDistributionCauchy, x: f64) -> MathDistributionResult
+    if not math_distribution_cauchy_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    if z > 1.0
+        const result = math_approx_atan(1.0 / z)
+        if result.status != 0
+            return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+        return math_distribution_probability(result.value / MATH_DISTRIBUTION_PI)
+    return math_distribution_complement(math_distribution_cauchy_cdf(distribution, x))
+
+proc math_distribution_cauchy_ppf(distribution: MathDistributionCauchy, p: f64) -> MathDistributionResult
+    if not math_distribution_cauchy_valid(distribution) or not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p == 0.5
+        return math_distribution_success(distribution.location)
+    mut probability = p
+    mut sign: f64 = -1.0
+    if p > 0.5
+        probability = 1.0 - p
+        sign = 1.0
+    const result = math_approx_tan(MATH_DISTRIBUTION_PI * probability)
+    if result.status != 0 or result.value == 0.0
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    return math_distribution_success(distribution.location + sign * distribution.scale / result.value)
+
+proc math_distribution_cauchy_mean(distribution: MathDistributionCauchy) -> MathDistributionResult
+    return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+
+proc math_distribution_cauchy_variance(distribution: MathDistributionCauchy) -> MathDistributionResult
+    return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+
+proc math_distribution_cauchy_median(distribution: MathDistributionCauchy) -> f64
+    return distribution.location
+
+proc math_distribution_cauchy_mode(distribution: MathDistributionCauchy) -> f64
+    return distribution.location
+
+proc math_distribution_cauchy_entropy(distribution: MathDistributionCauchy) -> MathDistributionResult
+    if not math_distribution_cauchy_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const result = math_distribution_log(distribution.scale)
+    if result.status != 0
+        return result
+    return math_distribution_success(result.value + 2.0 * MATH_DISTRIBUTION_LN2 + MATH_DISTRIBUTION_LNPI)
+
+proc math_distribution_laplace_create(location: f64, scale: f64) -> MathDistributionLaplace
+    mut distribution: MathDistributionLaplace
+    distribution.location = location
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_laplace_valid(distribution: MathDistributionLaplace) -> Bool
+    return math_distribution_finite(distribution.location) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_laplace_pdf(distribution: MathDistributionLaplace, x: f64) -> MathDistributionResult
+    if not math_distribution_laplace_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const result = math_distribution_exp(-math_distribution_abs(x - distribution.location) / distribution.scale)
+    if result.status != 0
+        return result
+    return math_distribution_success(0.5 * result.value / distribution.scale)
+
+proc math_distribution_laplace_cdf(distribution: MathDistributionLaplace, x: f64) -> MathDistributionResult
+    if not math_distribution_laplace_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    const result = math_distribution_exp(-math_distribution_abs(z))
+    if result.status != 0
+        return result
+    if z < 0.0
+        return math_distribution_probability(0.5 * result.value)
+    return math_distribution_probability(1.0 - 0.5 * result.value)
+
+proc math_distribution_laplace_sf(distribution: MathDistributionLaplace, x: f64) -> MathDistributionResult
+    if not math_distribution_laplace_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    const result = math_distribution_exp(-math_distribution_abs(z))
+    if result.status != 0
+        return result
+    if z >= 0.0
+        return math_distribution_probability(0.5 * result.value)
+    return math_distribution_probability(1.0 - 0.5 * result.value)
+
+proc math_distribution_laplace_ppf(distribution: MathDistributionLaplace, p: f64) -> MathDistributionResult
+    if not math_distribution_laplace_valid(distribution) or not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if p < 0.5
+        const logarithm = math_distribution_log(2.0 * p)
+        if logarithm.status != 0
+            return logarithm
+        return math_distribution_success(distribution.location + distribution.scale * logarithm.value)
+    const logarithm = math_distribution_log(2.0 * (1.0 - p))
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_success(distribution.location - distribution.scale * logarithm.value)
+
+proc math_distribution_laplace_mean(distribution: MathDistributionLaplace) -> f64
+    return distribution.location
+
+proc math_distribution_laplace_variance(distribution: MathDistributionLaplace) -> f64
+    return 2.0 * distribution.scale * distribution.scale
+
+proc math_distribution_laplace_entropy(distribution: MathDistributionLaplace) -> MathDistributionResult
+    const result = math_distribution_log(distribution.scale)
+    if result.status != 0
+        return result
+    return math_distribution_success(1.0 + MATH_DISTRIBUTION_LN2 + result.value)
+
+proc math_distribution_logistic_create(location: f64, scale: f64) -> MathDistributionLogistic
+    mut distribution: MathDistributionLogistic
+    distribution.location = location
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_logistic_valid(distribution: MathDistributionLogistic) -> Bool
+    return math_distribution_finite(distribution.location) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_logistic_cdf(distribution: MathDistributionLogistic, x: f64) -> MathDistributionResult
+    if not math_distribution_logistic_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    const result = math_distribution_exp(-math_distribution_abs(z))
+    if result.status != 0
+        return result
+    if z >= 0.0
+        return math_distribution_probability(1.0 / (1.0 + result.value))
+    return math_distribution_probability(result.value / (1.0 + result.value))
+
+proc math_distribution_logistic_sf(distribution: MathDistributionLogistic, x: f64) -> MathDistributionResult
+    if not math_distribution_logistic_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    const result = math_distribution_exp(-math_distribution_abs(z))
+    if result.status != 0
+        return result
+    if z >= 0.0
+        return math_distribution_probability(result.value / (1.0 + result.value))
+    return math_distribution_probability(1.0 / (1.0 + result.value))
+
+proc math_distribution_logistic_pdf(distribution: MathDistributionLogistic, x: f64) -> MathDistributionResult
+    const cdf = math_distribution_logistic_cdf(distribution, x)
+    const sf = math_distribution_logistic_sf(distribution, x)
+    if cdf.status != 0
+        return cdf
+    if sf.status != 0
+        return sf
+    return math_distribution_success(cdf.value * sf.value / distribution.scale)
+
+proc math_distribution_logistic_ppf(distribution: MathDistributionLogistic, p: f64) -> MathDistributionResult
+    if not math_distribution_logistic_valid(distribution) or not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const a = math_distribution_log(p)
+    const b = math_distribution_log1p(-p)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    return math_distribution_success(distribution.location + distribution.scale * (a.value - b.value))
+
+proc math_distribution_logistic_mean(distribution: MathDistributionLogistic) -> f64
+    return distribution.location
+
+proc math_distribution_logistic_variance(distribution: MathDistributionLogistic) -> f64
+    return MATH_DISTRIBUTION_PI * MATH_DISTRIBUTION_PI * distribution.scale * distribution.scale / 3.0
+
+proc math_distribution_logistic_entropy(distribution: MathDistributionLogistic) -> MathDistributionResult
+    const result = math_distribution_log(distribution.scale)
+    if result.status != 0
+        return result
+    return math_distribution_success(result.value + 2.0)
+
+proc math_distribution_rayleigh_create(scale: f64) -> MathDistributionRayleigh
+    mut distribution: MathDistributionRayleigh
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_rayleigh_valid(distribution: MathDistributionRayleigh) -> Bool
+    return math_distribution_positive(distribution.scale)
+
+proc math_distribution_rayleigh_pdf(distribution: MathDistributionRayleigh, x: f64) -> MathDistributionResult
+    if not math_distribution_rayleigh_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-0.5 * z * z)
+    if result.status != 0
+        return result
+    return math_distribution_success(z * result.value / distribution.scale)
+
+proc math_distribution_rayleigh_cdf(distribution: MathDistributionRayleigh, x: f64) -> MathDistributionResult
+    if not math_distribution_rayleigh_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(1.0)
+    const result = math_distribution_expm1(-0.5 * z * z)
+    if result.status != 0
+        return result
+    return math_distribution_probability(-result.value)
+
+proc math_distribution_rayleigh_sf(distribution: MathDistributionRayleigh, x: f64) -> MathDistributionResult
+    if not math_distribution_rayleigh_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(0.0)
+    return math_distribution_exp(-0.5 * z * z)
+
+proc math_distribution_rayleigh_ppf(distribution: MathDistributionRayleigh, p: f64) -> MathDistributionResult
+    if not math_distribution_rayleigh_valid(distribution) or not math_distribution_probability_valid(p) or p == 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const logarithm = math_distribution_log1p(-p)
+    if logarithm.status != 0
+        return logarithm
+    const root = math_distribution_sqrt(-2.0 * logarithm.value)
+    if root.status != 0
+        return root
+    return math_distribution_success(distribution.scale * root.value)
+
+proc math_distribution_rayleigh_mean(distribution: MathDistributionRayleigh) -> f64
+    return distribution.scale * 1.25331413731550025121
+
+proc math_distribution_rayleigh_variance(distribution: MathDistributionRayleigh) -> f64
+    return (4.0 - MATH_DISTRIBUTION_PI) * distribution.scale * distribution.scale * 0.5
+
+proc math_distribution_rayleigh_mode(distribution: MathDistributionRayleigh) -> f64
+    return distribution.scale
+
+proc math_distribution_rayleigh_median(distribution: MathDistributionRayleigh) -> MathDistributionResult
+    return math_distribution_rayleigh_ppf(distribution, 0.5)
+
+proc math_distribution_pareto_create(minimum: f64, shape: f64) -> MathDistributionPareto
+    mut distribution: MathDistributionPareto
+    distribution.minimum = minimum
+    distribution.shape = shape
+    return distribution
+
+proc math_distribution_pareto_valid(distribution: MathDistributionPareto) -> Bool
+    return math_distribution_positive(distribution.minimum) and math_distribution_positive(distribution.shape)
+
+proc math_distribution_pareto_pdf(distribution: MathDistributionPareto, x: f64) -> MathDistributionResult
+    if not math_distribution_pareto_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < distribution.minimum
+        return math_distribution_success(0.0)
+    const result = math_distribution_power(distribution.minimum / x, distribution.shape)
+    if result.status != 0
+        return result
+    return math_distribution_success(distribution.shape / x * result.value)
+
+proc math_distribution_pareto_sf(distribution: MathDistributionPareto, x: f64) -> MathDistributionResult
+    if not math_distribution_pareto_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x < distribution.minimum
+        return math_distribution_success(1.0)
+    return math_distribution_power(distribution.minimum / x, distribution.shape)
+
+proc math_distribution_pareto_cdf(distribution: MathDistributionPareto, x: f64) -> MathDistributionResult
+    return math_distribution_complement(math_distribution_pareto_sf(distribution, x))
+
+proc math_distribution_pareto_ppf(distribution: MathDistributionPareto, p: f64) -> MathDistributionResult
+    if not math_distribution_pareto_valid(distribution) or not math_distribution_probability_valid(p) or p == 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const logarithm = math_distribution_log1p(-p)
+    if logarithm.status != 0
+        return logarithm
+    const result = math_distribution_exp(-logarithm.value / distribution.shape)
+    if result.status != 0
+        return result
+    return math_distribution_success(distribution.minimum * result.value)
+
+proc math_distribution_pareto_mean(distribution: MathDistributionPareto) -> MathDistributionResult
+    if not math_distribution_pareto_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.shape <= 1.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    return math_distribution_success(distribution.minimum * distribution.shape / (distribution.shape - 1.0))
+
+proc math_distribution_pareto_variance(distribution: MathDistributionPareto) -> MathDistributionResult
+    if not math_distribution_pareto_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.shape <= 2.0
+        return math_distribution_failure(MATH_DISTRIBUTION_UNDEFINED)
+    const a = distribution.shape
+    const b = distribution.minimum
+    return math_distribution_success(a * b * b / ((a - 1.0) * (a - 1.0) * (a - 2.0)))
+
+proc math_distribution_pareto_median(distribution: MathDistributionPareto) -> MathDistributionResult
+    return math_distribution_pareto_ppf(distribution, 0.5)
+
+proc math_distribution_triangular_create(lower: f64, upper: f64, mode: f64) -> MathDistributionTriangular
+    mut distribution: MathDistributionTriangular
+    distribution.lower = lower
+    distribution.upper = upper
+    distribution.mode = mode
+    return distribution
+
+proc math_distribution_triangular_valid(distribution: MathDistributionTriangular) -> Bool
+    if not math_distribution_finite(distribution.lower) or not math_distribution_finite(distribution.upper) or not math_distribution_finite(distribution.mode)
+        return false
+    return distribution.lower < distribution.upper and distribution.mode >= distribution.lower and distribution.mode <= distribution.upper and math_distribution_finite(distribution.upper - distribution.lower)
+
+proc math_distribution_triangular_pdf(distribution: MathDistributionTriangular, x: f64) -> MathDistributionResult
+    if not math_distribution_triangular_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const a = distribution.lower
+    const b = distribution.upper
+    const c = distribution.mode
+    if x < a or x > b
+        return math_distribution_success(0.0)
+    if x == c
+        return math_distribution_success(2.0 / (b - a))
+    if x < c
+        return math_distribution_success(2.0 * ((x - a) / (c - a)) / (b - a))
+    return math_distribution_success(2.0 * ((b - x) / (b - c)) / (b - a))
+
+proc math_distribution_triangular_cdf(distribution: MathDistributionTriangular, x: f64) -> MathDistributionResult
+    if not math_distribution_triangular_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const a = distribution.lower
+    const b = distribution.upper
+    const c = distribution.mode
+    if x <= a
+        return math_distribution_success(0.0)
+    if x >= b
+        return math_distribution_success(1.0)
+    if x <= c
+        return math_distribution_probability((x - a) / (b - a) * ((x - a) / (c - a)))
+    return math_distribution_probability(1.0 - (b - x) / (b - a) * ((b - x) / (b - c)))
+
+proc math_distribution_triangular_sf(distribution: MathDistributionTriangular, x: f64) -> MathDistributionResult
+    return math_distribution_complement(math_distribution_triangular_cdf(distribution, x))
+
+proc math_distribution_triangular_ppf(distribution: MathDistributionTriangular, p: f64) -> MathDistributionResult
+    if not math_distribution_triangular_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const a = distribution.lower
+    const b = distribution.upper
+    const c = distribution.mode
+    const width = b - a
+    const split = (c - a) / width
+    if p <= split
+        const result = math_distribution_sqrt(p * split)
+        if result.status != 0
+            return result
+        return math_distribution_success(a + width * result.value)
+    const result = math_distribution_sqrt((1.0 - p) * (1.0 - split))
+    if result.status != 0
+        return result
+    return math_distribution_success(b - width * result.value)
+
+proc math_distribution_triangular_mean(distribution: MathDistributionTriangular) -> f64
+    return distribution.lower / 3.0 + distribution.upper / 3.0 + distribution.mode / 3.0
+
+proc math_distribution_triangular_variance(distribution: MathDistributionTriangular) -> f64
+    const a = distribution.upper - distribution.lower
+    const b = distribution.mode - distribution.lower
+    return (a * a + b * b - a * b) / 18.0
+
+proc math_distribution_gumbel_create(location: f64, scale: f64) -> MathDistributionGumbel
+    mut distribution: MathDistributionGumbel
+    distribution.location = location
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_gumbel_valid(distribution: MathDistributionGumbel) -> Bool
+    return math_distribution_finite(distribution.location) and math_distribution_positive(distribution.scale)
+
+proc math_distribution_gumbel_cdf(distribution: MathDistributionGumbel, x: f64) -> MathDistributionResult
+    if not math_distribution_gumbel_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    if z < -710.0
+        return math_distribution_success(0.0)
+    if z > 745.0
+        return math_distribution_success(1.0)
+    const result = math_distribution_exp(-z)
+    if result.status != 0
+        return result
+    return math_distribution_exp(-result.value)
+
+proc math_distribution_gumbel_sf(distribution: MathDistributionGumbel, x: f64) -> MathDistributionResult
+    if not math_distribution_gumbel_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    if z < -710.0
+        return math_distribution_success(1.0)
+    if z > 745.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-z)
+    if result.status != 0
+        return result
+    const survival = math_distribution_expm1(-result.value)
+    if survival.status != 0
+        return survival
+    return math_distribution_probability(-survival.value)
+
+proc math_distribution_gumbel_pdf(distribution: MathDistributionGumbel, x: f64) -> MathDistributionResult
+    if not math_distribution_gumbel_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const z = (x - distribution.location) / distribution.scale
+    if z < -710.0 or z > 745.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-z)
+    const logarithm = math_distribution_log(distribution.scale)
+    if result.status != 0
+        return result
+    if logarithm.status != 0
+        return logarithm
+    return math_distribution_exp(-z - result.value - logarithm.value)
+
+proc math_distribution_gumbel_ppf(distribution: MathDistributionGumbel, p: f64) -> MathDistributionResult
+    if not math_distribution_gumbel_valid(distribution) or not math_distribution_open_probability(p)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const first = math_distribution_log(p)
+    if first.status != 0
+        return first
+    const second = math_distribution_log(-first.value)
+    if second.status != 0
+        return second
+    return math_distribution_success(distribution.location - distribution.scale * second.value)
+
+proc math_distribution_gumbel_mean(distribution: MathDistributionGumbel) -> f64
+    return distribution.location + distribution.scale * MATH_DISTRIBUTION_EULER
+
+proc math_distribution_gumbel_variance(distribution: MathDistributionGumbel) -> f64
+    return MATH_DISTRIBUTION_PI * MATH_DISTRIBUTION_PI * distribution.scale * distribution.scale / 6.0
+
+proc math_distribution_gumbel_median(distribution: MathDistributionGumbel) -> MathDistributionResult
+    return math_distribution_gumbel_ppf(distribution, 0.5)
+
+proc math_distribution_hypergeometric_create(population: i64, successes: i64, draws: i64) -> MathDistributionHypergeometric
+    mut distribution: MathDistributionHypergeometric
+    distribution.population = population
+    distribution.successes = successes
+    distribution.draws = draws
+    return distribution
+
+proc math_distribution_hypergeometric_valid(distribution: MathDistributionHypergeometric) -> Bool
+    return distribution.population >= 0 and distribution.successes >= 0 and distribution.draws >= 0 and distribution.successes <= distribution.population and distribution.draws <= distribution.population
+
+proc math_distribution_hypergeometric_minimum(distribution: MathDistributionHypergeometric) -> i64
+    return math_distribution_max_i64(0, distribution.draws - (distribution.population - distribution.successes))
+
+proc math_distribution_hypergeometric_maximum(distribution: MathDistributionHypergeometric) -> i64
+    return math_distribution_min_i64(distribution.successes, distribution.draws)
+
+proc math_distribution_hypergeometric_logpmf(distribution: MathDistributionHypergeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_hypergeometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < math_distribution_hypergeometric_minimum(distribution) or k > math_distribution_hypergeometric_maximum(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_DOMAIN_ERROR)
+    const a = math_distribution_log_binomial(distribution.successes, k)
+    const b = math_distribution_log_binomial(distribution.population - distribution.successes, distribution.draws - k)
+    const c = math_distribution_log_binomial(distribution.population, distribution.draws)
+    if a.status != 0
+        return a
+    if b.status != 0
+        return b
+    if c.status != 0
+        return c
+    return math_distribution_success(a.value + b.value - c.value)
+
+proc math_distribution_hypergeometric_pmf(distribution: MathDistributionHypergeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_hypergeometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < math_distribution_hypergeometric_minimum(distribution) or k > math_distribution_hypergeometric_maximum(distribution)
+        return math_distribution_success(0.0)
+    const result = math_distribution_hypergeometric_logpmf(distribution, k)
+    if result.status != 0
+        return result
+    return math_distribution_exp(result.value)
+
+proc math_distribution_hypergeometric_cdf(distribution: MathDistributionHypergeometric, k: i64) -> MathDistributionResult
+    if not math_distribution_hypergeometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const minimum = math_distribution_hypergeometric_minimum(distribution)
+    const maximum = math_distribution_hypergeometric_maximum(distribution)
+    if k < minimum
+        return math_distribution_success(0.0)
+    if k >= maximum
+        return math_distribution_success(1.0)
+    if k - minimum > 100000
+        return math_distribution_failure(MATH_DISTRIBUTION_NOT_CONVERGED)
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index = minimum
+    while index <= k
+        const result = math_distribution_hypergeometric_pmf(distribution, index)
+        if result.status != 0
+            return result
+        const y = result.value - correction
+        const t = sum + y
+        correction = (t - sum) - y
+        sum = t
+        index += 1
+    return math_distribution_probability(sum)
+
+proc math_distribution_hypergeometric_sf(distribution: MathDistributionHypergeometric, k: i64) -> MathDistributionResult
+    return math_distribution_complement(math_distribution_hypergeometric_cdf(distribution, k))
+
+proc math_distribution_hypergeometric_ppf(distribution: MathDistributionHypergeometric, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_hypergeometric_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    mut lower = math_distribution_hypergeometric_minimum(distribution)
+    mut upper = math_distribution_hypergeometric_maximum(distribution)
+    if p == 0.0
+        return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+    if p == 1.0
+        return math_distribution_discrete_result(upper, MATH_DISTRIBUTION_OK)
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_hypergeometric_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_hypergeometric_mean(distribution: MathDistributionHypergeometric) -> MathDistributionResult
+    if not math_distribution_hypergeometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.population == 0
+        return math_distribution_success(0.0)
+    const n: f64 = (distribution.draws) as f64
+    const k: f64 = (distribution.successes) as f64
+    const population: f64 = (distribution.population) as f64
+    return math_distribution_success(n * (k / population))
+
+proc math_distribution_hypergeometric_variance(distribution: MathDistributionHypergeometric) -> MathDistributionResult
+    if not math_distribution_hypergeometric_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if distribution.population <= 1
+        return math_distribution_success(0.0)
+    const n: f64 = (distribution.draws) as f64
+    const k: f64 = (distribution.successes) as f64
+    const population: f64 = (distribution.population) as f64
+    const p = k / population
+    return math_distribution_success(n * p * (1.0 - p) * ((population - n) / (population - 1.0)))
+
+proc math_distribution_negative_binomial_create(successes: i64, probability: f64) -> MathDistributionNegativeBinomial
+    mut distribution: MathDistributionNegativeBinomial
+    distribution.successes = successes
+    distribution.probability = probability
+    return distribution
+
+proc math_distribution_negative_binomial_valid(distribution: MathDistributionNegativeBinomial) -> Bool
+    return distribution.successes > 0 and math_distribution_probability_valid(distribution.probability) and distribution.probability > 0.0
+
+proc math_distribution_negative_binomial_pmf(distribution: MathDistributionNegativeBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_negative_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    if distribution.probability == 1.0
+        if k == 0
+            return math_distribution_success(1.0)
+        return math_distribution_success(0.0)
+    if k > 9223372036854775807 - (distribution.successes - 1)
+        return math_distribution_failure(MATH_DISTRIBUTION_OVERFLOW)
+    const coefficient = math_distribution_log_binomial(k + (distribution.successes - 1), k)
+    const lp = math_distribution_log(distribution.probability)
+    const lq = math_distribution_log1p(-distribution.probability)
+    if coefficient.status != 0
+        return coefficient
+    if lp.status != 0
+        return lp
+    if lq.status != 0
+        return lq
+    const r: f64 = (distribution.successes) as f64
+    const failures: f64 = (k) as f64
+    return math_distribution_exp(coefficient.value + r * lp.value + failures * lq.value)
+
+proc math_distribution_negative_binomial_cdf(distribution: MathDistributionNegativeBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_negative_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(0.0)
+    const r: f64 = (distribution.successes) as f64
+    const failures: f64 = (k) as f64
+    return math_distribution_beta_regularized(r, failures + 1.0, distribution.probability)
+
+proc math_distribution_negative_binomial_sf(distribution: MathDistributionNegativeBinomial, k: i64) -> MathDistributionResult
+    if not math_distribution_negative_binomial_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < 0
+        return math_distribution_success(1.0)
+    const r: f64 = (distribution.successes) as f64
+    const failures: f64 = (k) as f64
+    return math_distribution_beta_regularized(failures + 1.0, r, 1.0 - distribution.probability)
+
+proc math_distribution_negative_binomial_mean(distribution: MathDistributionNegativeBinomial) -> f64
+    const r: f64 = (distribution.successes) as f64
+    const p = distribution.probability
+    return r * (1.0 - p) / p
+
+proc math_distribution_negative_binomial_variance(distribution: MathDistributionNegativeBinomial) -> f64
+    return math_distribution_negative_binomial_mean(distribution) / distribution.probability
+
+proc math_distribution_negative_binomial_ppf(distribution: MathDistributionNegativeBinomial, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_negative_binomial_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    if p == 0.0 or distribution.probability == 1.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OK)
+    if p == 1.0
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_UNDEFINED)
+    mut lower: i64 = 0
+    mut upper: i64 = 1
+    mut found = false
+    while not found
+        const result = math_distribution_negative_binomial_cdf(distribution, upper)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value >= p
+            found = true
+        else
+            if upper > 4611686018427387903
+                return math_distribution_discrete_result(0, MATH_DISTRIBUTION_OVERFLOW)
+            upper *= 2
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_negative_binomial_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_discrete_uniform_create(lower: i64, upper: i64) -> MathDistributionDiscreteUniform
+    mut distribution: MathDistributionDiscreteUniform
+    distribution.lower = lower
+    distribution.upper = upper
+    return distribution
+
+proc math_distribution_discrete_uniform_valid(distribution: MathDistributionDiscreteUniform) -> Bool
+    if distribution.lower > distribution.upper
+        return false
+    if distribution.lower < -4503599627370495 or distribution.upper > 4503599627370495
+        return false
+    return true
+
+proc math_distribution_discrete_uniform_count(distribution: MathDistributionDiscreteUniform) -> f64
+    const count: f64 = (distribution.upper - distribution.lower + 1) as f64
+    return count
+
+proc math_distribution_discrete_uniform_pmf(distribution: MathDistributionDiscreteUniform, k: i64) -> MathDistributionResult
+    if not math_distribution_discrete_uniform_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < distribution.lower or k > distribution.upper
+        return math_distribution_success(0.0)
+    return math_distribution_success(1.0 / math_distribution_discrete_uniform_count(distribution))
+
+proc math_distribution_discrete_uniform_cdf(distribution: MathDistributionDiscreteUniform, k: i64) -> MathDistributionResult
+    if not math_distribution_discrete_uniform_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < distribution.lower
+        return math_distribution_success(0.0)
+    if k >= distribution.upper
+        return math_distribution_success(1.0)
+    const count: f64 = (k - distribution.lower + 1) as f64
+    return math_distribution_probability(count / math_distribution_discrete_uniform_count(distribution))
+
+proc math_distribution_discrete_uniform_sf(distribution: MathDistributionDiscreteUniform, k: i64) -> MathDistributionResult
+    if not math_distribution_discrete_uniform_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if k < distribution.lower
+        return math_distribution_success(1.0)
+    if k >= distribution.upper
+        return math_distribution_success(0.0)
+    const count: f64 = (distribution.upper - k) as f64
+    return math_distribution_probability(count / math_distribution_discrete_uniform_count(distribution))
+
+proc math_distribution_discrete_uniform_ppf(distribution: MathDistributionDiscreteUniform, p: f64) -> MathDistributionDiscreteResult
+    if not math_distribution_discrete_uniform_valid(distribution) or not math_distribution_probability_valid(p)
+        return math_distribution_discrete_result(0, MATH_DISTRIBUTION_INVALID)
+    mut lower = distribution.lower
+    mut upper = distribution.upper
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_distribution_discrete_uniform_cdf(distribution, middle)
+        if result.status != 0
+            return math_distribution_discrete_result(0, result.status)
+        if result.value < p
+            lower = middle + 1
+        else
+            upper = middle
+    return math_distribution_discrete_result(lower, MATH_DISTRIBUTION_OK)
+
+proc math_distribution_discrete_uniform_mean(distribution: MathDistributionDiscreteUniform) -> f64
+    const a: f64 = (distribution.lower) as f64
+    const b: f64 = (distribution.upper) as f64
+    return a * 0.5 + b * 0.5
+
+proc math_distribution_discrete_uniform_variance(distribution: MathDistributionDiscreteUniform) -> f64
+    const n = math_distribution_discrete_uniform_count(distribution)
+    return (n * n - 1.0) / 12.0
+
+proc math_distribution_maxwell_create(scale: f64) -> MathDistributionMaxwell
+    mut distribution: MathDistributionMaxwell
+    distribution.scale = scale
+    return distribution
+
+proc math_distribution_maxwell_valid(distribution: MathDistributionMaxwell) -> Bool
+    return math_distribution_positive(distribution.scale)
+
+proc math_distribution_maxwell_pdf(distribution: MathDistributionMaxwell, x: f64) -> MathDistributionResult
+    if not math_distribution_maxwell_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(0.0)
+    const result = math_distribution_exp(-0.5 * z * z)
+    if result.status != 0
+        return result
+    return math_distribution_success(0.79788456080286535588 * z * z * result.value / distribution.scale)
+
+proc math_distribution_maxwell_cdf(distribution: MathDistributionMaxwell, x: f64) -> MathDistributionResult
+    if not math_distribution_maxwell_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(0.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(1.0)
+    return math_distribution_gamma_p(1.5, 0.5 * z * z)
+
+proc math_distribution_maxwell_sf(distribution: MathDistributionMaxwell, x: f64) -> MathDistributionResult
+    if not math_distribution_maxwell_valid(distribution) or not math_distribution_finite(x)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if x <= 0.0
+        return math_distribution_success(1.0)
+    const z = x / distribution.scale
+    if z > 40.0
+        return math_distribution_success(0.0)
+    return math_distribution_gamma_q(1.5, 0.5 * z * z)
+
+proc math_distribution_maxwell_ppf(distribution: MathDistributionMaxwell, p: f64) -> MathDistributionResult
+    if not math_distribution_maxwell_valid(distribution)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const gamma = math_distribution_gamma_create(1.5, 2.0)
+    const result = math_distribution_gamma_ppf(gamma, p)
+    if result.status != 0
+        return result
+    const root = math_distribution_sqrt(result.value)
+    if root.status != 0
+        return root
+    return math_distribution_success(distribution.scale * root.value)
+
+proc math_distribution_maxwell_mean(distribution: MathDistributionMaxwell) -> f64
+    return 1.59576912160573071176 * distribution.scale
+
+proc math_distribution_maxwell_variance(distribution: MathDistributionMaxwell) -> f64
+    return (3.0 - 8.0 / MATH_DISTRIBUTION_PI) * distribution.scale * distribution.scale
+
+proc math_distribution_maxwell_mode(distribution: MathDistributionMaxwell) -> f64
+    return MATH_DISTRIBUTION_SQRT2 * distribution.scale
+
+proc math_distribution_moments_empty() -> MathDistributionMoments
+    mut moments: MathDistributionMoments
+    moments.mean = 0.0
+    moments.variance = 0.0
+    moments.skewness = 0.0
+    moments.excess_kurtosis = 0.0
+    moments.mean_defined = false
+    moments.variance_defined = false
+    moments.skewness_defined = false
+    moments.kurtosis_defined = false
+    moments.status = MATH_DISTRIBUTION_OK
+    return moments
+
+proc math_distribution_moments_create(mean: f64, variance: f64, skewness: f64, kurtosis: f64) -> MathDistributionMoments
+    mut moments = math_distribution_moments_empty()
+    moments.mean = mean
+    moments.variance = variance
+    moments.skewness = skewness
+    moments.excess_kurtosis = kurtosis
+    moments.mean_defined = math_distribution_finite(mean)
+    moments.variance_defined = math_distribution_finite(variance) and variance >= 0.0
+    moments.skewness_defined = math_distribution_finite(skewness) and variance > 0.0
+    moments.kurtosis_defined = math_distribution_finite(kurtosis) and variance > 0.0
+    return moments
+
+proc math_distribution_normal_moments(distribution: MathDistributionNormal) -> MathDistributionMoments
+    if not math_distribution_normal_valid(distribution)
+        mut result = math_distribution_moments_empty()
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    return math_distribution_moments_create(distribution.mean, math_distribution_normal_variance(distribution), 0.0, 0.0)
+
+proc math_distribution_uniform_moments(distribution: MathDistributionUniform) -> MathDistributionMoments
+    if not math_distribution_uniform_valid(distribution)
+        mut result = math_distribution_moments_empty()
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    return math_distribution_moments_create(math_distribution_uniform_mean(distribution), math_distribution_uniform_variance(distribution), 0.0, -1.2)
+
+proc math_distribution_exponential_moments(distribution: MathDistributionExponential) -> MathDistributionMoments
+    if not math_distribution_exponential_valid(distribution)
+        mut result = math_distribution_moments_empty()
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    return math_distribution_moments_create(math_distribution_exponential_mean(distribution), math_distribution_exponential_variance(distribution), 2.0, 6.0)
+
+proc math_distribution_bernoulli_moments(distribution: MathDistributionBernoulli) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_bernoulli_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    const p = distribution.probability
+    const variance = p * (1.0 - p)
+    result.mean = p
+    result.variance = variance
+    result.mean_defined = true
+    result.variance_defined = true
+    if variance > 0.0
+        const root = math_distribution_sqrt(variance)
+        if root.status == 0
+            result.skewness = (1.0 - 2.0 * p) / root.value
+            result.excess_kurtosis = (1.0 - 6.0 * variance) / variance
+            result.skewness_defined = math_distribution_finite(result.skewness)
+            result.kurtosis_defined = math_distribution_finite(result.excess_kurtosis)
+    return result
+
+proc math_distribution_binomial_moments(distribution: MathDistributionBinomial) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_binomial_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    const p = distribution.probability
+    const variance = math_distribution_binomial_variance(distribution)
+    result.mean = math_distribution_binomial_mean(distribution)
+    result.variance = variance
+    result.mean_defined = true
+    result.variance_defined = true
+    if variance > 0.0
+        const root = math_distribution_sqrt(variance)
+        if root.status == 0
+            result.skewness = (1.0 - 2.0 * p) / root.value
+            result.excess_kurtosis = (1.0 - 6.0 * p * (1.0 - p)) / variance
+            result.skewness_defined = true
+            result.kurtosis_defined = true
+    return result
+
+proc math_distribution_poisson_moments(distribution: MathDistributionPoisson) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_poisson_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    result.mean = distribution.rate
+    result.variance = distribution.rate
+    result.mean_defined = true
+    result.variance_defined = true
+    if distribution.rate > 0.0
+        const root = math_distribution_sqrt(distribution.rate)
+        if root.status == 0
+            result.skewness = 1.0 / root.value
+            result.excess_kurtosis = 1.0 / distribution.rate
+            result.skewness_defined = true
+            result.kurtosis_defined = true
+    return result
+
+proc math_distribution_gamma_moments(distribution: MathDistributionGamma) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_gamma_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    const skewness = math_distribution_gamma_skewness(distribution)
+    if skewness.status != 0
+        result.status = skewness.status
+        return result
+    return math_distribution_moments_create(math_distribution_gamma_mean(distribution), math_distribution_gamma_variance(distribution), skewness.value, math_distribution_gamma_kurtosis(distribution))
+
+proc math_distribution_beta_moments(distribution: MathDistributionBeta) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_beta_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    const a = distribution.alpha
+    const b = distribution.beta
+    const sum = a + b
+    const root1 = math_distribution_sqrt(sum + 1.0)
+    const root2 = math_distribution_sqrt(a * b)
+    if root1.status != 0 or root2.status != 0 or root2.value == 0.0
+        result.status = MATH_DISTRIBUTION_OVERFLOW
+        return result
+    const skewness = 2.0 * (b - a) * root1.value / ((sum + 2.0) * root2.value)
+    const kurtosis = 6.0 * ((a - b) * (a - b) * (sum + 1.0) - a * b * (sum + 2.0)) / (a * b * (sum + 2.0) * (sum + 3.0))
+    return math_distribution_moments_create(math_distribution_beta_mean(distribution), math_distribution_beta_variance(distribution), skewness, kurtosis)
+
+proc math_distribution_student_moments(distribution: MathDistributionStudent) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_student_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    const v = distribution.degrees
+    if v > 1.0
+        result.mean = 0.0
+        result.mean_defined = true
+    if v > 2.0
+        result.variance = v / (v - 2.0)
+        result.variance_defined = true
+    if v > 3.0
+        result.skewness = 0.0
+        result.skewness_defined = true
+    if v > 4.0
+        result.excess_kurtosis = 6.0 / (v - 4.0)
+        result.kurtosis_defined = true
+    return result
+
+proc math_distribution_cauchy_moments(distribution: MathDistributionCauchy) -> MathDistributionMoments
+    mut result = math_distribution_moments_empty()
+    if not math_distribution_cauchy_valid(distribution)
+        result.status = MATH_DISTRIBUTION_INVALID
+    return result
+
+proc math_distribution_laplace_moments(distribution: MathDistributionLaplace) -> MathDistributionMoments
+    if not math_distribution_laplace_valid(distribution)
+        mut result = math_distribution_moments_empty()
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    return math_distribution_moments_create(distribution.location, math_distribution_laplace_variance(distribution), 0.0, 3.0)
+
+proc math_distribution_logistic_moments(distribution: MathDistributionLogistic) -> MathDistributionMoments
+    if not math_distribution_logistic_valid(distribution)
+        mut result = math_distribution_moments_empty()
+        result.status = MATH_DISTRIBUTION_INVALID
+        return result
+    return math_distribution_moments_create(distribution.location, math_distribution_logistic_variance(distribution), 0.0, 1.2)
+
+proc math_distribution_zscore(value: f64, mean: f64, deviation: f64) -> MathDistributionResult
+    if not math_distribution_finite(value) or not math_distribution_finite(mean) or not math_distribution_positive(deviation)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_success((value - mean) / deviation)
+
+proc math_distribution_zscore_inverse(value: f64, mean: f64, deviation: f64) -> MathDistributionResult
+    if not math_distribution_finite(value) or not math_distribution_finite(mean) or not math_distribution_positive(deviation)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_success(mean + deviation * value)
+
+proc math_distribution_normal_pvalue_two_sided(z: f64) -> MathDistributionResult
+    const result = math_distribution_standard_normal_sf(math_distribution_abs(z))
+    if result.status != 0
+        return result
+    return math_distribution_probability(2.0 * result.value)
+
+proc math_distribution_student_pvalue_two_sided(degrees: f64, statistic: f64) -> MathDistributionResult
+    const distribution = math_distribution_student_create(degrees)
+    const result = math_distribution_student_sf(distribution, math_distribution_abs(statistic))
+    if result.status != 0
+        return result
+    return math_distribution_probability(2.0 * result.value)
+
+proc math_distribution_chi_squared_pvalue(degrees: f64, statistic: f64) -> MathDistributionResult
+    const distribution = math_distribution_chi_squared_create(degrees)
+    return math_distribution_chi_squared_sf(distribution, statistic)
+
+proc math_distribution_fisher_pvalue(degrees1: f64, degrees2: f64, statistic: f64) -> MathDistributionResult
+    const distribution = math_distribution_fisher_create(degrees1, degrees2)
+    return math_distribution_fisher_sf(distribution, statistic)
+
+proc math_distribution_normal_critical_value(confidence: f64) -> MathDistributionResult
+    if not math_distribution_open_probability(confidence)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_standard_normal_ppf(0.5 + confidence * 0.5)
+
+proc math_distribution_student_critical_value(degrees: f64, confidence: f64) -> MathDistributionResult
+    if not math_distribution_open_probability(confidence)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const distribution = math_distribution_student_create(degrees)
+    return math_distribution_student_ppf(distribution, 0.5 + confidence * 0.5)
+
+proc math_distribution_markov_bound(mean: f64, threshold: f64) -> MathDistributionResult
+    if not math_distribution_finite(mean) or mean < 0.0 or not math_distribution_positive(threshold)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_probability(mean / threshold)
+
+proc math_distribution_chebyshev_bound(variance: f64, distance: f64) -> MathDistributionResult
+    if not math_distribution_finite(variance) or variance < 0.0 or not math_distribution_positive(distance)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    return math_distribution_probability(variance / distance / distance)
+
+proc math_distribution_cantelli_bound(variance: f64, distance: f64) -> MathDistributionResult
+    if not math_distribution_finite(variance) or variance < 0.0 or not math_distribution_positive(distance)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if variance == 0.0
+        return math_distribution_success(0.0)
+    return math_distribution_probability(1.0 / (1.0 + distance / variance * distance))
+
+proc math_distribution_hoeffding_bound(samples: i64, deviation: f64, lower: f64, upper: f64) -> MathDistributionResult
+    if samples <= 0 or not math_distribution_positive(deviation) or upper <= lower
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    if not math_distribution_finite(lower) or not math_distribution_finite(upper)
+        return math_distribution_failure(MATH_DISTRIBUTION_INVALID)
+    const n: f64 = (samples) as f64
+    const ratio = deviation / (upper - lower)
+    const result = math_distribution_exp(-2.0 * n * ratio * ratio)
+    if result.status != 0
+        return result
+    return math_distribution_probability(2.0 * result.value)
+
+proc math_distribution_name(kind: i32) -> String
+    if kind == MATH_DISTRIBUTION_NORMAL
+        return "normal"
+    if kind == MATH_DISTRIBUTION_UNIFORM
+        return "uniform"
+    if kind == MATH_DISTRIBUTION_EXPONENTIAL
+        return "exponential"
+    if kind == MATH_DISTRIBUTION_BERNOULLI
+        return "bernoulli"
+    if kind == MATH_DISTRIBUTION_BINOMIAL
+        return "binomial"
+    if kind == MATH_DISTRIBUTION_POISSON
+        return "poisson"
+    if kind == MATH_DISTRIBUTION_GEOMETRIC
+        return "geometric"
+    if kind == MATH_DISTRIBUTION_GAMMA
+        return "gamma"
+    if kind == MATH_DISTRIBUTION_BETA
+        return "beta"
+    if kind == MATH_DISTRIBUTION_CHI_SQUARED
+        return "chi-squared"
+    if kind == MATH_DISTRIBUTION_STUDENT
+        return "student-t"
+    if kind == MATH_DISTRIBUTION_FISHER
+        return "fisher-f"
+    if kind == MATH_DISTRIBUTION_LOGNORMAL
+        return "lognormal"
+    if kind == MATH_DISTRIBUTION_WEIBULL
+        return "weibull"
+    if kind == MATH_DISTRIBUTION_CAUCHY
+        return "cauchy"
+    if kind == MATH_DISTRIBUTION_LAPLACE
+        return "laplace"
+    if kind == MATH_DISTRIBUTION_LOGISTIC
+        return "logistic"
+    if kind == MATH_DISTRIBUTION_RAYLEIGH
+        return "rayleigh"
+    if kind == MATH_DISTRIBUTION_PARETO
+        return "pareto"
+    if kind == MATH_DISTRIBUTION_TRIANGULAR
+        return "triangular"
+    if kind == MATH_DISTRIBUTION_GUMBEL
+        return "gumbel"
+    if kind == MATH_DISTRIBUTION_HYPERGEOMETRIC
+        return "hypergeometric"
+    if kind == MATH_DISTRIBUTION_NEGATIVE_BINOMIAL
+        return "negative-binomial"
+    if kind == MATH_DISTRIBUTION_DISCRETE_UNIFORM
+        return "discrete-uniform"
+    if kind == MATH_DISTRIBUTION_MAXWELL
+        return "maxwell"
+    return "unknown"
+
+proc math_distribution_is_discrete(kind: i32) -> Bool
+    return kind == MATH_DISTRIBUTION_BERNOULLI or kind == MATH_DISTRIBUTION_BINOMIAL or kind == MATH_DISTRIBUTION_POISSON or kind == MATH_DISTRIBUTION_GEOMETRIC or kind == MATH_DISTRIBUTION_HYPERGEOMETRIC or kind == MATH_DISTRIBUTION_NEGATIVE_BINOMIAL or kind == MATH_DISTRIBUTION_DISCRETE_UNIFORM
+
+proc math_distribution_is_continuous(kind: i32) -> Bool
+    return kind >= 1 and kind <= 25 and not math_distribution_is_discrete(kind)
+
+proc math_distribution_count() -> i32
+    return 25
+
+proc math_distribution_status_name(status: i32) -> String
+    if status == MATH_DISTRIBUTION_OK
+        return "ok"
+    if status == MATH_DISTRIBUTION_INVALID
+        return "invalid parameters"
+    if status == MATH_DISTRIBUTION_DOMAIN_ERROR
+        return "domain error"
+    if status == MATH_DISTRIBUTION_OVERFLOW
+        return "numeric overflow"
+    if status == MATH_DISTRIBUTION_UNDERFLOW
+        return "numeric underflow"
+    if status == MATH_DISTRIBUTION_NOT_CONVERGED
+        return "algorithm did not converge"
+    if status == MATH_DISTRIBUTION_UNDEFINED
+        return "undefined or infinite result"
+    if status == MATH_DISTRIBUTION_NON_FINITE
+        return "non-finite input"
+    return "unknown distribution error"
+
+proc math_distribution_test_value(result: MathDistributionResult, expected: f64, tolerance: f64) -> Bool
+    return result.status == MATH_DISTRIBUTION_OK and math_distribution_abs(result.value - expected) <= tolerance
+
+proc math_distribution_test_gamma() -> Bool
+    const a = math_distribution_gamma_function(1.0)
+    const b = math_distribution_gamma_function(5.0)
+    const c = math_distribution_gamma_function(0.5)
+    return math_distribution_test_value(a, 1.0, 0.00000001) and math_distribution_test_value(b, 24.0, 0.00000001) and math_distribution_test_value(c, 1.772453850905516, 0.00000001)
+
+proc math_distribution_test_beta() -> Bool
+    const result = math_distribution_beta_function(2.0, 3.0)
+    return math_distribution_test_value(result, 0.08333333333333333, 0.00000001)
+
+proc math_distribution_test_gamma_regularized() -> Bool
+    const p = math_distribution_gamma_p(1.0, 1.0)
+    const q = math_distribution_gamma_q(1.0, 1.0)
+    return math_distribution_test_value(p, 0.6321205588285577, 0.00000001) and math_distribution_test_value(q, 0.3678794411714423, 0.00000001)
+
+proc math_distribution_test_beta_regularized() -> Bool
+    const result = math_distribution_beta_regularized(2.0, 2.0, 0.5)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_normal() -> Bool
+    const distribution = math_distribution_normal_create(0.0, 1.0)
+    const pdf = math_distribution_normal_pdf(distribution, 0.0)
+    const cdf = math_distribution_normal_cdf(distribution, 0.0)
+    const ppf = math_distribution_normal_ppf(distribution, 0.975)
+    return math_distribution_test_value(pdf, 0.3989422804014327, 0.00000001) and math_distribution_test_value(cdf, 0.5, 0.00000001) and math_distribution_test_value(ppf, 1.959963984540054, 0.000001)
+
+proc math_distribution_test_uniform() -> Bool
+    const distribution = math_distribution_uniform_create(0.0, 10.0)
+    const pdf = math_distribution_uniform_pdf(distribution, 5.0)
+    const cdf = math_distribution_uniform_cdf(distribution, 5.0)
+    const ppf = math_distribution_uniform_ppf(distribution, 0.25)
+    return math_distribution_test_value(pdf, 0.1, 0.00000001) and math_distribution_test_value(cdf, 0.5, 0.00000001) and math_distribution_test_value(ppf, 2.5, 0.00000001)
+
+proc math_distribution_test_exponential() -> Bool
+    const distribution = math_distribution_exponential_create(1.0)
+    const pdf = math_distribution_exponential_pdf(distribution, 1.0)
+    const cdf = math_distribution_exponential_cdf(distribution, 1.0)
+    return math_distribution_test_value(pdf, 0.3678794411714423, 0.00000001) and math_distribution_test_value(cdf, 0.6321205588285577, 0.00000001)
+
+proc math_distribution_test_bernoulli() -> Bool
+    const distribution = math_distribution_bernoulli_create(0.3)
+    const a = math_distribution_bernoulli_pmf(distribution, 0)
+    const b = math_distribution_bernoulli_pmf(distribution, 1)
+    return math_distribution_test_value(a, 0.7, 0.00000001) and math_distribution_test_value(b, 0.3, 0.00000001)
+
+proc math_distribution_test_binomial() -> Bool
+    const distribution = math_distribution_binomial_create(10, 0.5)
+    const result = math_distribution_binomial_pmf(distribution, 5)
+    return math_distribution_test_value(result, 0.24609375, 0.00000001)
+
+proc math_distribution_test_poisson() -> Bool
+    const distribution = math_distribution_poisson_create(1.0)
+    const result = math_distribution_poisson_pmf(distribution, 0)
+    return math_distribution_test_value(result, 0.3678794411714423, 0.00000001)
+
+proc math_distribution_test_geometric() -> Bool
+    const distribution = math_distribution_geometric_create(0.5)
+    const result = math_distribution_geometric_pmf(distribution, 3)
+    return math_distribution_test_value(result, 0.125, 0.00000001)
+
+proc math_distribution_test_gamma_distribution() -> Bool
+    const distribution = math_distribution_gamma_create(2.0, 3.0)
+    return math_distribution_gamma_mean(distribution) == 6.0 and math_distribution_gamma_variance(distribution) == 18.0
+
+proc math_distribution_test_beta_distribution() -> Bool
+    const distribution = math_distribution_beta_create(2.0, 2.0)
+    const result = math_distribution_beta_pdf(distribution, 0.5)
+    return math_distribution_test_value(result, 1.5, 0.00000001)
+
+proc math_distribution_test_chi_squared() -> Bool
+    const distribution = math_distribution_chi_squared_create(4.0)
+    return math_distribution_chi_squared_mean(distribution) == 4.0 and math_distribution_chi_squared_variance(distribution) == 8.0
+
+proc math_distribution_test_student() -> Bool
+    const distribution = math_distribution_student_create(10.0)
+    const result = math_distribution_student_cdf(distribution, 0.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_fisher() -> Bool
+    const distribution = math_distribution_fisher_create(5.0, 5.0)
+    const result = math_distribution_fisher_cdf(distribution, 1.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_lognormal() -> Bool
+    const distribution = math_distribution_lognormal_create(0.0, 1.0)
+    const result = math_distribution_lognormal_cdf(distribution, 1.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_weibull() -> Bool
+    const distribution = math_distribution_weibull_create(1.0, 1.0)
+    const result = math_distribution_weibull_cdf(distribution, 1.0)
+    return math_distribution_test_value(result, 0.6321205588285577, 0.00000001)
+
+proc math_distribution_test_cauchy() -> Bool
+    const distribution = math_distribution_cauchy_create(0.0, 1.0)
+    const result = math_distribution_cauchy_cdf(distribution, 0.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_laplace() -> Bool
+    const distribution = math_distribution_laplace_create(0.0, 1.0)
+    const result = math_distribution_laplace_pdf(distribution, 0.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_logistic() -> Bool
+    const distribution = math_distribution_logistic_create(0.0, 1.0)
+    const result = math_distribution_logistic_pdf(distribution, 0.0)
+    return math_distribution_test_value(result, 0.25, 0.00000001)
+
+proc math_distribution_test_rayleigh() -> Bool
+    const distribution = math_distribution_rayleigh_create(1.0)
+    const result = math_distribution_rayleigh_cdf(distribution, 1.0)
+    return math_distribution_test_value(result, 0.3934693402873666, 0.00000001)
+
+proc math_distribution_test_pareto() -> Bool
+    const distribution = math_distribution_pareto_create(1.0, 2.0)
+    const result = math_distribution_pareto_cdf(distribution, 2.0)
+    return math_distribution_test_value(result, 0.75, 0.00000001)
+
+proc math_distribution_test_triangular() -> Bool
+    const distribution = math_distribution_triangular_create(0.0, 10.0, 5.0)
+    const result = math_distribution_triangular_cdf(distribution, 5.0)
+    return math_distribution_test_value(result, 0.5, 0.00000001)
+
+proc math_distribution_test_gumbel() -> Bool
+    const distribution = math_distribution_gumbel_create(0.0, 1.0)
+    const result = math_distribution_gumbel_cdf(distribution, 0.0)
+    return math_distribution_test_value(result, 0.3678794411714423, 0.00000001)
+
+proc math_distribution_test_hypergeometric() -> Bool
+    const distribution = math_distribution_hypergeometric_create(10, 5, 2)
+    const result = math_distribution_hypergeometric_pmf(distribution, 2)
+    return math_distribution_test_value(result, 0.2222222222222222, 0.00000001)
+
+proc math_distribution_test_negative_binomial() -> Bool
+    const distribution = math_distribution_negative_binomial_create(2, 0.5)
+    const result = math_distribution_negative_binomial_pmf(distribution, 0)
+    return math_distribution_test_value(result, 0.25, 0.00000001)
+
+proc math_distribution_test_discrete_uniform() -> Bool
+    const distribution = math_distribution_discrete_uniform_create(1, 6)
+    const result = math_distribution_discrete_uniform_pmf(distribution, 3)
+    return math_distribution_test_value(result, 0.1666666666666667, 0.00000001)
+
+proc math_distribution_test_maxwell() -> Bool
+    const distribution = math_distribution_maxwell_create(1.0)
+    const result = math_distribution_maxwell_pdf(distribution, 1.0)
+    return math_distribution_test_value(result, 0.4839414490382867, 0.00000001)
+
+proc math_distribution_test_probability_bounds() -> Bool
+    const a = math_distribution_markov_bound(2.0, 10.0)
+    const b = math_distribution_chebyshev_bound(1.0, 2.0)
+    return math_distribution_test_value(a, 0.2, 0.00000001) and math_distribution_test_value(b, 0.25, 0.00000001)
+
+proc math_distribution_test_errors() -> Bool
+    const normal = math_distribution_normal_create(0.0, -1.0)
+    const result = math_distribution_normal_pdf(normal, 0.0)
+    const gamma = math_distribution_gamma_function(-1.0)
+    return result.status == MATH_DISTRIBUTION_INVALID and gamma.status == MATH_DISTRIBUTION_DOMAIN_ERROR
+
+proc math_distribution_self_test_count() -> i32
+    return 31
+
+proc math_distribution_self_test() -> Bool
+    if not math_distribution_test_gamma()
+        return false
+    if not math_distribution_test_beta()
+        return false
+    if not math_distribution_test_gamma_regularized()
+        return false
+    if not math_distribution_test_beta_regularized()
+        return false
+    if not math_distribution_test_normal()
+        return false
+    if not math_distribution_test_uniform()
+        return false
+    if not math_distribution_test_exponential()
+        return false
+    if not math_distribution_test_bernoulli()
+        return false
+    if not math_distribution_test_binomial()
+        return false
+    if not math_distribution_test_poisson()
+        return false
+    if not math_distribution_test_geometric()
+        return false
+    if not math_distribution_test_gamma_distribution()
+        return false
+    if not math_distribution_test_beta_distribution()
+        return false
+    if not math_distribution_test_chi_squared()
+        return false
+    if not math_distribution_test_student()
+        return false
+    if not math_distribution_test_fisher()
+        return false
+    if not math_distribution_test_lognormal()
+        return false
+    if not math_distribution_test_weibull()
+        return false
+    if not math_distribution_test_cauchy()
+        return false
+    if not math_distribution_test_laplace()
+        return false
+    if not math_distribution_test_logistic()
+        return false
+    if not math_distribution_test_rayleigh()
+        return false
+    if not math_distribution_test_pareto()
+        return false
+    if not math_distribution_test_triangular()
+        return false
+    if not math_distribution_test_gumbel()
+        return false
+    if not math_distribution_test_hypergeometric()
+        return false
+    if not math_distribution_test_negative_binomial()
+        return false
+    if not math_distribution_test_discrete_uniform()
+        return false
+    if not math_distribution_test_maxwell()
+        return false
+    if not math_distribution_test_probability_bounds()
+        return false
+    if not math_distribution_test_errors()
+        return false
+    return true

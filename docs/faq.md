@@ -18,7 +18,7 @@ No. The lexer reserves words such as `enum`, `match`, `fn`, and `use`, but the c
 
 ## Does Vitte have generic procedures or explicit casts?
 
-No. A structure can declare one type parameter, but generic procedures and explicit cast expressions are not implemented. `as` is reserved without an expression production.
+Generic procedures are not implemented. The compiler does support explicit numeric casts with `value as Type` and null-to-pointer casts such as `null as *i32`. Numeric casts do not check range; use a package conversion procedure when you need checked conversion behavior.
 
 ## Is there a borrow checker or garbage collector?
 
@@ -26,7 +26,7 @@ No. Vitte has pointer null checks and some arithmetic/array bounds checks, but n
 
 ## Which packages can I install?
 
-Core `1.0.0` and JSON `0.1.1` appear in the official registry. IO and Math have source manifests but no published versions. Package checks currently report Core 24/24, IO 3/19, and Math 0/53 module checks. Registry availability and source-tree presence are different states.
+Core `1.0.0` and JSON `0.1.1` appear in the official registry. IO and Math have source manifests but no published versions. The current source checks pass Core 24/24, IO 20/20, and Math 53/53 modules; IO includes `buffered_writer.vitl`. Registry availability and source-tree presence are different states.
 
 ## Can I install Core, IO, and Math with one command?
 

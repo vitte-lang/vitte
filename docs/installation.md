@@ -55,6 +55,8 @@ make PREFIX="$HOME/.local" BINDIR="$HOME/.local/bin" install
 
 Ensure `$HOME/.local/bin` is on `PATH`. Use the same `PREFIX` and `BINDIR` values for the `uninstall` target. Consult `installer/README.md` in the repository for platform-specific installers, dependency handling, rollback behavior, and the exact tested distribution list.
 
+The compiler installer does not copy package `.vitl` sources into the installation. `vitte install NAME` adds a package with a compatible release from the configured registry. Core currently has a published release; IO and Math are checked source packages but do not yet have official registry releases.
+
 ## Build prerequisites and package scope
 
 The native pipeline requires a compatible QBE binary and a host C toolchain. The Makefile and source-tree installer can acquire or build QBE on supported paths. Python 3.10 or later is used by project/package management commands and repository test tooling. The package manager is project-local: it places resolved package modules under `.vitte/packages/` and records dependencies in `vitte.toml` and `vitte.lock`.

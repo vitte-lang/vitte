@@ -57,11 +57,26 @@ proc main()
     println(0)
 ```
 
-The semantic implementation substitutes one parameter in structure fields. The expression grammar currently has neither structure literal construction nor field-selection syntax, and generic procedures are not implemented. Do not infer a general generic programming system from the structure form alone.
+The semantic implementation substitutes one parameter in structure fields. Structure literal construction is not implemented, but declared fields can be read or assigned with postfix field selection:
+
+```vit
+struct Point
+    x: i32
+    y: i32
+
+proc main()
+    mut point: Point
+    point.x = 20
+    point.y = 22
+    const total: i64 = point.x as i64 + point.y as i64
+    println(total)
+```
+
+Generic procedures are not implemented. Do not infer a general generic programming system from the structure form alone.
 
 ## Expressions and operators
 
-Expressions include integer, floating-point, string, Boolean, and `null` literals; identifiers; parenthesized expressions; array expressions; procedure calls; indexing; unary operators; and binary operators.
+Expressions include integer, floating-point, string, Boolean, and `null` literals; identifiers; parenthesized expressions; array expressions; procedure calls; indexing; structure field selection; explicit casts; unary operators; and binary operators.
 
 Precedence from low to high is:
 
@@ -71,7 +86,8 @@ Precedence from low to high is:
 4. `+`, `-`
 5. `*`, `/`, `%`
 6. unary `+`, `-`, `not`, address-of `&` / `&mut`, and dereference `*`
-7. calls and indexing
+7. calls, indexing, and field selection
+8. explicit `as` casts
 
 Assignments are statements: `=`, `+=`, `-=`, `*=`, `/=`, and `%=`. There are no source bitwise, shift, exponentiation, or general pointer-arithmetic operators. `and` and `or` require Boolean operands. Numeric compatibility and overflow behavior are described in the [type reference]({{ '/language/types/' | relative_url }}).
 
@@ -91,6 +107,6 @@ Strings are quoted UTF-8 text. Supported escapes are `\"`, `\\`, `\n`, `\r`, `\t
 
 ## Current non-features
 
-The reserved-word list also includes names such as `enum`, `match`, `fn`, `let`, `use`, `as`, `type`, `union`, `defer`, and `yield`. Their presence in `syntax/keywords.txt` reserves the spelling; it does not add a grammar production. The language currently has no enum declaration, `match`, generic procedure, explicit cast expression, postfix error-propagation `?`, visibility keyword, qualified call syntax, or import alias.
+The reserved-word list also includes names such as `enum`, `match`, `fn`, `let`, `use`, `type`, `union`, `defer`, and `yield`. Their presence in `syntax/keywords.txt` reserves the spelling; it does not add a grammar production. The language currently has no enum declaration, `match`, generic procedure, postfix error-propagation `?`, visibility keyword, qualified call syntax, or import alias. `as` is implemented for explicit numeric casts and null-to-pointer typing; the type checker rejects casts between unsupported type categories.
 
 The compiler implementation can contain AST or backend machinery not reachable from this grammar. Such internals are not source-language features unless the lexer/parser and semantic pipeline accept them.

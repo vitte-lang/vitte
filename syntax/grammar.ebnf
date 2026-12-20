@@ -135,11 +135,14 @@ multiplicative_expression ::= unary_expression
 
 unary_expression ::= ( "+" | "-" | "not" | "&" [ "mut" ] | "*" )
                        unary_expression
-                   | postfix_expression ;
+                   | cast_expression ;
+
+cast_expression ::= postfix_expression { "as" value_type } ;
 
 postfix_expression ::= primary_expression
                        { "(" [ arguments ] ")"
-                       | "[" expression "]" } ;
+                       | "[" expression "]"
+                       | "." identifier } ;
 
 arguments ::= expression { "," expression } [ "," ] ;
 
@@ -169,9 +172,9 @@ keyword ::=
   | "enum" | "export" | "extern" | "f32" | "f64" | "false" | "fn"
   | "for" | "free" | "i16" | "i32" | "i64" | "i8" | "if" | "in"
   | "insert" | "int" | "is" | "len" | "let" | "match" | "mut"
-  | "never" | "nomem" | "not" | "null" | "nullable" | "offset"
+  | "never" | "nomem" | "not" | "null" | "nullable"
   | "opaque" | "or" | "println" | "printn" | "proc" | "return"
-  | "rune" | "size" | "static" | "str" | "struct" | "switch"
+  | "rune" | "static" | "str" | "struct" | "switch"
   | "true" | "type" | "u16" | "u32" | "u64" | "u8" | "uint"
   | "uintptr" | "union" | "use" | "vaarg" | "vaend" | "valist"
   | "vastart" | "void" | "while" | "yield" | "_" ;
@@ -198,7 +201,8 @@ string ::= '"' { string_character | escape_sequence } '"' ;
 
 string_character ::= valid_utf8_character except '"', BACKSLASH, CR, LF ;
 
-escape_sequence ::= BACKSLASH ( '"' | BACKSLASH | "n" | "r" | "t" | "0" ) ;
+escape_sequence ::= BACKSLASH ( '"' | BACKSLASH | "n" | "r" | "t" | "0"
+                               | "x" hexadecimal_digit hexadecimal_digit ) ;
 
 letter ::= "A"..."Z" | "a"..."z" | "_" ;
 

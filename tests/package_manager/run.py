@@ -173,6 +173,11 @@ def main() -> int:
                     "VITTE_QBE": os.environ.get("VITTE_QBE", "qbe"),
                     "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
                     "VITTE_CACHE_DIR": str(cache), "VITTE_CONFIG_DIR": str(base / "config")})
+        for standard_package_name in ("core", "io", "math"):
+            try:
+                vitte_packages.check_package_name(standard_package_name, project_parent)
+            except vitte_packages.PackageError as error:
+                fail(f"independently released standard package {standard_package_name} was blocked: {error}")
 
         helper_archive = registry / "packages/helper/1.0.0/helper.tar.gz"
         helper_hash = make_archive(helper_archive, "helper", "1.0.0", "package/helper", {
@@ -191,8 +196,29 @@ def main() -> int:
         release(registry, "zip-fixture", "1.0.0", zip_hash, "packages/zip-fixture/1.0.0/zip-fixture.zip")
         write_index(registry, {"demo": ["1.0.0"], "helper": ["1.0.0"], "zip-fixture": ["1.0.0"]})
 
+        # A single install request resolves and installs every listed root and
+        # each root's transitive dependencies as one project operation.
+        batch_project = project_parent / "batch-install"
+        run(["new", "batch-install"], project_parent, env)
+        run(["install", "demo@1.0.0", "helper@1.0.0", "--registry", str(registry)], batch_project, env)
+        batch_lock = (batch_project / "vitte.lock").read_text(encoding="utf-8")
+        if 'name = "demo"' not in batch_lock or 'name = "helper"' not in batch_lock:
+            fail("multi-package install omitted a requested package or transitive dependency")
+        blocked_remove = run(["uninstall", "helper"], batch_project, env, expected=1)
+        if "required by direct dependencies" not in blocked_remove.stderr:
+            fail("package removal did not explain a live dependent")
+        run(["uninstall", "helper", "--force"], batch_project, env)
+        if (batch_project / "vitte.lock").exists():
+            fail("forced dependent removal left a lock after removing its package closure")
+
         project = project_parent / "sample"
         run(["new", "sample"], project_parent, env)
+        for standard_package_name in ("io", "math"):
+            missing_release = run(["install", standard_package_name, "--registry", str(registry)],
+                                  project, env, expected=1)
+            if ("reserved by the installed Vitte standard library" in missing_release.stderr
+                    or f"no compatible dependency solution for {standard_package_name}" not in missing_release.stderr):
+                fail(f"{standard_package_name} was blocked before registry resolution: {missing_release.stderr}")
         search = run(["search", "demo", "--registry", str(registry), "--json"], project, env)
         if '"name": "demo"' not in search.stdout:
             fail("registry JSON search did not return demo")
@@ -289,6 +315,11 @@ def main() -> int:
             fail("failed add left a dependency in vitte.toml")
         if (project / ".vitte/packages/bad").exists():
             fail("bad checksum package was installed")
+        batch_rollback = project_parent / "batch-rollback"
+        run(["new", "batch-rollback"], project_parent, env)
+        run(["install", "demo", "bad", "--registry", str(registry)], batch_rollback, env, expected=1)
+        if "demo" in (batch_rollback / "vitte.toml").read_text(encoding="utf-8") or (batch_rollback / ".vitte/packages/demo").exists():
+            fail("failed multi-package install left a partial dependency or package")
         if len(bad_hash) != 64:
             fail("test fixture checksum generation failed")
 
@@ -457,6 +488,48 @@ def main() -> int:
             fail("Core website metadata does not link to its declared GPL license")
         if published_catalogue.get("packages_by_name", {}).get("core", {}).get("documentation_url") != "https://vitte-lang.org/packages/core/documentation.txt":
             fail("site package detail lookup did not expose Core's published documentation")
+        # Exercise the generalized publisher through a different package name,
+        # including a stable latest manifest and a generated detail route.
+        io_fixture = base / "test-packages/io"
+        io_fixture.mkdir(parents=True)
+        (io_fixture / "vitte.toml").write_text(
+            'schema-version = 1\n\n[package]\nname = "io"\nversion = "0.1.0"\n'
+            'type = "lib"\ndescription = "IO publisher fixture"\nauthors = ["Vitte test fixture"]\n'
+            'license = "MIT"\nmodule-root = "."\nminimum-vitte-version = "1.0_12.2026"\n'
+            'platforms = ["macos"]\narchitectures = ["aarch64"]\n', encoding="utf-8")
+        (io_fixture / "io.vitl").write_text("proc io_fixture_value() -> i32\n    return 7\n", encoding="utf-8")
+        (io_fixture / "README.md").write_text("# IO publisher fixture\n", encoding="utf-8")
+        (io_fixture / "CHANGELOG.txt").write_text("0.1.0 - 2026-12-20\n  - Publisher integration fixture.\n", encoding="utf-8")
+        (io_fixture / "documentation.txt").write_text("IO publisher documentation fixture.\n", encoding="utf-8")
+        vitte_packages.__file__ = str(base / "isolated-helper/vitte_packages.py")
+        os.environ["VITTE_PACKAGE_SIGNING_KEY"] = str(private_key)
+        try:
+            vitte_packages.command_publish(io_fixture, ["--registry", str(publish_registry)])
+            io_latest = json.loads((publish_registry / "api/v1/packages/io/latest.json").read_text(encoding="utf-8"))
+            io_catalogue = json.loads(publish_catalogue.read_text(encoding="utf-8"))
+            if io_latest.get("name") != "io" or io_latest.get("version") != "0.1.0":
+                fail("publisher did not expose IO's latest stable release")
+            if not (publish_registry / "packages/generated/package-io.html").is_file():
+                fail("publisher did not generate the IO package page")
+            if (publish_registry / "packages/io/documentation.txt").read_text(encoding="utf-8") != "IO publisher documentation fixture.\n":
+                fail("publisher did not copy IO documentation")
+            if not io_catalogue.get("packages_by_name", {}).get("io", {}).get("changelog_url"):
+                fail("publisher did not expose IO's changelog URL")
+            (io_fixture / "io.vitl").write_text("proc io_fixture_value() -> i32\n    return 8\n", encoding="utf-8")
+            try:
+                vitte_packages.command_publish(io_fixture, ["--registry", str(publish_registry)])
+            except vitte_packages.PackageError:
+                pass
+            else:
+                fail("publisher overwrote an already published package version")
+        except Exception as error:
+            fail(f"generalized IO release publication failed: {error}")
+        finally:
+            vitte_packages.__file__ = saved_helper_path
+            if saved_signing_key is None:
+                os.environ.pop("VITTE_PACKAGE_SIGNING_KEY", None)
+            else:
+                os.environ["VITTE_PACKAGE_SIGNING_KEY"] = saved_signing_key
 
         signature_archive = registry / "packages/signed/1.0.0/signed.tar.gz"
         signature_hash = make_archive(signature_archive, "signed", "1.0.0", "package/signed", {
@@ -498,8 +571,17 @@ def main() -> int:
         run(["package", "init", "example-lib"], package_parent, env)
         scaffold = package_parent / "example-lib"
         run(["package", "validate"], scaffold, env)
+        run(["package", "version", "--patch"], scaffold, env)
+        if 'version = "0.1.1"' not in (scaffold / "vitte.toml").read_text(encoding="utf-8"):
+            fail("package version --patch did not update the manifest")
+        run(["package", "version", "--prerelease", "rc.1"], scaffold, env)
+        if 'version = "0.1.1-rc.1"' not in (scaffold / "vitte.toml").read_text(encoding="utf-8"):
+            fail("package version --prerelease did not create a valid prerelease")
+        run(["package", "version", "--set", "0.1.1"], scaffold, env)
+        if 'version = "0.1.1"' not in (scaffold / "vitte.toml").read_text(encoding="utf-8"):
+            fail("package version --set did not restore an earlier prepared version")
         packed = run(["package", "pack"], scaffold, env)
-        archive = scaffold / "dist/example-lib-0.1.0.tar.gz"
+        archive = scaffold / "dist/example-lib-0.1.1.tar.gz"
         if not archive.is_file() or "SHA-256:" not in packed.stdout:
             fail("package pack did not create an archive and digest")
         run(["publish", "--dry-run"], scaffold, env)
@@ -535,7 +617,7 @@ def main() -> int:
         run(["cache", "clean"], project, env)
         if user_cache_file.read_text(encoding="utf-8") != "preserve":
             fail("cache clean removed data outside Vitte-owned cache directories")
-        print("PASS SemVer, registry configuration, metadata filters, deterministic Core packaging, license/documentation inclusion, package check/test/build, signed release verification, downloads, transitive install/import, repair, locks, offline build, updates, checksum/TLS/traversal/conflict/cycle refusal, ownership, manual install, and cache")
+        print("PASS SemVer, registry configuration, metadata filters, deterministic Core packaging, version bumps, multi-package atomic install, license/documentation inclusion, package check/test/build, signed release verification, downloads, transitive install/import, repair, locks, offline build, updates, checksum/TLS/traversal/conflict/cycle refusal, ownership, manual install, and cache")
         return 0
 
 

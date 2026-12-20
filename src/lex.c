@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include "util.h"
 
 static const char *tokens[] = {
+	[T_AS]="as",
 	[T_AND]="and", [T_BREAK]="break", [T_CONST]="const",
 	[T_CONTINUE]="continue", [T_ELIF]="elif", [T_ELSE]="else",
 	[T_EXTERN]="extern", [T_FALSE]="false", [T_FOR]="for", [T_IF]="if",
@@ -21,7 +23,7 @@ static const char *tokens[] = {
 	[T_STRUCT]="struct",
 	[T_RETURN]="return", [T_TRUE]="true", [T_WHILE]="while",
 	[T_ARROW]="->", [T_COLON]=":", [T_COMMA]=",", [T_DIV]="/",
-	[T_DIVEQ]="/=", [T_DOUBLE_DOT]="..", [T_EQUAL]="=",
+	[T_DIVEQ]="/=", [T_DOT]=".", [T_DOUBLE_DOT]="..", [T_EQUAL]="=",
 	[T_GREATER]=">", [T_GREATEREQ]=">=", [T_LBRACKET]="[",
 	[T_LEQUAL]="==", [T_LESS]="<", [T_LESSEQ]="<=",
 	[T_LPAREN]="(", [T_MINUS]="-", [T_MINUSEQ]="-=", [T_MODEQ]="%=",
@@ -37,11 +39,11 @@ static const char *tokens[] = {
 };
 
 static const char *const reserved_keywords[] = {
-	"abort", "align", "alloc", "append", "as", "assert", "bool",
+	"abort", "align", "alloc", "append", "assert", "bool",
 	"case", "def", "defer", "delete", "done", "enum", "export",
 	"f32", "f64", "fn", "free", "i16", "i32", "i64", "i8",
 	"insert", "int", "is", "len", "let", "match", "never", "nomem",
-	"null", "nullable", "offset", "opaque", "rune", "size", "static",
+	"null", "nullable", "opaque", "rune", "static",
 	"str", "switch", "type", "u16", "u32", "u64", "u8", "uint",
 	"uintptr", "union", "use", "vaarg", "vaend", "valist", "vastart",
 	"void", "yield", "_",
@@ -373,7 +375,9 @@ number(struct lexer *lexer, struct token *out)
 		out->uval = strtoumax(lexer->buf, NULL, base);
 		out->storage = out->uval > INT64_MAX ? STORAGE_U64 : STORAGE_ICONST;
 	}
-	if (errno == ERANGE) error(out->loc, "numeric literal out of range");
+	if (errno == ERANGE && !(floating && out->fval != 0.0 && isfinite(out->fval))) {
+		error(out->loc, "numeric literal out of range");
+	}
 }
 
 static void
@@ -393,6 +397,15 @@ string(struct lexer *lexer, struct token *out)
 			case 't': c = '\t'; break;
 			case '0': c = 0; break;
 			case '\\': case '"': break;
+			case 'x': {
+				unsigned high = digit_value(take(lexer));
+				unsigned low = digit_value(take(lexer));
+				if (high > 15 || low > 15) {
+					error(out->loc, "\\x escape requires exactly two hexadecimal digits");
+				}
+				c = high * 16 + low;
+				break;
+			}
 			default: error(out->loc, "invalid string escape");
 			}
 		}
@@ -482,7 +495,7 @@ lex(struct lexer *lexer, struct token *out)
 		lexer->buflen = 0;
 		while (letter(peek(lexer, 0)) || digit(peek(lexer, 0))) append(lexer, take(lexer));
 		terminate(lexer);
-		for (int i = T_AND; i <= T_WHILE; i++) {
+		for (int i = T_AND; i <= T_AS; i++) {
 			if (strcmp(tokens[i], lexer->buf) == 0) {
 				out->token = i;
 				emit_token_state(lexer, out);

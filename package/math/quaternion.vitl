@@ -1,0 +1,3071 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/quaternion
+# ============================================================
+
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_QUATERNION_OK: i32 = 0
+const MATH_QUATERNION_INVALID: i32 = -1
+const MATH_QUATERNION_ZERO_NORM: i32 = -2
+const MATH_QUATERNION_DOMAIN: i32 = -3
+const MATH_QUATERNION_OVERFLOW: i32 = -4
+const MATH_QUATERNION_NON_FINITE: i32 = -5
+const MATH_QUATERNION_SINGULAR: i32 = -6
+const MATH_QUATERNION_BUFFER_SMALL: i32 = -7
+
+const MATH_QUATERNION_PI: f64 = 3.14159265358979323846
+const MATH_QUATERNION_TAU: f64 = 6.28318530717958647692
+const MATH_QUATERNION_HALF_PI: f64 = 1.57079632679489661923
+const MATH_QUATERNION_EPSILON: f64 = 0.000000000001
+const MATH_QUATERNION_SLERP_THRESHOLD: f64 = 0.9995
+const MATH_QUATERNION_F64_MAX: f64 = 1.7976931348623157e308
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct Quaternion
+    w: f64
+    x: f64
+    y: f64
+    z: f64
+
+struct Quaternion32
+    w: f32
+    x: f32
+    y: f32
+    z: f32
+
+struct QuaternionVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct QuaternionResult
+    value: Quaternion
+    status: i32
+
+struct QuaternionScalarResult
+    value: f64
+    status: i32
+
+struct QuaternionVectorResult
+    value: QuaternionVector3
+    status: i32
+
+struct QuaternionAxisAngle
+    axis: QuaternionVector3
+    angle: f64
+    status: i32
+
+struct QuaternionEuler
+    roll: f64
+    pitch: f64
+    yaw: f64
+    status: i32
+
+struct QuaternionMatrix3
+    m00: f64
+    m01: f64
+    m02: f64
+    m10: f64
+    m11: f64
+    m12: f64
+    m20: f64
+    m21: f64
+    m22: f64
+
+struct QuaternionMatrix4
+    m00: f64
+    m01: f64
+    m02: f64
+    m03: f64
+    m10: f64
+    m11: f64
+    m12: f64
+    m13: f64
+    m20: f64
+    m21: f64
+    m22: f64
+    m23: f64
+    m30: f64
+    m31: f64
+    m32: f64
+    m33: f64
+
+struct QuaternionMatrixResult
+    value: QuaternionMatrix3
+    status: i32
+
+struct QuaternionMatrix4Result
+    value: QuaternionMatrix4
+    status: i32
+
+struct QuaternionSwingTwist
+    swing: Quaternion
+    twist: Quaternion
+    status: i32
+
+struct QuaternionAccumulator
+    sum: Quaternion
+    reference: Quaternion
+    weight: f64
+    count: u64
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_quaternion_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_quaternion_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_quaternion_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_quaternion_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_quaternion_scalar_finite(value: f64) -> Bool
+    return value == value and value <= MATH_QUATERNION_F64_MAX and value >= -MATH_QUATERNION_F64_MAX
+
+proc math_quaternion_scalar_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_quaternion_scalar_finite(a)
+        return false
+
+    if not math_quaternion_scalar_finite(b)
+        return false
+
+    if not math_quaternion_scalar_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    return math_quaternion_abs(a - b) <= tolerance
+
+proc math_quaternion_degrees_to_radians(value: f64) -> f64
+    return value * (MATH_QUATERNION_PI / 180.0)
+
+proc math_quaternion_radians_to_degrees(value: f64) -> f64
+    return value * (180.0 / MATH_QUATERNION_PI)
+
+proc math_quaternion_scalar_result(value: f64, status: i32) -> QuaternionScalarResult
+    mut result: QuaternionScalarResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_quaternion_sqrt(value: f64) -> QuaternionScalarResult
+    if not math_quaternion_scalar_finite(value)
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_NON_FINITE)
+
+    if value < 0.0
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_DOMAIN)
+
+    const result = math_approx_sqrt(value)
+
+    if result.status != 0
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_DOMAIN)
+
+    return math_quaternion_scalar_result(result.value, MATH_QUATERNION_OK)
+
+# ============================================================
+# Constructors
+# ============================================================
+
+proc math_quaternion_create(w: f64, x: f64, y: f64, z: f64) -> Quaternion
+    mut result: Quaternion
+
+    result.w = w
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_quaternion_zero() -> Quaternion
+    return math_quaternion_create(0.0, 0.0, 0.0, 0.0)
+
+proc math_quaternion_identity() -> Quaternion
+    return math_quaternion_create(1.0, 0.0, 0.0, 0.0)
+
+proc math_quaternion_real(value: f64) -> Quaternion
+    return math_quaternion_create(value, 0.0, 0.0, 0.0)
+
+proc math_quaternion_pure(x: f64, y: f64, z: f64) -> Quaternion
+    return math_quaternion_create(0.0, x, y, z)
+
+proc math_quaternion_i() -> Quaternion
+    return math_quaternion_pure(1.0, 0.0, 0.0)
+
+proc math_quaternion_j() -> Quaternion
+    return math_quaternion_pure(0.0, 1.0, 0.0)
+
+proc math_quaternion_k() -> Quaternion
+    return math_quaternion_pure(0.0, 0.0, 1.0)
+
+proc math_quaternion_result(value: Quaternion, status: i32) -> QuaternionResult
+    mut result: QuaternionResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_quaternion_success(value: Quaternion) -> QuaternionResult
+    return math_quaternion_result(value, MATH_QUATERNION_OK)
+
+proc math_quaternion_failure(status: i32) -> QuaternionResult
+    return math_quaternion_result(math_quaternion_zero(), status)
+
+proc math_quaternion_result_ok(result: QuaternionResult) -> Bool
+    return result.status == MATH_QUATERNION_OK
+
+proc math_quaternion_result_or(result: QuaternionResult, fallback: Quaternion) -> Quaternion
+    if result.status != MATH_QUATERNION_OK
+        return fallback
+
+    return result.value
+
+# ============================================================
+# Vector operations
+# ============================================================
+
+proc math_quaternion_vector(x: f64, y: f64, z: f64) -> QuaternionVector3
+    mut result: QuaternionVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_quaternion_vector_zero() -> QuaternionVector3
+    return math_quaternion_vector(0.0, 0.0, 0.0)
+
+proc math_quaternion_vector_x() -> QuaternionVector3
+    return math_quaternion_vector(1.0, 0.0, 0.0)
+
+proc math_quaternion_vector_y() -> QuaternionVector3
+    return math_quaternion_vector(0.0, 1.0, 0.0)
+
+proc math_quaternion_vector_z() -> QuaternionVector3
+    return math_quaternion_vector(0.0, 0.0, 1.0)
+
+proc math_quaternion_vector_result(value: QuaternionVector3, status: i32) -> QuaternionVectorResult
+    mut result: QuaternionVectorResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_quaternion_vector_failure(status: i32) -> QuaternionVectorResult
+    return math_quaternion_vector_result(math_quaternion_vector_zero(), status)
+
+proc math_quaternion_vector_finite(value: QuaternionVector3) -> Bool
+    return math_quaternion_scalar_finite(value.x) and math_quaternion_scalar_finite(value.y) and math_quaternion_scalar_finite(value.z)
+
+proc math_quaternion_vector_add(a: QuaternionVector3, b: QuaternionVector3) -> QuaternionVector3
+    return math_quaternion_vector(a.x + b.x, a.y + b.y, a.z + b.z)
+
+proc math_quaternion_vector_subtract(a: QuaternionVector3, b: QuaternionVector3) -> QuaternionVector3
+    return math_quaternion_vector(a.x - b.x, a.y - b.y, a.z - b.z)
+
+proc math_quaternion_vector_scale(value: QuaternionVector3, factor: f64) -> QuaternionVector3
+    return math_quaternion_vector(value.x * factor, value.y * factor, value.z * factor)
+
+proc math_quaternion_vector_negate(value: QuaternionVector3) -> QuaternionVector3
+    return math_quaternion_vector_scale(value, -1.0)
+
+proc math_quaternion_vector_dot(a: QuaternionVector3, b: QuaternionVector3) -> f64
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+proc math_quaternion_vector_cross(a: QuaternionVector3, b: QuaternionVector3) -> QuaternionVector3
+    return math_quaternion_vector(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    )
+
+proc math_quaternion_vector_norm_squared(value: QuaternionVector3) -> f64
+    return math_quaternion_vector_dot(value, value)
+
+proc math_quaternion_vector_max_abs(value: QuaternionVector3) -> f64
+    const a = math_quaternion_abs(value.x)
+    const b = math_quaternion_abs(value.y)
+    const c = math_quaternion_abs(value.z)
+
+    return math_quaternion_max(a, math_quaternion_max(b, c))
+
+proc math_quaternion_vector_norm(value: QuaternionVector3) -> QuaternionScalarResult
+    if not math_quaternion_vector_finite(value)
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_NON_FINITE)
+
+    const maximum = math_quaternion_vector_max_abs(value)
+
+    if maximum == 0.0
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_OK)
+
+    const x = value.x / maximum
+    const y = value.y / maximum
+    const z = value.z / maximum
+
+    const root = math_quaternion_sqrt(x * x + y * y + z * z)
+
+    if root.status != MATH_QUATERNION_OK
+        return root
+
+    if maximum > MATH_QUATERNION_F64_MAX / root.value
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_scalar_result(maximum * root.value, MATH_QUATERNION_OK)
+
+proc math_quaternion_vector_normalize(value: QuaternionVector3) -> QuaternionVectorResult
+    if not math_quaternion_vector_finite(value)
+        return math_quaternion_vector_failure(MATH_QUATERNION_NON_FINITE)
+
+    const maximum = math_quaternion_vector_max_abs(value)
+
+    if maximum == 0.0
+        return math_quaternion_vector_failure(MATH_QUATERNION_ZERO_NORM)
+
+    const x = value.x / maximum
+    const y = value.y / maximum
+    const z = value.z / maximum
+
+    const root = math_quaternion_sqrt(x * x + y * y + z * z)
+
+    if root.status != MATH_QUATERNION_OK
+        return math_quaternion_vector_failure(root.status)
+
+    const result = math_quaternion_vector(x / root.value, y / root.value, z / root.value)
+
+    return math_quaternion_vector_result(result, MATH_QUATERNION_OK)
+
+proc math_quaternion_vector_near(a: QuaternionVector3, b: QuaternionVector3, tolerance: f64) -> Bool
+    return math_quaternion_scalar_near(a.x, b.x, tolerance) and math_quaternion_scalar_near(a.y, b.y, tolerance) and math_quaternion_scalar_near(a.z, b.z, tolerance)
+
+proc math_quaternion_from_vector(value: QuaternionVector3) -> Quaternion
+    return math_quaternion_pure(value.x, value.y, value.z)
+
+proc math_quaternion_vector_part(value: Quaternion) -> QuaternionVector3
+    return math_quaternion_vector(value.x, value.y, value.z)
+
+proc math_quaternion_scalar_part(value: Quaternion) -> f64
+    return value.w
+
+# ============================================================
+# Classification
+# ============================================================
+
+proc math_quaternion_is_finite(value: Quaternion) -> Bool
+    return math_quaternion_scalar_finite(value.w) and math_quaternion_scalar_finite(value.x) and math_quaternion_scalar_finite(value.y) and math_quaternion_scalar_finite(value.z)
+
+proc math_quaternion_is_zero(value: Quaternion) -> Bool
+    return value.w == 0.0 and value.x == 0.0 and value.y == 0.0 and value.z == 0.0
+
+proc math_quaternion_is_real(value: Quaternion) -> Bool
+    return math_quaternion_is_finite(value) and value.x == 0.0 and value.y == 0.0 and value.z == 0.0
+
+proc math_quaternion_is_pure(value: Quaternion) -> Bool
+    return math_quaternion_is_finite(value) and value.w == 0.0
+
+proc math_quaternion_is_identity(value: Quaternion) -> Bool
+    return value.w == 1.0 and value.x == 0.0 and value.y == 0.0 and value.z == 0.0
+
+proc math_quaternion_equal(a: Quaternion, b: Quaternion) -> Bool
+    return a.w == b.w and a.x == b.x and a.y == b.y and a.z == b.z
+
+proc math_quaternion_near(a: Quaternion, b: Quaternion, tolerance: f64) -> Bool
+    return math_quaternion_scalar_near(a.w, b.w, tolerance) and math_quaternion_scalar_near(a.x, b.x, tolerance) and math_quaternion_scalar_near(a.y, b.y, tolerance) and math_quaternion_scalar_near(a.z, b.z, tolerance)
+
+# ============================================================
+# Basic arithmetic
+# ============================================================
+
+proc math_quaternion_add(a: Quaternion, b: Quaternion) -> Quaternion
+    return math_quaternion_create(a.w + b.w, a.x + b.x, a.y + b.y, a.z + b.z)
+
+proc math_quaternion_subtract(a: Quaternion, b: Quaternion) -> Quaternion
+    return math_quaternion_create(a.w - b.w, a.x - b.x, a.y - b.y, a.z - b.z)
+
+proc math_quaternion_scale(value: Quaternion, factor: f64) -> Quaternion
+    return math_quaternion_create(value.w * factor, value.x * factor, value.y * factor, value.z * factor)
+
+proc math_quaternion_negate(value: Quaternion) -> Quaternion
+    return math_quaternion_scale(value, -1.0)
+
+proc math_quaternion_conjugate(value: Quaternion) -> Quaternion
+    return math_quaternion_create(value.w, -value.x, -value.y, -value.z)
+
+proc math_quaternion_add_scalar(value: Quaternion, scalar: f64) -> Quaternion
+    return math_quaternion_create(value.w + scalar, value.x, value.y, value.z)
+
+proc math_quaternion_hadamard(a: Quaternion, b: Quaternion) -> Quaternion
+    return math_quaternion_create(a.w * b.w, a.x * b.x, a.y * b.y, a.z * b.z)
+
+proc math_quaternion_dot(a: Quaternion, b: Quaternion) -> f64
+    return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z
+
+# ============================================================
+# Hamilton product
+#
+# i*i = j*j = k*k = -1
+# i*j = k
+# j*k = i
+# k*i = j
+# ============================================================
+
+proc math_quaternion_multiply(a: Quaternion, b: Quaternion) -> Quaternion
+    const w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+
+    const x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+
+    const y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+
+    const z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+
+    return math_quaternion_create(w, x, y, z)
+
+proc math_quaternion_square(value: Quaternion) -> Quaternion
+    return math_quaternion_multiply(value, value)
+
+proc math_quaternion_cube(value: Quaternion) -> Quaternion
+    return math_quaternion_multiply(math_quaternion_square(value), value)
+
+proc math_quaternion_commutator(a: Quaternion, b: Quaternion) -> Quaternion
+    return math_quaternion_subtract(
+        math_quaternion_multiply(a, b),
+        math_quaternion_multiply(b, a)
+    )
+
+proc math_quaternion_anticommutator(a: Quaternion, b: Quaternion) -> Quaternion
+    return math_quaternion_add(
+        math_quaternion_multiply(a, b),
+        math_quaternion_multiply(b, a)
+    )
+
+proc math_quaternion_multiply_checked(a: Quaternion, b: Quaternion) -> QuaternionResult
+    if not math_quaternion_is_finite(a) or not math_quaternion_is_finite(b)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const result = math_quaternion_multiply(a, b)
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_success(result)
+
+# ============================================================
+# Norm and magnitude
+# ============================================================
+
+proc math_quaternion_norm_squared(value: Quaternion) -> f64
+    return math_quaternion_dot(value, value)
+
+proc math_quaternion_max_abs(value: Quaternion) -> f64
+    const a = math_quaternion_abs(value.w)
+    const b = math_quaternion_abs(value.x)
+    const c = math_quaternion_abs(value.y)
+    const d = math_quaternion_abs(value.z)
+
+    return math_quaternion_max(
+        math_quaternion_max(a, b),
+        math_quaternion_max(c, d)
+    )
+
+proc math_quaternion_norm(value: Quaternion) -> QuaternionScalarResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_NON_FINITE)
+
+    const maximum = math_quaternion_max_abs(value)
+
+    if maximum == 0.0
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_OK)
+
+    const w = value.w / maximum
+    const x = value.x / maximum
+    const y = value.y / maximum
+    const z = value.z / maximum
+
+    const root = math_quaternion_sqrt(w * w + x * x + y * y + z * z)
+
+    if root.status != MATH_QUATERNION_OK
+        return root
+
+    if maximum > MATH_QUATERNION_F64_MAX / root.value
+        return math_quaternion_scalar_result(0.0, MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_scalar_result(maximum * root.value, MATH_QUATERNION_OK)
+
+proc math_quaternion_magnitude(value: Quaternion) -> QuaternionScalarResult
+    return math_quaternion_norm(value)
+
+proc math_quaternion_is_unit(value: Quaternion, tolerance: f64) -> Bool
+    const norm = math_quaternion_norm(value)
+
+    if norm.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_scalar_near(norm.value, 1.0, tolerance)
+
+# ============================================================
+# Normalization
+# ============================================================
+
+proc math_quaternion_normalize(value: Quaternion) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const maximum = math_quaternion_max_abs(value)
+
+    if maximum == 0.0
+        return math_quaternion_failure(MATH_QUATERNION_ZERO_NORM)
+
+    const w = value.w / maximum
+    const x = value.x / maximum
+    const y = value.y / maximum
+    const z = value.z / maximum
+
+    const root = math_quaternion_sqrt(w * w + x * x + y * y + z * z)
+
+    if root.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(root.status)
+
+    const result = math_quaternion_create(
+        w / root.value,
+        x / root.value,
+        y / root.value,
+        z / root.value
+    )
+
+    return math_quaternion_success(result)
+
+proc math_quaternion_normalize_or_identity(value: Quaternion) -> Quaternion
+    const result = math_quaternion_normalize(value)
+
+    return math_quaternion_result_or(result, math_quaternion_identity())
+
+proc math_quaternion_canonicalize(value: Quaternion) -> Quaternion
+    if value.w < 0.0
+        return math_quaternion_negate(value)
+
+    if value.w == 0.0
+        if value.x < 0.0
+            return math_quaternion_negate(value)
+
+        if value.x == 0.0
+            if value.y < 0.0
+                return math_quaternion_negate(value)
+
+            if value.y == 0.0 and value.z < 0.0
+                return math_quaternion_negate(value)
+
+    return value
+
+proc math_quaternion_normalize_canonical(value: Quaternion) -> QuaternionResult
+    const result = math_quaternion_normalize(value)
+
+    if result.status != MATH_QUATERNION_OK
+        return result
+
+    return math_quaternion_success(math_quaternion_canonicalize(result.value))
+
+# ============================================================
+# Inverse and division
+# ============================================================
+
+proc math_quaternion_inverse(value: Quaternion) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const maximum = math_quaternion_max_abs(value)
+
+    if maximum == 0.0
+        return math_quaternion_failure(MATH_QUATERNION_ZERO_NORM)
+
+    const w = value.w / maximum
+    const x = value.x / maximum
+    const y = value.y / maximum
+    const z = value.z / maximum
+
+    const norm = w * w + x * x + y * y + z * z
+
+    const result = math_quaternion_create(
+        (w / norm) / maximum,
+        (-x / norm) / maximum,
+        (-y / norm) / maximum,
+        (-z / norm) / maximum
+    )
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_success(result)
+
+proc math_quaternion_divide_scalar(value: Quaternion, divisor: f64) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_scalar_finite(divisor)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if divisor == 0.0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const result = math_quaternion_create(
+        value.w / divisor,
+        value.x / divisor,
+        value.y / divisor,
+        value.z / divisor
+    )
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_success(result)
+
+proc math_quaternion_divide_right(a: Quaternion, b: Quaternion) -> QuaternionResult
+    const inverse = math_quaternion_inverse(b)
+
+    if inverse.status != MATH_QUATERNION_OK
+        return inverse
+
+    return math_quaternion_multiply_checked(a, inverse.value)
+
+proc math_quaternion_divide_left(a: Quaternion, b: Quaternion) -> QuaternionResult
+    const inverse = math_quaternion_inverse(b)
+
+    if inverse.status != MATH_QUATERNION_OK
+        return inverse
+
+    return math_quaternion_multiply_checked(inverse.value, a)
+
+proc math_quaternion_divide(a: Quaternion, b: Quaternion) -> QuaternionResult
+    return math_quaternion_divide_right(a, b)
+
+# ============================================================
+# Integer powers
+# ============================================================
+
+proc math_quaternion_power_unsigned(value: Quaternion, exponent: u64) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    mut result = math_quaternion_identity()
+    mut factor = value
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            const product = math_quaternion_multiply_checked(result, factor)
+
+            if product.status != MATH_QUATERNION_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_quaternion_multiply_checked(factor, factor)
+
+            if square.status != MATH_QUATERNION_OK
+                return square
+
+            factor = square.value
+
+    return math_quaternion_success(result)
+
+proc math_quaternion_power_integer(value: Quaternion, exponent: i64) -> QuaternionResult
+    if exponent >= 0
+        const power: u64 = (exponent) as u64
+
+        return math_quaternion_power_unsigned(value, power)
+
+    const inverse = math_quaternion_inverse(value)
+
+    if inverse.status != MATH_QUATERNION_OK
+        return inverse
+
+    const magnitude: u64 = (-(exponent + 1)) as u64
+
+    return math_quaternion_power_unsigned(inverse.value, magnitude + 1)
+
+# ============================================================
+# Axis-angle rotations
+#
+# Right-handed coordinate system.
+# Angles expressed in radians.
+# ============================================================
+
+proc math_quaternion_from_axis_angle(axis: QuaternionVector3, angle: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(angle)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const normalized = math_quaternion_vector_normalize(axis)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(normalized.status)
+
+    const half = angle / 2.0
+    const trig = math_approx_sincos(half)
+
+    if trig.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const result = math_quaternion_create(
+        trig.cosine,
+        normalized.value.x * trig.sine,
+        normalized.value.y * trig.sine,
+        normalized.value.z * trig.sine
+    )
+
+    return math_quaternion_normalize(result)
+
+proc math_quaternion_from_axis_angle_degrees(axis: QuaternionVector3, angle: f64) -> QuaternionResult
+    return math_quaternion_from_axis_angle(
+        axis,
+        math_quaternion_degrees_to_radians(angle)
+    )
+
+proc math_quaternion_axis_angle_failure(status: i32) -> QuaternionAxisAngle
+    mut result: QuaternionAxisAngle
+
+    result.axis = math_quaternion_vector_x()
+    result.angle = 0.0
+    result.status = status
+
+    return result
+
+proc math_quaternion_to_axis_angle(value: Quaternion) -> QuaternionAxisAngle
+    const normalized = math_quaternion_normalize_canonical(value)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return math_quaternion_axis_angle_failure(normalized.status)
+
+    const q = normalized.value
+    const vector = math_quaternion_vector_part(q)
+    const length = math_quaternion_vector_norm(vector)
+
+    if length.status != MATH_QUATERNION_OK
+        return math_quaternion_axis_angle_failure(length.status)
+
+    mut result: QuaternionAxisAngle
+
+    result.axis = math_quaternion_vector_x()
+    result.angle = 0.0
+    result.status = MATH_QUATERNION_OK
+
+    if length.value == 0.0
+        return result
+
+    const angle = math_approx_atan2(length.value, q.w)
+
+    if angle.status != 0
+        return math_quaternion_axis_angle_failure(MATH_QUATERNION_DOMAIN)
+
+    const axis = math_quaternion_vector_normalize(vector)
+
+    if axis.status != MATH_QUATERNION_OK
+        return math_quaternion_axis_angle_failure(axis.status)
+
+    result.axis = axis.value
+    result.angle = 2.0 * angle.value
+
+    return result
+
+proc math_quaternion_to_axis_angle_degrees(value: Quaternion) -> QuaternionAxisAngle
+    mut result = math_quaternion_to_axis_angle(value)
+
+    if result.status == MATH_QUATERNION_OK
+        result.angle = math_quaternion_radians_to_degrees(result.angle)
+
+    return result
+
+proc math_quaternion_rotation_x(angle: f64) -> QuaternionResult
+    return math_quaternion_from_axis_angle(math_quaternion_vector_x(), angle)
+
+proc math_quaternion_rotation_y(angle: f64) -> QuaternionResult
+    return math_quaternion_from_axis_angle(math_quaternion_vector_y(), angle)
+
+proc math_quaternion_rotation_z(angle: f64) -> QuaternionResult
+    return math_quaternion_from_axis_angle(math_quaternion_vector_z(), angle)
+
+proc math_quaternion_rotation_x_degrees(angle: f64) -> QuaternionResult
+    return math_quaternion_rotation_x(math_quaternion_degrees_to_radians(angle))
+
+proc math_quaternion_rotation_y_degrees(angle: f64) -> QuaternionResult
+    return math_quaternion_rotation_y(math_quaternion_degrees_to_radians(angle))
+
+proc math_quaternion_rotation_z_degrees(angle: f64) -> QuaternionResult
+    return math_quaternion_rotation_z(math_quaternion_degrees_to_radians(angle))
+
+# ============================================================
+# Vector rotation
+#
+# Optimized equivalent of q * v * conjugate(q).
+# ============================================================
+
+proc math_quaternion_rotate_vector(rotation: Quaternion, vector: QuaternionVector3) -> QuaternionVectorResult
+    if not math_quaternion_vector_finite(vector)
+        return math_quaternion_vector_failure(MATH_QUATERNION_NON_FINITE)
+
+    const normalized = math_quaternion_normalize(rotation)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return math_quaternion_vector_failure(normalized.status)
+
+    const q = normalized.value
+    const u = math_quaternion_vector_part(q)
+
+    const cross = math_quaternion_vector_cross(u, vector)
+    const t = math_quaternion_vector_scale(cross, 2.0)
+
+    const first = math_quaternion_vector_scale(t, q.w)
+    const second = math_quaternion_vector_cross(u, t)
+
+    const result = math_quaternion_vector_add(
+        vector,
+        math_quaternion_vector_add(first, second)
+    )
+
+    if not math_quaternion_vector_finite(result)
+        return math_quaternion_vector_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_vector_result(result, MATH_QUATERNION_OK)
+
+proc math_quaternion_rotate_xyz(rotation: Quaternion, x: f64, y: f64, z: f64) -> QuaternionVectorResult
+    return math_quaternion_rotate_vector(
+        rotation,
+        math_quaternion_vector(x, y, z)
+    )
+
+proc math_quaternion_inverse_rotate_vector(rotation: Quaternion, vector: QuaternionVector3) -> QuaternionVectorResult
+    return math_quaternion_rotate_vector(
+        math_quaternion_conjugate(rotation),
+        vector
+    )
+
+proc math_quaternion_right(rotation: Quaternion) -> QuaternionVectorResult
+    return math_quaternion_rotate_vector(rotation, math_quaternion_vector_x())
+
+proc math_quaternion_up(rotation: Quaternion) -> QuaternionVectorResult
+    return math_quaternion_rotate_vector(rotation, math_quaternion_vector_y())
+
+proc math_quaternion_forward(rotation: Quaternion) -> QuaternionVectorResult
+    return math_quaternion_rotate_vector(rotation, math_quaternion_vector_z())
+
+# ============================================================
+# Rotation between two vectors
+# ============================================================
+
+proc math_quaternion_from_to(first: QuaternionVector3, second: QuaternionVector3) -> QuaternionResult
+    const a = math_quaternion_vector_normalize(first)
+    const b = math_quaternion_vector_normalize(second)
+
+    if a.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(a.status)
+
+    if b.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(b.status)
+
+    const dot = math_quaternion_clamp(
+        math_quaternion_vector_dot(a.value, b.value),
+        -1.0,
+        1.0
+    )
+
+    if dot >= 1.0 - MATH_QUATERNION_EPSILON
+        return math_quaternion_success(math_quaternion_identity())
+
+    if dot <= -1.0 + MATH_QUATERNION_EPSILON
+        mut basis = math_quaternion_vector_x()
+
+        const x = math_quaternion_abs(a.value.x)
+        const y = math_quaternion_abs(a.value.y)
+        const z = math_quaternion_abs(a.value.z)
+
+        if y <= x and y <= z
+            basis = math_quaternion_vector_y()
+
+        elif z <= x and z <= y
+            basis = math_quaternion_vector_z()
+
+        const cross = math_quaternion_vector_cross(a.value, basis)
+        const axis = math_quaternion_vector_normalize(cross)
+
+        if axis.status != MATH_QUATERNION_OK
+            return math_quaternion_failure(axis.status)
+
+        return math_quaternion_success(
+            math_quaternion_from_vector(axis.value)
+        )
+
+    const cross = math_quaternion_vector_cross(a.value, b.value)
+
+    const result = math_quaternion_create(
+        1.0 + dot,
+        cross.x,
+        cross.y,
+        cross.z
+    )
+
+    return math_quaternion_normalize(result)
+
+# ============================================================
+# Euler angles
+#
+# Convention:
+# roll  = rotation around X
+# pitch = rotation around Y
+# yaw   = rotation around Z
+#
+# Composition: Rz * Ry * Rx
+# ============================================================
+
+proc math_quaternion_from_euler(roll: f64, pitch: f64, yaw: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(roll)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_scalar_finite(pitch)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_scalar_finite(yaw)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const r = math_approx_sincos(roll / 2.0)
+    const p = math_approx_sincos(pitch / 2.0)
+    const y = math_approx_sincos(yaw / 2.0)
+
+    if r.status != 0 or p.status != 0 or y.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const w = r.cosine * p.cosine * y.cosine + r.sine * p.sine * y.sine
+
+    const x = r.sine * p.cosine * y.cosine - r.cosine * p.sine * y.sine
+
+    const qy = r.cosine * p.sine * y.cosine + r.sine * p.cosine * y.sine
+
+    const z = r.cosine * p.cosine * y.sine - r.sine * p.sine * y.cosine
+
+    return math_quaternion_normalize(
+        math_quaternion_create(w, x, qy, z)
+    )
+
+proc math_quaternion_from_euler_degrees(roll: f64, pitch: f64, yaw: f64) -> QuaternionResult
+    return math_quaternion_from_euler(
+        math_quaternion_degrees_to_radians(roll),
+        math_quaternion_degrees_to_radians(pitch),
+        math_quaternion_degrees_to_radians(yaw)
+    )
+
+proc math_quaternion_euler_failure(status: i32) -> QuaternionEuler
+    mut result: QuaternionEuler
+
+    result.roll = 0.0
+    result.pitch = 0.0
+    result.yaw = 0.0
+    result.status = status
+
+    return result
+
+proc math_quaternion_to_euler(value: Quaternion) -> QuaternionEuler
+    const normalized = math_quaternion_normalize(value)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return math_quaternion_euler_failure(normalized.status)
+
+    const q = normalized.value
+
+    const sin_pitch = math_quaternion_clamp(
+        2.0 * (q.w * q.y - q.z * q.x),
+        -1.0,
+        1.0
+    )
+
+    mut result: QuaternionEuler
+
+    result.roll = 0.0
+    result.pitch = 0.0
+    result.yaw = 0.0
+    result.status = MATH_QUATERNION_OK
+
+    if math_quaternion_abs(sin_pitch) >= 1.0 - MATH_QUATERNION_EPSILON
+        result.pitch = MATH_QUATERNION_HALF_PI
+
+        if sin_pitch < 0.0
+            result.pitch = -MATH_QUATERNION_HALF_PI
+
+        const yaw = math_approx_atan2(
+            2.0 * (q.w * q.z - q.x * q.y),
+            1.0 - 2.0 * (q.x * q.x + q.z * q.z)
+        )
+
+        if yaw.status != 0
+            return math_quaternion_euler_failure(MATH_QUATERNION_DOMAIN)
+
+        result.yaw = yaw.value
+
+        return result
+
+    const roll = math_approx_atan2(
+        2.0 * (q.w * q.x + q.y * q.z),
+        1.0 - 2.0 * (q.x * q.x + q.y * q.y)
+    )
+
+    const pitch = math_approx_asin(sin_pitch)
+
+    const yaw = math_approx_atan2(
+        2.0 * (q.w * q.z + q.x * q.y),
+        1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+    )
+
+    if roll.status != 0 or pitch.status != 0 or yaw.status != 0
+        return math_quaternion_euler_failure(MATH_QUATERNION_DOMAIN)
+
+    result.roll = roll.value
+    result.pitch = pitch.value
+    result.yaw = yaw.value
+
+    return result
+
+proc math_quaternion_to_euler_degrees(value: Quaternion) -> QuaternionEuler
+    mut result = math_quaternion_to_euler(value)
+
+    if result.status == MATH_QUATERNION_OK
+        result.roll = math_quaternion_radians_to_degrees(result.roll)
+        result.pitch = math_quaternion_radians_to_degrees(result.pitch)
+        result.yaw = math_quaternion_radians_to_degrees(result.yaw)
+
+    return result
+
+# ============================================================
+# Rotation composition
+# ============================================================
+
+proc math_quaternion_compose(first: Quaternion, second: Quaternion) -> QuaternionResult
+    const a = math_quaternion_normalize(first)
+    const b = math_quaternion_normalize(second)
+
+    if a.status != MATH_QUATERNION_OK
+        return a
+
+    if b.status != MATH_QUATERNION_OK
+        return b
+
+    return math_quaternion_normalize(
+        math_quaternion_multiply(b.value, a.value)
+    )
+
+proc math_quaternion_relative(first: Quaternion, second: Quaternion) -> QuaternionResult
+    const a = math_quaternion_normalize(first)
+    const b = math_quaternion_normalize(second)
+
+    if a.status != MATH_QUATERNION_OK
+        return a
+
+    if b.status != MATH_QUATERNION_OK
+        return b
+
+    const result = math_quaternion_multiply(
+        b.value,
+        math_quaternion_conjugate(a.value)
+    )
+
+    return math_quaternion_normalize_canonical(result)
+
+proc math_quaternion_relative_local(first: Quaternion, second: Quaternion) -> QuaternionResult
+    const a = math_quaternion_normalize(first)
+    const b = math_quaternion_normalize(second)
+
+    if a.status != MATH_QUATERNION_OK
+        return a
+
+    if b.status != MATH_QUATERNION_OK
+        return b
+
+    const result = math_quaternion_multiply(
+        math_quaternion_conjugate(a.value),
+        b.value
+    )
+
+    return math_quaternion_normalize_canonical(result)
+
+# ============================================================
+# Angular distance
+# ============================================================
+
+proc math_quaternion_angular_distance(a: Quaternion, b: Quaternion) -> QuaternionScalarResult
+    const relative = math_quaternion_relative(a, b)
+
+    if relative.status != MATH_QUATERNION_OK
+        return math_quaternion_scalar_result(0.0, relative.status)
+
+    const axis_angle = math_quaternion_to_axis_angle(relative.value)
+
+    if axis_angle.status != MATH_QUATERNION_OK
+        return math_quaternion_scalar_result(0.0, axis_angle.status)
+
+    return math_quaternion_scalar_result(
+        axis_angle.angle,
+        MATH_QUATERNION_OK
+    )
+
+proc math_quaternion_angular_distance_degrees(a: Quaternion, b: Quaternion) -> QuaternionScalarResult
+    const result = math_quaternion_angular_distance(a, b)
+
+    if result.status != MATH_QUATERNION_OK
+        return result
+
+    return math_quaternion_scalar_result(
+        math_quaternion_radians_to_degrees(result.value),
+        MATH_QUATERNION_OK
+    )
+
+proc math_quaternion_rotation_equal(a: Quaternion, b: Quaternion, tolerance: f64) -> Bool
+    if not math_quaternion_scalar_finite(tolerance) or tolerance < 0.0
+        return false
+
+    const distance = math_quaternion_angular_distance(a, b)
+
+    if distance.status != MATH_QUATERNION_OK
+        return false
+
+    return distance.value <= tolerance
+
+# ============================================================
+# Linear interpolation
+# ============================================================
+
+proc math_quaternion_lerp(a: Quaternion, b: Quaternion, t: f64) -> Quaternion
+    return math_quaternion_create(
+        (1.0 - t) * a.w + t * b.w,
+        (1.0 - t) * a.x + t * b.x,
+        (1.0 - t) * a.y + t * b.y,
+        (1.0 - t) * a.z + t * b.z
+    )
+
+proc math_quaternion_nlerp(a: Quaternion, b: Quaternion, t: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(t)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const first = math_quaternion_normalize(a)
+    const second = math_quaternion_normalize(b)
+
+    if first.status != MATH_QUATERNION_OK
+        return first
+
+    if second.status != MATH_QUATERNION_OK
+        return second
+
+    mut target = second.value
+
+    if math_quaternion_dot(first.value, target) < 0.0
+        target = math_quaternion_negate(target)
+
+    return math_quaternion_normalize(
+        math_quaternion_lerp(first.value, target, t)
+    )
+
+proc math_quaternion_nlerp_clamped(a: Quaternion, b: Quaternion, t: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(t)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    return math_quaternion_nlerp(
+        a,
+        b,
+        math_quaternion_clamp(t, 0.0, 1.0)
+    )
+
+# ============================================================
+# Spherical linear interpolation
+# ============================================================
+
+proc math_quaternion_slerp(a: Quaternion, b: Quaternion, t: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(t)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const first = math_quaternion_normalize(a)
+    const second = math_quaternion_normalize(b)
+
+    if first.status != MATH_QUATERNION_OK
+        return first
+
+    if second.status != MATH_QUATERNION_OK
+        return second
+
+    mut target = second.value
+    mut dot = math_quaternion_dot(first.value, target)
+
+    if dot < 0.0
+        target = math_quaternion_negate(target)
+        dot = -dot
+
+    dot = math_quaternion_clamp(dot, 0.0, 1.0)
+
+    if t == 0.0
+        return first
+
+    if t == 1.0
+        return math_quaternion_success(target)
+
+    if dot > MATH_QUATERNION_SLERP_THRESHOLD
+        return math_quaternion_nlerp(first.value, target, t)
+
+    const angle = math_approx_acos(dot)
+
+    if angle.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const denominator = math_approx_sin(angle.value)
+
+    if denominator.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    if math_quaternion_abs(denominator.value) <= MATH_QUATERNION_EPSILON
+        return math_quaternion_nlerp(first.value, target, t)
+
+    const left = math_approx_sin((1.0 - t) * angle.value)
+    const right = math_approx_sin(t * angle.value)
+
+    if left.status != 0 or right.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const first_weight = left.value / denominator.value
+    const second_weight = right.value / denominator.value
+
+    const result = math_quaternion_add(
+        math_quaternion_scale(first.value, first_weight),
+        math_quaternion_scale(target, second_weight)
+    )
+
+    return math_quaternion_normalize(result)
+
+proc math_quaternion_slerp_clamped(a: Quaternion, b: Quaternion, t: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(t)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    return math_quaternion_slerp(
+        a,
+        b,
+        math_quaternion_clamp(t, 0.0, 1.0)
+    )
+
+proc math_quaternion_midpoint(a: Quaternion, b: Quaternion) -> QuaternionResult
+    return math_quaternion_slerp(a, b, 0.5)
+
+proc math_quaternion_smoothstep(a: Quaternion, b: Quaternion, t: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(t)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const u = math_quaternion_clamp(t, 0.0, 1.0)
+    const weight = u * u * (3.0 - 2.0 * u)
+
+    return math_quaternion_slerp(a, b, weight)
+
+proc math_quaternion_squad(a: Quaternion, b: Quaternion, control_a: Quaternion, control_b: Quaternion, t: f64) -> QuaternionResult
+    const first = math_quaternion_slerp(a, b, t)
+    const second = math_quaternion_slerp(control_a, control_b, t)
+
+    if first.status != MATH_QUATERNION_OK
+        return first
+
+    if second.status != MATH_QUATERNION_OK
+        return second
+
+    return math_quaternion_slerp(
+        first.value,
+        second.value,
+        2.0 * t * (1.0 - t)
+    )
+
+proc math_quaternion_rotate_towards(current: Quaternion, target: Quaternion, maximum_angle: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(maximum_angle)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if maximum_angle < 0.0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const distance = math_quaternion_angular_distance(current, target)
+
+    if distance.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(distance.status)
+
+    if distance.value <= maximum_angle
+        return math_quaternion_normalize(target)
+
+    if maximum_angle == 0.0
+        return math_quaternion_normalize(current)
+
+    return math_quaternion_slerp(
+        current,
+        target,
+        maximum_angle / distance.value
+    )
+
+# ============================================================
+# Quaternion exponential
+#
+# exp(q) = exp(w) * (cos(|v|) + v/|v| * sin(|v|))
+# ============================================================
+
+proc math_quaternion_exp(value: Quaternion) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const vector = math_quaternion_vector_part(value)
+    const length = math_quaternion_vector_norm(vector)
+
+    if length.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(length.status)
+
+    const exponential = math_approx_exp(value.w)
+
+    if exponential.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_OVERFLOW)
+
+    if length.value == 0.0
+        return math_quaternion_success(
+            math_quaternion_real(exponential.value)
+        )
+
+    const trig = math_approx_sincos(length.value)
+
+    if trig.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const axis = math_quaternion_vector_normalize(vector)
+
+    if axis.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(axis.status)
+
+    const result = math_quaternion_create(
+        exponential.value * trig.cosine,
+        exponential.value * (axis.value.x * trig.sine),
+        exponential.value * (axis.value.y * trig.sine),
+        exponential.value * (axis.value.z * trig.sine)
+    )
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_success(result)
+
+# ============================================================
+# Quaternion logarithm
+#
+# Principal branch.
+# Negative real axis uses the positive i direction.
+# ============================================================
+
+proc math_quaternion_ln(value: Quaternion) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if math_quaternion_is_zero(value)
+        return math_quaternion_failure(MATH_QUATERNION_ZERO_NORM)
+
+    const maximum = math_quaternion_max_abs(value)
+
+    const scaled = math_quaternion_create(
+        value.w / maximum,
+        value.x / maximum,
+        value.y / maximum,
+        value.z / maximum
+    )
+
+    const norm = math_quaternion_norm(scaled)
+
+    if norm.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(norm.status)
+
+    const first_log = math_approx_ln(maximum)
+    const second_log = math_approx_ln(norm.value)
+
+    if first_log.status != 0 or second_log.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const real = first_log.value + second_log.value
+
+    const vector = math_quaternion_vector_part(scaled)
+    const length = math_quaternion_vector_norm(vector)
+
+    if length.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(length.status)
+
+    if length.value == 0.0
+        if value.w < 0.0
+            return math_quaternion_success(
+                math_quaternion_create(real, MATH_QUATERNION_PI, 0.0, 0.0)
+            )
+
+        return math_quaternion_success(math_quaternion_real(real))
+
+    const angle = math_approx_atan2(length.value, scaled.w)
+
+    if angle.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    const axis = math_quaternion_vector_normalize(vector)
+
+    if axis.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(axis.status)
+
+    return math_quaternion_success(
+        math_quaternion_create(
+            real,
+            axis.value.x * angle.value,
+            axis.value.y * angle.value,
+            axis.value.z * angle.value
+        )
+    )
+
+proc math_quaternion_power_real(value: Quaternion, exponent: f64) -> QuaternionResult
+    if not math_quaternion_is_finite(value)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_scalar_finite(exponent)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if exponent == 0.0
+        return math_quaternion_success(math_quaternion_identity())
+
+    if math_quaternion_is_zero(value)
+        if exponent > 0.0
+            return math_quaternion_success(math_quaternion_zero())
+
+        return math_quaternion_failure(MATH_QUATERNION_ZERO_NORM)
+
+    const logarithm = math_quaternion_ln(value)
+
+    if logarithm.status != MATH_QUATERNION_OK
+        return logarithm
+
+    return math_quaternion_exp(
+        math_quaternion_scale(logarithm.value, exponent)
+    )
+
+proc math_quaternion_square_root(value: Quaternion) -> QuaternionResult
+    return math_quaternion_power_real(value, 0.5)
+
+proc math_quaternion_cube_root(value: Quaternion) -> QuaternionResult
+    return math_quaternion_power_real(value, 1.0 / 3.0)
+
+# ============================================================
+# Rotation matrices
+#
+# Row-major representation.
+# Active rotations acting on column vectors.
+# ============================================================
+
+proc math_quaternion_matrix3_identity() -> QuaternionMatrix3
+    mut result: QuaternionMatrix3
+
+    result.m00 = 1.0
+    result.m01 = 0.0
+    result.m02 = 0.0
+
+    result.m10 = 0.0
+    result.m11 = 1.0
+    result.m12 = 0.0
+
+    result.m20 = 0.0
+    result.m21 = 0.0
+    result.m22 = 1.0
+
+    return result
+
+proc math_quaternion_matrix3_result(value: QuaternionMatrix3, status: i32) -> QuaternionMatrixResult
+    mut result: QuaternionMatrixResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_quaternion_to_matrix3(value: Quaternion) -> QuaternionMatrixResult
+    const normalized = math_quaternion_normalize(value)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return math_quaternion_matrix3_result(
+            math_quaternion_matrix3_identity(),
+            normalized.status
+        )
+
+    const q = normalized.value
+
+    const xx = q.x * q.x
+    const yy = q.y * q.y
+    const zz = q.z * q.z
+
+    const xy = q.x * q.y
+    const xz = q.x * q.z
+    const yz = q.y * q.z
+
+    const wx = q.w * q.x
+    const wy = q.w * q.y
+    const wz = q.w * q.z
+
+    mut result: QuaternionMatrix3
+
+    result.m00 = 1.0 - 2.0 * (yy + zz)
+    result.m01 = 2.0 * (xy - wz)
+    result.m02 = 2.0 * (xz + wy)
+
+    result.m10 = 2.0 * (xy + wz)
+    result.m11 = 1.0 - 2.0 * (xx + zz)
+    result.m12 = 2.0 * (yz - wx)
+
+    result.m20 = 2.0 * (xz - wy)
+    result.m21 = 2.0 * (yz + wx)
+    result.m22 = 1.0 - 2.0 * (xx + yy)
+
+    return math_quaternion_matrix3_result(result, MATH_QUATERNION_OK)
+
+proc math_quaternion_matrix3_determinant(value: QuaternionMatrix3) -> f64
+    return value.m00 * (value.m11 * value.m22 - value.m12 * value.m21) - value.m01 * (value.m10 * value.m22 - value.m12 * value.m20) + value.m02 * (value.m10 * value.m21 - value.m11 * value.m20)
+
+proc math_quaternion_matrix3_trace(value: QuaternionMatrix3) -> f64
+    return value.m00 + value.m11 + value.m22
+
+proc math_quaternion_matrix3_transform(value: QuaternionMatrix3, vector: QuaternionVector3) -> QuaternionVector3
+    return math_quaternion_vector(
+        value.m00 * vector.x + value.m01 * vector.y + value.m02 * vector.z,
+        value.m10 * vector.x + value.m11 * vector.y + value.m12 * vector.z,
+        value.m20 * vector.x + value.m21 * vector.y + value.m22 * vector.z
+    )
+
+proc math_quaternion_matrix3_transpose(value: QuaternionMatrix3) -> QuaternionMatrix3
+    mut result: QuaternionMatrix3
+
+    result.m00 = value.m00
+    result.m01 = value.m10
+    result.m02 = value.m20
+
+    result.m10 = value.m01
+    result.m11 = value.m11
+    result.m12 = value.m21
+
+    result.m20 = value.m02
+    result.m21 = value.m12
+    result.m22 = value.m22
+
+    return result
+
+proc math_quaternion_matrix3_is_rotation(value: QuaternionMatrix3, tolerance: f64) -> Bool
+    if not math_quaternion_scalar_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    const a = math_quaternion_vector(value.m00, value.m10, value.m20)
+    const b = math_quaternion_vector(value.m01, value.m11, value.m21)
+    const c = math_quaternion_vector(value.m02, value.m12, value.m22)
+
+    if not math_quaternion_vector_finite(a)
+        return false
+
+    if not math_quaternion_vector_finite(b)
+        return false
+
+    if not math_quaternion_vector_finite(c)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(a, a), 1.0, tolerance)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(b, b), 1.0, tolerance)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(c, c), 1.0, tolerance)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(a, b), 0.0, tolerance)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(a, c), 0.0, tolerance)
+        return false
+
+    if not math_quaternion_scalar_near(math_quaternion_vector_dot(b, c), 0.0, tolerance)
+        return false
+
+    return math_quaternion_scalar_near(
+        math_quaternion_matrix3_determinant(value),
+        1.0,
+        tolerance
+    )
+
+proc math_quaternion_from_matrix3(value: QuaternionMatrix3) -> QuaternionResult
+    if not math_quaternion_matrix3_is_rotation(value, 0.00000001)
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    const trace = math_quaternion_matrix3_trace(value)
+
+    mut result = math_quaternion_identity()
+
+    if trace > 0.0
+        const root = math_quaternion_sqrt(trace + 1.0)
+
+        if root.status != MATH_QUATERNION_OK
+            return math_quaternion_failure(root.status)
+
+        const s = 2.0 * root.value
+
+        if s == 0.0
+            return math_quaternion_failure(MATH_QUATERNION_SINGULAR)
+
+        result.w = 0.25 * s
+        result.x = (value.m21 - value.m12) / s
+        result.y = (value.m02 - value.m20) / s
+        result.z = (value.m10 - value.m01) / s
+
+    elif value.m00 >= value.m11 and value.m00 >= value.m22
+        const root = math_quaternion_sqrt(
+            1.0 + value.m00 - value.m11 - value.m22
+        )
+
+        if root.status != MATH_QUATERNION_OK
+            return math_quaternion_failure(root.status)
+
+        const s = 2.0 * root.value
+
+        if s == 0.0
+            return math_quaternion_failure(MATH_QUATERNION_SINGULAR)
+
+        result.w = (value.m21 - value.m12) / s
+        result.x = 0.25 * s
+        result.y = (value.m01 + value.m10) / s
+        result.z = (value.m02 + value.m20) / s
+
+    elif value.m11 >= value.m22
+        const root = math_quaternion_sqrt(
+            1.0 + value.m11 - value.m00 - value.m22
+        )
+
+        if root.status != MATH_QUATERNION_OK
+            return math_quaternion_failure(root.status)
+
+        const s = 2.0 * root.value
+
+        if s == 0.0
+            return math_quaternion_failure(MATH_QUATERNION_SINGULAR)
+
+        result.w = (value.m02 - value.m20) / s
+        result.x = (value.m01 + value.m10) / s
+        result.y = 0.25 * s
+        result.z = (value.m12 + value.m21) / s
+
+    else
+        const root = math_quaternion_sqrt(
+            1.0 + value.m22 - value.m00 - value.m11
+        )
+
+        if root.status != MATH_QUATERNION_OK
+            return math_quaternion_failure(root.status)
+
+        const s = 2.0 * root.value
+
+        if s == 0.0
+            return math_quaternion_failure(MATH_QUATERNION_SINGULAR)
+
+        result.w = (value.m10 - value.m01) / s
+        result.x = (value.m02 + value.m20) / s
+        result.y = (value.m12 + value.m21) / s
+        result.z = 0.25 * s
+
+    return math_quaternion_normalize_canonical(result)
+
+# ============================================================
+# Homogeneous 4x4 matrices
+# ============================================================
+
+proc math_quaternion_matrix4_identity() -> QuaternionMatrix4
+    mut result: QuaternionMatrix4
+
+    result.m00 = 1.0
+    result.m01 = 0.0
+    result.m02 = 0.0
+    result.m03 = 0.0
+
+    result.m10 = 0.0
+    result.m11 = 1.0
+    result.m12 = 0.0
+    result.m13 = 0.0
+
+    result.m20 = 0.0
+    result.m21 = 0.0
+    result.m22 = 1.0
+    result.m23 = 0.0
+
+    result.m30 = 0.0
+    result.m31 = 0.0
+    result.m32 = 0.0
+    result.m33 = 1.0
+
+    return result
+
+proc math_quaternion_to_matrix4(value: Quaternion) -> QuaternionMatrix4Result
+    const matrix = math_quaternion_to_matrix3(value)
+
+    mut result: QuaternionMatrix4Result
+
+    result.value = math_quaternion_matrix4_identity()
+    result.status = matrix.status
+
+    if matrix.status != MATH_QUATERNION_OK
+        return result
+
+    result.value.m00 = matrix.value.m00
+    result.value.m01 = matrix.value.m01
+    result.value.m02 = matrix.value.m02
+
+    result.value.m10 = matrix.value.m10
+    result.value.m11 = matrix.value.m11
+    result.value.m12 = matrix.value.m12
+
+    result.value.m20 = matrix.value.m20
+    result.value.m21 = matrix.value.m21
+    result.value.m22 = matrix.value.m22
+
+    return result
+
+proc math_quaternion_transform_matrix(rotation: Quaternion, translation: QuaternionVector3) -> QuaternionMatrix4Result
+    mut result = math_quaternion_to_matrix4(rotation)
+
+    if result.status != MATH_QUATERNION_OK
+        return result
+
+    if not math_quaternion_vector_finite(translation)
+        result.status = MATH_QUATERNION_NON_FINITE
+
+        return result
+
+    result.value.m03 = translation.x
+    result.value.m13 = translation.y
+    result.value.m23 = translation.z
+
+    return result
+
+proc math_quaternion_from_matrix4(value: QuaternionMatrix4) -> QuaternionResult
+    if not math_quaternion_scalar_near(value.m30, 0.0, MATH_QUATERNION_EPSILON)
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    if not math_quaternion_scalar_near(value.m31, 0.0, MATH_QUATERNION_EPSILON)
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    if not math_quaternion_scalar_near(value.m32, 0.0, MATH_QUATERNION_EPSILON)
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    if not math_quaternion_scalar_near(value.m33, 1.0, MATH_QUATERNION_EPSILON)
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    mut matrix: QuaternionMatrix3
+
+    matrix.m00 = value.m00
+    matrix.m01 = value.m01
+    matrix.m02 = value.m02
+
+    matrix.m10 = value.m10
+    matrix.m11 = value.m11
+    matrix.m12 = value.m12
+
+    matrix.m20 = value.m20
+    matrix.m21 = value.m21
+    matrix.m22 = value.m22
+
+    return math_quaternion_from_matrix3(matrix)
+
+# ============================================================
+# Look rotation
+#
+# Local forward axis: +Z
+# Local up axis: +Y
+# Local right axis: +X
+# ============================================================
+
+proc math_quaternion_look_rotation(forward: QuaternionVector3, up: QuaternionVector3) -> QuaternionResult
+    const f = math_quaternion_vector_normalize(forward)
+    const u = math_quaternion_vector_normalize(up)
+
+    if f.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(f.status)
+
+    if u.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(u.status)
+
+    const cross = math_quaternion_vector_cross(u.value, f.value)
+    const length = math_quaternion_vector_norm(cross)
+
+    if length.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(length.status)
+
+    if length.value <= MATH_QUATERNION_EPSILON
+        return math_quaternion_failure(MATH_QUATERNION_SINGULAR)
+
+    const right = math_quaternion_vector_normalize(cross)
+
+    if right.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(right.status)
+
+    const corrected_up = math_quaternion_vector_cross(
+        f.value,
+        right.value
+    )
+
+    mut matrix: QuaternionMatrix3
+
+    matrix.m00 = right.value.x
+    matrix.m01 = corrected_up.x
+    matrix.m02 = f.value.x
+
+    matrix.m10 = right.value.y
+    matrix.m11 = corrected_up.y
+    matrix.m12 = f.value.y
+
+    matrix.m20 = right.value.z
+    matrix.m21 = corrected_up.z
+    matrix.m22 = f.value.z
+
+    return math_quaternion_from_matrix3(matrix)
+
+proc math_quaternion_look_at(origin: QuaternionVector3, target: QuaternionVector3, up: QuaternionVector3) -> QuaternionResult
+    const direction = math_quaternion_vector_subtract(target, origin)
+
+    return math_quaternion_look_rotation(direction, up)
+
+# ============================================================
+# Swing-twist decomposition
+#
+# q = swing * twist
+# ============================================================
+
+proc math_quaternion_swing_twist_failure(status: i32) -> QuaternionSwingTwist
+    mut result: QuaternionSwingTwist
+
+    result.swing = math_quaternion_identity()
+    result.twist = math_quaternion_identity()
+    result.status = status
+
+    return result
+
+proc math_quaternion_swing_twist(value: Quaternion, axis: QuaternionVector3) -> QuaternionSwingTwist
+    const q = math_quaternion_normalize(value)
+    const direction = math_quaternion_vector_normalize(axis)
+
+    if q.status != MATH_QUATERNION_OK
+        return math_quaternion_swing_twist_failure(q.status)
+
+    if direction.status != MATH_QUATERNION_OK
+        return math_quaternion_swing_twist_failure(direction.status)
+
+    const vector = math_quaternion_vector_part(q.value)
+    const projection = math_quaternion_vector_dot(vector, direction.value)
+
+    const projected = math_quaternion_vector_scale(
+        direction.value,
+        projection
+    )
+
+    const candidate = math_quaternion_create(
+        q.value.w,
+        projected.x,
+        projected.y,
+        projected.z
+    )
+
+    const norm = math_quaternion_norm(candidate)
+
+    if norm.status != MATH_QUATERNION_OK
+        return math_quaternion_swing_twist_failure(norm.status)
+
+    if norm.value <= MATH_QUATERNION_EPSILON
+        return math_quaternion_swing_twist_failure(MATH_QUATERNION_SINGULAR)
+
+    const twist = math_quaternion_normalize(candidate)
+
+    if twist.status != MATH_QUATERNION_OK
+        return math_quaternion_swing_twist_failure(twist.status)
+
+    const swing = math_quaternion_multiply(
+        q.value,
+        math_quaternion_conjugate(twist.value)
+    )
+
+    const normalized_swing = math_quaternion_normalize(swing)
+
+    if normalized_swing.status != MATH_QUATERNION_OK
+        return math_quaternion_swing_twist_failure(normalized_swing.status)
+
+    mut result: QuaternionSwingTwist
+
+    result.swing = normalized_swing.value
+    result.twist = twist.value
+    result.status = MATH_QUATERNION_OK
+
+    return result
+
+# ============================================================
+# Rotation vectors
+#
+# Direction represents the rotation axis.
+# Magnitude represents the angle in radians.
+# ============================================================
+
+proc math_quaternion_from_rotation_vector(value: QuaternionVector3) -> QuaternionResult
+    const length = math_quaternion_vector_norm(value)
+
+    if length.status != MATH_QUATERNION_OK
+        return math_quaternion_failure(length.status)
+
+    if length.value == 0.0
+        return math_quaternion_success(math_quaternion_identity())
+
+    return math_quaternion_from_axis_angle(value, length.value)
+
+proc math_quaternion_to_rotation_vector(value: Quaternion) -> QuaternionVectorResult
+    const result = math_quaternion_to_axis_angle(value)
+
+    if result.status != MATH_QUATERNION_OK
+        return math_quaternion_vector_failure(result.status)
+
+    return math_quaternion_vector_result(
+        math_quaternion_vector_scale(result.axis, result.angle),
+        MATH_QUATERNION_OK
+    )
+
+# ============================================================
+# Angular velocity and orientation integration
+#
+# Angular velocity: radians per second.
+# Time step: seconds.
+# ============================================================
+
+proc math_quaternion_derivative_local(orientation: Quaternion, angular_velocity: QuaternionVector3) -> Quaternion
+    const omega = math_quaternion_from_vector(angular_velocity)
+
+    return math_quaternion_scale(
+        math_quaternion_multiply(orientation, omega),
+        0.5
+    )
+
+proc math_quaternion_derivative_world(orientation: Quaternion, angular_velocity: QuaternionVector3) -> Quaternion
+    const omega = math_quaternion_from_vector(angular_velocity)
+
+    return math_quaternion_scale(
+        math_quaternion_multiply(omega, orientation),
+        0.5
+    )
+
+proc math_quaternion_integrate_local(orientation: Quaternion, angular_velocity: QuaternionVector3, dt: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(dt)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_vector_finite(angular_velocity)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const current = math_quaternion_normalize(orientation)
+
+    if current.status != MATH_QUATERNION_OK
+        return current
+
+    const rotation_vector = math_quaternion_vector_scale(
+        angular_velocity,
+        dt
+    )
+
+    const delta = math_quaternion_from_rotation_vector(rotation_vector)
+
+    if delta.status != MATH_QUATERNION_OK
+        return delta
+
+    return math_quaternion_normalize(
+        math_quaternion_multiply(current.value, delta.value)
+    )
+
+proc math_quaternion_integrate_world(orientation: Quaternion, angular_velocity: QuaternionVector3, dt: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(dt)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_vector_finite(angular_velocity)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    const current = math_quaternion_normalize(orientation)
+
+    if current.status != MATH_QUATERNION_OK
+        return current
+
+    const rotation_vector = math_quaternion_vector_scale(
+        angular_velocity,
+        dt
+    )
+
+    const delta = math_quaternion_from_rotation_vector(rotation_vector)
+
+    if delta.status != MATH_QUATERNION_OK
+        return delta
+
+    return math_quaternion_normalize(
+        math_quaternion_multiply(delta.value, current.value)
+    )
+
+proc math_quaternion_angular_velocity_local(first: Quaternion, second: Quaternion, dt: f64) -> QuaternionVectorResult
+    if not math_quaternion_scalar_finite(dt) or dt <= 0.0
+        return math_quaternion_vector_failure(MATH_QUATERNION_DOMAIN)
+
+    const relative = math_quaternion_relative_local(first, second)
+
+    if relative.status != MATH_QUATERNION_OK
+        return math_quaternion_vector_failure(relative.status)
+
+    const rotation = math_quaternion_to_rotation_vector(relative.value)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return rotation
+
+    const result = math_quaternion_vector(
+        rotation.value.x / dt,
+        rotation.value.y / dt,
+        rotation.value.z / dt
+    )
+
+    if not math_quaternion_vector_finite(result)
+        return math_quaternion_vector_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_vector_result(result, MATH_QUATERNION_OK)
+
+proc math_quaternion_angular_velocity_world(first: Quaternion, second: Quaternion, dt: f64) -> QuaternionVectorResult
+    if not math_quaternion_scalar_finite(dt) or dt <= 0.0
+        return math_quaternion_vector_failure(MATH_QUATERNION_DOMAIN)
+
+    const relative = math_quaternion_relative(first, second)
+
+    if relative.status != MATH_QUATERNION_OK
+        return math_quaternion_vector_failure(relative.status)
+
+    const rotation = math_quaternion_to_rotation_vector(relative.value)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return rotation
+
+    const result = math_quaternion_vector(
+        rotation.value.x / dt,
+        rotation.value.y / dt,
+        rotation.value.z / dt
+    )
+
+    if not math_quaternion_vector_finite(result)
+        return math_quaternion_vector_failure(MATH_QUATERNION_OVERFLOW)
+
+    return math_quaternion_vector_result(result, MATH_QUATERNION_OK)
+
+# ============================================================
+# Exponential orientation smoothing
+# ============================================================
+
+proc math_quaternion_damp(current: Quaternion, target: Quaternion, rate: f64, dt: f64) -> QuaternionResult
+    if not math_quaternion_scalar_finite(rate)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if not math_quaternion_scalar_finite(dt)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    if rate < 0.0 or dt < 0.0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    if rate == 0.0 or dt == 0.0
+        return math_quaternion_normalize(current)
+
+    const exponent = -rate * dt
+
+    if exponent < -745.0
+        return math_quaternion_normalize(target)
+
+    const weight = math_approx_expm1(exponent)
+
+    if weight.status != 0
+        return math_quaternion_failure(MATH_QUATERNION_DOMAIN)
+
+    return math_quaternion_slerp_clamped(
+        current,
+        target,
+        -weight.value
+    )
+
+# ============================================================
+# Weighted orientation averaging
+#
+# Hemisphere-aligned normalized weighted average.
+# ============================================================
+
+proc math_quaternion_accumulator_create() -> QuaternionAccumulator
+    mut result: QuaternionAccumulator
+
+    result.sum = math_quaternion_zero()
+    result.reference = math_quaternion_identity()
+    result.weight = 0.0
+    result.count = 0
+
+    return result
+
+proc math_quaternion_accumulator_add(accumulator: *QuaternionAccumulator, value: Quaternion, weight: f64) -> i32
+    if accumulator == null
+        return MATH_QUATERNION_INVALID
+
+    if not math_quaternion_scalar_finite(weight)
+        return MATH_QUATERNION_NON_FINITE
+
+    if weight < 0.0
+        return MATH_QUATERNION_DOMAIN
+
+    if weight == 0.0
+        return MATH_QUATERNION_OK
+
+    if accumulator[0].count == 18446744073709551615
+        return MATH_QUATERNION_OVERFLOW
+
+    const normalized = math_quaternion_normalize(value)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return normalized.status
+
+    mut q = normalized.value
+    mut reference = accumulator[0].reference
+
+    if accumulator[0].count == 0
+        reference = q
+
+    if math_quaternion_dot(reference, q) < 0.0
+        q = math_quaternion_negate(q)
+
+    const next_sum = math_quaternion_add(
+        accumulator[0].sum,
+        math_quaternion_scale(q, weight)
+    )
+
+    const next_weight = accumulator[0].weight + weight
+
+    if not math_quaternion_is_finite(next_sum)
+        return MATH_QUATERNION_OVERFLOW
+
+    if not math_quaternion_scalar_finite(next_weight)
+        return MATH_QUATERNION_OVERFLOW
+
+    accumulator[0].sum = next_sum
+    accumulator[0].reference = reference
+    accumulator[0].weight = next_weight
+    accumulator[0].count += 1
+
+    return MATH_QUATERNION_OK
+
+proc math_quaternion_accumulator_mean(accumulator: QuaternionAccumulator) -> QuaternionResult
+    if accumulator.count == 0 or accumulator.weight <= 0.0
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    return math_quaternion_normalize_canonical(accumulator.sum)
+
+proc math_quaternion_accumulator_reset(accumulator: *QuaternionAccumulator) -> i32
+    if accumulator == null
+        return MATH_QUATERNION_INVALID
+
+    accumulator[0] = math_quaternion_accumulator_create()
+
+    return MATH_QUATERNION_OK
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_quaternion_array_normalize(source: *const Quaternion, destination: *Quaternion, count: u64) -> i32
+    if count == 0
+        return MATH_QUATERNION_OK
+
+    if source == null or destination == null
+        return MATH_QUATERNION_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_quaternion_normalize(source[index])
+
+        if result.status != MATH_QUATERNION_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    return MATH_QUATERNION_OK
+
+proc math_quaternion_array_rotate(rotation: Quaternion, source: *const QuaternionVector3, destination: *QuaternionVector3, count: u64) -> i32
+    if count == 0
+        return MATH_QUATERNION_OK
+
+    if source == null or destination == null
+        return MATH_QUATERNION_INVALID
+
+    const normalized = math_quaternion_normalize(rotation)
+
+    if normalized.status != MATH_QUATERNION_OK
+        return normalized.status
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_quaternion_rotate_vector(
+            normalized.value,
+            source[index]
+        )
+
+        if result.status != MATH_QUATERNION_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    return MATH_QUATERNION_OK
+
+proc math_quaternion_array_mean(source: *const Quaternion, count: u64) -> QuaternionResult
+    if source == null or count == 0
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    mut accumulator = math_quaternion_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_quaternion_accumulator_add(
+            &mut accumulator,
+            source[index],
+            1.0
+        )
+
+        if status != MATH_QUATERNION_OK
+            return math_quaternion_failure(status)
+
+        index += 1
+
+    return math_quaternion_accumulator_mean(accumulator)
+
+proc math_quaternion_array_weighted_mean(source: *const Quaternion, weights: *const f64, count: u64) -> QuaternionResult
+    if source == null or weights == null or count == 0
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    mut accumulator = math_quaternion_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const status = math_quaternion_accumulator_add(
+            &mut accumulator,
+            source[index],
+            weights[index]
+        )
+
+        if status != MATH_QUATERNION_OK
+            return math_quaternion_failure(status)
+
+        index += 1
+
+    return math_quaternion_accumulator_mean(accumulator)
+
+# ============================================================
+# Serialization
+# ============================================================
+
+proc math_quaternion_store_wxyz(value: Quaternion, destination: *f64, capacity: u64) -> i32
+    if destination == null
+        return MATH_QUATERNION_INVALID
+
+    if capacity < 4
+        return MATH_QUATERNION_BUFFER_SMALL
+
+    destination[0] = value.w
+    destination[1] = value.x
+    destination[2] = value.y
+    destination[3] = value.z
+
+    return MATH_QUATERNION_OK
+
+proc math_quaternion_store_xyzw(value: Quaternion, destination: *f64, capacity: u64) -> i32
+    if destination == null
+        return MATH_QUATERNION_INVALID
+
+    if capacity < 4
+        return MATH_QUATERNION_BUFFER_SMALL
+
+    destination[0] = value.x
+    destination[1] = value.y
+    destination[2] = value.z
+    destination[3] = value.w
+
+    return MATH_QUATERNION_OK
+
+proc math_quaternion_load_wxyz(source: *const f64, capacity: u64) -> QuaternionResult
+    if source == null
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    if capacity < 4
+        return math_quaternion_failure(MATH_QUATERNION_BUFFER_SMALL)
+
+    const result = math_quaternion_create(
+        source[0],
+        source[1],
+        source[2],
+        source[3]
+    )
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    return math_quaternion_success(result)
+
+proc math_quaternion_load_xyzw(source: *const f64, capacity: u64) -> QuaternionResult
+    if source == null
+        return math_quaternion_failure(MATH_QUATERNION_INVALID)
+
+    if capacity < 4
+        return math_quaternion_failure(MATH_QUATERNION_BUFFER_SMALL)
+
+    const result = math_quaternion_create(
+        source[3],
+        source[0],
+        source[1],
+        source[2]
+    )
+
+    if not math_quaternion_is_finite(result)
+        return math_quaternion_failure(MATH_QUATERNION_NON_FINITE)
+
+    return math_quaternion_success(result)
+
+# ============================================================
+# Single-precision quaternions
+# ============================================================
+
+proc math_quaternion32_create(w: f32, x: f32, y: f32, z: f32) -> Quaternion32
+    mut result: Quaternion32
+
+    result.w = w
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_quaternion32_zero() -> Quaternion32
+    return math_quaternion32_create(0.0, 0.0, 0.0, 0.0)
+
+proc math_quaternion32_identity() -> Quaternion32
+    return math_quaternion32_create(1.0, 0.0, 0.0, 0.0)
+
+proc math_quaternion32_add(a: Quaternion32, b: Quaternion32) -> Quaternion32
+    return math_quaternion32_create(
+        a.w + b.w,
+        a.x + b.x,
+        a.y + b.y,
+        a.z + b.z
+    )
+
+proc math_quaternion32_subtract(a: Quaternion32, b: Quaternion32) -> Quaternion32
+    return math_quaternion32_create(
+        a.w - b.w,
+        a.x - b.x,
+        a.y - b.y,
+        a.z - b.z
+    )
+
+proc math_quaternion32_scale(value: Quaternion32, factor: f32) -> Quaternion32
+    return math_quaternion32_create(
+        value.w * factor,
+        value.x * factor,
+        value.y * factor,
+        value.z * factor
+    )
+
+proc math_quaternion32_conjugate(value: Quaternion32) -> Quaternion32
+    return math_quaternion32_create(
+        value.w,
+        -value.x,
+        -value.y,
+        -value.z
+    )
+
+proc math_quaternion32_dot(a: Quaternion32, b: Quaternion32) -> f32
+    return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z
+
+proc math_quaternion32_multiply(a: Quaternion32, b: Quaternion32) -> Quaternion32
+    return math_quaternion32_create(
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    )
+
+proc math_quaternion32_to_f64(value: Quaternion32) -> Quaternion
+    const w: f64 = value.w
+    const x: f64 = value.x
+    const y: f64 = value.y
+    const z: f64 = value.z
+
+    return math_quaternion_create(w, x, y, z)
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_quaternion_status_ok(status: i32) -> Bool
+    return status == MATH_QUATERNION_OK
+
+proc math_quaternion_status_name(status: i32) -> String
+    if status == MATH_QUATERNION_OK
+        return "success"
+
+    if status == MATH_QUATERNION_INVALID
+        return "invalid argument"
+
+    if status == MATH_QUATERNION_ZERO_NORM
+        return "zero quaternion norm"
+
+    if status == MATH_QUATERNION_DOMAIN
+        return "domain error"
+
+    if status == MATH_QUATERNION_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_QUATERNION_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_QUATERNION_SINGULAR
+        return "singular rotation"
+
+    if status == MATH_QUATERNION_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    return "unknown quaternion status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_quaternion_test_identity() -> Bool
+    const q = math_quaternion_create(1.0, 2.0, 3.0, 4.0)
+
+    return math_quaternion_equal(
+        math_quaternion_multiply(q, math_quaternion_identity()),
+        q
+    )
+
+proc math_quaternion_test_i_squared() -> Bool
+    return math_quaternion_equal(
+        math_quaternion_square(math_quaternion_i()),
+        math_quaternion_real(-1.0)
+    )
+
+proc math_quaternion_test_j_squared() -> Bool
+    return math_quaternion_equal(
+        math_quaternion_square(math_quaternion_j()),
+        math_quaternion_real(-1.0)
+    )
+
+proc math_quaternion_test_k_squared() -> Bool
+    return math_quaternion_equal(
+        math_quaternion_square(math_quaternion_k()),
+        math_quaternion_real(-1.0)
+    )
+
+proc math_quaternion_test_hamilton() -> Bool
+    return math_quaternion_equal(
+        math_quaternion_multiply(math_quaternion_i(), math_quaternion_j()),
+        math_quaternion_k()
+    )
+
+proc math_quaternion_test_noncommutative() -> Bool
+    return math_quaternion_equal(
+        math_quaternion_multiply(math_quaternion_j(), math_quaternion_i()),
+        math_quaternion_negate(math_quaternion_k())
+    )
+
+proc math_quaternion_test_associative() -> Bool
+    const a = math_quaternion_create(1.0, 2.0, 3.0, 4.0)
+    const b = math_quaternion_create(2.0, 1.0, 0.0, 3.0)
+    const c = math_quaternion_create(3.0, 2.0, 1.0, 0.0)
+
+    const left = math_quaternion_multiply(
+        math_quaternion_multiply(a, b),
+        c
+    )
+
+    const right = math_quaternion_multiply(
+        a,
+        math_quaternion_multiply(b, c)
+    )
+
+    return math_quaternion_near(left, right, 0.00000001)
+
+proc math_quaternion_test_conjugate() -> Bool
+    const q = math_quaternion_create(1.0, 2.0, 3.0, 4.0)
+
+    return math_quaternion_equal(
+        math_quaternion_conjugate(q),
+        math_quaternion_create(1.0, -2.0, -3.0, -4.0)
+    )
+
+proc math_quaternion_test_norm() -> Bool
+    const q = math_quaternion_create(1.0, 2.0, 2.0, 0.0)
+    const result = math_quaternion_norm(q)
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_scalar_near(result.value, 3.0, 0.00000001)
+
+proc math_quaternion_test_normalization() -> Bool
+    const q = math_quaternion_create(1.0, 2.0, 3.0, 4.0)
+    const result = math_quaternion_normalize(q)
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_is_unit(result.value, 0.00000001)
+
+proc math_quaternion_test_inverse() -> Bool
+    const q = math_quaternion_create(1.0, 2.0, 3.0, 4.0)
+    const inverse = math_quaternion_inverse(q)
+
+    if inverse.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_multiply(q, inverse.value)
+
+    return math_quaternion_near(
+        result,
+        math_quaternion_identity(),
+        0.00000001
+    )
+
+proc math_quaternion_test_zero_inverse() -> Bool
+    const result = math_quaternion_inverse(math_quaternion_zero())
+
+    return result.status == MATH_QUATERNION_ZERO_NORM
+
+proc math_quaternion_test_power() -> Bool
+    const result = math_quaternion_power_unsigned(
+        math_quaternion_i(),
+        4
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_equal(
+        result.value,
+        math_quaternion_identity()
+    )
+
+proc math_quaternion_test_rotation_x() -> Bool
+    const rotation = math_quaternion_rotation_x_degrees(90.0)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_rotate_vector(
+        rotation.value,
+        math_quaternion_vector_y()
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_vector_near(
+        result.value,
+        math_quaternion_vector_z(),
+        0.000001
+    )
+
+proc math_quaternion_test_rotation_y() -> Bool
+    const rotation = math_quaternion_rotation_y_degrees(90.0)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_rotate_vector(
+        rotation.value,
+        math_quaternion_vector_z()
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_vector_near(
+        result.value,
+        math_quaternion_vector_x(),
+        0.000001
+    )
+
+proc math_quaternion_test_rotation_z() -> Bool
+    const rotation = math_quaternion_rotation_z_degrees(90.0)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_rotate_vector(
+        rotation.value,
+        math_quaternion_vector_x()
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_vector_near(
+        result.value,
+        math_quaternion_vector_y(),
+        0.000001
+    )
+
+proc math_quaternion_test_axis_angle() -> Bool
+    const rotation = math_quaternion_rotation_z_degrees(60.0)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_to_axis_angle_degrees(rotation.value)
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_scalar_near(result.angle, 60.0, 0.000001) and math_quaternion_vector_near(result.axis, math_quaternion_vector_z(), 0.000001)
+
+proc math_quaternion_test_from_to() -> Bool
+    const rotation = math_quaternion_from_to(
+        math_quaternion_vector_x(),
+        math_quaternion_vector_y()
+    )
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_rotate_vector(
+        rotation.value,
+        math_quaternion_vector_x()
+    )
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_vector_near(result.value, math_quaternion_vector_y(), 0.000001)
+
+proc math_quaternion_test_opposite_vectors() -> Bool
+    const first = math_quaternion_vector_x()
+    const second = math_quaternion_vector_negate(first)
+
+    const rotation = math_quaternion_from_to(first, second)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_rotate_vector(rotation.value, first)
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_vector_near(result.value, second, 0.000001)
+
+proc math_quaternion_test_euler() -> Bool
+    const q = math_quaternion_from_euler_degrees(20.0, 30.0, 40.0)
+
+    if q.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_to_euler_degrees(q.value)
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_scalar_near(result.roll, 20.0, 0.00001) and math_quaternion_scalar_near(result.pitch, 30.0, 0.00001) and math_quaternion_scalar_near(result.yaw, 40.0, 0.00001)
+
+proc math_quaternion_test_slerp() -> Bool
+    const target = math_quaternion_rotation_z_degrees(90.0)
+
+    if target.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_slerp(
+        math_quaternion_identity(),
+        target.value,
+        0.5
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    const angle = math_quaternion_to_axis_angle_degrees(result.value)
+
+    return angle.status == MATH_QUATERNION_OK and math_quaternion_scalar_near(angle.angle, 45.0, 0.00001)
+
+proc math_quaternion_test_nlerp() -> Bool
+    const target = math_quaternion_rotation_z_degrees(90.0)
+
+    if target.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_nlerp(
+        math_quaternion_identity(),
+        target.value,
+        0.5
+    )
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_is_unit(result.value, 0.000001)
+
+proc math_quaternion_test_antipodal() -> Bool
+    const q = math_quaternion_identity()
+
+    const result = math_quaternion_slerp(
+        q,
+        math_quaternion_negate(q),
+        0.5
+    )
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_rotation_equal(result.value, q, 0.000001)
+
+proc math_quaternion_test_matrix_identity() -> Bool
+    const result = math_quaternion_to_matrix3(
+        math_quaternion_identity()
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_matrix3_is_rotation(
+        result.value,
+        0.000001
+    )
+
+proc math_quaternion_test_matrix_roundtrip() -> Bool
+    const q = math_quaternion_from_euler_degrees(25.0, 35.0, 45.0)
+
+    if q.status != MATH_QUATERNION_OK
+        return false
+
+    const matrix = math_quaternion_to_matrix3(q.value)
+
+    if matrix.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_from_matrix3(matrix.value)
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_rotation_equal(
+        q.value,
+        result.value,
+        0.000001
+    )
+
+proc math_quaternion_test_matrix_determinant() -> Bool
+    const rotation = math_quaternion_rotation_y_degrees(35.0)
+
+    if rotation.status != MATH_QUATERNION_OK
+        return false
+
+    const matrix = math_quaternion_to_matrix3(rotation.value)
+
+    if matrix.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_scalar_near(
+        math_quaternion_matrix3_determinant(matrix.value),
+        1.0,
+        0.000001
+    )
+
+proc math_quaternion_test_look_rotation() -> Bool
+    const result = math_quaternion_look_rotation(
+        math_quaternion_vector_z(),
+        math_quaternion_vector_y()
+    )
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_rotation_equal(result.value, math_quaternion_identity(), 0.000001)
+
+proc math_quaternion_test_exp_zero() -> Bool
+    const result = math_quaternion_exp(math_quaternion_zero())
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_near(result.value, math_quaternion_identity(), 0.000001)
+
+proc math_quaternion_test_ln_identity() -> Bool
+    const result = math_quaternion_ln(math_quaternion_identity())
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_near(result.value, math_quaternion_zero(), 0.000001)
+
+proc math_quaternion_test_exp_ln() -> Bool
+    const q = math_quaternion_create(1.0, 0.2, 0.3, 0.4)
+    const logarithm = math_quaternion_ln(q)
+
+    if logarithm.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_exp(logarithm.value)
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_near(result.value, q, 0.000001)
+
+proc math_quaternion_test_square_root() -> Bool
+    const result = math_quaternion_square_root(
+        math_quaternion_real(-1.0)
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    return math_quaternion_near(
+        math_quaternion_square(result.value),
+        math_quaternion_real(-1.0),
+        0.000001
+    )
+
+proc math_quaternion_test_integration() -> Bool
+    const velocity = math_quaternion_vector(
+        0.0,
+        0.0,
+        MATH_QUATERNION_HALF_PI
+    )
+
+    const result = math_quaternion_integrate_local(
+        math_quaternion_identity(),
+        velocity,
+        1.0
+    )
+
+    if result.status != MATH_QUATERNION_OK
+        return false
+
+    const angle = math_quaternion_to_axis_angle_degrees(result.value)
+
+    return angle.status == MATH_QUATERNION_OK and math_quaternion_scalar_near(angle.angle, 90.0, 0.000001)
+
+proc math_quaternion_test_swing_twist() -> Bool
+    const q = math_quaternion_from_euler_degrees(20.0, 30.0, 40.0)
+
+    if q.status != MATH_QUATERNION_OK
+        return false
+
+    const decomposition = math_quaternion_swing_twist(
+        q.value,
+        math_quaternion_vector_z()
+    )
+
+    if decomposition.status != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_multiply(
+        decomposition.swing,
+        decomposition.twist
+    )
+
+    return math_quaternion_rotation_equal(
+        result,
+        q.value,
+        0.000001
+    )
+
+proc math_quaternion_test_accumulator() -> Bool
+    mut accumulator = math_quaternion_accumulator_create()
+
+    const q = math_quaternion_identity()
+
+    if math_quaternion_accumulator_add(&mut accumulator, q, 1.0) != MATH_QUATERNION_OK
+        return false
+
+    if math_quaternion_accumulator_add(&mut accumulator, math_quaternion_negate(q), 1.0) != MATH_QUATERNION_OK
+        return false
+
+    const result = math_quaternion_accumulator_mean(accumulator)
+
+    return result.status == MATH_QUATERNION_OK and math_quaternion_rotation_equal(result.value, q, 0.000001)
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_quaternion_self_test() -> Bool
+    if not math_quaternion_test_identity()
+        return false
+
+    if not math_quaternion_test_i_squared()
+        return false
+
+    if not math_quaternion_test_j_squared()
+        return false
+
+    if not math_quaternion_test_k_squared()
+        return false
+
+    if not math_quaternion_test_hamilton()
+        return false
+
+    if not math_quaternion_test_noncommutative()
+        return false
+
+    if not math_quaternion_test_associative()
+        return false
+
+    if not math_quaternion_test_conjugate()
+        return false
+
+    if not math_quaternion_test_norm()
+        return false
+
+    if not math_quaternion_test_normalization()
+        return false
+
+    if not math_quaternion_test_inverse()
+        return false
+
+    if not math_quaternion_test_zero_inverse()
+        return false
+
+    if not math_quaternion_test_power()
+        return false
+
+    if not math_quaternion_test_rotation_x()
+        return false
+
+    if not math_quaternion_test_rotation_y()
+        return false
+
+    if not math_quaternion_test_rotation_z()
+        return false
+
+    if not math_quaternion_test_axis_angle()
+        return false
+
+    if not math_quaternion_test_from_to()
+        return false
+
+    if not math_quaternion_test_opposite_vectors()
+        return false
+
+    if not math_quaternion_test_euler()
+        return false
+
+    if not math_quaternion_test_slerp()
+        return false
+
+    if not math_quaternion_test_nlerp()
+        return false
+
+    if not math_quaternion_test_antipodal()
+        return false
+
+    if not math_quaternion_test_matrix_identity()
+        return false
+
+    if not math_quaternion_test_matrix_roundtrip()
+        return false
+
+    if not math_quaternion_test_matrix_determinant()
+        return false
+
+    if not math_quaternion_test_look_rotation()
+        return false
+
+    if not math_quaternion_test_exp_zero()
+        return false
+
+    if not math_quaternion_test_ln_identity()
+        return false
+
+    if not math_quaternion_test_exp_ln()
+        return false
+
+    if not math_quaternion_test_square_root()
+        return false
+
+    if not math_quaternion_test_integration()
+        return false
+
+    if not math_quaternion_test_swing_twist()
+        return false
+
+    if not math_quaternion_test_accumulator()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_quaternion_version() -> String
+    return "1.0.0"
+
+proc math_quaternion_module_name() -> String
+    return "math/quaternion"
+
+proc math_quaternion_self_test_count() -> i32
+    return 34
+
+proc math_quaternion_component_count() -> i32
+    return 4
+
+proc math_quaternion_precision_bits() -> i32
+    return 53
+
+proc math_quaternion_has_f32() -> Bool
+    return true
+
+proc math_quaternion_has_f64() -> Bool
+    return true
+
+proc math_quaternion_has_hamilton_product() -> Bool
+    return true
+
+proc math_quaternion_has_slerp() -> Bool
+    return true
+
+proc math_quaternion_has_nlerp() -> Bool
+    return true
+
+proc math_quaternion_has_squad() -> Bool
+    return true
+
+proc math_quaternion_has_rotation_matrices() -> Bool
+    return true
+
+proc math_quaternion_has_euler_angles() -> Bool
+    return true
+
+proc math_quaternion_has_angular_velocity() -> Bool
+    return true
+
+proc math_quaternion_has_swing_twist() -> Bool
+    return true
+
+proc math_quaternion_has_exponential() -> Bool
+    return true
+
+proc math_quaternion_has_logarithm() -> Bool
+    return true
+
+proc math_quaternion_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_quaternion_has_native_dependency() -> Bool
+    return false

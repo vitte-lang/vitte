@@ -28,8 +28,8 @@ try {
         $readme = @"
 Vitte portable distribution $version (Windows x64)
 
-This archive contains the validated native compiler, runtime, QBE, standard modules,
-documentation, examples, and licenses. Extract this folder anywhere; no registry
+This archive contains the validated native compiler, runtime, QBE, documentation,
+examples, and licenses. Library packages are installed separately. Extract this folder anywhere; no registry
 entries or machine-wide settings are created.
 
 An x64 GCC/Clang toolchain, assembler, linker and UCRT are required to build

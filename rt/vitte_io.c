@@ -1099,6 +1099,62 @@ vitte_io_terminal_size(int32_t descriptor, uint64_t *rows, uint64_t *columns)
 #endif
 }
 
+/* Legacy console facade used by package/io/console.vitl. The line-returning
+ * API has no caller-provided storage, so its result uses bounded static
+ * scratch space and is overwritten by the next call. */
+struct vitte_string
+vitte_console_read_line(void)
+{
+	static char line[4096];
+	uint64_t length = 0;
+	int32_t status = vitte_io_read_line(0, line, sizeof line, &length);
+	if (status != 0) {
+		struct vitte_string empty = { .data = NULL, .length = 0, .capacity = 0 };
+		return empty;
+	}
+	struct vitte_string result = {
+		.data = line,
+		.length = (size_t)length,
+		.capacity = sizeof line,
+	};
+	return result;
+}
+
+int32_t vitte_console_read_byte(void) { return vitte_io_read_byte(0); }
+int32_t vitte_console_read_key(void) { return vitte_io_read_char(0); }
+bool vitte_console_key_available(void) { return vitte_io_key_available(0); }
+void vitte_console_flush(void) { (void)vitte_io_flush(1); }
+void vitte_console_flush_error(void) { (void)vitte_io_flush(2); }
+void vitte_console_error(struct vitte_string text)
+{ (void)vitte_io_write_string(2, text); }
+bool vitte_console_is_terminal(void) { return vitte_io_is_terminal(0); }
+bool vitte_console_is_error_terminal(void) { return vitte_io_is_terminal(2); }
+
+int32_t
+vitte_console_width(void)
+{
+	uint64_t rows, columns;
+	if (!vitte_io_terminal_size(1, &rows, &columns) || columns > INT32_MAX)
+		return 0;
+	return (int32_t)columns;
+}
+
+int32_t
+vitte_console_height(void)
+{
+	uint64_t rows, columns;
+	if (!vitte_io_terminal_size(1, &rows, &columns) || rows > INT32_MAX)
+		return 0;
+	return (int32_t)rows;
+}
+
+bool vitte_console_set_raw_mode(bool enabled)
+{ (void)enabled; return false; }
+bool vitte_console_set_echo(bool enabled)
+{ (void)enabled; return false; }
+bool vitte_console_set_blocking(bool enabled)
+{ (void)enabled; return false; }
+
 bool
 vitte_io_ansi_supported(int32_t descriptor)
 {

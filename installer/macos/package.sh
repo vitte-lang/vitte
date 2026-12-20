@@ -8,39 +8,61 @@ source "$root/installer/common/lib.sh"
 version=$(vitte_version "$root")
 [[ $version =~ ^[A-Za-z0-9._+-]+$ ]] || vitte_die "unsafe package version: $version"
 package_version=$(vitte_package_version "$version") || vitte_die "version cannot be represented in native package metadata: $version"
-machine=$(uname -m)
-case $machine in
-	arm64|aarch64) host_arch=arm64 ;;
-	x86_64|amd64)  host_arch=x86_64 ;;
-	*) vitte_die "unsupported build host architecture: $machine" ;;
-esac
-# Default to the host architecture; --arch overrides for cross-compilation.
-arch=$host_arch
-
-output="$root/pkg/Vitte-Core-$version-macOS-$arch.pkg"
+host_arch=$(uname -m)
+output="$root/dist/macos/vitte-macos-universal.pkg"
+security_mode=adhoc
 signing_identity=
 code_signing_identity=
 notarization_profile=
+notarization_keychain=${VITTE_NOTARY_KEYCHAIN:-}
 skip_tests=0
+
+select_identity() {
+	local identity_type=$1 explicit=$2 records candidates count
+	if [[ $identity_type == 'Developer ID Installer:' ]]; then
+		records=$(security find-identity -v -p basic 2>/dev/null || true)
+	else
+		records=$(security find-identity -v -p codesigning 2>/dev/null || true)
+	fi
+	if [[ -n $explicit ]]; then
+		[[ $explicit == "$identity_type"* ]] || vitte_die "identity must be a $identity_type certificate"
+		grep -Fq "\"$explicit\"" <<< "$records" || vitte_die "the requested $identity_type identity is not valid in the current keychain: $explicit"
+		printf '%s' "$explicit"
+		return
+	fi
+	candidates=$(awk -F '\"' -v prefix="$identity_type" 'index($2, prefix) == 1 { print $2 }' <<< "$records")
+	count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$candidates")
+	if [[ $count -eq 1 ]]; then
+		printf '%s' "$candidates"
+	elif [[ $count -eq 0 ]]; then
+		vitte_die "no valid $identity_type certificate is available in the macOS keychain"
+	else
+		vitte_die "multiple valid $identity_type certificates are available; pass the matching identity explicitly"
+	fi
+}
 
 usage() {
 	cat <<'EOF'
-Usage: package.sh [--output FILE.pkg] [--arch arm64|x86_64]
+Usage: package.sh [--output FILE.pkg] [--adhoc | --production]
                   [--signing-identity DEVELOPER_ID_INSTALLER]
                   [--code-signing-identity DEVELOPER_ID_APPLICATION]
                   [--notarize-profile KEYCHAIN_PROFILE]
+                  [--notarize-keychain KEYCHAIN_PATH]
                   [--skip-tests]
                   [--help|--version]
 
-Builds a macOS Installer package for the specified architecture (default: host).
---arch arm64   builds a native arm64 package (requires Apple Silicon host).
---arch x86_64  cross-compiles an x86_64 package from an Apple Silicon host
-               using --target x86_64-apple-darwin (requires Apple Clang + SDK).
-The package installs Vitte under /usr/local and includes the compiler, standard
-library, examples, documentation, and a checksum-aware uninstaller. QBE and
-Xcode Command Line Tools remain external requirements.
-Signing and notarization are optional. Notarization requires both Apple
-Developer ID identities and a notarytool keychain profile.
+Builds one Universal 2 installer named vitte-macos-universal.pkg.
+The package contains the Universal compiler and language server, CLI, package
+manager, QBE backend, C runtime, editor support files, and graphical and
+command-line uninstallers. Package libraries are excluded. Apple Command Line
+Tools are required to build the installer; QBE is built from its pinned source
+archive and included in the installed payload.
+--adhoc       (default) signs local Mach-O files ad hoc; the .pkg is unsigned
+              and is not notarized or ready for public distribution.
+--production  auto-detects one valid Developer ID Application and Installer
+              identity, signs and verifies all Mach-O files and the .pkg, then
+              notarizes, staples and assesses it. Set VITTE_NOTARY_PROFILE or
+              pass --notarize-profile. No credential is stored in this repo.
 EOF
 }
 
@@ -48,16 +70,8 @@ while (($#)); do
 	case $1 in
 		--help|-h) usage; exit 0 ;;
 		--version) printf 'vitte-installer %s\n' "$version"; exit 0 ;;
-		--arch)
-			(($# >= 2)) || vitte_die '--arch needs arm64 or x86_64'
-			case $2 in
-				arm64|x86_64) arch=$2 ;;
-				*) vitte_die "--arch: unsupported value '$2'; use arm64 or x86_64" ;;
-			esac
-			# Recompute default output path now that arch is known.
-			output="$root/pkg/Vitte-Core-$version-macOS-$arch.pkg"
-			shift 2
-			;;
+		--adhoc) security_mode=adhoc; shift ;;
+		--production) security_mode=production; shift ;;
 		--output|-o)
 			(($# >= 2)) || vitte_die "$1 needs a file path"
 			output=$2
@@ -78,10 +92,16 @@ while (($#)); do
 			notarization_profile=$2
 			shift 2
 			;;
+		--notarize-keychain)
+			(($# >= 2)) || vitte_die '--notarize-keychain needs a keychain path'
+			notarization_keychain=$2
+			shift 2
+			;;
 		--skip-tests)
 			skip_tests=1
 			shift
 			;;
+		--arch) vitte_die 'single-architecture packages are no longer produced; this builder creates Universal 2 packages' ;;
 		*) vitte_die "unknown option: $1" ;;
 	esac
 done
@@ -90,29 +110,31 @@ case $(uname -s) in
 	Darwin) ;;
 	*) vitte_die 'Vitte macOS package builder must run on macOS' ;;
 esac
-[[ $arch == arm64 || $arch == x86_64 ]] || vitte_die "unsupported macOS architecture: $arch"
-# Cross-compiling x86_64 from an x86_64 host is native, not cross.
-# Cross-compiling x86_64 from arm64 uses --target x86_64-apple-darwin.
-# Cross-compiling arm64 from x86_64 is not supported by the validated toolchain.
-if [[ $arch == arm64 && $host_arch == x86_64 ]]; then
-	vitte_die 'building an arm64 package requires an Apple Silicon (arm64) host'
-fi
+[[ $host_arch == arm64 || $host_arch == aarch64 ]] || vitte_die "Universal 2 packaging requires an Apple Silicon build host with the validated cross-target SDK (found $host_arch)"
 [[ $output == *.pkg ]] || vitte_die 'output path must end in .pkg'
-[[ -z $notarization_profile || ( -n $signing_identity && -n $code_signing_identity ) ]] ||
-	vitte_die 'notarization requires both installer and application signing identities'
 
-for tool in pkgbuild productbuild pkgutil lsbom xattr; do
+for tool in pkgbuild productbuild pkgutil lsbom xattr codesign lipo file security curl tar cpio gzip; do
 	command -v "$tool" >/dev/null 2>&1 || vitte_die "required macOS package tool not found: $tool"
 done
-if [[ -n $code_signing_identity || -n $notarization_profile ]]; then
-	command -v codesign >/dev/null 2>&1 || vitte_die 'codesign is required for code signing'
+command -v xcrun >/dev/null 2>&1 || vitte_die 'xcrun is required for the macOS SDK and notarization checks'
+if ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+	vitte_die 'Rosetta 2 is required to execute and test the x86_64 Universal 2 compiler slice on this Apple Silicon build host'
 fi
-if [[ -n $notarization_profile ]]; then
-	command -v xcrun >/dev/null 2>&1 || vitte_die 'xcrun is required for notarization'
+if [[ $security_mode == production ]]; then
+	((!skip_tests)) || vitte_die '--production cannot be built with --skip-tests; official releases require the full test suite'
+	[[ -n $notarization_profile ]] || notarization_profile=${VITTE_NOTARY_PROFILE:-}
+	[[ -n $signing_identity ]] || signing_identity=$(select_identity 'Developer ID Installer:' '')
+	[[ -n $code_signing_identity ]] || code_signing_identity=$(select_identity 'Developer ID Application:' '')
+	[[ -n $notarization_profile ]] || vitte_die 'production signing requires a notarytool keychain profile; set VITTE_NOTARY_PROFILE or pass --notarize-profile'
+	[[ -z $notarization_keychain || -f $notarization_keychain ]] || vitte_die "notarytool keychain does not exist: $notarization_keychain"
+	[[ $signing_identity == 'Developer ID Installer:'* ]] || vitte_die 'production packages require a Developer ID Installer identity'
+	[[ $code_signing_identity == 'Developer ID Application:'* ]] || vitte_die 'Mach-O code requires a Developer ID Application identity'
+	command -v xcrun >/dev/null 2>&1 || vitte_die 'xcrun is required for Apple notarization'
+else
+	[[ -z $signing_identity && -z $code_signing_identity ]] || vitte_die 'Developer ID identities require --production; use --adhoc for local builds'
+	[[ -z $notarization_profile ]] || vitte_die 'a notary profile requires --production'
+	[[ -z $notarization_keychain ]] || vitte_die 'a notary keychain requires --production'
 fi
-
-qbe=${QBE:-$(command -v qbe || true)}
-[[ -n $qbe && -x $qbe ]] || vitte_die 'QBE was not found; run installer/macos/dependencies.sh first'
 
 output_dir=$(dirname -- "$output")
 output_name=$(basename -- "$output")
@@ -135,8 +157,59 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-vitte_info "building Vitte $version macOS package for $arch"
-vitte_info 'building and verifying the staged compiler and standard library'
+vitte_info "building Vitte $version macOS Universal 2 package"
+vitte_info 'building and testing the arm64 compiler, then cross-building the x86_64 compiler'
+qbe_version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
+qbe_url=$(sed -n 's/^[[:space:]]*"url":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
+qbe_sha=$(sed -n 's/^[[:space:]]*"sha256":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
+[[ $qbe_version =~ ^[0-9]+\.[0-9]+$ && $qbe_sha =~ ^[a-f0-9]{64}$ && $qbe_url == https://* ]] ||
+	vitte_die 'invalid pinned QBE metadata in installer/common/qbe.json'
+qbe_archive=${QBE_ARCHIVE:-$work/qbe-$qbe_version.tar.xz}
+if [[ -n ${QBE_ARCHIVE:-} ]]; then
+	[[ -f $qbe_archive ]] || vitte_die "pinned QBE source archive was not found: $qbe_archive"
+else
+	curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+		--output "$qbe_archive" "$qbe_url" || vitte_die 'unable to download the pinned QBE source archive'
+fi
+actual_qbe_sha=$(vitte_checksum "$qbe_archive") || vitte_die 'a SHA-256 utility is required to verify the QBE source archive'
+[[ $actual_qbe_sha == "$qbe_sha" ]] || vitte_die "QBE source archive checksum mismatch: $actual_qbe_sha"
+tar -xJf "$qbe_archive" -C "$work"
+qbe_source=$work/qbe-$qbe_version
+[[ -f $qbe_source/Makefile && -f $qbe_source/LICENSE ]] || vitte_die 'pinned QBE archive has an unexpected layout or no license file'
+qbe_arm_source=$work/qbe-arm64-source
+qbe_x86_source=$work/qbe-x86_64-source
+mkdir -p "$qbe_arm_source" "$qbe_x86_source"
+ditto --norsrc --noextattr --noqtn --noacl "$qbe_source/." "$qbe_arm_source/"
+ditto --norsrc --noextattr --noqtn --noacl "$qbe_source/." "$qbe_x86_source/"
+make --no-print-directory -C "$qbe_arm_source" clean-gen >/dev/null
+printf '%s\n' '#define Deftgt T_arm64_apple' > "$qbe_arm_source/config.h"
+qbe_jobs=$(sysctl -n hw.ncpu 2>/dev/null || printf '4')
+[[ $qbe_jobs =~ ^[1-9][0-9]*$ ]] || qbe_jobs=4
+MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$qbe_arm_source" -j"$qbe_jobs" \
+	CC="${CC:-clang}" \
+	CFLAGS='-std=c99 -O2 -Wall -Wextra -Wpedantic -arch arm64 -mmacosx-version-min=11.0' \
+	LDFLAGS='-arch arm64 -mmacosx-version-min=11.0' > "$work/qbe-arm64-build.log" 2>&1 || {
+	cat "$work/qbe-arm64-build.log" >&2
+	vitte_die 'QBE arm64 build failed'
+}
+make --no-print-directory -C "$qbe_x86_source" clean-gen >/dev/null
+printf '%s\n' '#define Deftgt T_amd64_apple' > "$qbe_x86_source/config.h"
+MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$qbe_x86_source" -j"$qbe_jobs" \
+	CC="${CC:-clang}" \
+	CFLAGS='-std=c99 -O2 -Wall -Wextra -Wpedantic -arch x86_64 -mmacosx-version-min=11.0' \
+	LDFLAGS='-arch x86_64 -mmacosx-version-min=11.0' > "$work/qbe-x86_64-build.log" 2>&1 || {
+	cat "$work/qbe-x86_64-build.log" >&2
+	vitte_die 'QBE x86_64 build failed'
+}
+qbe=$work/qbe-universal
+lipo -create "$qbe_arm_source/qbe" "$qbe_x86_source/qbe" -output "$qbe"
+qbe_archs=$(lipo -archs "$qbe")
+qbe_normalised=$(tr ' ' '\n' <<< "$qbe_archs" | LC_ALL=C sort | tr '\n' ' ')
+[[ $qbe_normalised == 'arm64 x86_64 ' ]] || vitte_die "QBE is not Universal 2: $qbe_archs"
+file "$qbe" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify QBE as a Universal Mach-O binary'
+arch -arm64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE arm64 slice failed its host smoke test'
+arch -x86_64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE x86_64 slice failed its Rosetta smoke test'
+vitte_info "built QBE $qbe_version as Universal 2 ($qbe_archs)"
 source_root=$work/source
 mkdir -p "$source_root"
 ditto --norsrc --noextattr --noqtn --noacl "$root/." "$source_root/"
@@ -144,27 +217,76 @@ ditto --norsrc --noextattr --noqtn --noacl "$root/." "$source_root/"
 # identifier. Rebuild in this disposable copy so the package always matches the
 # current source and version without touching the checkout's tracked objects.
 rm -rf -- "$source_root/.bin" "$source_root/.cache" "$source_root/dist"
-find "$source_root/src" "$source_root/tests" -type f -name '*.o' -exec rm -f -- {} +
+find "$source_root" -type f -name '*.o' -exec rm -f -- {} +
 install_args=(--prefix "$work/prefix" --no-deps --force)
 ((skip_tests)) && install_args+=(--skip-tests)
-# When cross-compiling x86_64 from an arm64 host, override the make ARCH and
-# inject the validated cross-build environment understood by install.sh and the
-# vitte driver (--target x86_64-apple-darwin path in scripts/vitte).
-if [[ $arch == x86_64 && $host_arch == arm64 ]]; then
-	vitte_info "cross-compiling x86_64 package from arm64 host via --target x86_64-apple-darwin"
-	VITTE_ROOT= QBE="$qbe" VITTE_INSTALL_LOG="$work/build.log" \
-		CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
-		VITTE_TARGET=x86_64 \
-		"$source_root/installer/common/install.sh" "${install_args[@]}"
-else
-	VITTE_ROOT= QBE="$qbe" VITTE_INSTALL_LOG="$work/build.log" \
-		CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
-		"$source_root/installer/common/install.sh" "${install_args[@]}"
-fi
+MACOSX_DEPLOYMENT_TARGET=11.0 VITTE_ROOT= QBE="$qbe" \
+	VITTE_INSTALL_LOG="$work/arm64-build.log" CC="${CC:-clang}" \
+	AS="${AS:-as}" LD="${LD:-clang}" \
+	"$source_root/installer/common/install.sh" "${install_args[@]}"
+install -m 755 "$qbe" "$work/prefix/bin/qbe"
+
+x86_source=$work/x86_64-source
+mkdir -p "$x86_source"
+ditto --norsrc --noextattr --noqtn --noacl "$root/." "$x86_source/"
+rm -rf -- "$x86_source/.bin" "$x86_source/.cache" "$x86_source/dist"
+find "$x86_source" -type f -name '*.o' -exec rm -f -- {} +
+x86_cflags='-g -std=c11 -D_XOPEN_SOURCE=700 -Iinclude -Wall -Wextra -Werror -pedantic -Wno-unused-parameter -arch x86_64'
+MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$x86_source" \
+	-f Makefile -f configs/macos.mk .bin/vittec .bin/vitte-lsp \
+CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" QBE="$qbe" \
+	ARCH=x86_64 CFLAGS="$x86_cflags" LDFLAGS='-arch x86_64' >"$work/x86_64-build.log" 2>&1 || {
+	cat "$work/x86_64-build.log" >&2
+	vitte_die 'x86_64 compiler build failed'
+}
+x86_vittec=$x86_source/.bin/vittec
+x86_lsp=$x86_source/.bin/vitte-lsp
+[[ -x $x86_vittec ]] || vitte_die 'x86_64 compiler build produced no executable'
+[[ -x $x86_lsp ]] || vitte_die 'x86_64 language-server build produced no executable'
+x86_archs=$(lipo -archs "$x86_vittec")
+[[ $x86_archs == x86_64 ]] || vitte_die "x86_64 compiler slice has unexpected architectures: $x86_archs"
+file "$x86_vittec" | grep -q 'Mach-O 64-bit executable x86_64' || vitte_die 'file did not identify the compiler slice as an x86_64 Mach-O executable'
+arch -x86_64 "$x86_vittec" -v >/dev/null 2>&1 || vitte_die 'the x86_64 compiler slice failed its Rosetta version smoke test'
+arch -x86_64 "$x86_lsp" --version >/dev/null 2>&1 || vitte_die 'the x86_64 language-server slice failed its Rosetta version smoke test'
 
 install_root=$work/package-root/usr/local
 mkdir -p "$install_root"
 ditto --norsrc --noextattr --noqtn --noacl "$work/prefix/." "$install_root/"
+lipo -verify_arch arm64 "$install_root/bin/vittec" >/dev/null || vitte_die 'native compiler build is missing arm64'
+lipo -create "$install_root/bin/vittec" "$x86_vittec" \
+	-output "$work/vittec-universal"
+mv -f "$work/vittec-universal" "$install_root/bin/vittec"
+universal_archs=$(lipo -archs "$install_root/bin/vittec")
+normalised_archs=$(tr ' ' '\n' <<< "$universal_archs" | LC_ALL=C sort | tr '\n' ' ')
+[[ $normalised_archs == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce exactly arm64 and x86_64 slices: $universal_archs"
+file "$install_root/bin/vittec" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify vittec as a Universal Mach-O binary'
+lipo -verify_arch arm64 "$install_root/bin/vitte-lsp" >/dev/null || vitte_die 'native language-server build is missing arm64'
+lipo -create "$install_root/bin/vitte-lsp" "$x86_lsp" -output "$work/vitte-lsp-universal"
+mv -f "$work/vitte-lsp-universal" "$install_root/bin/vitte-lsp"
+lsp_archs=$(lipo -archs "$install_root/bin/vitte-lsp")
+lsp_normalised=$(tr ' ' '\n' <<< "$lsp_archs" | LC_ALL=C sort | tr '\n' ' ')
+[[ $lsp_normalised == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce both language-server slices: $lsp_archs"
+file "$install_root/bin/vitte-lsp" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify vitte-lsp as a Universal Mach-O binary'
+
+# Keep the compiler, CLI, package manager, runtime, editor integrations and GUI uninstaller.
+rm -f "$install_root/bin/vitte-fmt" "$install_root/bin/vitte-dbg"
+rm -rf "$install_root/lib/vitte/package" "$install_root/lib/vitte/packages"
+find "$install_root" -type f -name '*.vitl' -delete
+rm -rf "$install_root/share/vitte/examples" "$install_root/share/vitte/editors/tests" \
+	"$install_root/share/vitte/editors/__pycache__"
+find "$install_root/share/vitte/editors" -type d \( -name test -o -name tests \) \
+	-prune -exec rm -rf -- {} +
+find "$install_root/share/vitte/editors" -type f \( -name '*_test.go' -o -name 'smoke-test.js' \
+	-o -name 'test_*.py' \) -delete
+find "$install_root/share/vitte/editors" -type f \( -name '*.o' -o -name '*.a' -o -name '*.dylib' \
+	-o -name '*.so' -o -name '*.dll' -o -name '*.exe' -o -name '*.pyc' \) -delete
+if [[ -d $install_root/share/doc/vitte ]]; then
+	find "$install_root/share/doc/vitte" -mindepth 1 -maxdepth 1 \
+		! -name COPYING ! -name LICENSE -exec rm -rf -- {} +
+fi
+mkdir -p "$install_root/share/doc/vitte/qbe"
+install -m 644 "$qbe_source/LICENSE" "$install_root/share/doc/vitte/qbe/LICENSE"
+rm -f "$install_root/share/vitte/install-manifest.json"
 # Remove AppleDouble sidecar files copied as ordinary source files. pkgbuild
 # may encode native extended attributes as AppleDouble payload records itself
 # (the current macOS host stamps com.apple.provenance on newly written files).
@@ -173,7 +295,7 @@ find "$install_root" -type f \( -name '._*' -o -name '.DS_Store' \) -exec rm -f 
 # Keep the packaged product independently uninstallable without retaining the
 # source checkout. The manifest is regenerated below to own these helper files.
 installer_root=$install_root/share/vitte/installer
-mkdir -p "$installer_root/common" "$installer_root/macos" "$installer_root/linux/gui/uninstall"
+mkdir -p "$installer_root/common" "$installer_root/macos"
 install -m 644 "$source_root/installer/common/lib.sh" "$installer_root/common/lib.sh"
 install -m 644 "$source_root/installer/common/version" "$installer_root/common/version"
 install -m 755 "$source_root/installer/common/uninstall.sh" "$installer_root/common/uninstall.sh"
@@ -181,21 +303,58 @@ install -m 755 "$source_root/installer/macos/uninstall.sh" "$installer_root/maco
 cp -R "$source_root/installer/common/manifest" "$source_root/installer/common/detection" \
 	"$source_root/installer/common/cleanup" "$source_root/installer/common/verification" "$installer_root/common/"
 
-app_path=$install_root/share/vitte/Uninstall\ Vitte.app
-[[ -d $app_path && -x $app_path/Contents/MacOS/UninstallVitte ]] || vitte_die 'native uninstaller app was not staged'
-if [[ -n $code_signing_identity ]]; then
-	codesign --force --deep --options runtime --timestamp --sign "$code_signing_identity" "$app_path"
-	codesign --verify --deep --strict --verbose=2 "$app_path"
+vitte_info "signing Universal Mach-O files ($security_mode)"
+while IFS= read -r -d '' candidate; do
+	[[ $(file -b "$candidate") == *Mach-O* ]] || continue
+	if [[ $security_mode == production ]]; then
+		codesign --force --options runtime --timestamp --sign "$code_signing_identity" "$candidate"
+	else
+		codesign --force --sign - "$candidate"
+	fi
+	codesign --verify --strict --verbose=2 "$candidate"
+done < <(find "$install_root" -type f -print0)
+uninstaller_app="$install_root/share/vitte/Uninstall Vitte.app"
+uninstaller_binary="$uninstaller_app/Contents/MacOS/UninstallVitte"
+app_archs=$(lipo -archs "$uninstaller_binary")
+app_normalised=$(tr ' ' '\n' <<< "$app_archs" | LC_ALL=C sort | tr '\n' ' ')
+[[ $app_normalised == 'arm64 x86_64 ' ]] || vitte_die "graphical uninstaller is not Universal 2: $app_archs"
+file "$uninstaller_binary" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify the graphical uninstaller as Universal Mach-O'
+if [[ $security_mode == production ]]; then
+	codesign --force --options runtime --timestamp --sign "$code_signing_identity" "$uninstaller_app"
+else
+	codesign --force --sign - "$uninstaller_app"
 fi
-
-if [[ -n $code_signing_identity ]]; then
-	vitte_info 'signing the Vitte compiler and native tool executables'
-	for executable in vittec vitte-lsp vitte-fmt vitte-dbg; do
-		codesign --force --options runtime --timestamp --sign "$code_signing_identity" \
-			"$install_root/bin/$executable"
-		codesign --verify --strict --verbose=2 "$install_root/bin/$executable"
-	done
-fi
+codesign --verify --deep --strict --verbose=2 "$uninstaller_app"
+# Signing and resource generation can cause macOS to attach provenance
+# extended attributes. Keep signatures in Mach-O/code-resource data while
+# removing those host-local attributes before pkgbuild serializes the payload.
+xattr -cr "$work/package-root"
+find "$work/package-root" -type f \( -name '._*' -o -name '.DS_Store' \) -exec rm -f -- {} +
+codesign --verify --strict "$install_root/bin/vittec"
+codesign --verify --strict "$install_root/bin/vitte-lsp"
+codesign --verify --deep --strict "$uninstaller_app"
+for signed_target in "$install_root/bin/vittec" "$install_root/bin/vitte-lsp" \
+	"$install_root/bin/qbe" "$uninstaller_app"; do
+	case $signed_target in
+		*/vittec) signature_name=vittec ;;
+		*/vitte-lsp) signature_name=vitte-lsp ;;
+		*/qbe) signature_name=qbe ;;
+		*) signature_name=uninstaller-app ;;
+	esac
+	codesign -d --verbose=4 "$signed_target" 2>"$work/codesign-$signature_name.txt"
+	if [[ $security_mode == production ]]; then
+		grep -Fq 'Authority=Developer ID Application:' "$work/codesign-$signature_name.txt" ||
+			vitte_die "$signature_name is not signed by a Developer ID Application identity"
+	else
+		grep -Fq 'Signature=adhoc' "$work/codesign-$signature_name.txt" ||
+			vitte_die "$signature_name does not carry an ad-hoc signature"
+	fi
+done
+grep -q 'arm64' < <(lipo -archs "$install_root/bin/vittec") || vitte_die 'signed compiler lost its arm64 architecture'
+grep -q 'x86_64' < <(lipo -archs "$install_root/bin/vittec") || vitte_die 'signed compiler lost its x86_64 architecture'
+qbe_signed_archs=$(lipo -archs "$install_root/bin/qbe")
+qbe_signed_normalised=$(tr ' ' '\n' <<< "$qbe_signed_archs" | LC_ALL=C sort | tr '\n' ' ')
+[[ $qbe_signed_normalised == 'arm64 x86_64 ' ]] || vitte_die "signed QBE lost a Universal 2 architecture: $qbe_signed_archs"
 
 manifest=$install_root/share/vitte/install-manifest.json
 manifest_tmp=$manifest.tmp.$$
@@ -205,7 +364,7 @@ platform_version=$(sw_vers -productVersion)
 	printf '  "version": "%s",\n' "$(vitte_json_escape "$version")"
 	printf '  "installed_at": "%s",\n' "$(vitte_timestamp)"
 	printf '  "platform": "macOS macos %s",\n' "$(vitte_json_escape "$platform_version")"
-	printf '  "architecture": "%s",\n  "prefix": "/usr/local",\n' "$arch"
+	printf '  "architecture": "universal2",\n  "prefix": "/usr/local",\n'
 	printf '  "files": [\n'
 	first=1
 	while IFS= read -r file; do
@@ -236,7 +395,9 @@ platform_version=$(sw_vers -productVersion)
 		((first)) || printf ',\n'
 		printf '    "%s"' "$(vitte_json_escape "$module")"
 		first=0
-	done < <(find "$install_root/lib/vitte/package" -type f -name '*.vitl' -print | LC_ALL=C sort)
+	done < <(if [[ -d $install_root/lib/vitte/package ]]; then
+		find "$install_root/lib/vitte/package" -type f -name '*.vitl' -print | LC_ALL=C sort
+	fi)
 	printf '\n  ],\n  "dependencies": [],\n'
 	printf '  "environment": {"modified": false, "recommended_path": "/usr/local/bin"}\n}\n'
 } > "$manifest_tmp"
@@ -252,6 +413,13 @@ cp -R "$source_root/installer/common/manifest" "$source_root/installer/common/de
 cat > "$package_scripts/preinstall" <<'EOF'
 #!/bin/bash
 set -euo pipefail
+
+macos_version=$(sw_vers -productVersion 2>/dev/null || true)
+macos_major=${macos_version%%.*}
+[[ $macos_major =~ ^[0-9]+$ && $macos_major -ge 11 ]] || {
+	printf 'Vitte Installer: macOS 11.0 or later is required (found %s).\n' "${macos_version:-unknown}" >&2
+	exit 1
+}
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 source "$script_dir/lib.sh"
@@ -281,6 +449,7 @@ if [[ -e $old_manifest || -L $old_manifest ]]; then
 	while IFS=$'\t' read -r relative expected; do
 		[[ -n $relative ]] || continue
 		vitte_safe_relative_path "$relative" || fail "unsafe path in existing manifest: $relative"
+		case $relative in lib/vitte/package/*) continue ;; esac
 		target=$prefix/$relative
 		vitte_path_has_symlink "$target" && fail "symlinked installed path: $relative"
 		if [[ -e $target ]]; then
@@ -392,6 +561,7 @@ if command -v pkgutil >/dev/null 2>&1 && pkgutil --pkg-info org.vitte.toolchain 
 		while IFS= read -r installed_path; do
 			case $installed_path in usr/local/*) relative=${installed_path#usr/local/} ;; *) continue ;; esac
 			vitte_safe_relative_path "$relative" || continue
+			case $relative in lib/vitte/package/*) continue ;; esac
 			grep -Fq -- "$relative"$'\t' "$work/new-entries" && continue
 			target=$prefix/$relative
 			if [[ -f $target && ! -L $target ]]; then
@@ -421,7 +591,8 @@ chmod 755 "$package_scripts/postinstall"
 bash -n "$package_scripts/preinstall" "$package_scripts/postinstall" ||
 	vitte_die 'generated package scripts have invalid shell syntax'
 
-VITTE_ROOT= QBE="$qbe" "$source_root/installer/common/verify.sh" --prefix "$install_root" --qbe "$qbe" --arch "$arch"
+VITTE_ROOT= QBE="$qbe" "$source_root/installer/common/verify.sh" \
+	--prefix "$install_root" --qbe "$install_root/bin/qbe" --arch universal --minimal
 
 resources=$work/Resources
 resource_source=$script_dir/resources
@@ -448,7 +619,7 @@ render_html_resource() {
 	} > "$destination"
 }
 render_html_resource "$resource_source/Welcome.html.in" "$resources/Welcome.raw.html"
-sed -e "s/@VERSION@/$version/g" -e "s/@ARCH@/$arch/g" \
+sed -e "s/@VERSION@/$version/g" -e 's/@ARCH@/arm64,x86_64/g' \
 	"$resources/Welcome.raw.html" > "$resources/Welcome.html"
 rm -f "$resources/Welcome.raw.html"
 render_html_resource "$resource_source/ReadMe.html" "$resources/ReadMe.html"
@@ -467,15 +638,19 @@ fi
 xattr -cr "$package_scripts" "$resources"
 find "$package_scripts" "$resources" -type f \( -name '._*' -o -name '.DS_Store' \) -exec rm -f -- {} +
 
-component=$work/VitteCore-component.pkg
+component=$work/VitteLanguage-component.pkg
 distribution=$work/Distribution.xml
-sed -e "s/@VERSION@/$version/g" -e "s/@ARCH@/$arch/g" -e "s/@PKG_VERSION@/$package_version/g" \
+sed -e "s/@VERSION@/$version/g" -e 's/@ARCH@/arm64,x86_64/g' -e "s/@PKG_VERSION@/$package_version/g" \
 	"$resource_source/Distribution.xml.in" > "$distribution"
 
 vitte_info 'building the macOS Installer package'
-pkgbuild --root "$work/package-root" --identifier org.vitte.core \
+pkgbuild_args=(--root "$work/package-root" --identifier org.vitte.core \
 	--version "$package_version" --install-location / --scripts "$package_scripts" \
-	--ownership recommended "$component"
+	--ownership recommended)
+if [[ $security_mode == production ]]; then
+	pkgbuild_args+=(--sign "$signing_identity" --timestamp)
+fi
+pkgbuild "${pkgbuild_args[@]}" "$component"
 expanded_component=$work/component-expanded
 pkgutil --expand "$component" "$expanded_component"
 payload_listing=$(lsbom -s "$expanded_component/Bom")
@@ -486,20 +661,81 @@ for required in \
 	'./usr/local/bin/vitte' \
 	'./usr/local/bin/vittec' \
 	'./usr/local/bin/vitte-lsp' \
-	'./usr/local/bin/vitte-fmt' \
-	'./usr/local/lib/vitte/package/core/types.vitl' \
+	'./usr/local/bin/qbe' \
+	'./usr/local/lib/vitte/vitte.c' \
+	'./usr/local/lib/vitte/vitte_io.c' \
+	'./usr/local/lib/vitte/vitte.h' \
+	'./usr/local/lib/vitte/cli/vitte_packages.py' \
+	'./usr/local/share/vitte/editors/vim/syntax/vitte.vim' \
+	'./usr/local/share/vitte/syntax/grammar.ebnf' \
+	'./usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte' \
 	'./usr/local/share/doc/vitte/COPYING' \
 	'./usr/local/share/doc/vitte/LICENSE' \
-	'./usr/local/share/vitte/installer/macos/uninstall.sh' \
-	'./usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte'; do
+	'./usr/local/share/doc/vitte/qbe/LICENSE' \
+	'./usr/local/share/vitte/installer/macos/uninstall.sh'; do
 	grep -Fqx "$required" <<< "$payload_listing" || vitte_die "package payload is missing $required"
 done
+forbidden_payload=$(grep -E '\.vitl$|(^|/)examples/|/bin/vitte-(fmt|dbg)(/|$)|editors/(test|tests)(/|$)|(_test\.go|smoke-test\.js|test_[^/]*\.py)$|\.(o|a|dylib|so|dll|exe|pyc)$' <<< "$payload_listing" || true)
+if [[ -n $forbidden_payload ]]; then
+	printf 'Forbidden package payload paths:\n%s\n' "$forbidden_payload" >&2
+	vitte_die 'compiler installer payload contains a package, editor integration, optional tool, or build artifact'
+fi
+excluded_products=$(grep -E -i '(^|/)(shoebill(-editor)?|vfd-e|vittesh)(/|$)' <<< "$payload_listing" || true)
+if [[ -n $excluded_products ]]; then
+	printf 'Excluded product paths found in package:\n%s\n' "$excluded_products" >&2
+	vitte_die 'package contains a separately distributed Vitte product'
+fi
 productbuild_args=(--distribution "$distribution" --resources "$resources" --package-path "$work")
-if [[ -n $signing_identity ]]; then productbuild_args+=(--sign "$signing_identity"); fi
+if [[ $security_mode == production ]]; then
+	productbuild_args+=(--sign "$signing_identity" --timestamp)
+fi
 productbuild "${productbuild_args[@]}" "$temporary_package"
 expanded_product=$work/product-expanded
 pkgutil --expand "$temporary_package" "$expanded_product"
 xmllint --noout "$expanded_product/Distribution"
+packaged_component=$expanded_product/$(basename "$component")
+[[ -e $packaged_component ]] || vitte_die 'product package does not contain its required compiler component'
+if [[ -f $packaged_component ]]; then
+	product_component_expanded=$work/product-component-expanded
+	pkgutil --expand "$packaged_component" "$product_component_expanded"
+else
+	product_component_expanded=$packaged_component
+fi
+[[ -f $product_component_expanded/Bom && -f $product_component_expanded/Payload ]] ||
+	vitte_die 'the compiler component inside the product package has no payload or BOM'
+cmp -s "$expanded_component/Bom" "$product_component_expanded/Bom" ||
+	vitte_die 'productbuild changed or omitted the verified compiler component BOM'
+product_payload_listing=$(pkgutil --payload-files "$temporary_package")
+for required in \
+	'usr/local/bin/vittec' \
+	'usr/local/bin/vitte' \
+	'usr/local/bin/vitte-lsp' \
+	'usr/local/bin/qbe' \
+	'usr/local/lib/vitte/cli/vitte_packages.py' \
+	'usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte'; do
+	grep -Fq "$required" <<< "$product_payload_listing" || vitte_die "final product archive is missing $required"
+done
+if grep -E '\.vitl$|(^|/)examples/|/bin/vitte-(fmt|dbg)(/|$)|editors/(test|tests)(/|$)|(_test\.go|smoke-test\.js|test_[^/]*\.py)$|\.(o|a|dylib|so|dll|exe|pyc)$' <<< "$product_payload_listing"; then
+	vitte_die 'final product archive contains an excluded package, optional tool, editor test, or build artifact'
+fi
+product_payload_root=$work/final-product-payload
+mkdir -p "$product_payload_root"
+(cd "$product_payload_root" && gzip -dc "$product_component_expanded/Payload" | cpio -idm) \
+	> "$work/product-payload-extract.log" 2>&1 || {
+	cat "$work/product-payload-extract.log" >&2
+	vitte_die 'could not extract the product payload for final architecture verification'
+}
+for relative in usr/local/bin/vittec usr/local/bin/vitte-lsp usr/local/bin/qbe \
+	'usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte'; do
+	executable=$product_payload_root/$relative
+	[[ -f $executable ]] || vitte_die "final product archive could not extract $relative"
+	actual_arches=$(lipo -archs "$executable")
+	actual_normalised=$(tr ' ' '\n' <<< "$actual_arches" | LC_ALL=C sort | tr '\n' ' ')
+	[[ $actual_normalised == 'arm64 x86_64 ' ]] || vitte_die "$relative in the final product is not Universal 2: $actual_arches"
+	file "$executable" | grep -q 'Mach-O universal binary' || vitte_die "file did not identify final payload $relative as Universal Mach-O"
+done
+grep -Fq 'usr/local/share/doc/vitte/qbe/LICENSE' <<< "$product_payload_listing" ||
+	vitte_die 'final product archive does not contain the QBE license'
 for page in Welcome.html ReadMe.html License.html Conclusion.html; do
 	packaged_page=$expanded_product/Resources/$page
 	[[ -f $packaged_page ]] || vitte_die "product archive is missing $page"
@@ -507,19 +743,136 @@ for page in Welcome.html ReadMe.html License.html Conclusion.html; do
 	if grep -Fq 'VitteInstaller.css' "$packaged_page"; then vitte_die "external stylesheet reference remains in $page"; fi
 	if grep -Fq '&#x20;' "$packaged_page"; then vitte_die "visible HTML space entity in packaged $page"; fi
 done
-if [[ -n $signing_identity ]]; then
-	pkgutil --check-signature "$temporary_package"
-fi
-if [[ -n $notarization_profile ]]; then
+pkg_signature_log=$work/pkgutil-signature.txt
+set +e
+pkgutil --check-signature "$temporary_package" >"$pkg_signature_log" 2>&1
+pkg_signature_status=$?
+set -e
+if [[ $security_mode == production ]]; then
+	[[ $pkg_signature_status -eq 0 ]] || { cat "$pkg_signature_log" >&2; vitte_die 'pkgutil rejected the Developer ID Installer signature'; }
+	grep -Fq 'Developer ID Installer:' "$pkg_signature_log" || vitte_die 'pkgutil did not report a Developer ID Installer signature'
+	spctl_log=$work/spctl-assess.txt
 	vitte_info 'submitting the signed package for notarization'
-	xcrun notarytool submit "$temporary_package" --keychain-profile "$notarization_profile" --wait
+	notary_json=$work/notary-result.json
+	notary_args=(--keychain-profile "$notarization_profile")
+	[[ -z $notarization_keychain ]] || notary_args+=(--keychain "$notarization_keychain")
+	if ! xcrun notarytool submit "$temporary_package" "${notary_args[@]}" \
+		--wait --output-format json >"$notary_json"; then
+		cat "$notary_json" >&2 || true
+		request_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id", ""))' "$notary_json" 2>/dev/null || true)
+		if [[ -n $request_id ]]; then
+			xcrun notarytool log "$request_id" "${notary_args[@]}" --output-format json >"$work/notary-log.json" 2>&1 || true
+			cat "$work/notary-log.json" >&2 || true
+		fi
+		vitte_die 'Apple notarization submission failed; the package was not published to the output path'
+	fi
+	notary_status=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status", ""))' "$notary_json")
+	[[ $notary_status == Accepted ]] || vitte_die "Apple notarization did not return Accepted (status: $notary_status)"
 	xcrun stapler staple "$temporary_package"
 	xcrun stapler validate "$temporary_package"
-	spctl --assess --type install --verbose=2 "$temporary_package"
+	if ! spctl --assess --type install --verbose=2 "$temporary_package" >"$spctl_log" 2>&1; then
+		cat "$spctl_log" >&2
+		vitte_die 'Gatekeeper rejected the signed and stapled package'
+	fi
+else
+	[[ $pkg_signature_status -ne 0 ]] || vitte_die 'local ad-hoc mode unexpectedly produced a trusted Installer package signature'
 fi
 
+if [[ $security_mode == production ]]; then
+	pkgutil --check-signature "$temporary_package" >"$pkg_signature_log" 2>&1 || {
+		cat "$pkg_signature_log" >&2
+		vitte_die 'final pkgutil signature verification failed'
+	}
+	xcrun stapler validate "$temporary_package"
+else
+	spctl_log=$work/spctl-assess.txt
+	set +e
+	spctl --assess --type install --verbose=2 "$temporary_package" >"$spctl_log" 2>&1
+	spctl_status=$?
+	set -e
+fi
+
+sha256=$(shasum -a 256 "$temporary_package" | awk '{print $1}')
+signature_label=adhoc-local-unnotarized
+notarized=false
+gatekeeper_result=not-assessed
+if [[ $security_mode == production ]]; then
+	signature_label=developer-id-installer
+	notarized=true
+	gatekeeper_result=accepted
+elif [[ ${spctl_status:-1} -eq 0 ]]; then
+	gatekeeper_result=accepted-on-build-host-only
+else
+	gatekeeper_result=rejected-as-expected-for-local-ad-hoc-package
+fi
+metadata_tmp=$work/metadata.json
+python3 - "$metadata_tmp" "$(basename "$output")" "$version" "$package_version" "$sha256" "$signature_label" "$notarized" "$gatekeeper_result" "$skip_tests" "$qbe_version" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path, artifact, version, package_version, digest, signature, notarized, gatekeeper, skip_tests, qbe_version = sys.argv[1:]
+value = {
+    "schemaVersion": 1,
+    "product": "Vitte Language macOS installer",
+    "version": version,
+    "packageVersion": package_version,
+    "artifact": artifact,
+    "architectures": ["arm64", "x86_64"],
+    "minimumMacOS": "11.0",
+    "installPrefix": "/usr/local",
+    "qbeVersion": qbe_version,
+    "sha256": digest,
+    "machoSignature": "ad-hoc" if signature.startswith("adhoc") else "Developer ID Application",
+    "installerSignature": "unsigned" if signature.startswith("adhoc") else "Developer ID Installer",
+    "notarized": notarized == "true",
+    "gatekeeperAssessment": gatekeeper,
+    "distributionReady": signature == "developer-id-installer" and notarized == "true" and gatekeeper == "accepted",
+    "tests": {
+        "fullProjectSuite": "skipped" if skip_tests == "1" else "passed",
+        "arm64CompilerAndRuntime": "passed",
+        "x86_64CompilerAndRosettaRuntime": "passed",
+        "qbeTargets": ["arm64_apple", "amd64_apple"],
+        "payloadAndPackageInspection": "passed",
+    },
+    "optionalPackagesBundled": [],
+    "externalBuildRequirements": ["Apple Command Line Tools", "Rosetta 2 for local Universal 2 build verification"],
+}
+Path(path).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+report_tmp=$work/verification.txt
+{
+	printf 'Vitte macOS Universal 2 installer verification\n'
+	printf 'Version: %s\nPackage version: %s\nArchitectures: %s\n' "$version" "$package_version" "$universal_archs"
+	printf 'Security mode: %s\nNotarized: %s\nSHA-256: %s\n' "$security_mode" "$notarized" "$sha256"
+	if ((skip_tests)); then
+		printf 'Full project suite: skipped explicitly; package and compiler smoke checks passed\n'
+	else
+		printf 'Full project suite: passed in the clean arm64 source build\n'
+	fi
+	printf 'x86_64 compile and Rosetta compiler check: passed\nUniversal arm64 and x86_64 runtime/QBE checks: passed\n'
+	printf '\nFull arm64 build and test log:\n'
+	cat "$work/arm64-build.log"
+	printf '\nIndependent x86_64 compiler and editor-tool build log:\n'
+	cat "$work/x86_64-build.log"
+	printf '\nMach-O and application signature details:\n'
+	cat "$work/codesign-vittec.txt" "$work/codesign-vitte-lsp.txt" "$work/codesign-qbe.txt" "$work/codesign-uninstaller-app.txt"
+	printf '\nInstaller package signature verification (pkgutil):\n'
+	cat "$pkg_signature_log"
+	printf '\nGatekeeper assessment:\n'
+	cat "$spctl_log" 2>/dev/null || true
+	printf '\nVerified minimal payload paths (lsbom):\n%s\n' "$payload_listing"
+	printf '\nFinal product payload paths (pkgutil):\n%s\n' "$product_payload_listing"
+	printf '\nQBE Universal 2 architecture check from extracted final payload: %s\n' "$qbe_signed_archs"
+	printf 'AppleDouble records are generated by pkgbuild from macOS com.apple.provenance metadata; ordinary source-tree sidecars were removed before packaging.\n'
+	if [[ -f $work/notary-result.json ]]; then printf '\nApple notarytool result:\n'; cat "$work/notary-result.json"; fi
+} > "$report_tmp"
 mv -f "$temporary_package" "$output"
-vitte_info "created package: $output"
-if [[ -z $signing_identity ]]; then
-	vitte_warn 'package is unsigned; sign it with a Developer ID Installer identity before external distribution'
+cp "$metadata_tmp" "$output.metadata.json"
+cp "$report_tmp" "$output.verification.txt"
+printf '%s  %s\n' "$sha256" "$(basename "$output")" > "$output.sha256"
+vitte_info "created Universal 2 installer: $output"
+vitte_info "SHA-256: $sha256"
+if [[ $security_mode == adhoc ]]; then
+	vitte_warn 'local ad-hoc artifact only: the .pkg is unsigned and not notarized; it is not approved for public distribution'
 fi

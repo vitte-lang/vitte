@@ -1,0 +1,1720 @@
+#import <core>
+#import <math/approximation>
+
+const MATH_DISTANCE_OK: i32 = 0
+const MATH_DISTANCE_INVALID: i32 = -1
+const MATH_DISTANCE_EMPTY: i32 = -2
+const MATH_DISTANCE_DIMENSION_MISMATCH: i32 = -3
+const MATH_DISTANCE_DOMAIN_ERROR: i32 = -4
+const MATH_DISTANCE_NON_FINITE: i32 = -5
+const MATH_DISTANCE_OVERFLOW: i32 = -6
+
+const MATH_DISTANCE_EPSILON: f64 = 0.000000000001
+const MATH_DISTANCE_PI: f64 = 3.141592653589793
+const MATH_DISTANCE_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_DISTANCE_EARTH_RADIUS: f64 = 6371008.8
+
+struct MathDistanceResult
+    value: f64
+    status: i32
+
+struct MathDistancePoint2
+    x: f64
+    y: f64
+
+struct MathDistancePoint3
+    x: f64
+    y: f64
+    z: f64
+
+struct MathDistancePoint4
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+
+struct MathDistanceSegment2
+    start: MathDistancePoint2
+    end: MathDistancePoint2
+
+struct MathDistanceSegment3
+    start: MathDistancePoint3
+    end: MathDistancePoint3
+
+struct MathDistanceRectangle
+    minimum: MathDistancePoint2
+    maximum: MathDistancePoint2
+
+struct MathDistanceBox
+    minimum: MathDistancePoint3
+    maximum: MathDistancePoint3
+
+struct MathDistanceCircle
+    center: MathDistancePoint2
+    radius: f64
+
+struct MathDistanceSphere
+    center: MathDistancePoint3
+    radius: f64
+
+struct MathDistanceGeographicPoint
+    latitude: f64
+    longitude: f64
+
+struct MathDistanceStatistics
+    minimum: f64
+    maximum: f64
+    mean: f64
+    variance: f64
+    deviation: f64
+    count: u64
+    status: i32
+
+proc math_distance_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+    return value
+
+proc math_distance_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+    return b
+
+proc math_distance_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+    return b
+
+proc math_distance_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_distance_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_DISTANCE_F64_MAX and value >= -MATH_DISTANCE_F64_MAX
+
+proc math_distance_size_fits_i64(value: size) -> Bool
+    return value <= (9223372036854775807 as size)
+
+proc math_distance_result(value: f64, status: i32) -> MathDistanceResult
+    mut result: MathDistanceResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_distance_success(value: f64) -> MathDistanceResult
+    if not math_distance_is_finite(value)
+        return math_distance_result(0.0, MATH_DISTANCE_OVERFLOW)
+    return math_distance_result(value, MATH_DISTANCE_OK)
+
+proc math_distance_failure(status: i32) -> MathDistanceResult
+    return math_distance_result(0.0, status)
+
+proc math_distance_valid(result: MathDistanceResult) -> Bool
+    return result.status == MATH_DISTANCE_OK
+
+proc math_distance_sqrt(value: f64) -> f64
+    const result = math_approx_sqrt(value)
+    return result.value
+
+proc math_distance_power(value: f64, exponent: f64) -> f64
+    const result = math_approx_pow(value, exponent)
+    return result.value
+
+proc math_distance_point2(x: f64, y: f64) -> MathDistancePoint2
+    mut point: MathDistancePoint2
+    point.x = x
+    point.y = y
+    return point
+
+proc math_distance_point3(x: f64, y: f64, z: f64) -> MathDistancePoint3
+    mut point: MathDistancePoint3
+    point.x = x
+    point.y = y
+    point.z = z
+    return point
+
+proc math_distance_point4(x: f64, y: f64, z: f64, w: f64) -> MathDistancePoint4
+    mut point: MathDistancePoint4
+    point.x = x
+    point.y = y
+    point.z = z
+    point.w = w
+    return point
+
+proc math_distance_point2_valid(point: MathDistancePoint2) -> Bool
+    return math_distance_is_finite(point.x) and math_distance_is_finite(point.y)
+
+proc math_distance_point3_valid(point: MathDistancePoint3) -> Bool
+    return math_distance_is_finite(point.x) and math_distance_is_finite(point.y) and math_distance_is_finite(point.z)
+
+proc math_distance_point4_valid(point: MathDistancePoint4) -> Bool
+    return math_distance_is_finite(point.x) and math_distance_is_finite(point.y) and math_distance_is_finite(point.z) and math_distance_is_finite(point.w)
+
+proc math_distance_absolute(a: f64, b: f64) -> f64
+    return math_distance_abs(a - b)
+
+proc math_distance_squared(a: f64, b: f64) -> f64
+    const difference = a - b
+    return difference * difference
+
+proc math_distance_relative(a: f64, b: f64) -> f64
+    const scale = math_distance_max(math_distance_abs(a), math_distance_abs(b))
+    if scale == 0.0
+        return 0.0
+    return math_distance_abs(a / scale - b / scale)
+
+proc math_distance_percentage(a: f64, b: f64) -> f64
+    return math_distance_relative(a, b) * 100.0
+
+proc math_distance_hypot2(x: f64, y: f64) -> f64
+    const ax = math_distance_abs(x)
+    const ay = math_distance_abs(y)
+    const scale = math_distance_max(ax, ay)
+    if scale == 0.0
+        return 0.0
+    const nx = ax / scale
+    const ny = ay / scale
+    return scale * math_distance_sqrt(nx * nx + ny * ny)
+
+proc math_distance_hypot3(x: f64, y: f64, z: f64) -> f64
+    const scale = math_distance_max(math_distance_abs(x), math_distance_max(math_distance_abs(y), math_distance_abs(z)))
+    if scale == 0.0
+        return 0.0
+    const nx = x / scale
+    const ny = y / scale
+    const nz = z / scale
+    return scale * math_distance_sqrt(nx * nx + ny * ny + nz * nz)
+
+proc math_distance_hypot4(x: f64, y: f64, z: f64, w: f64) -> f64
+    const a = math_distance_hypot2(x, y)
+    const b = math_distance_hypot2(z, w)
+    return math_distance_hypot2(a, b)
+
+proc math_distance_euclidean_1d(a: f64, b: f64) -> f64
+    return math_distance_abs(a - b)
+
+proc math_distance_euclidean_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    return math_distance_hypot2(a.x - b.x, a.y - b.y)
+
+proc math_distance_euclidean_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    return math_distance_hypot3(a.x - b.x, a.y - b.y, a.z - b.z)
+
+proc math_distance_euclidean_4d(a: MathDistancePoint4, b: MathDistancePoint4) -> f64
+    return math_distance_hypot4(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w)
+
+proc math_distance_squared_euclidean_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    const dx = a.x - b.x
+    const dy = a.y - b.y
+    return dx * dx + dy * dy
+
+proc math_distance_squared_euclidean_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    const dx = a.x - b.x
+    const dy = a.y - b.y
+    const dz = a.z - b.z
+    return dx * dx + dy * dy + dz * dz
+
+proc math_distance_squared_euclidean_4d(a: MathDistancePoint4, b: MathDistancePoint4) -> f64
+    const dx = a.x - b.x
+    const dy = a.y - b.y
+    const dz = a.z - b.z
+    const dw = a.w - b.w
+    return dx * dx + dy * dy + dz * dz + dw * dw
+
+proc math_distance_manhattan_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    return math_distance_abs(a.x - b.x) + math_distance_abs(a.y - b.y)
+
+proc math_distance_manhattan_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    return math_distance_abs(a.x - b.x) + math_distance_abs(a.y - b.y) + math_distance_abs(a.z - b.z)
+
+proc math_distance_manhattan_4d(a: MathDistancePoint4, b: MathDistancePoint4) -> f64
+    return math_distance_abs(a.x - b.x) + math_distance_abs(a.y - b.y) + math_distance_abs(a.z - b.z) + math_distance_abs(a.w - b.w)
+
+proc math_distance_chebyshev_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    return math_distance_max(math_distance_abs(a.x - b.x), math_distance_abs(a.y - b.y))
+
+proc math_distance_chebyshev_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    const dx = math_distance_abs(a.x - b.x)
+    const dy = math_distance_abs(a.y - b.y)
+    const dz = math_distance_abs(a.z - b.z)
+    return math_distance_max(dx, math_distance_max(dy, dz))
+
+proc math_distance_chebyshev_4d(a: MathDistancePoint4, b: MathDistancePoint4) -> f64
+    const dx = math_distance_abs(a.x - b.x)
+    const dy = math_distance_abs(a.y - b.y)
+    const dz = math_distance_abs(a.z - b.z)
+    const dw = math_distance_abs(a.w - b.w)
+    return math_distance_max(math_distance_max(dx, dy), math_distance_max(dz, dw))
+
+proc math_distance_canberra_component(a: f64, b: f64) -> f64
+    const scale = math_distance_max(math_distance_abs(a), math_distance_abs(b))
+    if scale == 0.0
+        return 0.0
+    const x = a / scale
+    const y = b / scale
+    return math_distance_abs(x - y) / (math_distance_abs(x) + math_distance_abs(y))
+
+proc math_distance_canberra_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    return math_distance_canberra_component(a.x, b.x) + math_distance_canberra_component(a.y, b.y)
+
+proc math_distance_canberra_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    return math_distance_canberra_component(a.x, b.x) + math_distance_canberra_component(a.y, b.y) + math_distance_canberra_component(a.z, b.z)
+
+proc math_distance_octile_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    const dx = math_distance_abs(a.x - b.x)
+    const dy = math_distance_abs(a.y - b.y)
+    const diagonal = math_distance_min(dx, dy)
+    const straight = math_distance_max(dx, dy) - diagonal
+    return straight + diagonal * 1.4142135623730951
+
+proc math_distance_minkowski_2d(a: MathDistancePoint2, b: MathDistancePoint2, order: f64) -> MathDistanceResult
+    if not math_distance_is_finite(order) or order < 1.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    if not math_distance_point2_valid(a) or not math_distance_point2_valid(b)
+        return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+    const dx = math_distance_abs(a.x - b.x)
+    const dy = math_distance_abs(a.y - b.y)
+    const scale = math_distance_max(dx, dy)
+    if not math_distance_is_finite(scale)
+        return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+    if scale == 0.0
+        return math_distance_success(0.0)
+    const x = math_approx_pow(dx / scale, order)
+    const y = math_approx_pow(dy / scale, order)
+    if x.status != 0 or y.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const root = math_approx_pow(x.value + y.value, 1.0 / order)
+    if root.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(scale * root.value)
+
+proc math_distance_dot_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> f64
+    return a.x * b.x + a.y * b.y
+
+proc math_distance_dot_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> f64
+    return a.x * b.x + a.y * b.y + a.z * b.z
+
+proc math_distance_norm_2d(point: MathDistancePoint2) -> f64
+    return math_distance_hypot2(point.x, point.y)
+
+proc math_distance_norm_3d(point: MathDistancePoint3) -> f64
+    return math_distance_hypot3(point.x, point.y, point.z)
+
+proc math_distance_norm_4d(point: MathDistancePoint4) -> f64
+    return math_distance_hypot4(point.x, point.y, point.z, point.w)
+
+proc math_distance_vectors_valid(a: f64[], b: f64[]) -> Bool
+    return core_slice_length(a) == core_slice_length(b)
+
+proc math_distance_vector_finite(values: f64[]) -> Bool
+    const length = core_slice_length(values)
+    mut index: size = 0
+    while index < length
+        if not math_distance_is_finite(values[index])
+            return false
+        index += 1
+    return true
+
+proc math_distance_validate_vectors(a: f64[], b: f64[]) -> i32
+    if not math_distance_vectors_valid(a, b)
+        return MATH_DISTANCE_DIMENSION_MISMATCH
+    if not math_distance_vector_finite(a) or not math_distance_vector_finite(b)
+        return MATH_DISTANCE_NON_FINITE
+    return MATH_DISTANCE_OK
+
+proc math_distance_vector_max_abs(values: f64[]) -> f64
+    const length = core_slice_length(values)
+    mut maximum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        maximum = math_distance_max(maximum, math_distance_abs(values[index]))
+        index += 1
+    return maximum
+
+proc math_distance_euclidean(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    mut scale: f64 = 0.0
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const difference = math_distance_abs(a[index] - b[index])
+        if not math_distance_is_finite(difference)
+            return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+        if difference != 0.0
+            if difference > scale
+                const ratio = scale / difference
+                sum = 1.0 + sum * ratio * ratio
+                scale = difference
+            else
+                const ratio = difference / scale
+                sum += ratio * ratio
+        index += 1
+    if scale == 0.0
+        return math_distance_success(0.0)
+    return math_distance_success(scale * math_distance_sqrt(sum))
+
+proc math_distance_squared_euclidean(a: f64[], b: f64[]) -> MathDistanceResult
+    const result = math_distance_euclidean(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(result.value * result.value)
+
+proc math_distance_manhattan(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        sum += math_distance_abs(a[index] - b[index])
+        if not math_distance_is_finite(sum)
+            return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+        index += 1
+    return math_distance_success(sum)
+
+proc math_distance_chebyshev(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    mut maximum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const difference = math_distance_abs(a[index] - b[index])
+        maximum = math_distance_max(maximum, difference)
+        index += 1
+    return math_distance_success(maximum)
+
+proc math_distance_minkowski(a: f64[], b: f64[], order: f64) -> MathDistanceResult
+    if not math_distance_is_finite(order) or order < 1.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    if order == 1.0
+        return math_distance_manhattan(a, b)
+    if order == 2.0
+        return math_distance_euclidean(a, b)
+    const maximum = math_distance_chebyshev(a, b)
+    if maximum.status != MATH_DISTANCE_OK
+        return maximum
+    if maximum.value == 0.0
+        return math_distance_success(0.0)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const difference = math_distance_abs(a[index] - b[index])
+        if difference > 0.0
+            const term = math_approx_pow(difference / maximum.value, order)
+            if term.status != 0
+                return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+            sum += term.value
+        index += 1
+    const root = math_approx_pow(sum, 1.0 / order)
+    if root.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(maximum.value * root.value)
+
+proc math_distance_canberra(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        sum += math_distance_canberra_component(a[index], b[index])
+        index += 1
+    return math_distance_success(sum)
+
+proc math_distance_bray_curtis(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const scale = math_distance_max(math_distance_vector_max_abs(a), math_distance_vector_max_abs(b))
+    if scale == 0.0
+        return math_distance_success(0.0)
+    const length = core_slice_length(a)
+    mut numerator: f64 = 0.0
+    mut denominator: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        if a[index] < 0.0 or b[index] < 0.0
+            return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+        const x = a[index] / scale
+        const y = b[index] / scale
+        numerator += math_distance_abs(x - y)
+        denominator += x + y
+        index += 1
+    if denominator == 0.0
+        return math_distance_success(0.0)
+    return math_distance_success(numerator / denominator)
+
+proc math_distance_mean_absolute(a: f64[], b: f64[]) -> MathDistanceResult
+    if core_slice_length(a) == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    const result = math_distance_manhattan(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    const length: f64 = (core_slice_length(a)) as f64
+    return math_distance_success(result.value / length)
+
+proc math_distance_mean_squared(a: f64[], b: f64[]) -> MathDistanceResult
+    if core_slice_length(a) == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    const result = math_distance_euclidean(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    const length: f64 = (core_slice_length(a)) as f64
+    const scaled = result.value / math_distance_sqrt(length)
+    return math_distance_success(scaled * scaled)
+
+proc math_distance_root_mean_squared(a: f64[], b: f64[]) -> MathDistanceResult
+    if core_slice_length(a) == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    const result = math_distance_euclidean(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    const length: f64 = (core_slice_length(a)) as f64
+    return math_distance_success(result.value / math_distance_sqrt(length))
+
+proc math_distance_weighted_euclidean(a: f64[], b: f64[], weights: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    if core_slice_length(a) != core_slice_length(weights)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    const length = core_slice_length(a)
+    mut scale: f64 = 0.0
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const weight = weights[index]
+        if not math_distance_is_finite(weight) or weight < 0.0
+            return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+        if weight > 0.0
+            const difference = math_distance_abs(a[index] - b[index])
+            const term = math_distance_sqrt(weight) * difference
+            if not math_distance_is_finite(term)
+                return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+            if term != 0.0
+                if term > scale
+                    const ratio = scale / term
+                    sum = 1.0 + sum * ratio * ratio
+                    scale = term
+                else
+                    const ratio = term / scale
+                    sum += ratio * ratio
+        index += 1
+    if scale == 0.0
+        return math_distance_success(0.0)
+    return math_distance_success(scale * math_distance_sqrt(sum))
+
+proc math_distance_weighted_manhattan(a: f64[], b: f64[], weights: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    if core_slice_length(a) != core_slice_length(weights)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const weight = weights[index]
+        if not math_distance_is_finite(weight) or weight < 0.0
+            return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+        if weight > 0.0
+            sum += weight * math_distance_abs(a[index] - b[index])
+        index += 1
+    return math_distance_success(sum)
+
+proc math_distance_standardized_euclidean(a: f64[], b: f64[], variances: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    if core_slice_length(a) != core_slice_length(variances)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    const length = core_slice_length(a)
+    mut norm: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const variance = variances[index]
+        if not math_distance_is_finite(variance) or variance <= 0.0
+            return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+        const difference = (a[index] - b[index]) / math_distance_sqrt(variance)
+        norm = math_distance_hypot2(norm, difference)
+        index += 1
+    return math_distance_success(norm)
+
+proc math_distance_cosine_similarity(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    if length == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    const scale_a = math_distance_vector_max_abs(a)
+    const scale_b = math_distance_vector_max_abs(b)
+    if scale_a == 0.0 or scale_b == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    mut dot: f64 = 0.0
+    mut norm_a: f64 = 0.0
+    mut norm_b: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const x = a[index] / scale_a
+        const y = b[index] / scale_b
+        dot += x * y
+        norm_a += x * x
+        norm_b += y * y
+        index += 1
+    const denominator = math_distance_sqrt(norm_a) * math_distance_sqrt(norm_b)
+    if denominator == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(math_distance_clamp(dot / denominator, -1.0, 1.0))
+
+proc math_distance_cosine(a: f64[], b: f64[]) -> MathDistanceResult
+    const similarity = math_distance_cosine_similarity(a, b)
+    if similarity.status != MATH_DISTANCE_OK
+        return similarity
+    return math_distance_success(1.0 - similarity.value)
+
+proc math_distance_angular(a: f64[], b: f64[]) -> MathDistanceResult
+    const similarity = math_distance_cosine_similarity(a, b)
+    if similarity.status != MATH_DISTANCE_OK
+        return similarity
+    const angle = math_approx_acos(similarity.value)
+    if angle.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(angle.value)
+
+proc math_distance_angular_normalized(a: f64[], b: f64[]) -> MathDistanceResult
+    const angle = math_distance_angular(a, b)
+    if angle.status != MATH_DISTANCE_OK
+        return angle
+    return math_distance_success(angle.value / MATH_DISTANCE_PI)
+
+proc math_distance_correlation(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    if length < 2
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    const scale_a = math_distance_vector_max_abs(a)
+    const scale_b = math_distance_vector_max_abs(b)
+    if scale_a == 0.0 or scale_b == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    mut mean_a: f64 = 0.0
+    mut mean_b: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const count: f64 = (index + 1) as f64
+        mean_a += (a[index] / scale_a - mean_a) / count
+        mean_b += (b[index] / scale_b - mean_b) / count
+        index += 1
+    mut covariance: f64 = 0.0
+    mut variance_a: f64 = 0.0
+    mut variance_b: f64 = 0.0
+    index = 0
+    while index < length
+        const x = a[index] / scale_a - mean_a
+        const y = b[index] / scale_b - mean_b
+        covariance += x * y
+        variance_a += x * x
+        variance_b += y * y
+        index += 1
+    if variance_a == 0.0 or variance_b == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const denominator = math_distance_sqrt(variance_a) * math_distance_sqrt(variance_b)
+    const correlation = math_distance_clamp(covariance / denominator, -1.0, 1.0)
+    return math_distance_success(1.0 - correlation)
+
+proc math_distance_hamming_bytes(a: u8[], b: u8[]) -> i64
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return -1
+    if not math_distance_size_fits_i64(length)
+        return -1
+    mut count: i64 = 0
+    mut index: size = 0
+    while index < length
+        if a[index] != b[index]
+            count += 1
+        index += 1
+    return count
+
+proc math_distance_hamming_i32(a: i32[], b: i32[]) -> i64
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return -1
+    if not math_distance_size_fits_i64(length)
+        return -1
+    mut count: i64 = 0
+    mut index: size = 0
+    while index < length
+        if a[index] != b[index]
+            count += 1
+        index += 1
+    return count
+
+proc math_distance_hamming_bool(a: Bool[], b: Bool[]) -> i64
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return -1
+    if not math_distance_size_fits_i64(length)
+        return -1
+    mut count: i64 = 0
+    mut index: size = 0
+    while index < length
+        if a[index] != b[index]
+            count += 1
+        index += 1
+    return count
+
+proc math_distance_hamming_normalized(a: u8[], b: u8[]) -> MathDistanceResult
+    const count = math_distance_hamming_bytes(a, b)
+    if count < 0
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if core_slice_length(a) == 0
+        return math_distance_success(0.0)
+    const numerator: f64 = (count) as f64
+    const denominator: f64 = (core_slice_length(a)) as f64
+    return math_distance_success(numerator / denominator)
+
+proc math_distance_hamming_bits_u64(a: u64, b: u64) -> u32
+    mut x = a
+    mut y = b
+    mut count: u32 = 0
+    while x != 0 or y != 0
+        if x % 2 != y % 2
+            count += 1
+        x /= 2
+        y /= 2
+    return count
+
+proc math_distance_hamming_bits_u32(a: u32, b: u32) -> u32
+    mut x = a
+    mut y = b
+    mut count: u32 = 0
+    while x != 0 or y != 0
+        if x % 2 != y % 2
+            count += 1
+        x /= 2
+        y /= 2
+    return count
+
+proc math_distance_jaccard_similarity(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    mut intersection: f64 = 0.0
+    mut union_count: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        if a[index] and b[index]
+            intersection += 1.0
+        if a[index] or b[index]
+            union_count += 1.0
+        index += 1
+    if union_count == 0.0
+        return math_distance_success(1.0)
+    return math_distance_success(intersection / union_count)
+
+proc math_distance_jaccard(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const similarity = math_distance_jaccard_similarity(a, b)
+    if similarity.status != MATH_DISTANCE_OK
+        return similarity
+    return math_distance_success(1.0 - similarity.value)
+
+proc math_distance_dice_similarity(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    mut intersection: f64 = 0.0
+    mut total: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        if a[index]
+            total += 1.0
+        if b[index]
+            total += 1.0
+        if a[index] and b[index]
+            intersection += 1.0
+        index += 1
+    if total == 0.0
+        return math_distance_success(1.0)
+    return math_distance_success(2.0 * intersection / total)
+
+proc math_distance_dice(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const similarity = math_distance_dice_similarity(a, b)
+    if similarity.status != MATH_DISTANCE_OK
+        return similarity
+    return math_distance_success(1.0 - similarity.value)
+
+proc math_distance_rogers_tanimoto(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if length == 0
+        return math_distance_success(0.0)
+    mut equal: f64 = 0.0
+    mut different: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        if a[index] == b[index]
+            equal += 1.0
+        else
+            different += 1.0
+        index += 1
+    return math_distance_success(2.0 * different / (equal + 2.0 * different))
+
+proc math_distance_sokal_michener(a: Bool[], b: Bool[]) -> MathDistanceResult
+    return math_distance_rogers_tanimoto(a, b)
+
+proc math_distance_russell_rao(a: Bool[], b: Bool[]) -> MathDistanceResult
+    const length = core_slice_length(a)
+    if length != core_slice_length(b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if length == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    mut intersection: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        if a[index] and b[index]
+            intersection += 1.0
+        index += 1
+    const count: f64 = (length) as f64
+    return math_distance_success(1.0 - intersection / count)
+
+proc math_distance_levenshtein(a: u8[], b: u8[], workspace: i64[]) -> i64
+    const length_a = core_slice_length(a)
+    const length_b = core_slice_length(b)
+    if not math_distance_size_fits_i64(length_a) or not math_distance_size_fits_i64(length_b)
+        return -1
+    if core_slice_length(workspace) <= length_b
+        return -1
+    mut j: size = 0
+    while j <= length_b
+        workspace[j] = (j) as i64
+        j += 1
+    mut i: size = 1
+    while i <= length_a
+        mut diagonal = workspace[0]
+        workspace[0] = (i) as i64
+        j = 1
+        while j <= length_b
+            const previous = workspace[j]
+            const deletion = previous + 1
+            const insertion = workspace[j - 1] + 1
+            mut substitution = diagonal
+            if a[i - 1] != b[j - 1]
+                substitution += 1
+            mut minimum = deletion
+            if insertion < minimum
+                minimum = insertion
+            if substitution < minimum
+                minimum = substitution
+            workspace[j] = minimum
+            diagonal = previous
+            j += 1
+        i += 1
+    return workspace[length_b]
+
+proc math_distance_levenshtein_normalized(a: u8[], b: u8[], workspace: i64[]) -> MathDistanceResult
+    const result = math_distance_levenshtein(a, b, workspace)
+    if result < 0
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    mut maximum = core_slice_length(a)
+    if core_slice_length(b) > maximum
+        maximum = core_slice_length(b)
+    if maximum == 0
+        return math_distance_success(0.0)
+    const numerator: f64 = (result) as f64
+    const denominator: f64 = (maximum) as f64
+    return math_distance_success(numerator / denominator)
+
+proc math_distance_midpoint_2d(a: MathDistancePoint2, b: MathDistancePoint2) -> MathDistancePoint2
+    return math_distance_point2(a.x * 0.5 + b.x * 0.5, a.y * 0.5 + b.y * 0.5)
+
+proc math_distance_midpoint_3d(a: MathDistancePoint3, b: MathDistancePoint3) -> MathDistancePoint3
+    return math_distance_point3(a.x * 0.5 + b.x * 0.5, a.y * 0.5 + b.y * 0.5, a.z * 0.5 + b.z * 0.5)
+
+proc math_distance_segment2_create(a: MathDistancePoint2, b: MathDistancePoint2) -> MathDistanceSegment2
+    mut segment: MathDistanceSegment2
+    segment.start = a
+    segment.end = b
+    return segment
+
+proc math_distance_segment3_create(a: MathDistancePoint3, b: MathDistancePoint3) -> MathDistanceSegment3
+    mut segment: MathDistanceSegment3
+    segment.start = a
+    segment.end = b
+    return segment
+
+proc math_distance_segment2_length(segment: MathDistanceSegment2) -> f64
+    return math_distance_euclidean_2d(segment.start, segment.end)
+
+proc math_distance_segment3_length(segment: MathDistanceSegment3) -> f64
+    return math_distance_euclidean_3d(segment.start, segment.end)
+
+proc math_distance_point_segment_projection_2d(point: MathDistancePoint2, segment: MathDistanceSegment2) -> MathDistancePoint2
+    const dx = segment.end.x - segment.start.x
+    const dy = segment.end.y - segment.start.y
+    const length = math_distance_hypot2(dx, dy)
+    if length == 0.0
+        return segment.start
+    const ux = dx / length
+    const uy = dy / length
+    const px = point.x - segment.start.x
+    const py = point.y - segment.start.y
+    const projection = px * ux + py * uy
+    const t = math_distance_clamp(projection / length, 0.0, 1.0)
+    return math_distance_point2(segment.start.x + t * dx, segment.start.y + t * dy)
+
+proc math_distance_point_segment_projection_3d(point: MathDistancePoint3, segment: MathDistanceSegment3) -> MathDistancePoint3
+    const dx = segment.end.x - segment.start.x
+    const dy = segment.end.y - segment.start.y
+    const dz = segment.end.z - segment.start.z
+    const length = math_distance_hypot3(dx, dy, dz)
+    if length == 0.0
+        return segment.start
+    const ux = dx / length
+    const uy = dy / length
+    const uz = dz / length
+    const px = point.x - segment.start.x
+    const py = point.y - segment.start.y
+    const pz = point.z - segment.start.z
+    const projection = px * ux + py * uy + pz * uz
+    const t = math_distance_clamp(projection / length, 0.0, 1.0)
+    return math_distance_point3(segment.start.x + t * dx, segment.start.y + t * dy, segment.start.z + t * dz)
+
+proc math_distance_point_segment_2d(point: MathDistancePoint2, segment: MathDistanceSegment2) -> f64
+    const projection = math_distance_point_segment_projection_2d(point, segment)
+    return math_distance_euclidean_2d(point, projection)
+
+proc math_distance_point_segment_3d(point: MathDistancePoint3, segment: MathDistanceSegment3) -> f64
+    const projection = math_distance_point_segment_projection_3d(point, segment)
+    return math_distance_euclidean_3d(point, projection)
+
+proc math_distance_point_line_2d(point: MathDistancePoint2, a: f64, b: f64, c: f64) -> MathDistanceResult
+    if not math_distance_point2_valid(point)
+        return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+    if not math_distance_is_finite(a) or not math_distance_is_finite(b) or not math_distance_is_finite(c)
+        return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+    const scale = math_distance_max(math_distance_abs(a), math_distance_abs(b))
+    if scale == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const na = a / scale
+    const nb = b / scale
+    const nc = c / scale
+    const numerator = math_distance_abs(na * point.x + nb * point.y + nc)
+    const denominator = math_distance_hypot2(na, nb)
+    return math_distance_success(numerator / denominator)
+
+proc math_distance_point_plane_3d(point: MathDistancePoint3, a: f64, b: f64, c: f64, d: f64) -> MathDistanceResult
+    if not math_distance_point3_valid(point)
+        return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+    if not math_distance_is_finite(a) or not math_distance_is_finite(b) or not math_distance_is_finite(c) or not math_distance_is_finite(d)
+        return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+    const scale = math_distance_max(math_distance_abs(a), math_distance_max(math_distance_abs(b), math_distance_abs(c)))
+    if scale == 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const na = a / scale
+    const nb = b / scale
+    const nc = c / scale
+    const nd = d / scale
+    const numerator = math_distance_abs(na * point.x + nb * point.y + nc * point.z + nd)
+    const denominator = math_distance_hypot3(na, nb, nc)
+    return math_distance_success(numerator / denominator)
+
+proc math_distance_rectangle_create(a: MathDistancePoint2, b: MathDistancePoint2) -> MathDistanceRectangle
+    mut rectangle: MathDistanceRectangle
+    rectangle.minimum = math_distance_point2(math_distance_min(a.x, b.x), math_distance_min(a.y, b.y))
+    rectangle.maximum = math_distance_point2(math_distance_max(a.x, b.x), math_distance_max(a.y, b.y))
+    return rectangle
+
+proc math_distance_box_create(a: MathDistancePoint3, b: MathDistancePoint3) -> MathDistanceBox
+    mut box: MathDistanceBox
+    box.minimum = math_distance_point3(math_distance_min(a.x, b.x), math_distance_min(a.y, b.y), math_distance_min(a.z, b.z))
+    box.maximum = math_distance_point3(math_distance_max(a.x, b.x), math_distance_max(a.y, b.y), math_distance_max(a.z, b.z))
+    return box
+
+proc math_distance_point_rectangle(point: MathDistancePoint2, rectangle: MathDistanceRectangle) -> f64
+    const x = math_distance_clamp(point.x, rectangle.minimum.x, rectangle.maximum.x)
+    const y = math_distance_clamp(point.y, rectangle.minimum.y, rectangle.maximum.y)
+    return math_distance_hypot2(point.x - x, point.y - y)
+
+proc math_distance_point_box(point: MathDistancePoint3, box: MathDistanceBox) -> f64
+    const x = math_distance_clamp(point.x, box.minimum.x, box.maximum.x)
+    const y = math_distance_clamp(point.y, box.minimum.y, box.maximum.y)
+    const z = math_distance_clamp(point.z, box.minimum.z, box.maximum.z)
+    return math_distance_hypot3(point.x - x, point.y - y, point.z - z)
+
+proc math_distance_interval_gap(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> f64
+    if a_max < b_min
+        return b_min - a_max
+    if b_max < a_min
+        return a_min - b_max
+    return 0.0
+
+proc math_distance_rectangle_rectangle(a: MathDistanceRectangle, b: MathDistanceRectangle) -> f64
+    const dx = math_distance_interval_gap(a.minimum.x, a.maximum.x, b.minimum.x, b.maximum.x)
+    const dy = math_distance_interval_gap(a.minimum.y, a.maximum.y, b.minimum.y, b.maximum.y)
+    return math_distance_hypot2(dx, dy)
+
+proc math_distance_box_box(a: MathDistanceBox, b: MathDistanceBox) -> f64
+    const dx = math_distance_interval_gap(a.minimum.x, a.maximum.x, b.minimum.x, b.maximum.x)
+    const dy = math_distance_interval_gap(a.minimum.y, a.maximum.y, b.minimum.y, b.maximum.y)
+    const dz = math_distance_interval_gap(a.minimum.z, a.maximum.z, b.minimum.z, b.maximum.z)
+    return math_distance_hypot3(dx, dy, dz)
+
+proc math_distance_circle_create(center: MathDistancePoint2, radius: f64) -> MathDistanceCircle
+    mut circle: MathDistanceCircle
+    circle.center = center
+    circle.radius = radius
+    return circle
+
+proc math_distance_sphere_create(center: MathDistancePoint3, radius: f64) -> MathDistanceSphere
+    mut sphere: MathDistanceSphere
+    sphere.center = center
+    sphere.radius = radius
+    return sphere
+
+proc math_distance_circle_valid(circle: MathDistanceCircle) -> Bool
+    return math_distance_point2_valid(circle.center) and math_distance_is_finite(circle.radius) and circle.radius >= 0.0
+
+proc math_distance_sphere_valid(sphere: MathDistanceSphere) -> Bool
+    return math_distance_point3_valid(sphere.center) and math_distance_is_finite(sphere.radius) and sphere.radius >= 0.0
+
+proc math_distance_point_circle_signed(point: MathDistancePoint2, circle: MathDistanceCircle) -> MathDistanceResult
+    if not math_distance_circle_valid(circle) or not math_distance_point2_valid(point)
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    return math_distance_success(math_distance_euclidean_2d(point, circle.center) - circle.radius)
+
+proc math_distance_point_sphere_signed(point: MathDistancePoint3, sphere: MathDistanceSphere) -> MathDistanceResult
+    if not math_distance_sphere_valid(sphere) or not math_distance_point3_valid(point)
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    return math_distance_success(math_distance_euclidean_3d(point, sphere.center) - sphere.radius)
+
+proc math_distance_point_circle_boundary(point: MathDistancePoint2, circle: MathDistanceCircle) -> MathDistanceResult
+    const result = math_distance_point_circle_signed(point, circle)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(math_distance_abs(result.value))
+
+proc math_distance_point_sphere_boundary(point: MathDistancePoint3, sphere: MathDistanceSphere) -> MathDistanceResult
+    const result = math_distance_point_sphere_signed(point, sphere)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(math_distance_abs(result.value))
+
+proc math_distance_point_disk(point: MathDistancePoint2, circle: MathDistanceCircle) -> MathDistanceResult
+    const result = math_distance_point_circle_signed(point, circle)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(math_distance_max(0.0, result.value))
+
+proc math_distance_point_ball(point: MathDistancePoint3, sphere: MathDistanceSphere) -> MathDistanceResult
+    const result = math_distance_point_sphere_signed(point, sphere)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(math_distance_max(0.0, result.value))
+
+proc math_distance_circle_circle(a: MathDistanceCircle, b: MathDistanceCircle) -> MathDistanceResult
+    if not math_distance_circle_valid(a) or not math_distance_circle_valid(b)
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    const distance = math_distance_euclidean_2d(a.center, b.center)
+    return math_distance_success(math_distance_max(0.0, distance - a.radius - b.radius))
+
+proc math_distance_sphere_sphere(a: MathDistanceSphere, b: MathDistanceSphere) -> MathDistanceResult
+    if not math_distance_sphere_valid(a) or not math_distance_sphere_valid(b)
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    const distance = math_distance_euclidean_3d(a.center, b.center)
+    return math_distance_success(math_distance_max(0.0, distance - a.radius - b.radius))
+
+proc math_distance_geographic_point(latitude: f64, longitude: f64) -> MathDistanceGeographicPoint
+    mut point: MathDistanceGeographicPoint
+    point.latitude = latitude
+    point.longitude = longitude
+    return point
+
+proc math_distance_geographic_valid(point: MathDistanceGeographicPoint) -> Bool
+    if not math_distance_is_finite(point.latitude) or not math_distance_is_finite(point.longitude)
+        return false
+    return point.latitude >= -90.0 and point.latitude <= 90.0 and point.longitude >= -180.0 and point.longitude <= 180.0
+
+proc math_distance_degrees_to_radians(value: f64) -> f64
+    return value * (MATH_DISTANCE_PI / 180.0)
+
+proc math_distance_radians_to_degrees(value: f64) -> f64
+    return value * (180.0 / MATH_DISTANCE_PI)
+
+proc math_distance_haversine_radius(a: MathDistanceGeographicPoint, b: MathDistanceGeographicPoint, radius: f64) -> MathDistanceResult
+    if not math_distance_geographic_valid(a) or not math_distance_geographic_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    if not math_distance_is_finite(radius) or radius <= 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const latitude_a = math_distance_degrees_to_radians(a.latitude)
+    const latitude_b = math_distance_degrees_to_radians(b.latitude)
+    const delta_latitude = latitude_b - latitude_a
+    const delta_longitude = math_distance_degrees_to_radians(b.longitude - a.longitude)
+    const sin_latitude = math_approx_sin(delta_latitude * 0.5)
+    const sin_longitude = math_approx_sin(delta_longitude * 0.5)
+    const cos_a = math_approx_cos(latitude_a)
+    const cos_b = math_approx_cos(latitude_b)
+    if sin_latitude.status != 0 or sin_longitude.status != 0 or cos_a.status != 0 or cos_b.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const h = sin_latitude.value * sin_latitude.value + cos_a.value * cos_b.value * sin_longitude.value * sin_longitude.value
+    const bounded = math_distance_clamp(h, 0.0, 1.0)
+    const y = math_distance_sqrt(bounded)
+    const x = math_distance_sqrt(1.0 - bounded)
+    const angle = math_approx_atan2(y, x)
+    if angle.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(radius * (2.0 * angle.value))
+
+proc math_distance_haversine(a: MathDistanceGeographicPoint, b: MathDistanceGeographicPoint) -> MathDistanceResult
+    return math_distance_haversine_radius(a, b, MATH_DISTANCE_EARTH_RADIUS)
+
+proc math_distance_haversine_km(a: MathDistanceGeographicPoint, b: MathDistanceGeographicPoint) -> MathDistanceResult
+    const result = math_distance_haversine(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(result.value / 1000.0)
+
+proc math_distance_haversine_miles(a: MathDistanceGeographicPoint, b: MathDistanceGeographicPoint) -> MathDistanceResult
+    const result = math_distance_haversine(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(result.value / 1609.344)
+
+proc math_distance_haversine_nautical_miles(a: MathDistanceGeographicPoint, b: MathDistanceGeographicPoint) -> MathDistanceResult
+    const result = math_distance_haversine(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(result.value / 1852.0)
+
+proc math_distance_probability_vector_valid(values: f64[]) -> Bool
+    const length = core_slice_length(values)
+    if length == 0
+        return false
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const value = values[index]
+        if not math_distance_is_finite(value) or value < 0.0 or value > 1.0
+            return false
+        sum += value
+        index += 1
+    return math_distance_abs(sum - 1.0) <= MATH_DISTANCE_EPSILON
+
+proc math_distance_hellinger(a: f64[], b: f64[]) -> MathDistanceResult
+    if not math_distance_vectors_valid(a, b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if not math_distance_probability_vector_valid(a) or not math_distance_probability_vector_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const difference = math_distance_sqrt(a[index]) - math_distance_sqrt(b[index])
+        sum += difference * difference
+        index += 1
+    return math_distance_success(math_distance_sqrt(sum * 0.5))
+
+proc math_distance_bhattacharyya_coefficient(a: f64[], b: f64[]) -> MathDistanceResult
+    if not math_distance_vectors_valid(a, b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if not math_distance_probability_vector_valid(a) or not math_distance_probability_vector_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const length = core_slice_length(a)
+    mut coefficient: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        coefficient += math_distance_sqrt(a[index]) * math_distance_sqrt(b[index])
+        index += 1
+    return math_distance_success(math_distance_clamp(coefficient, 0.0, 1.0))
+
+proc math_distance_bhattacharyya(a: f64[], b: f64[]) -> MathDistanceResult
+    const coefficient = math_distance_bhattacharyya_coefficient(a, b)
+    if coefficient.status != MATH_DISTANCE_OK
+        return coefficient
+    if coefficient.value <= 0.0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const logarithm = math_approx_ln(coefficient.value)
+    if logarithm.status != 0
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    return math_distance_success(-logarithm.value)
+
+proc math_distance_total_variation(a: f64[], b: f64[]) -> MathDistanceResult
+    if not math_distance_vectors_valid(a, b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if not math_distance_probability_vector_valid(a) or not math_distance_probability_vector_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const result = math_distance_manhattan(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(result.value * 0.5)
+
+proc math_distance_kullback_leibler(a: f64[], b: f64[]) -> MathDistanceResult
+    if not math_distance_vectors_valid(a, b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if not math_distance_probability_vector_valid(a) or not math_distance_probability_vector_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const p = a[index]
+        const q = b[index]
+        if p > 0.0
+            if q <= 0.0
+                return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+            const log_p = math_approx_ln(p)
+            const log_q = math_approx_ln(q)
+            if log_p.status != 0 or log_q.status != 0
+                return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+            sum += p * (log_p.value - log_q.value)
+        index += 1
+    return math_distance_success(math_distance_max(0.0, sum))
+
+proc math_distance_jensen_shannon_divergence(a: f64[], b: f64[]) -> MathDistanceResult
+    if not math_distance_vectors_valid(a, b)
+        return math_distance_failure(MATH_DISTANCE_DIMENSION_MISMATCH)
+    if not math_distance_probability_vector_valid(a) or not math_distance_probability_vector_valid(b)
+        return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const p = a[index]
+        const q = b[index]
+        const middle = p * 0.5 + q * 0.5
+        if p > 0.0
+            const term = math_approx_ln(p / middle)
+            if term.status != 0
+                return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+            sum += 0.5 * p * term.value
+        if q > 0.0
+            const term = math_approx_ln(q / middle)
+            if term.status != 0
+                return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+            sum += 0.5 * q * term.value
+        index += 1
+    return math_distance_success(math_distance_max(0.0, sum))
+
+proc math_distance_jensen_shannon(a: f64[], b: f64[]) -> MathDistanceResult
+    const result = math_distance_jensen_shannon_divergence(a, b)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    return math_distance_success(math_distance_sqrt(result.value))
+
+proc math_distance_chi_squared(a: f64[], b: f64[]) -> MathDistanceResult
+    const status = math_distance_validate_vectors(a, b)
+    if status != MATH_DISTANCE_OK
+        return math_distance_failure(status)
+    const length = core_slice_length(a)
+    mut sum: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const x = a[index]
+        const y = b[index]
+        if x < 0.0 or y < 0.0
+            return math_distance_failure(MATH_DISTANCE_DOMAIN_ERROR)
+        const scale = math_distance_max(x, y)
+        if scale > 0.0
+            const nx = x / scale
+            const ny = y / scale
+            const difference = nx - ny
+            sum += scale * (0.5 * difference * difference / (nx + ny))
+        index += 1
+    return math_distance_success(sum)
+
+proc math_distance_polyline_length_2d(points: MathDistancePoint2[]) -> MathDistanceResult
+    const length = core_slice_length(points)
+    mut index: size = 0
+    mut total: f64 = 0.0
+    while index < length
+        if not math_distance_point2_valid(points[index])
+            return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+        if index > 0
+            total += math_distance_euclidean_2d(points[index - 1], points[index])
+        index += 1
+    return math_distance_success(total)
+
+proc math_distance_polyline_length_3d(points: MathDistancePoint3[]) -> MathDistanceResult
+    const length = core_slice_length(points)
+    mut index: size = 0
+    mut total: f64 = 0.0
+    while index < length
+        if not math_distance_point3_valid(points[index])
+            return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+        if index > 0
+            total += math_distance_euclidean_3d(points[index - 1], points[index])
+        index += 1
+    return math_distance_success(total)
+
+proc math_distance_polygon_perimeter(points: MathDistancePoint2[]) -> MathDistanceResult
+    const length = core_slice_length(points)
+    if length < 3
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    const result = math_distance_polyline_length_2d(points)
+    if result.status != MATH_DISTANCE_OK
+        return result
+    const closing = math_distance_euclidean_2d(points[length - 1], points[0])
+    return math_distance_success(result.value + closing)
+
+proc math_distance_nearest_point_2d(point: MathDistancePoint2, points: MathDistancePoint2[]) -> i64
+    const length = core_slice_length(points)
+    if not math_distance_size_fits_i64(length)
+        return -1
+    if length == 0 or not math_distance_point2_valid(point)
+        return -1
+    mut minimum = MATH_DISTANCE_F64_MAX
+    mut nearest: i64 = -1
+    mut index: size = 0
+    while index < length
+        if math_distance_point2_valid(points[index])
+            const distance = math_distance_euclidean_2d(point, points[index])
+            if math_distance_is_finite(distance)
+                if nearest < 0 or distance < minimum
+                    minimum = distance
+                    nearest = (index) as i64
+        index += 1
+    return nearest
+
+proc math_distance_nearest_point_3d(point: MathDistancePoint3, points: MathDistancePoint3[]) -> i64
+    const length = core_slice_length(points)
+    if not math_distance_size_fits_i64(length)
+        return -1
+    if length == 0 or not math_distance_point3_valid(point)
+        return -1
+    mut minimum = MATH_DISTANCE_F64_MAX
+    mut nearest: i64 = -1
+    mut index: size = 0
+    while index < length
+        if math_distance_point3_valid(points[index])
+            const distance = math_distance_euclidean_3d(point, points[index])
+            if math_distance_is_finite(distance)
+                if nearest < 0 or distance < minimum
+                    minimum = distance
+                    nearest = (index) as i64
+        index += 1
+    return nearest
+
+proc math_distance_farthest_point_2d(point: MathDistancePoint2, points: MathDistancePoint2[]) -> i64
+    const length = core_slice_length(points)
+    if not math_distance_size_fits_i64(length)
+        return -1
+    if length == 0 or not math_distance_point2_valid(point)
+        return -1
+    mut maximum: f64 = -1.0
+    mut farthest: i64 = -1
+    mut index: size = 0
+    while index < length
+        if math_distance_point2_valid(points[index])
+            const distance = math_distance_euclidean_2d(point, points[index])
+            if math_distance_is_finite(distance) and distance > maximum
+                maximum = distance
+                farthest = (index) as i64
+        index += 1
+    return farthest
+
+proc math_distance_farthest_point_3d(point: MathDistancePoint3, points: MathDistancePoint3[]) -> i64
+    const length = core_slice_length(points)
+    if not math_distance_size_fits_i64(length)
+        return -1
+    if length == 0 or not math_distance_point3_valid(point)
+        return -1
+    mut maximum: f64 = -1.0
+    mut farthest: i64 = -1
+    mut index: size = 0
+    while index < length
+        if math_distance_point3_valid(points[index])
+            const distance = math_distance_euclidean_3d(point, points[index])
+            if math_distance_is_finite(distance) and distance > maximum
+                maximum = distance
+                farthest = (index) as i64
+        index += 1
+    return farthest
+
+proc math_distance_directed_hausdorff_2d(a: MathDistancePoint2[], b: MathDistancePoint2[]) -> MathDistanceResult
+    const length_a = core_slice_length(a)
+    const length_b = core_slice_length(b)
+    if length_a == 0 or length_b == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    mut maximum: f64 = 0.0
+    mut i: size = 0
+    while i < length_a
+        if not math_distance_point2_valid(a[i])
+            return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+        mut minimum = MATH_DISTANCE_F64_MAX
+        mut found = false
+        mut j: size = 0
+        while j < length_b
+            if not math_distance_point2_valid(b[j])
+                return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+            const distance = math_distance_euclidean_2d(a[i], b[j])
+            if math_distance_is_finite(distance)
+                if not found or distance < minimum
+                    minimum = distance
+                    found = true
+            j += 1
+        if not found
+            return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+        maximum = math_distance_max(maximum, minimum)
+        i += 1
+    return math_distance_success(maximum)
+
+proc math_distance_hausdorff_2d(a: MathDistancePoint2[], b: MathDistancePoint2[]) -> MathDistanceResult
+    const forward = math_distance_directed_hausdorff_2d(a, b)
+    if forward.status != MATH_DISTANCE_OK
+        return forward
+    const backward = math_distance_directed_hausdorff_2d(b, a)
+    if backward.status != MATH_DISTANCE_OK
+        return backward
+    return math_distance_success(math_distance_max(forward.value, backward.value))
+
+proc math_distance_directed_hausdorff_3d(a: MathDistancePoint3[], b: MathDistancePoint3[]) -> MathDistanceResult
+    const length_a = core_slice_length(a)
+    const length_b = core_slice_length(b)
+    if length_a == 0 or length_b == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    mut maximum: f64 = 0.0
+    mut i: size = 0
+    while i < length_a
+        if not math_distance_point3_valid(a[i])
+            return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+        mut minimum = MATH_DISTANCE_F64_MAX
+        mut found = false
+        mut j: size = 0
+        while j < length_b
+            if not math_distance_point3_valid(b[j])
+                return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+            const distance = math_distance_euclidean_3d(a[i], b[j])
+            if math_distance_is_finite(distance)
+                if not found or distance < minimum
+                    minimum = distance
+                    found = true
+            j += 1
+        if not found
+            return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+        maximum = math_distance_max(maximum, minimum)
+        i += 1
+    return math_distance_success(maximum)
+
+proc math_distance_hausdorff_3d(a: MathDistancePoint3[], b: MathDistancePoint3[]) -> MathDistanceResult
+    const forward = math_distance_directed_hausdorff_3d(a, b)
+    if forward.status != MATH_DISTANCE_OK
+        return forward
+    const backward = math_distance_directed_hausdorff_3d(b, a)
+    if backward.status != MATH_DISTANCE_OK
+        return backward
+    return math_distance_success(math_distance_max(forward.value, backward.value))
+
+proc math_distance_discrete_frechet_2d(a: MathDistancePoint2[], b: MathDistancePoint2[], workspace: f64[]) -> MathDistanceResult
+    const length_a = core_slice_length(a)
+    const length_b = core_slice_length(b)
+    if length_a == 0 or length_b == 0
+        return math_distance_failure(MATH_DISTANCE_EMPTY)
+    if core_slice_length(workspace) < length_b
+        return math_distance_failure(MATH_DISTANCE_INVALID)
+    mut i: size = 0
+    while i < length_a
+        if not math_distance_point2_valid(a[i])
+            return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+        mut diagonal: f64 = 0.0
+        mut j: size = 0
+        while j < length_b
+            if not math_distance_point2_valid(b[j])
+                return math_distance_failure(MATH_DISTANCE_NON_FINITE)
+            const distance = math_distance_euclidean_2d(a[i], b[j])
+            if not math_distance_is_finite(distance)
+                return math_distance_failure(MATH_DISTANCE_OVERFLOW)
+            mut previous: f64 = 0.0
+            if i > 0
+                previous = workspace[j]
+            if i == 0 and j == 0
+                workspace[j] = distance
+            elif i == 0
+                workspace[j] = math_distance_max(workspace[j - 1], distance)
+            elif j == 0
+                workspace[j] = math_distance_max(previous, distance)
+            else
+                const minimum = math_distance_min(previous, math_distance_min(diagonal, workspace[j - 1]))
+                workspace[j] = math_distance_max(minimum, distance)
+            diagonal = previous
+            j += 1
+        i += 1
+    return math_distance_success(workspace[length_b - 1])
+
+proc math_distance_statistics(values: f64[]) -> MathDistanceStatistics
+    mut result: MathDistanceStatistics
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.deviation = 0.0
+    result.count = 0
+    result.status = MATH_DISTANCE_OK
+    const length = core_slice_length(values)
+    if length == 0
+        result.status = MATH_DISTANCE_EMPTY
+        return result
+    if not math_distance_vector_finite(values)
+        result.status = MATH_DISTANCE_NON_FINITE
+        return result
+    result.minimum = values[0]
+    result.maximum = values[0]
+    mut m2: f64 = 0.0
+    mut index: size = 0
+    while index < length
+        const value = values[index]
+        result.count += 1
+        const count: f64 = (result.count) as f64
+        const delta = value - result.mean
+        result.mean += delta / count
+        const delta2 = value - result.mean
+        m2 += delta * delta2
+        result.minimum = math_distance_min(result.minimum, value)
+        result.maximum = math_distance_max(result.maximum, value)
+        index += 1
+    const count: f64 = (result.count) as f64
+    result.variance = math_distance_max(0.0, m2 / count)
+    if not math_distance_is_finite(result.mean) or not math_distance_is_finite(result.variance)
+        result.status = MATH_DISTANCE_OVERFLOW
+        return result
+    result.deviation = math_distance_sqrt(result.variance)
+    return result
+
+proc math_distance_triangle_inequality(a: f64, b: f64, c: f64, tolerance: f64) -> Bool
+    if not math_distance_is_finite(a) or not math_distance_is_finite(b) or not math_distance_is_finite(c)
+        return false
+    if not math_distance_is_finite(tolerance)
+        return false
+    if a < 0.0 or b < 0.0 or c < 0.0 or tolerance < 0.0
+        return false
+    return a <= b + c + tolerance and b <= a + c + tolerance and c <= a + b + tolerance
+
+proc math_distance_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_distance_is_finite(a) or not math_distance_is_finite(b)
+        return false
+    if not math_distance_is_finite(tolerance) or tolerance < 0.0
+        return false
+    return math_distance_abs(a - b) <= tolerance
+
+proc math_distance_status_name(status: i32) -> String
+    if status == MATH_DISTANCE_OK
+        return "ok"
+    if status == MATH_DISTANCE_INVALID
+        return "invalid argument"
+    if status == MATH_DISTANCE_EMPTY
+        return "empty input"
+    if status == MATH_DISTANCE_DIMENSION_MISMATCH
+        return "dimension mismatch"
+    if status == MATH_DISTANCE_DOMAIN_ERROR
+        return "domain error"
+    if status == MATH_DISTANCE_NON_FINITE
+        return "non-finite value"
+    if status == MATH_DISTANCE_OVERFLOW
+        return "numeric overflow"
+    return "unknown distance error"
+
+proc math_distance_test_absolute() -> Bool
+    return math_distance_absolute(10.0, 4.0) == 6.0 and math_distance_absolute(-5.0, 5.0) == 10.0
+
+proc math_distance_test_squared() -> Bool
+    return math_distance_squared(10.0, 4.0) == 36.0
+
+proc math_distance_test_hypot() -> Bool
+    return math_distance_near(math_distance_hypot2(3.0, 4.0), 5.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_euclidean_2d() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(3.0, 4.0)
+    return math_distance_near(math_distance_euclidean_2d(a, b), 5.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_euclidean_3d() -> Bool
+    const a = math_distance_point3(0.0, 0.0, 0.0)
+    const b = math_distance_point3(1.0, 2.0, 2.0)
+    return math_distance_near(math_distance_euclidean_3d(a, b), 3.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_euclidean_4d() -> Bool
+    const a = math_distance_point4(0.0, 0.0, 0.0, 0.0)
+    const b = math_distance_point4(1.0, 1.0, 1.0, 1.0)
+    return math_distance_near(math_distance_euclidean_4d(a, b), 2.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_manhattan() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(3.0, 4.0)
+    return math_distance_manhattan_2d(a, b) == 7.0
+
+proc math_distance_test_chebyshev() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(3.0, 4.0)
+    return math_distance_chebyshev_2d(a, b) == 4.0
+
+proc math_distance_test_canberra() -> Bool
+    const a = math_distance_point2(1.0, 0.0)
+    const b = math_distance_point2(3.0, 0.0)
+    return math_distance_near(math_distance_canberra_2d(a, b), 0.5, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_octile() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(1.0, 1.0)
+    return math_distance_near(math_distance_octile_2d(a, b), 1.4142135623730951, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_hamming() -> Bool
+    return math_distance_hamming_bits_u64(15, 0) == 4 and math_distance_hamming_bits_u32(7, 7) == 0
+
+proc math_distance_test_midpoint() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(10.0, 20.0)
+    const midpoint = math_distance_midpoint_2d(a, b)
+    return midpoint.x == 5.0 and midpoint.y == 10.0
+
+proc math_distance_test_segment() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(10.0, 0.0)
+    const point = math_distance_point2(5.0, 3.0)
+    const segment = math_distance_segment2_create(a, b)
+    return math_distance_near(math_distance_point_segment_2d(point, segment), 3.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_segment_endpoint() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(10.0, 0.0)
+    const point = math_distance_point2(13.0, 4.0)
+    const segment = math_distance_segment2_create(a, b)
+    return math_distance_near(math_distance_point_segment_2d(point, segment), 5.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_line() -> Bool
+    const point = math_distance_point2(5.0, 3.0)
+    const result = math_distance_point_line_2d(point, 0.0, 1.0, 0.0)
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, 3.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_plane() -> Bool
+    const point = math_distance_point3(1.0, 2.0, 5.0)
+    const result = math_distance_point_plane_3d(point, 0.0, 0.0, 1.0, 0.0)
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, 5.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_rectangle() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(10.0, 10.0)
+    const rectangle = math_distance_rectangle_create(a, b)
+    const point = math_distance_point2(13.0, 14.0)
+    return math_distance_near(math_distance_point_rectangle(point, rectangle), 5.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_box() -> Bool
+    const a = math_distance_point3(0.0, 0.0, 0.0)
+    const b = math_distance_point3(10.0, 10.0, 10.0)
+    const box = math_distance_box_create(a, b)
+    const point = math_distance_point3(11.0, 12.0, 12.0)
+    return math_distance_near(math_distance_point_box(point, box), 3.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_circle() -> Bool
+    const center = math_distance_point2(0.0, 0.0)
+    const circle = math_distance_circle_create(center, 2.0)
+    const point = math_distance_point2(3.0, 4.0)
+    const result = math_distance_point_circle_signed(point, circle)
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, 3.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_sphere() -> Bool
+    const center = math_distance_point3(0.0, 0.0, 0.0)
+    const sphere = math_distance_sphere_create(center, 5.0)
+    const point = math_distance_point3(0.0, 0.0, 3.0)
+    const result = math_distance_point_sphere_signed(point, sphere)
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, -2.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_geographic() -> Bool
+    const point = math_distance_geographic_point(48.8566, 2.3522)
+    const result = math_distance_haversine(point, point)
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, 0.0, 0.000001)
+
+proc math_distance_test_geographic_quarter() -> Bool
+    const a = math_distance_geographic_point(0.0, 0.0)
+    const b = math_distance_geographic_point(0.0, 90.0)
+    const result = math_distance_haversine(a, b)
+    const expected = MATH_DISTANCE_EARTH_RADIUS * MATH_DISTANCE_PI * 0.5
+    return result.status == MATH_DISTANCE_OK and math_distance_near(result.value, expected, 0.1)
+
+proc math_distance_test_triangle() -> Bool
+    return math_distance_triangle_inequality(3.0, 4.0, 5.0, MATH_DISTANCE_EPSILON) and not math_distance_triangle_inequality(1.0, 2.0, 10.0, MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_symmetry() -> Bool
+    const a = math_distance_point2(2.0, 5.0)
+    const b = math_distance_point2(-3.0, 7.0)
+    return math_distance_near(math_distance_euclidean_2d(a, b), math_distance_euclidean_2d(b, a), MATH_DISTANCE_EPSILON)
+
+proc math_distance_test_identity() -> Bool
+    const point = math_distance_point3(1.0, 2.0, 3.0)
+    return math_distance_euclidean_3d(point, point) == 0.0
+
+proc math_distance_test_errors() -> Bool
+    const a = math_distance_point2(0.0, 0.0)
+    const b = math_distance_point2(1.0, 1.0)
+    const minkowski = math_distance_minkowski_2d(a, b, 0.5)
+    const line = math_distance_point_line_2d(a, 0.0, 0.0, 1.0)
+    return minkowski.status == MATH_DISTANCE_DOMAIN_ERROR and line.status == MATH_DISTANCE_DOMAIN_ERROR
+
+proc math_distance_self_test_count() -> i32
+    return 26
+
+proc math_distance_self_test() -> Bool
+    if not math_distance_test_absolute()
+        return false
+    if not math_distance_test_squared()
+        return false
+    if not math_distance_test_hypot()
+        return false
+    if not math_distance_test_euclidean_2d()
+        return false
+    if not math_distance_test_euclidean_3d()
+        return false
+    if not math_distance_test_euclidean_4d()
+        return false
+    if not math_distance_test_manhattan()
+        return false
+    if not math_distance_test_chebyshev()
+        return false
+    if not math_distance_test_canberra()
+        return false
+    if not math_distance_test_octile()
+        return false
+    if not math_distance_test_hamming()
+        return false
+    if not math_distance_test_midpoint()
+        return false
+    if not math_distance_test_segment()
+        return false
+    if not math_distance_test_segment_endpoint()
+        return false
+    if not math_distance_test_line()
+        return false
+    if not math_distance_test_plane()
+        return false
+    if not math_distance_test_rectangle()
+        return false
+    if not math_distance_test_box()
+        return false
+    if not math_distance_test_circle()
+        return false
+    if not math_distance_test_sphere()
+        return false
+    if not math_distance_test_geographic()
+        return false
+    if not math_distance_test_geographic_quarter()
+        return false
+    if not math_distance_test_triangle()
+        return false
+    if not math_distance_test_symmetry()
+        return false
+    if not math_distance_test_identity()
+        return false
+    if not math_distance_test_errors()
+        return false
+    return true

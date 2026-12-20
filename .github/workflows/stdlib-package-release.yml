@@ -1,0 +1,176 @@
+name: Vitte IO and Math package release
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Comma-separated package names to validate and publish
+        required: true
+        default: io,math
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Validate, sign, publish, and install source packages
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      VITTE_ROOT: ${{ github.workspace }}
+      VITTEC: ${{ github.workspace }}/.bin/vittec
+      VITTE_DRIVER: ${{ github.workspace }}/scripts/vitte
+      PACKAGES: ${{ inputs.packages }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate release selection
+        id: selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$PACKAGES" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          selected = [part.strip() for part in sys.argv[1].split(",") if part.strip()]
+          if not selected or len(selected) != len(set(selected)) or any(name not in {"io", "math"} for name in selected):
+              raise SystemExit("packages must be a comma-separated selection of io and/or math")
+          print("packages=" + ",".join(selected))
+          PY
+
+      - name: Install QBE and OpenSSL
+        run: |
+          brew install qbe openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+
+      - name: Build compiler and run package manager tests
+        run: |
+          set -euo pipefail
+          make clean
+          make
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/generate_core_documentation.py --check
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/generate_package_documentation.py --check
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/package_manager/run.py
+
+      - name: Check and test every selected source package
+        env:
+          RELEASE_PACKAGES: ${{ steps.selection.outputs.packages }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a selected <<< "$RELEASE_PACKAGES"
+          for name in "${selected[@]}"; do
+            (cd "package/$name" && ../../scripts/vitte package check && ../../scripts/vitte package test)
+          done
+
+      - name: Create a protected signing key file
+        env:
+          VITTE_PACKAGE_SIGNING_KEY: ${{ secrets.VITTE_PACKAGE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VITTE_PACKAGE_SIGNING_KEY"
+          printf '%s\n' "$VITTE_PACKAGE_SIGNING_KEY" > "$RUNNER_TEMP/vitte-package-signing.pem"
+          chmod 600 "$RUNNER_TEMP/vitte-package-signing.pem"
+          echo "VITTE_PACKAGE_SIGNING_KEY=$RUNNER_TEMP/vitte-package-signing.pem" >> "$GITHUB_ENV"
+
+      - name: Build and sign source archives into the static registry
+        env:
+          RELEASE_PACKAGES: ${{ steps.selection.outputs.packages }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a selected <<< "$RELEASE_PACKAGES"
+          for name in "${selected[@]}"; do
+            (cd "package/$name" && ../../scripts/vitte package publish --registry "$GITHUB_WORKSPACE/docs")
+          done
+
+      - name: Verify local install, update, integrity, and uninstall flows
+        env:
+          RELEASE_PACKAGES: ${{ steps.selection.outputs.packages }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/stdlib-registry-smoke"
+          mkdir -p "$project"
+          cd "$project"
+          "$GITHUB_WORKSPACE/scripts/vitte" new registry-smoke
+          cd registry-smoke
+          IFS=',' read -r -a selected <<< "$RELEASE_PACKAGES"
+          "$GITHUB_WORKSPACE/scripts/vitte" install "${selected[@]}" --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" list
+          for name in "${selected[@]}"; do
+            "$GITHUB_WORKSPACE/scripts/vitte" verify "$name" --registry "$GITHUB_WORKSPACE/docs"
+          done
+          "$GITHUB_WORKSPACE/scripts/vitte" update
+          for name in "${selected[@]}"; do
+            "$GITHUB_WORKSPACE/scripts/vitte" uninstall "$name"
+          done
+          "$GITHUB_WORKSPACE/scripts/vitte" list
+
+      - name: Publish the signed registry and package documentation
+        env:
+          RELEASE_PACKAGES: ${{ steps.selection.outputs.packages }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Makefile PACKAGE_MANAGER.md README.md STDLIB.md \
+            .github/workflows/installer-linux.yml .github/workflows/installer-macos.yml \
+            .github/workflows/installer-windows.yml .github/workflows/stdlib-package-release.yml \
+            installer \
+            scripts/vitte_packages.py scripts/generate_core_documentation.py \
+            scripts/generate_package_documentation.py scripts/generate_site_docs.py \
+            include/ast.h include/lex.h src/ast.c src/check.c src/lex.c src/parse.c \
+            rt/vitte.h rt/vitte_io.c syntax/grammar.ebnf syntax/keywords.txt \
+            examples/stdlib/math_example.vit examples/stdlib/mem_example.vit \
+            tests/package_manager/run.py tests/stdlib/run tests/vitte \
+            editors \
+            package/core/documentation.txt package/io package/math \
+            docs \
+            docs/api/v1/packages/index.json docs/api/v1/packages/categories.json \
+            docs/api/v1/packages/io docs/api/v1/packages/math \
+            docs/_data/package_registry.json docs/packages/generated/package-io.html \
+            docs/packages/generated/package-math.html docs/packages/io docs/packages/math \
+            docs/registry/packages.tsv docs/registry/releases docs/registry/keys scripts/package-keys
+          if git diff --cached --quiet; then
+            echo "The selected package releases are already present in the registry source."
+          else
+            git commit -m "Publish Vitte package releases: $RELEASE_PACKAGES"
+            git push origin HEAD:main
+          fi
+
+      - name: Confirm live registry and official package install
+        env:
+          RELEASE_PACKAGES: ${{ steps.selection.outputs.packages }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a selected <<< "$RELEASE_PACKAGES"
+          for attempt in $(seq 1 36); do
+            ready=1
+            for name in "${selected[@]}"; do
+              if ! curl --fail --silent "https://vitte-lang.org/api/v1/packages/$name/metadata.json" \
+                -o "$RUNNER_TEMP/$name-metadata.json"; then ready=0; break; fi
+              if ! grep -q "\"name\": \"$name\"" "$RUNNER_TEMP/$name-metadata.json"; then ready=0; break; fi
+              if ! curl --fail --silent "https://vitte-lang.org/packages/$name/documentation.txt" \
+                -o "$RUNNER_TEMP/$name-documentation.txt"; then ready=0; break; fi
+              if [[ ! -s "$RUNNER_TEMP/$name-documentation.txt" ]]; then ready=0; break; fi
+            done
+            if ((ready)); then break; fi
+            sleep 10
+          done
+          ((ready)) || { echo "The Pages registry did not expose all selected releases." >&2; exit 1; }
+          project="$RUNNER_TEMP/stdlib-live-smoke"
+          mkdir -p "$project"
+          cd "$project"
+          "$GITHUB_WORKSPACE/scripts/vitte" new registry-smoke
+          cd registry-smoke
+          "$GITHUB_WORKSPACE/scripts/vitte" install "${selected[@]}"
+          for name in "${selected[@]}"; do
+            "$GITHUB_WORKSPACE/scripts/vitte" verify "$name"
+          done
+          "$GITHUB_WORKSPACE/scripts/vitte" update
+          for name in "${selected[@]}"; do
+            "$GITHUB_WORKSPACE/scripts/vitte" uninstall "$name"
+          done

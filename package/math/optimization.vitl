@@ -1,0 +1,2997 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/optimization
+# ============================================================
+
+#import <core>
+#import <math/approximation>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_OPT_OK: i32 = 0
+const MATH_OPT_INVALID: i32 = -1
+const MATH_OPT_OVERFLOW: i32 = -2
+const MATH_OPT_NON_FINITE: i32 = -3
+const MATH_OPT_NOT_CONVERGED: i32 = -4
+const MATH_OPT_SINGULAR: i32 = -5
+const MATH_OPT_DOMAIN: i32 = -6
+const MATH_OPT_BUFFER_SMALL: i32 = -7
+const MATH_OPT_INFEASIBLE: i32 = -8
+const MATH_OPT_UNBOUNDED: i32 = -9
+const MATH_OPT_STAGNATION: i32 = -10
+
+const MATH_OPT_MINIMIZE: i32 = 0
+const MATH_OPT_MAXIMIZE: i32 = 1
+
+const MATH_OPT_EPSILON: f64 = 1.0e-12
+const MATH_OPT_MAX_F64: f64 = 1.7976931348623157e308
+
+const MATH_OPT_GOLDEN_RATIO: f64 = 1.6180339887498948482
+const MATH_OPT_GOLDEN_SECTION: f64 = 0.6180339887498948482
+
+const MATH_OPT_DEFAULT_ITERATIONS: i32 = 1024
+const MATH_OPT_MAX_ITERATIONS: i32 = 1000000
+
+const MATH_OPT_DEFAULT_LEARNING_RATE: f64 = 0.001
+const MATH_OPT_DEFAULT_MOMENTUM: f64 = 0.9
+const MATH_OPT_DEFAULT_BETA1: f64 = 0.9
+const MATH_OPT_DEFAULT_BETA2: f64 = 0.999
+const MATH_OPT_DEFAULT_ADAM_EPSILON: f64 = 1.0e-8
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathOptimizationResult
+    position: f64
+    value: f64
+    gradient: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathOptimizationOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    gradient_tolerance: f64
+    learning_rate: f64
+    maximum_iterations: i32
+    direction: i32
+
+struct MathOptimizationInterval
+    lower: f64
+    upper: f64
+
+struct MathOptimizationBounds
+    minimum: f64
+    maximum: f64
+
+struct MathOptimizationEvaluation
+    value: f64
+    gradient: f64
+    hessian: f64
+    status: i32
+
+struct MathOptimizationConvergence
+    previous_value: f64
+    current_value: f64
+    position_change: f64
+    gradient_norm: f64
+    iterations: i32
+    converged: Bool
+
+struct MathOptimizationStep
+    position: f64
+    velocity: f64
+    status: i32
+
+struct MathOptimizationMomentum
+    learning_rate: f64
+    momentum: f64
+    velocity: f64
+
+struct MathOptimizationAdaGrad
+    learning_rate: f64
+    epsilon: f64
+    accumulated_gradient: f64
+
+struct MathOptimizationRMSProp
+    learning_rate: f64
+    decay: f64
+    epsilon: f64
+    average_squared_gradient: f64
+
+struct MathOptimizationAdam
+    learning_rate: f64
+    beta1: f64
+    beta2: f64
+    epsilon: f64
+    first_moment: f64
+    second_moment: f64
+    beta1_power: f64
+    beta2_power: f64
+    iteration: u64
+
+struct MathOptimizationAdamW
+    state: MathOptimizationAdam
+    weight_decay: f64
+
+struct MathOptimizationQuadratic
+    a: f64
+    b: f64
+    c: f64
+
+struct MathOptimizationVectorResult
+    value: f64
+    gradient_norm: f64
+    position_change: f64
+    iterations: i32
+    status: i32
+
+struct MathOptimizationLineSearch
+    step: f64
+    value: f64
+    iterations: i32
+    status: i32
+
+struct MathOptimizationSchedule
+    initial_rate: f64
+    minimum_rate: f64
+    decay: f64
+    interval: u64
+
+struct MathOptimizationStatistics
+    iterations: u64
+    evaluations: u64
+    accepted_steps: u64
+    rejected_steps: u64
+    best_value: f64
+    last_value: f64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_opt_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_opt_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_opt_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_opt_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_opt_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_OPT_MAX_F64 and value >= -MATH_OPT_MAX_F64
+
+proc math_opt_clamp(value: f64, lower: f64, upper: f64) -> f64
+    if value < lower
+        return lower
+
+    if value > upper
+        return upper
+
+    return value
+
+proc math_opt_sign(value: f64) -> f64
+    if value < 0.0
+        return -1.0
+
+    if value > 0.0
+        return 1.0
+
+    return 0.0
+
+proc math_opt_midpoint(a: f64, b: f64) -> f64
+    if (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0)
+        return a * 0.5 + b * 0.5
+
+    return a + (b - a) * 0.5
+
+proc math_opt_better(candidate: f64, reference: f64, direction: i32) -> Bool
+    if direction == MATH_OPT_MAXIMIZE
+        return candidate > reference
+
+    return candidate < reference
+
+proc math_opt_direction_gradient(gradient: f64, direction: i32) -> f64
+    if direction == MATH_OPT_MAXIMIZE
+        return -gradient
+
+    return gradient
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_opt_result(position: f64, value: f64, gradient: f64, error: f64, iterations: i32, status: i32) -> MathOptimizationResult
+    mut result: MathOptimizationResult
+
+    result.position = position
+    result.value = value
+    result.gradient = gradient
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_opt_failure(status: i32) -> MathOptimizationResult
+    return math_opt_result(0.0, 0.0, 0.0, 0.0, 0, status)
+
+proc math_opt_result_ok(result: MathOptimizationResult) -> Bool
+    return result.status == MATH_OPT_OK
+
+proc math_opt_result_or(result: MathOptimizationResult, fallback: f64) -> f64
+    if result.status == MATH_OPT_OK
+        return result.position
+
+    return fallback
+
+proc math_opt_vector_result(value: f64, gradient_norm: f64, position_change: f64, iterations: i32, status: i32) -> MathOptimizationVectorResult
+    mut result: MathOptimizationVectorResult
+
+    result.value = value
+    result.gradient_norm = gradient_norm
+    result.position_change = position_change
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+# ============================================================
+# Optimization options
+# ============================================================
+
+proc math_opt_options_default() -> MathOptimizationOptions
+    mut options: MathOptimizationOptions
+
+    options.absolute_tolerance = MATH_OPT_EPSILON
+    options.relative_tolerance = MATH_OPT_EPSILON
+    options.gradient_tolerance = 1.0e-8
+    options.learning_rate = MATH_OPT_DEFAULT_LEARNING_RATE
+    options.maximum_iterations = MATH_OPT_DEFAULT_ITERATIONS
+    options.direction = MATH_OPT_MINIMIZE
+
+    return options
+
+proc math_opt_options_create(absolute: f64, relative: f64, gradient: f64, learning_rate: f64, iterations: i32, direction: i32) -> MathOptimizationOptions
+    mut options: MathOptimizationOptions
+
+    options.absolute_tolerance = absolute
+    options.relative_tolerance = relative
+    options.gradient_tolerance = gradient
+    options.learning_rate = learning_rate
+    options.maximum_iterations = iterations
+    options.direction = direction
+
+    return options
+
+proc math_opt_options_valid(options: MathOptimizationOptions) -> Bool
+    if not math_opt_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_opt_is_finite(options.relative_tolerance)
+        return false
+
+    if not math_opt_is_finite(options.gradient_tolerance)
+        return false
+
+    if not math_opt_is_finite(options.learning_rate)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.gradient_tolerance < 0.0
+        return false
+
+    if options.learning_rate <= 0.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    if options.maximum_iterations > MATH_OPT_MAX_ITERATIONS
+        return false
+
+    return options.direction == MATH_OPT_MINIMIZE or options.direction == MATH_OPT_MAXIMIZE
+
+proc math_opt_options_minimize(options: MathOptimizationOptions) -> MathOptimizationOptions
+    mut result = options
+
+    result.direction = MATH_OPT_MINIMIZE
+
+    return result
+
+proc math_opt_options_maximize(options: MathOptimizationOptions) -> MathOptimizationOptions
+    mut result = options
+
+    result.direction = MATH_OPT_MAXIMIZE
+
+    return result
+
+# ============================================================
+# Bounds and constraints
+# ============================================================
+
+proc math_opt_bounds(lower: f64, upper: f64) -> MathOptimizationBounds
+    mut result: MathOptimizationBounds
+
+    result.minimum = lower
+    result.maximum = upper
+
+    return result
+
+proc math_opt_bounds_valid(bounds: MathOptimizationBounds) -> Bool
+    return math_opt_is_finite(bounds.minimum) and math_opt_is_finite(bounds.maximum) and bounds.minimum <= bounds.maximum
+
+proc math_opt_bounds_contains(bounds: MathOptimizationBounds, value: f64) -> Bool
+    if not math_opt_bounds_valid(bounds)
+        return false
+
+    return value >= bounds.minimum and value <= bounds.maximum
+
+proc math_opt_project(value: f64, bounds: MathOptimizationBounds) -> f64
+    return math_opt_clamp(
+        value,
+        bounds.minimum,
+        bounds.maximum
+    )
+
+proc math_opt_project_nonnegative(value: f64) -> f64
+    return math_opt_max(value, 0.0)
+
+proc math_opt_project_unit(value: f64) -> f64
+    return math_opt_clamp(value, 0.0, 1.0)
+
+proc math_opt_constraint_violation(value: f64, bounds: MathOptimizationBounds) -> f64
+    if value < bounds.minimum
+        return bounds.minimum - value
+
+    if value > bounds.maximum
+        return value - bounds.maximum
+
+    return 0.0
+
+proc math_opt_projected_gradient(position: f64, gradient: f64, bounds: MathOptimizationBounds) -> f64
+    if position <= bounds.minimum and gradient > 0.0
+        return 0.0
+
+    if position >= bounds.maximum and gradient < 0.0
+        return 0.0
+
+    return gradient
+
+# ============================================================
+# Convergence
+# ============================================================
+
+proc math_opt_position_converged(previous: f64, current: f64, options: MathOptimizationOptions) -> Bool
+    if not math_opt_is_finite(previous)
+        return false
+
+    if not math_opt_is_finite(current)
+        return false
+
+    const difference = math_opt_abs(current - previous)
+
+    if difference <= options.absolute_tolerance
+        return true
+
+    const scale = math_opt_max(
+        math_opt_abs(previous),
+        math_opt_abs(current)
+    )
+
+    if scale == 0.0
+        return true
+
+    return math_opt_abs(current / scale - previous / scale) <= options.relative_tolerance
+
+proc math_opt_gradient_converged(gradient: f64, options: MathOptimizationOptions) -> Bool
+    return math_opt_is_finite(gradient) and math_opt_abs(gradient) <= options.gradient_tolerance
+
+proc math_opt_convergence_init(value: f64) -> MathOptimizationConvergence
+    mut result: MathOptimizationConvergence
+
+    result.previous_value = value
+    result.current_value = value
+    result.position_change = 0.0
+    result.gradient_norm = 0.0
+    result.iterations = 0
+    result.converged = false
+
+    return result
+
+proc math_opt_convergence_update(state: MathOptimizationConvergence, value: f64, position_change: f64, gradient_norm: f64, options: MathOptimizationOptions) -> MathOptimizationConvergence
+    mut result = state
+
+    result.previous_value = state.current_value
+    result.current_value = value
+    result.position_change = math_opt_abs(position_change)
+    result.gradient_norm = math_opt_abs(gradient_norm)
+    result.iterations += 1
+
+    result.converged = math_opt_gradient_converged(
+        gradient_norm,
+        options
+    )
+
+    return result
+
+# ============================================================
+# Array validation
+# ============================================================
+
+proc math_opt_array_valid(values: *const f64, count: u64) -> Bool
+    if values == null and count != 0
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_opt_is_finite(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_opt_gradient_norm(values: *const f64, count: u64) -> f64
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        maximum = math_opt_max(
+            maximum,
+            math_opt_abs(values[index])
+        )
+
+        index += 1
+
+    return maximum
+
+# ============================================================
+# Polynomial objective
+#
+# Coefficients in descending degree order.
+# [a, b, c] = a*x*x + b*x + c
+# ============================================================
+
+proc math_opt_polynomial(coefficients: *const f64, count: u64, position: f64) -> MathOptimizationEvaluation
+    mut result: MathOptimizationEvaluation
+
+    result.value = 0.0
+    result.gradient = 0.0
+    result.hessian = 0.0
+    result.status = MATH_OPT_OK
+
+    if count == 0
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_array_valid(coefficients, count)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_is_finite(position)
+        result.status = MATH_OPT_NON_FINITE
+        return result
+
+    result.value = coefficients[0]
+
+    mut index: u64 = 1
+
+    while index < count
+        result.hessian = result.hessian * position + 2.0 * result.gradient
+        result.gradient = result.gradient * position + result.value
+        result.value = result.value * position + coefficients[index]
+
+        index += 1
+
+    if not math_opt_is_finite(result.value)
+        result.status = MATH_OPT_OVERFLOW
+    elif not math_opt_is_finite(result.gradient)
+        result.status = MATH_OPT_OVERFLOW
+    elif not math_opt_is_finite(result.hessian)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+# ============================================================
+# Quadratic optimization
+# ============================================================
+
+proc math_opt_quadratic_create(a: f64, b: f64, c: f64) -> MathOptimizationQuadratic
+    mut result: MathOptimizationQuadratic
+
+    result.a = a
+    result.b = b
+    result.c = c
+
+    return result
+
+proc math_opt_quadratic_value(objective: MathOptimizationQuadratic, x: f64) -> f64
+    return (objective.a * x + objective.b) * x + objective.c
+
+proc math_opt_quadratic_gradient(objective: MathOptimizationQuadratic, x: f64) -> f64
+    return 2.0 * (objective.a * x) + objective.b
+
+proc math_opt_quadratic_hessian(objective: MathOptimizationQuadratic) -> f64
+    return 2.0 * objective.a
+
+proc math_opt_quadratic_valid(objective: MathOptimizationQuadratic) -> Bool
+    return math_opt_is_finite(objective.a) and math_opt_is_finite(objective.b) and math_opt_is_finite(objective.c)
+
+proc math_opt_quadratic_stationary(objective: MathOptimizationQuadratic) -> MathOptimizationResult
+    if not math_opt_quadratic_valid(objective)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if objective.a == 0.0
+        return math_opt_failure(MATH_OPT_SINGULAR)
+
+    const position = -(objective.b * 0.5) / objective.a
+
+    const value = math_opt_quadratic_value(
+        objective,
+        position
+    )
+
+    if not math_opt_is_finite(position) or not math_opt_is_finite(value)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    return math_opt_result(
+        position,
+        value,
+        0.0,
+        0.0,
+        0,
+        MATH_OPT_OK
+    )
+
+proc math_opt_quadratic_minimum(objective: MathOptimizationQuadratic) -> MathOptimizationResult
+    if not math_opt_quadratic_valid(objective)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if objective.a == 0.0 and objective.b == 0.0
+        return math_opt_result(
+            0.0,
+            objective.c,
+            0.0,
+            0.0,
+            0,
+            MATH_OPT_OK
+        )
+
+    if objective.a <= 0.0
+        return math_opt_failure(MATH_OPT_UNBOUNDED)
+
+    return math_opt_quadratic_stationary(objective)
+
+proc math_opt_quadratic_maximum(objective: MathOptimizationQuadratic) -> MathOptimizationResult
+    if not math_opt_quadratic_valid(objective)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if objective.a == 0.0 and objective.b == 0.0
+        return math_opt_result(
+            0.0,
+            objective.c,
+            0.0,
+            0.0,
+            0,
+            MATH_OPT_OK
+        )
+
+    if objective.a >= 0.0
+        return math_opt_failure(MATH_OPT_UNBOUNDED)
+
+    return math_opt_quadratic_stationary(objective)
+
+proc math_opt_quadratic_bounded(objective: MathOptimizationQuadratic, bounds: MathOptimizationBounds, direction: i32) -> MathOptimizationResult
+    if not math_opt_quadratic_valid(objective)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if not math_opt_bounds_valid(bounds)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if direction != MATH_OPT_MINIMIZE and direction != MATH_OPT_MAXIMIZE
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    mut position = bounds.minimum
+    mut value = math_opt_quadratic_value(
+        objective,
+        position
+    )
+
+    const upper_value = math_opt_quadratic_value(
+        objective,
+        bounds.maximum
+    )
+
+    if not math_opt_is_finite(value) or not math_opt_is_finite(upper_value)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    if math_opt_better(upper_value, value, direction)
+        position = bounds.maximum
+        value = upper_value
+
+    if objective.a != 0.0
+        const stationary = math_opt_quadratic_stationary(objective)
+
+        if stationary.status == MATH_OPT_OK
+            if math_opt_bounds_contains(bounds, stationary.position)
+                if math_opt_better(stationary.value, value, direction)
+                    position = stationary.position
+                    value = stationary.value
+
+    const gradient = math_opt_quadratic_gradient(
+        objective,
+        position
+    )
+
+    if not math_opt_is_finite(gradient)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    return math_opt_result(
+        position,
+        value,
+        gradient,
+        0.0,
+        0,
+        MATH_OPT_OK
+    )
+
+# ============================================================
+# Golden-section search
+#
+# Requires a unimodal objective on the interval.
+# ============================================================
+
+proc math_opt_golden_section(coefficients: *const f64, count: u64, lower: f64, upper: f64, options: MathOptimizationOptions) -> MathOptimizationResult
+    if not math_opt_options_valid(options)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(lower) or not math_opt_is_finite(upper)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if lower >= upper or count == 0
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(upper - lower)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    mut left = lower
+    mut right = upper
+
+    mut c = right - MATH_OPT_GOLDEN_SECTION * (right - left)
+    mut d = left + MATH_OPT_GOLDEN_SECTION * (right - left)
+
+    mut fc = math_opt_polynomial(coefficients, count, c)
+    mut fd = math_opt_polynomial(coefficients, count, d)
+
+    if fc.status != MATH_OPT_OK
+        return math_opt_failure(fc.status)
+
+    if fd.status != MATH_OPT_OK
+        return math_opt_failure(fd.status)
+
+    mut iteration: i32 = 0
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    while iteration < options.maximum_iterations
+        if math_opt_position_converged(left, right, options)
+            status = MATH_OPT_OK
+            break
+
+        if c == d or c == left or d == right
+            status = MATH_OPT_STAGNATION
+            break
+
+        if math_opt_better(fc.value, fd.value, options.direction)
+            right = d
+            d = c
+            fd = fc
+
+            c = right - MATH_OPT_GOLDEN_SECTION * (right - left)
+
+            fc = math_opt_polynomial(
+                coefficients,
+                count,
+                c
+            )
+
+            if fc.status != MATH_OPT_OK
+                return math_opt_failure(fc.status)
+        else
+            left = c
+            c = d
+            fc = fd
+
+            d = left + MATH_OPT_GOLDEN_SECTION * (right - left)
+
+            fd = math_opt_polynomial(
+                coefficients,
+                count,
+                d
+            )
+
+            if fd.status != MATH_OPT_OK
+                return math_opt_failure(fd.status)
+
+        iteration += 1
+
+    if math_opt_position_converged(left, right, options)
+        status = MATH_OPT_OK
+
+    mut position = math_opt_midpoint(left, right)
+
+    mut evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if evaluation.status != MATH_OPT_OK
+        return math_opt_failure(evaluation.status)
+
+    const lower_evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        lower
+    )
+
+    const upper_evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        upper
+    )
+
+    if lower_evaluation.status == MATH_OPT_OK
+        if math_opt_better(lower_evaluation.value, evaluation.value, options.direction)
+            position = lower
+            evaluation = lower_evaluation
+
+    if upper_evaluation.status == MATH_OPT_OK
+        if math_opt_better(upper_evaluation.value, evaluation.value, options.direction)
+            position = upper
+            evaluation = upper_evaluation
+
+    return math_opt_result(
+        position,
+        evaluation.value,
+        evaluation.gradient,
+        (right - left) * 0.5,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Ternary search
+# ============================================================
+
+proc math_opt_ternary_search(coefficients: *const f64, count: u64, lower: f64, upper: f64, options: MathOptimizationOptions) -> MathOptimizationResult
+    if not math_opt_options_valid(options)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(lower) or not math_opt_is_finite(upper)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if lower >= upper or count == 0
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(upper - lower)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    mut left = lower
+    mut right = upper
+    mut iteration: i32 = 0
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    while iteration < options.maximum_iterations
+        if math_opt_position_converged(left, right, options)
+            status = MATH_OPT_OK
+            break
+
+        const distance = (right - left) / 3.0
+        const first = left + distance
+        const second = right - distance
+
+        if first == left or second == right or first == second
+            status = MATH_OPT_STAGNATION
+            break
+
+        const a = math_opt_polynomial(
+            coefficients,
+            count,
+            first
+        )
+
+        const b = math_opt_polynomial(
+            coefficients,
+            count,
+            second
+        )
+
+        if a.status != MATH_OPT_OK
+            return math_opt_failure(a.status)
+
+        if b.status != MATH_OPT_OK
+            return math_opt_failure(b.status)
+
+        if math_opt_better(a.value, b.value, options.direction)
+            right = second
+        elif math_opt_better(b.value, a.value, options.direction)
+            left = first
+        else
+            left = first
+            right = second
+
+        iteration += 1
+
+    if math_opt_position_converged(left, right, options)
+        status = MATH_OPT_OK
+
+    const position = math_opt_midpoint(left, right)
+
+    const evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if evaluation.status != MATH_OPT_OK
+        return math_opt_failure(evaluation.status)
+
+    return math_opt_result(
+        position,
+        evaluation.value,
+        evaluation.gradient,
+        (right - left) * 0.5,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Uniform grid search
+# ============================================================
+
+proc math_opt_grid_search(coefficients: *const f64, count: u64, lower: f64, upper: f64, samples: i32, direction: i32) -> MathOptimizationResult
+    if samples < 2 or samples > MATH_OPT_MAX_ITERATIONS
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(lower) or not math_opt_is_finite(upper)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    if lower >= upper
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if direction != MATH_OPT_MINIMIZE and direction != MATH_OPT_MAXIMIZE
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    const divisor: f64 = (samples - 1) as f64
+    const width = upper - lower
+
+    if not math_opt_is_finite(width)
+        return math_opt_failure(MATH_OPT_OVERFLOW)
+
+    const step = width / divisor
+
+    mut best_position = lower
+
+    mut best = math_opt_polynomial(
+        coefficients,
+        count,
+        lower
+    )
+
+    if best.status != MATH_OPT_OK
+        return math_opt_failure(best.status)
+
+    mut index: i32 = 1
+
+    while index < samples
+        const offset: f64 = (index) as f64
+
+        mut position = lower + offset * step
+
+        if index == samples - 1
+            position = upper
+
+        const evaluation = math_opt_polynomial(
+            coefficients,
+            count,
+            position
+        )
+
+        if evaluation.status != MATH_OPT_OK
+            return math_opt_failure(evaluation.status)
+
+        if math_opt_better(evaluation.value, best.value, direction)
+            best_position = position
+            best = evaluation
+
+        index += 1
+
+    return math_opt_result(
+        best_position,
+        best.value,
+        best.gradient,
+        step,
+        samples,
+        MATH_OPT_OK
+    )
+
+# ============================================================
+# Gradient descent
+# ============================================================
+
+proc math_opt_gradient_step(position: f64, gradient: f64, learning_rate: f64) -> f64
+    return position - learning_rate * gradient
+
+proc math_opt_gradient_ascent_step(position: f64, gradient: f64, learning_rate: f64) -> f64
+    return position + learning_rate * gradient
+
+proc math_opt_gradient_descent(coefficients: *const f64, count: u64, initial: f64, options: MathOptimizationOptions) -> MathOptimizationResult
+    if not math_opt_options_valid(options)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    mut position = initial
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_opt_polynomial(
+            coefficients,
+            count,
+            position
+        )
+
+        if evaluation.status != MATH_OPT_OK
+            return math_opt_failure(evaluation.status)
+
+        const gradient = math_opt_direction_gradient(
+            evaluation.gradient,
+            options.direction
+        )
+
+        if math_opt_gradient_converged(gradient, options)
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_OK
+            )
+
+        const next = position - options.learning_rate * gradient
+
+        if not math_opt_is_finite(next)
+            return math_opt_failure(MATH_OPT_OVERFLOW)
+
+        difference = math_opt_abs(next - position)
+
+        if next == position
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_STAGNATION
+            )
+
+        position = next
+        iteration += 1
+
+    const evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if evaluation.status != MATH_OPT_OK
+        return math_opt_failure(evaluation.status)
+
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    if math_opt_gradient_converged(evaluation.gradient, options)
+        status = MATH_OPT_OK
+
+    return math_opt_result(
+        position,
+        evaluation.value,
+        evaluation.gradient,
+        difference,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Projected gradient descent
+# ============================================================
+
+proc math_opt_projected_descent(coefficients: *const f64, count: u64, initial: f64, bounds: MathOptimizationBounds, options: MathOptimizationOptions) -> MathOptimizationResult
+    if not math_opt_options_valid(options)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_bounds_valid(bounds)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(initial)
+        return math_opt_failure(MATH_OPT_NON_FINITE)
+
+    mut position = math_opt_project(initial, bounds)
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_opt_polynomial(
+            coefficients,
+            count,
+            position
+        )
+
+        if evaluation.status != MATH_OPT_OK
+            return math_opt_failure(evaluation.status)
+
+        const gradient = math_opt_direction_gradient(
+            evaluation.gradient,
+            options.direction
+        )
+
+        const projected = math_opt_projected_gradient(
+            position,
+            gradient,
+            bounds
+        )
+
+        if math_opt_gradient_converged(projected, options)
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_OK
+            )
+
+        const candidate = position - options.learning_rate * gradient
+
+        if not math_opt_is_finite(candidate)
+            return math_opt_failure(MATH_OPT_OVERFLOW)
+
+        const next = math_opt_project(candidate, bounds)
+
+        difference = math_opt_abs(next - position)
+
+        if next == position
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_STAGNATION
+            )
+
+        position = next
+        iteration += 1
+
+    const evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if evaluation.status != MATH_OPT_OK
+        return math_opt_failure(evaluation.status)
+
+    const gradient = math_opt_direction_gradient(
+        evaluation.gradient,
+        options.direction
+    )
+
+    const projected = math_opt_projected_gradient(
+        position,
+        gradient,
+        bounds
+    )
+
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    if math_opt_gradient_converged(projected, options)
+        status = MATH_OPT_OK
+
+    return math_opt_result(
+        position,
+        evaluation.value,
+        evaluation.gradient,
+        difference,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Armijo backtracking line search
+# ============================================================
+
+proc math_opt_line_search_result(step: f64, value: f64, iterations: i32, status: i32) -> MathOptimizationLineSearch
+    mut result: MathOptimizationLineSearch
+
+    result.step = step
+    result.value = value
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_opt_armijo_satisfied(initial_value: f64, candidate_value: f64, gradient_direction: f64, step: f64, coefficient: f64) -> Bool
+    return candidate_value <= initial_value + coefficient * step * gradient_direction
+
+proc math_opt_backtracking(coefficients: *const f64, count: u64, position: f64, direction: f64, initial_step: f64, contraction: f64, armijo: f64, maximum_iterations: i32) -> MathOptimizationLineSearch
+    if not math_opt_is_finite(initial_step) or initial_step <= 0.0
+        return math_opt_line_search_result(0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(contraction) or contraction <= 0.0 or contraction >= 1.0
+        return math_opt_line_search_result(0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    if not math_opt_is_finite(armijo) or armijo <= 0.0 or armijo >= 1.0
+        return math_opt_line_search_result(0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    if maximum_iterations <= 0 or maximum_iterations > MATH_OPT_MAX_ITERATIONS
+        return math_opt_line_search_result(0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    const initial = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if initial.status != MATH_OPT_OK
+        return math_opt_line_search_result(0.0, 0.0, 0, initial.status)
+
+    const slope = initial.gradient * direction
+
+    if not math_opt_is_finite(slope) or slope >= 0.0
+        return math_opt_line_search_result(0.0, initial.value, 0, MATH_OPT_DOMAIN)
+
+    mut step = initial_step
+    mut iteration: i32 = 0
+
+    while iteration < maximum_iterations
+        const candidate = position + step * direction
+
+        if candidate == position or step == 0.0
+            return math_opt_line_search_result(
+                0.0,
+                initial.value,
+                iteration,
+                MATH_OPT_STAGNATION
+            )
+
+        const evaluation = math_opt_polynomial(
+            coefficients,
+            count,
+            candidate
+        )
+
+        if evaluation.status == MATH_OPT_OK
+            if math_opt_armijo_satisfied(initial.value, evaluation.value, slope, step, armijo)
+                return math_opt_line_search_result(
+                    step,
+                    evaluation.value,
+                    iteration + 1,
+                    MATH_OPT_OK
+                )
+
+        step *= contraction
+        iteration += 1
+
+    return math_opt_line_search_result(
+        0.0,
+        initial.value,
+        iteration,
+        MATH_OPT_NOT_CONVERGED
+    )
+
+# ============================================================
+# Newton optimization
+#
+# Uses backtracking to ensure objective improvement.
+# ============================================================
+
+proc math_opt_newton(coefficients: *const f64, count: u64, initial: f64, options: MathOptimizationOptions) -> MathOptimizationResult
+    if not math_opt_options_valid(options)
+        return math_opt_failure(MATH_OPT_INVALID)
+
+    mut position = initial
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_opt_polynomial(
+            coefficients,
+            count,
+            position
+        )
+
+        if evaluation.status != MATH_OPT_OK
+            return math_opt_failure(evaluation.status)
+
+        const gradient = math_opt_direction_gradient(
+            evaluation.gradient,
+            options.direction
+        )
+
+        const hessian = math_opt_direction_gradient(
+            evaluation.hessian,
+            options.direction
+        )
+
+        if math_opt_gradient_converged(gradient, options)
+            if hessian <= 0.0
+                return math_opt_result(
+                    position,
+                    evaluation.value,
+                    evaluation.gradient,
+                    difference,
+                    iteration,
+                    MATH_OPT_DOMAIN
+                )
+
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_OK
+            )
+
+        mut direction = -gradient
+
+        if hessian > MATH_OPT_EPSILON
+            direction = -gradient / hessian
+
+        if not math_opt_is_finite(direction)
+            return math_opt_failure(MATH_OPT_OVERFLOW)
+
+        mut step: f64 = 1.0
+        mut accepted = false
+        mut next = position
+        mut attempts: i32 = 0
+
+        while attempts < 64
+            const candidate = position + step * direction
+
+            if candidate == position
+                break
+
+            const trial = math_opt_polynomial(
+                coefficients,
+                count,
+                candidate
+            )
+
+            if trial.status == MATH_OPT_OK
+                if math_opt_better(trial.value, evaluation.value, options.direction)
+                    next = candidate
+                    accepted = true
+                    break
+
+            step *= 0.5
+            attempts += 1
+
+        if not accepted
+            return math_opt_result(
+                position,
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_STAGNATION
+            )
+
+        difference = math_opt_abs(next - position)
+        position = next
+        iteration += 1
+
+    const evaluation = math_opt_polynomial(
+        coefficients,
+        count,
+        position
+    )
+
+    if evaluation.status != MATH_OPT_OK
+        return math_opt_failure(evaluation.status)
+
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    const curvature = math_opt_direction_gradient(
+        evaluation.hessian,
+        options.direction
+    )
+
+    if math_opt_gradient_converged(evaluation.gradient, options)
+        if curvature > 0.0
+            status = MATH_OPT_OK
+        else
+            status = MATH_OPT_DOMAIN
+
+    return math_opt_result(
+        position,
+        evaluation.value,
+        evaluation.gradient,
+        difference,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Momentum optimizer
+# ============================================================
+
+proc math_opt_momentum_init(learning_rate: f64, momentum: f64) -> MathOptimizationMomentum
+    mut state: MathOptimizationMomentum
+
+    state.learning_rate = learning_rate
+    state.momentum = momentum
+    state.velocity = 0.0
+
+    return state
+
+proc math_opt_momentum_valid(state: MathOptimizationMomentum) -> Bool
+    return math_opt_is_finite(state.learning_rate) and state.learning_rate > 0.0 and math_opt_is_finite(state.momentum) and state.momentum >= 0.0 and state.momentum < 1.0 and math_opt_is_finite(state.velocity)
+
+proc math_opt_momentum_update(state: MathOptimizationMomentum, gradient: f64) -> MathOptimizationMomentum
+    mut result = state
+
+    result.velocity = state.momentum * state.velocity - state.learning_rate * gradient
+
+    return result
+
+proc math_opt_momentum_position(state: MathOptimizationMomentum, position: f64) -> f64
+    return position + state.velocity
+
+proc math_opt_nesterov_lookahead(state: MathOptimizationMomentum, position: f64) -> f64
+    return position + state.momentum * state.velocity
+
+proc math_opt_momentum_reset(state: MathOptimizationMomentum) -> MathOptimizationMomentum
+    mut result = state
+
+    result.velocity = 0.0
+
+    return result
+
+# ============================================================
+# AdaGrad optimizer
+# ============================================================
+
+proc math_opt_adagrad_init(learning_rate: f64, epsilon: f64) -> MathOptimizationAdaGrad
+    mut state: MathOptimizationAdaGrad
+
+    state.learning_rate = learning_rate
+    state.epsilon = epsilon
+    state.accumulated_gradient = 0.0
+
+    return state
+
+proc math_opt_adagrad_valid(state: MathOptimizationAdaGrad) -> Bool
+    return math_opt_is_finite(state.learning_rate) and state.learning_rate > 0.0 and math_opt_is_finite(state.epsilon) and state.epsilon > 0.0 and math_opt_is_finite(state.accumulated_gradient) and state.accumulated_gradient >= 0.0
+
+proc math_opt_adagrad_update(state: MathOptimizationAdaGrad, gradient: f64) -> MathOptimizationAdaGrad
+    mut result = state
+
+    result.accumulated_gradient += gradient * gradient
+
+    return result
+
+proc math_opt_adagrad_step(state: MathOptimizationAdaGrad, position: f64, gradient: f64) -> MathOptimizationStep
+    mut result: MathOptimizationStep
+
+    result.position = position
+    result.velocity = 0.0
+    result.status = MATH_OPT_OK
+
+    if not math_opt_adagrad_valid(state)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_is_finite(position) or not math_opt_is_finite(gradient)
+        result.status = MATH_OPT_NON_FINITE
+        return result
+
+    const root = math_approx_sqrt(
+        state.accumulated_gradient
+    )
+
+    if root.status != 0
+        result.status = MATH_OPT_NOT_CONVERGED
+        return result
+
+    result.velocity = -state.learning_rate * (gradient / (root.value + state.epsilon))
+    result.position = position + result.velocity
+
+    if not math_opt_is_finite(result.position)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+proc math_opt_adagrad_reset(state: MathOptimizationAdaGrad) -> MathOptimizationAdaGrad
+    mut result = state
+
+    result.accumulated_gradient = 0.0
+
+    return result
+
+# ============================================================
+# RMSProp optimizer
+# ============================================================
+
+proc math_opt_rmsprop_init(learning_rate: f64, decay: f64, epsilon: f64) -> MathOptimizationRMSProp
+    mut state: MathOptimizationRMSProp
+
+    state.learning_rate = learning_rate
+    state.decay = decay
+    state.epsilon = epsilon
+    state.average_squared_gradient = 0.0
+
+    return state
+
+proc math_opt_rmsprop_valid(state: MathOptimizationRMSProp) -> Bool
+    return math_opt_is_finite(state.learning_rate) and state.learning_rate > 0.0 and math_opt_is_finite(state.decay) and state.decay >= 0.0 and state.decay < 1.0 and math_opt_is_finite(state.epsilon) and state.epsilon > 0.0 and math_opt_is_finite(state.average_squared_gradient) and state.average_squared_gradient >= 0.0
+
+proc math_opt_rmsprop_update(state: MathOptimizationRMSProp, gradient: f64) -> MathOptimizationRMSProp
+    mut result = state
+
+    result.average_squared_gradient = state.decay * state.average_squared_gradient + (1.0 - state.decay) * gradient * gradient
+
+    return result
+
+proc math_opt_rmsprop_step(state: MathOptimizationRMSProp, position: f64, gradient: f64) -> MathOptimizationStep
+    mut result: MathOptimizationStep
+
+    result.position = position
+    result.velocity = 0.0
+    result.status = MATH_OPT_OK
+
+    if not math_opt_rmsprop_valid(state)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_is_finite(position) or not math_opt_is_finite(gradient)
+        result.status = MATH_OPT_NON_FINITE
+        return result
+
+    const root = math_approx_sqrt(
+        state.average_squared_gradient
+    )
+
+    if root.status != 0
+        result.status = MATH_OPT_NOT_CONVERGED
+        return result
+
+    result.velocity = -state.learning_rate * (gradient / (root.value + state.epsilon))
+    result.position = position + result.velocity
+
+    if not math_opt_is_finite(result.position)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+proc math_opt_rmsprop_reset(state: MathOptimizationRMSProp) -> MathOptimizationRMSProp
+    mut result = state
+
+    result.average_squared_gradient = 0.0
+
+    return result
+
+# ============================================================
+# Adam optimizer
+# ============================================================
+
+proc math_opt_adam_init(learning_rate: f64, beta1: f64, beta2: f64, epsilon: f64) -> MathOptimizationAdam
+    mut state: MathOptimizationAdam
+
+    state.learning_rate = learning_rate
+    state.beta1 = beta1
+    state.beta2 = beta2
+    state.epsilon = epsilon
+
+    state.first_moment = 0.0
+    state.second_moment = 0.0
+
+    state.beta1_power = 1.0
+    state.beta2_power = 1.0
+
+    state.iteration = 0
+
+    return state
+
+proc math_opt_adam_default() -> MathOptimizationAdam
+    return math_opt_adam_init(
+        MATH_OPT_DEFAULT_LEARNING_RATE,
+        MATH_OPT_DEFAULT_BETA1,
+        MATH_OPT_DEFAULT_BETA2,
+        MATH_OPT_DEFAULT_ADAM_EPSILON
+    )
+
+proc math_opt_adam_valid(state: MathOptimizationAdam) -> Bool
+    if not math_opt_is_finite(state.learning_rate) or state.learning_rate <= 0.0
+        return false
+
+    if not math_opt_is_finite(state.beta1) or state.beta1 < 0.0 or state.beta1 >= 1.0
+        return false
+
+    if not math_opt_is_finite(state.beta2) or state.beta2 < 0.0 or state.beta2 >= 1.0
+        return false
+
+    if not math_opt_is_finite(state.epsilon) or state.epsilon <= 0.0
+        return false
+
+    if not math_opt_is_finite(state.first_moment)
+        return false
+
+    if not math_opt_is_finite(state.second_moment) or state.second_moment < 0.0
+        return false
+
+    if not math_opt_is_finite(state.beta1_power) or state.beta1_power < 0.0 or state.beta1_power > 1.0
+        return false
+
+    return math_opt_is_finite(state.beta2_power) and state.beta2_power >= 0.0 and state.beta2_power <= 1.0
+
+proc math_opt_adam_update(state: MathOptimizationAdam, gradient: f64) -> MathOptimizationAdam
+    mut result = state
+
+    result.first_moment = state.beta1 * state.first_moment + (1.0 - state.beta1) * gradient
+
+    result.second_moment = state.beta2 * state.second_moment + (1.0 - state.beta2) * gradient * gradient
+
+    result.beta1_power *= state.beta1
+    result.beta2_power *= state.beta2
+
+    if result.iteration < 18446744073709551615
+        result.iteration += 1
+
+    return result
+
+proc math_opt_adam_corrected_first(state: MathOptimizationAdam) -> f64
+    if state.beta1_power == 1.0
+        return 0.0
+
+    return state.first_moment / (1.0 - state.beta1_power)
+
+proc math_opt_adam_corrected_second(state: MathOptimizationAdam) -> f64
+    if state.beta2_power == 1.0
+        return 0.0
+
+    return state.second_moment / (1.0 - state.beta2_power)
+
+proc math_opt_adam_step(state: MathOptimizationAdam, position: f64) -> MathOptimizationStep
+    mut result: MathOptimizationStep
+
+    result.position = position
+    result.velocity = 0.0
+    result.status = MATH_OPT_OK
+
+    if not math_opt_adam_valid(state) or state.iteration == 0
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if state.beta1_power == 1.0 or state.beta2_power == 1.0
+        result.status = MATH_OPT_SINGULAR
+        return result
+
+    if not math_opt_is_finite(position)
+        result.status = MATH_OPT_NON_FINITE
+        return result
+
+    const first = math_opt_adam_corrected_first(state)
+    const second = math_opt_adam_corrected_second(state)
+
+    if not math_opt_is_finite(first) or not math_opt_is_finite(second)
+        result.status = MATH_OPT_OVERFLOW
+        return result
+
+    const root = math_approx_sqrt(second)
+
+    if root.status != 0
+        result.status = MATH_OPT_NOT_CONVERGED
+        return result
+
+    result.velocity = -state.learning_rate * (first / (root.value + state.epsilon))
+
+    result.position = position + result.velocity
+
+    if not math_opt_is_finite(result.position)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+proc math_opt_adam_reset(state: MathOptimizationAdam) -> MathOptimizationAdam
+    return math_opt_adam_init(
+        state.learning_rate,
+        state.beta1,
+        state.beta2,
+        state.epsilon
+    )
+
+# ============================================================
+# AdamW optimizer
+# ============================================================
+
+proc math_opt_adamw_init(learning_rate: f64, beta1: f64, beta2: f64, epsilon: f64, weight_decay: f64) -> MathOptimizationAdamW
+    mut result: MathOptimizationAdamW
+
+    result.state = math_opt_adam_init(
+        learning_rate,
+        beta1,
+        beta2,
+        epsilon
+    )
+
+    result.weight_decay = weight_decay
+
+    return result
+
+proc math_opt_adamw_update(state: MathOptimizationAdamW, gradient: f64) -> MathOptimizationAdamW
+    mut result = state
+
+    result.state = math_opt_adam_update(
+        state.state,
+        gradient
+    )
+
+    return result
+
+proc math_opt_adamw_step(state: MathOptimizationAdamW, position: f64) -> MathOptimizationStep
+    mut result = math_opt_adam_step(
+        state.state,
+        position
+    )
+
+    if result.status != MATH_OPT_OK
+        return result
+
+    if not math_opt_is_finite(state.weight_decay) or state.weight_decay < 0.0
+        result.status = MATH_OPT_INVALID
+        return result
+
+    const decay = state.state.learning_rate * state.weight_decay * position
+
+    result.velocity -= decay
+    result.position = position + result.velocity
+
+    if not math_opt_is_finite(result.position)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+# ============================================================
+# Gradient clipping
+# ============================================================
+
+proc math_opt_clip_gradient(gradient: f64, maximum: f64) -> f64
+    return math_opt_clamp(
+        gradient,
+        -maximum,
+        maximum
+    )
+
+proc math_opt_clip_gradient_array(gradients: *f64, count: u64, maximum: f64) -> i32
+    if not math_opt_array_valid(gradients, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_is_finite(maximum) or maximum < 0.0
+        return MATH_OPT_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        gradients[index] = math_opt_clip_gradient(
+            gradients[index],
+            maximum
+        )
+
+        index += 1
+
+    return MATH_OPT_OK
+
+proc math_opt_clip_gradient_norm(gradients: *f64, count: u64, maximum: f64) -> i32
+    if not math_opt_array_valid(gradients, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_is_finite(maximum) or maximum < 0.0
+        return MATH_OPT_INVALID
+
+    const scale = math_opt_gradient_norm(
+        gradients,
+        count
+    )
+
+    if scale == 0.0
+        return MATH_OPT_OK
+
+    mut squared: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const ratio = gradients[index] / scale
+
+        squared += ratio * ratio
+        index += 1
+
+    const root = math_approx_sqrt(squared)
+
+    if root.status != 0
+        return MATH_OPT_NOT_CONVERGED
+
+    const threshold = maximum / root.value
+
+    if scale <= threshold
+        return MATH_OPT_OK
+
+    index = 0
+
+    while index < count
+        gradients[index] = (gradients[index] / scale) * threshold
+
+        index += 1
+
+    return MATH_OPT_OK
+
+# ============================================================
+# Vector gradient descent
+# ============================================================
+
+proc math_opt_vector_gradient_step(parameters: *f64, gradients: *const f64, count: u64, learning_rate: f64) -> i32
+    if not math_opt_array_valid(parameters, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(gradients, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_is_finite(learning_rate) or learning_rate <= 0.0
+        return MATH_OPT_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const next = parameters[index] - learning_rate * gradients[index]
+
+        if not math_opt_is_finite(next)
+            return MATH_OPT_OVERFLOW
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        parameters[index] -= learning_rate * gradients[index]
+
+        index += 1
+
+    return MATH_OPT_OK
+
+proc math_opt_vector_project(parameters: *f64, lower: *const f64, upper: *const f64, count: u64) -> i32
+    if not math_opt_array_valid(parameters, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(lower, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(upper, count)
+        return MATH_OPT_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        if lower[index] > upper[index]
+            return MATH_OPT_INFEASIBLE
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        parameters[index] = math_opt_clamp(
+            parameters[index],
+            lower[index],
+            upper[index]
+        )
+
+        index += 1
+
+    return MATH_OPT_OK
+
+# ============================================================
+# Multivariate quadratic objective
+#
+# f(x) = 0.5 * x^T A x + b^T x + c
+#
+# A must be symmetric.
+# Positive definite A gives a unique minimum.
+# ============================================================
+
+proc math_opt_quadratic_vector_value(matrix: *const f64, linear: *const f64, parameters: *const f64, count: u64, constant: f64) -> MathOptimizationEvaluation
+    mut result: MathOptimizationEvaluation
+
+    result.value = constant
+    result.gradient = 0.0
+    result.hessian = 0.0
+    result.status = MATH_OPT_OK
+
+    if count == 0 or count > 65536
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_array_valid(matrix, count * count)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_array_valid(linear, count)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_array_valid(parameters, count)
+        result.status = MATH_OPT_INVALID
+        return result
+
+    if not math_opt_is_finite(constant)
+        result.status = MATH_OPT_NON_FINITE
+        return result
+
+    mut row: u64 = 0
+
+    while row < count
+        mut product: f64 = 0.0
+        mut column: u64 = 0
+
+        while column < count
+            product += matrix[row * count + column] * parameters[column]
+
+            column += 1
+
+        result.value += 0.5 * parameters[row] * product
+        result.value += linear[row] * parameters[row]
+
+        const gradient = product + linear[row]
+
+        if not math_opt_is_finite(gradient)
+            result.status = MATH_OPT_OVERFLOW
+            return result
+
+        result.gradient = math_opt_max(
+            result.gradient,
+            math_opt_abs(gradient)
+        )
+
+        row += 1
+
+    if not math_opt_is_finite(result.value)
+        result.status = MATH_OPT_OVERFLOW
+
+    return result
+
+proc math_opt_quadratic_vector_gradient(matrix: *const f64, linear: *const f64, parameters: *const f64, destination: *f64, count: u64) -> i32
+    if count == 0 or count > 65536
+        return MATH_OPT_INVALID
+
+    if destination == null
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(matrix, count * count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(linear, count)
+        return MATH_OPT_INVALID
+
+    if not math_opt_array_valid(parameters, count)
+        return MATH_OPT_INVALID
+
+    mut row: u64 = 0
+
+    while row < count
+        mut gradient = linear[row]
+        mut column: u64 = 0
+
+        while column < count
+            gradient += matrix[row * count + column] * parameters[column]
+
+            column += 1
+
+        if not math_opt_is_finite(gradient)
+            return MATH_OPT_OVERFLOW
+
+        destination[row] = gradient
+        row += 1
+
+    return MATH_OPT_OK
+
+proc math_opt_quadratic_vector_descent(matrix: *const f64, linear: *const f64, parameters: *f64, workspace: *f64, count: u64, constant: f64, options: MathOptimizationOptions) -> MathOptimizationVectorResult
+    if not math_opt_options_valid(options)
+        return math_opt_vector_result(0.0, 0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    if options.direction != MATH_OPT_MINIMIZE
+        return math_opt_vector_result(0.0, 0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    if workspace == null or count == 0
+        return math_opt_vector_result(0.0, 0.0, 0.0, 0, MATH_OPT_INVALID)
+
+    mut iteration: i32 = 0
+    mut difference: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const evaluation = math_opt_quadratic_vector_value(
+            matrix,
+            linear,
+            parameters,
+            count,
+            constant
+        )
+
+        if evaluation.status != MATH_OPT_OK
+            return math_opt_vector_result(0.0, 0.0, difference, iteration, evaluation.status)
+
+        if evaluation.gradient <= options.gradient_tolerance
+            return math_opt_vector_result(
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_OK
+            )
+
+        const status = math_opt_quadratic_vector_gradient(
+            matrix,
+            linear,
+            parameters,
+            workspace,
+            count
+        )
+
+        if status != MATH_OPT_OK
+            return math_opt_vector_result(
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                status
+            )
+
+        difference = 0.0
+
+        mut index: u64 = 0
+
+        while index < count
+            const candidate = parameters[index] - options.learning_rate * workspace[index]
+
+            difference = math_opt_max(
+                difference,
+                math_opt_abs(candidate - parameters[index])
+            )
+
+            index += 1
+
+        const update = math_opt_vector_gradient_step(
+            parameters,
+            workspace,
+            count,
+            options.learning_rate
+        )
+
+        if update != MATH_OPT_OK
+            return math_opt_vector_result(
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                update
+            )
+
+        iteration += 1
+
+        if difference == 0.0
+            return math_opt_vector_result(
+                evaluation.value,
+                evaluation.gradient,
+                difference,
+                iteration,
+                MATH_OPT_STAGNATION
+            )
+
+    const evaluation = math_opt_quadratic_vector_value(
+        matrix,
+        linear,
+        parameters,
+        count,
+        constant
+    )
+
+    mut status = MATH_OPT_NOT_CONVERGED
+
+    if evaluation.status != MATH_OPT_OK
+        status = evaluation.status
+    elif evaluation.gradient <= options.gradient_tolerance
+        status = MATH_OPT_OK
+
+    return math_opt_vector_result(
+        evaluation.value,
+        evaluation.gradient,
+        difference,
+        iteration,
+        status
+    )
+
+# ============================================================
+# Regularization
+# ============================================================
+
+proc math_opt_l1_penalty(value: f64, lambda: f64) -> f64
+    return lambda * math_opt_abs(value)
+
+proc math_opt_l2_penalty(value: f64, lambda: f64) -> f64
+    return 0.5 * lambda * value * value
+
+proc math_opt_l1_gradient(value: f64, lambda: f64) -> f64
+    return lambda * math_opt_sign(value)
+
+proc math_opt_l2_gradient(value: f64, lambda: f64) -> f64
+    return lambda * value
+
+proc math_opt_elastic_net(value: f64, lambda: f64, ratio: f64) -> f64
+    return lambda * (ratio * math_opt_abs(value) + 0.5 * (1.0 - ratio) * value * value)
+
+proc math_opt_soft_threshold(value: f64, threshold: f64) -> f64
+    if value > threshold
+        return value - threshold
+
+    if value < -threshold
+        return value + threshold
+
+    return 0.0
+
+proc math_opt_hard_threshold(value: f64, threshold: f64) -> f64
+    if math_opt_abs(value) < threshold
+        return 0.0
+
+    return value
+
+proc math_opt_proximal_l1(position: f64, gradient: f64, learning_rate: f64, lambda: f64) -> f64
+    const candidate = position - learning_rate * gradient
+
+    return math_opt_soft_threshold(
+        candidate,
+        learning_rate * lambda
+    )
+
+proc math_opt_proximal_l2(position: f64, gradient: f64, learning_rate: f64, lambda: f64) -> f64
+    return (position - learning_rate * gradient) / (1.0 + learning_rate * lambda)
+
+# ============================================================
+# Constraint penalties
+# ============================================================
+
+proc math_opt_equality_penalty(residual: f64, coefficient: f64) -> f64
+    return coefficient * residual * residual
+
+proc math_opt_inequality_penalty(residual: f64, coefficient: f64) -> f64
+    const violation = math_opt_max(residual, 0.0)
+
+    return coefficient * violation * violation
+
+proc math_opt_augmented_lagrangian(value: f64, residual: f64, multiplier: f64, penalty: f64) -> f64
+    return value + multiplier * residual + 0.5 * penalty * residual * residual
+
+proc math_opt_lagrange_multiplier_update(multiplier: f64, residual: f64, penalty: f64) -> f64
+    return multiplier + penalty * residual
+
+proc math_opt_inequality_multiplier_update(multiplier: f64, residual: f64, penalty: f64) -> f64
+    return math_opt_max(
+        0.0,
+        multiplier + penalty * residual
+    )
+
+# ============================================================
+# Learning-rate schedules
+# ============================================================
+
+proc math_opt_schedule_create(initial_rate: f64, minimum_rate: f64, decay: f64, interval: u64) -> MathOptimizationSchedule
+    mut result: MathOptimizationSchedule
+
+    result.initial_rate = initial_rate
+    result.minimum_rate = minimum_rate
+    result.decay = decay
+    result.interval = interval
+
+    return result
+
+proc math_opt_schedule_valid(schedule: MathOptimizationSchedule) -> Bool
+    if not math_opt_is_finite(schedule.initial_rate) or schedule.initial_rate <= 0.0
+        return false
+
+    if not math_opt_is_finite(schedule.minimum_rate) or schedule.minimum_rate < 0.0
+        return false
+
+    if schedule.minimum_rate > schedule.initial_rate
+        return false
+
+    if not math_opt_is_finite(schedule.decay) or schedule.decay < 0.0
+        return false
+
+    return schedule.interval > 0
+
+proc math_opt_rate_constant(rate: f64) -> f64
+    return rate
+
+proc math_opt_rate_inverse(initial_rate: f64, decay: f64, iteration: u64) -> f64
+    const time: f64 = (iteration) as f64
+
+    return initial_rate / (1.0 + decay * time)
+
+proc math_opt_rate_linear(initial_rate: f64, minimum_rate: f64, iteration: u64, total: u64) -> f64
+    if total == 0 or iteration >= total
+        return minimum_rate
+
+    const current: f64 = (iteration) as f64
+    const maximum: f64 = (total) as f64
+
+    const ratio = current / maximum
+
+    return initial_rate + (minimum_rate - initial_rate) * ratio
+
+proc math_opt_rate_step(schedule: MathOptimizationSchedule, iteration: u64) -> f64
+    if not math_opt_schedule_valid(schedule)
+        return 0.0
+
+    if schedule.decay > 1.0
+        return 0.0
+
+    mut exponent = iteration / schedule.interval
+
+    mut factor = schedule.decay
+    mut rate = schedule.initial_rate
+
+    while exponent > 0
+        if exponent % 2 != 0
+            rate *= factor
+
+        exponent /= 2
+
+        if exponent > 0
+            factor *= factor
+
+    return math_opt_max(
+        schedule.minimum_rate,
+        rate
+    )
+
+proc math_opt_rate_exponential(initial_rate: f64, minimum_rate: f64, decay: f64, iteration: u64) -> f64
+    if decay < 0.0 or not math_opt_is_finite(decay)
+        return 0.0
+
+    const time: f64 = (iteration) as f64
+    const exponent = -decay * time
+
+    if exponent < -745.0
+        return minimum_rate
+
+    const result = math_approx_exp(exponent)
+
+    if result.status != 0
+        return 0.0
+
+    return math_opt_max(
+        minimum_rate,
+        initial_rate * result.value
+    )
+
+proc math_opt_rate_warmup(target: f64, iteration: u64, warmup: u64) -> f64
+    if warmup == 0 or iteration >= warmup
+        return target
+
+    const current: f64 = (iteration) as f64
+    const duration: f64 = (warmup) as f64
+
+    return target * (current / duration)
+
+proc math_opt_rate_cosine(initial_rate: f64, minimum_rate: f64, iteration: u64, total: u64) -> f64
+    if total == 0 or iteration >= total
+        return minimum_rate
+
+    const current: f64 = (iteration) as f64
+    const duration: f64 = (total) as f64
+
+    const angle = 3.14159265358979323846 * current / duration
+
+    const cosine = math_approx_cos(angle)
+
+    if cosine.status != 0
+        return 0.0
+
+    return minimum_rate + 0.5 * (initial_rate - minimum_rate) * (1.0 + cosine.value)
+
+# ============================================================
+# Loss functions
+# ============================================================
+
+proc math_opt_squared_loss(expected: f64, actual: f64) -> f64
+    const difference = actual - expected
+
+    return 0.5 * difference * difference
+
+proc math_opt_squared_loss_gradient(expected: f64, actual: f64) -> f64
+    return actual - expected
+
+proc math_opt_absolute_loss(expected: f64, actual: f64) -> f64
+    return math_opt_abs(actual - expected)
+
+proc math_opt_absolute_loss_gradient(expected: f64, actual: f64) -> f64
+    return math_opt_sign(actual - expected)
+
+proc math_opt_huber_loss(expected: f64, actual: f64, delta: f64) -> f64
+    const difference = math_opt_abs(actual - expected)
+
+    if difference <= delta
+        return 0.5 * difference * difference
+
+    return delta * (difference - 0.5 * delta)
+
+proc math_opt_huber_gradient(expected: f64, actual: f64, delta: f64) -> f64
+    return math_opt_clamp(
+        actual - expected,
+        -delta,
+        delta
+    )
+
+proc math_opt_hinge_loss(label: f64, prediction: f64) -> f64
+    return math_opt_max(
+        0.0,
+        1.0 - label * prediction
+    )
+
+proc math_opt_hinge_gradient(label: f64, prediction: f64) -> f64
+    if label * prediction < 1.0
+        return -label
+
+    return 0.0
+
+proc math_opt_quantile_loss(expected: f64, actual: f64, quantile: f64) -> f64
+    const residual = expected - actual
+
+    if residual >= 0.0
+        return quantile * residual
+
+    return (quantile - 1.0) * residual
+
+# ============================================================
+# Benchmark objective functions
+# ============================================================
+
+proc math_opt_sphere(values: *const f64, count: u64) -> f64
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        result += values[index] * values[index]
+
+        index += 1
+
+    return result
+
+proc math_opt_sphere_gradient(values: *const f64, destination: *f64, count: u64) -> i32
+    if not math_opt_array_valid(values, count)
+        return MATH_OPT_INVALID
+
+    if destination == null
+        return MATH_OPT_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = 2.0 * values[index]
+
+        if not math_opt_is_finite(destination[index])
+            return MATH_OPT_OVERFLOW
+
+        index += 1
+
+    return MATH_OPT_OK
+
+proc math_opt_rosenbrock(x: f64, y: f64) -> f64
+    const a = 1.0 - x
+    const b = y - x * x
+
+    return a * a + 100.0 * b * b
+
+proc math_opt_rosenbrock_gradient_x(x: f64, y: f64) -> f64
+    return -2.0 * (1.0 - x) - 400.0 * x * (y - x * x)
+
+proc math_opt_rosenbrock_gradient_y(x: f64, y: f64) -> f64
+    return 200.0 * (y - x * x)
+
+proc math_opt_rosenbrock_hessian_xx(x: f64, y: f64) -> f64
+    return 2.0 - 400.0 * y + 1200.0 * x * x
+
+proc math_opt_rosenbrock_hessian_xy(x: f64) -> f64
+    return -400.0 * x
+
+proc math_opt_rosenbrock_hessian_yy() -> f64
+    return 200.0
+
+proc math_opt_himmelblau(x: f64, y: f64) -> f64
+    const a = x * x + y - 11.0
+    const b = x + y * y - 7.0
+
+    return a * a + b * b
+
+proc math_opt_himmelblau_gradient_x(x: f64, y: f64) -> f64
+    return 4.0 * x * (x * x + y - 11.0) + 2.0 * (x + y * y - 7.0)
+
+proc math_opt_himmelblau_gradient_y(x: f64, y: f64) -> f64
+    return 2.0 * (x * x + y - 11.0) + 4.0 * y * (x + y * y - 7.0)
+
+proc math_opt_beale(x: f64, y: f64) -> f64
+    const y2 = y * y
+    const y3 = y2 * y
+
+    const a = 1.5 - x + x * y
+    const b = 2.25 - x + x * y2
+    const c = 2.625 - x + x * y3
+
+    return a * a + b * b + c * c
+
+proc math_opt_booth(x: f64, y: f64) -> f64
+    const a = x + 2.0 * y - 7.0
+    const b = 2.0 * x + y - 5.0
+
+    return a * a + b * b
+
+proc math_opt_matyas(x: f64, y: f64) -> f64
+    return 0.26 * (x * x + y * y) - 0.48 * x * y
+
+proc math_opt_three_hump_camel(x: f64, y: f64) -> f64
+    const x2 = x * x
+    const x4 = x2 * x2
+    const x6 = x4 * x2
+
+    return 2.0 * x2 - 1.05 * x4 + x6 / 6.0 + x * y + y * y
+
+# ============================================================
+# Optimization statistics
+# ============================================================
+
+proc math_opt_statistics_init(initial_value: f64) -> MathOptimizationStatistics
+    mut result: MathOptimizationStatistics
+
+    result.iterations = 0
+    result.evaluations = 1
+    result.accepted_steps = 0
+    result.rejected_steps = 0
+    result.best_value = initial_value
+    result.last_value = initial_value
+    result.status = MATH_OPT_OK
+
+    return result
+
+proc math_opt_statistics_record(state: MathOptimizationStatistics, value: f64, accepted: Bool, direction: i32) -> MathOptimizationStatistics
+    mut result = state
+
+    result.iterations += 1
+    result.evaluations += 1
+    result.last_value = value
+
+    if accepted
+        result.accepted_steps += 1
+    else
+        result.rejected_steps += 1
+
+    if math_opt_is_finite(value)
+        if math_opt_better(value, result.best_value, direction)
+            result.best_value = value
+    else
+        result.status = MATH_OPT_NON_FINITE
+
+    return result
+
+proc math_opt_statistics_acceptance(state: MathOptimizationStatistics) -> f64
+    if state.iterations == 0
+        return 0.0
+
+    const accepted: f64 = (state.accepted_steps) as f64
+    const iterations: f64 = (state.iterations) as f64
+
+    return accepted / iterations
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_opt_status_name(status: i32) -> String
+    if status == MATH_OPT_OK
+        return "success"
+
+    if status == MATH_OPT_INVALID
+        return "invalid optimization argument"
+
+    if status == MATH_OPT_OVERFLOW
+        return "numerical overflow"
+
+    if status == MATH_OPT_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_OPT_NOT_CONVERGED
+        return "optimization did not converge"
+
+    if status == MATH_OPT_SINGULAR
+        return "singular optimization problem"
+
+    if status == MATH_OPT_DOMAIN
+        return "invalid optimization domain"
+
+    if status == MATH_OPT_BUFFER_SMALL
+        return "insufficient workspace"
+
+    if status == MATH_OPT_INFEASIBLE
+        return "infeasible constraints"
+
+    if status == MATH_OPT_UNBOUNDED
+        return "unbounded objective"
+
+    if status == MATH_OPT_STAGNATION
+        return "optimization stagnation"
+
+    return "unknown optimization status"
+
+proc math_opt_status_ok(status: i32) -> Bool
+    return status == MATH_OPT_OK
+
+proc math_opt_status_retryable(status: i32) -> Bool
+    return status == MATH_OPT_NOT_CONVERGED or status == MATH_OPT_STAGNATION or status == MATH_OPT_BUFFER_SMALL
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_opt_test_options() -> Bool
+    return math_opt_options_valid(
+        math_opt_options_default()
+    )
+
+proc math_opt_test_bounds() -> Bool
+    const bounds = math_opt_bounds(-1.0, 1.0)
+
+    return math_opt_project(5.0, bounds) == 1.0 and math_opt_project(-5.0, bounds) == -1.0
+
+proc math_opt_test_quadratic_minimum() -> Bool
+    const objective = math_opt_quadratic_create(
+        1.0,
+        -6.0,
+        9.0
+    )
+
+    const result = math_opt_quadratic_minimum(objective)
+
+    return result.status == MATH_OPT_OK and result.position == 3.0 and result.value == 0.0
+
+proc math_opt_test_quadratic_maximum() -> Bool
+    const objective = math_opt_quadratic_create(
+        -1.0,
+        4.0,
+        0.0
+    )
+
+    const result = math_opt_quadratic_maximum(objective)
+
+    return result.status == MATH_OPT_OK and result.position == 2.0 and result.value == 4.0
+
+proc math_opt_test_quadratic_unbounded() -> Bool
+    const objective = math_opt_quadratic_create(
+        -1.0,
+        0.0,
+        0.0
+    )
+
+    const result = math_opt_quadratic_minimum(objective)
+
+    return result.status == MATH_OPT_UNBOUNDED
+
+proc math_opt_test_quadratic_bounded() -> Bool
+    const objective = math_opt_quadratic_create(
+        1.0,
+        -6.0,
+        9.0
+    )
+
+    const result = math_opt_quadratic_bounded(
+        objective,
+        math_opt_bounds(0.0, 2.0),
+        MATH_OPT_MINIMIZE
+    )
+
+    return result.status == MATH_OPT_OK and result.position == 2.0
+
+proc math_opt_test_polynomial() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    const result = math_opt_polynomial(
+        &mut coefficients[0],
+        3,
+        3.0
+    )
+
+    return result.status == MATH_OPT_OK and result.value == 0.0 and result.gradient == 0.0 and result.hessian == 2.0
+
+proc math_opt_test_golden_section() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    const result = math_opt_golden_section(
+        &mut coefficients[0],
+        3,
+        -10.0,
+        10.0,
+        math_opt_options_default()
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 3.0) < 1.0e-6
+
+proc math_opt_test_ternary_search() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, 0.0]
+
+    const result = math_opt_ternary_search(
+        &mut coefficients[0],
+        3,
+        -5.0,
+        5.0,
+        math_opt_options_default()
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position) < 1.0e-6
+
+proc math_opt_test_grid_search() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    const result = math_opt_grid_search(
+        &mut coefficients[0],
+        3,
+        0.0,
+        10.0,
+        101,
+        MATH_OPT_MINIMIZE
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 3.0) < 1.0e-10
+
+proc math_opt_test_gradient_descent() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    mut options = math_opt_options_default()
+
+    options.learning_rate = 0.1
+
+    const result = math_opt_gradient_descent(
+        &mut coefficients[0],
+        3,
+        10.0,
+        options
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 3.0) < 1.0e-6
+
+proc math_opt_test_projected_descent() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    mut options = math_opt_options_default()
+
+    options.learning_rate = 0.1
+
+    const result = math_opt_projected_descent(
+        &mut coefficients[0],
+        3,
+        0.0,
+        math_opt_bounds(0.0, 2.0),
+        options
+    )
+
+    return result.status == MATH_OPT_OK and result.position == 2.0
+
+proc math_opt_test_newton() -> Bool
+    mut coefficients: f64[3] = [1.0, -6.0, 9.0]
+
+    const result = math_opt_newton(
+        &mut coefficients[0],
+        3,
+        100.0,
+        math_opt_options_default()
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 3.0) < 1.0e-10
+
+proc math_opt_test_backtracking() -> Bool
+    mut coefficients: f64[3] = [1.0, 0.0, 0.0]
+
+    const result = math_opt_backtracking(
+        &mut coefficients[0],
+        3,
+        2.0,
+        -4.0,
+        1.0,
+        0.5,
+        0.0001,
+        64
+    )
+
+    return result.status == MATH_OPT_OK and result.step == 0.5 and result.value == 0.0
+
+proc math_opt_test_momentum() -> Bool
+    mut state = math_opt_momentum_init(
+        0.1,
+        0.9
+    )
+
+    state = math_opt_momentum_update(
+        state,
+        2.0
+    )
+
+    return math_opt_abs(state.velocity + 0.2) < 1.0e-12
+
+proc math_opt_test_adagrad() -> Bool
+    mut state = math_opt_adagrad_init(
+        0.1,
+        1.0e-8
+    )
+
+    state = math_opt_adagrad_update(
+        state,
+        2.0
+    )
+
+    const result = math_opt_adagrad_step(
+        state,
+        1.0,
+        2.0
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 0.9) < 1.0e-6
+
+proc math_opt_test_rmsprop() -> Bool
+    mut state = math_opt_rmsprop_init(
+        0.1,
+        0.9,
+        1.0e-8
+    )
+
+    state = math_opt_rmsprop_update(
+        state,
+        2.0
+    )
+
+    return math_opt_abs(state.average_squared_gradient - 0.4) < 1.0e-12
+
+proc math_opt_test_adam() -> Bool
+    mut state = math_opt_adam_init(
+        0.1,
+        0.9,
+        0.999,
+        1.0e-8
+    )
+
+    state = math_opt_adam_update(
+        state,
+        2.0
+    )
+
+    const result = math_opt_adam_step(
+        state,
+        1.0
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 0.9) < 1.0e-6
+
+proc math_opt_test_adamw() -> Bool
+    mut state = math_opt_adamw_init(
+        0.1,
+        0.9,
+        0.999,
+        1.0e-8,
+        0.1
+    )
+
+    state = math_opt_adamw_update(
+        state,
+        0.0
+    )
+
+    const result = math_opt_adamw_step(
+        state,
+        1.0
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(result.position - 0.99) < 1.0e-10
+
+proc math_opt_test_gradient_clipping() -> Bool
+    return math_opt_clip_gradient(10.0, 2.0) == 2.0 and math_opt_clip_gradient(-10.0, 2.0) == -2.0
+
+proc math_opt_test_gradient_norm_clipping() -> Bool
+    mut gradients: f64[2] = [3.0, 4.0]
+
+    const status = math_opt_clip_gradient_norm(
+        &mut gradients[0],
+        2,
+        2.5
+    )
+
+    return status == MATH_OPT_OK and math_opt_abs(gradients[0] - 1.5) < 1.0e-10 and math_opt_abs(gradients[1] - 2.0) < 1.0e-10
+
+proc math_opt_test_vector_step() -> Bool
+    mut parameters: f64[2] = [3.0, 4.0]
+    mut gradients: f64[2] = [2.0, 4.0]
+
+    const status = math_opt_vector_gradient_step(
+        &mut parameters[0],
+        &mut gradients[0],
+        2,
+        0.5
+    )
+
+    return status == MATH_OPT_OK and parameters[0] == 2.0 and parameters[1] == 2.0
+
+proc math_opt_test_vector_quadratic() -> Bool
+    mut matrix: f64[4] = [2.0, 0.0, 0.0, 2.0]
+    mut linear: f64[2] = [-4.0, -6.0]
+    mut parameters: f64[2] = [0.0, 0.0]
+    mut workspace: f64[2] = [0.0, 0.0]
+
+    mut options = math_opt_options_default()
+
+    options.learning_rate = 0.1
+
+    const result = math_opt_quadratic_vector_descent(
+        &mut matrix[0],
+        &mut linear[0],
+        &mut parameters[0],
+        &mut workspace[0],
+        2,
+        13.0,
+        options
+    )
+
+    return result.status == MATH_OPT_OK and math_opt_abs(parameters[0] - 2.0) < 1.0e-6 and math_opt_abs(parameters[1] - 3.0) < 1.0e-6
+
+proc math_opt_test_regularization() -> Bool
+    return math_opt_l1_penalty(-2.0, 0.5) == 1.0 and math_opt_l2_penalty(2.0, 0.5) == 1.0
+
+proc math_opt_test_soft_threshold() -> Bool
+    return math_opt_soft_threshold(5.0, 2.0) == 3.0 and math_opt_soft_threshold(-5.0, 2.0) == -3.0 and math_opt_soft_threshold(1.0, 2.0) == 0.0
+
+proc math_opt_test_constraints() -> Bool
+    return math_opt_equality_penalty(2.0, 3.0) == 12.0 and math_opt_inequality_penalty(-2.0, 3.0) == 0.0
+
+proc math_opt_test_rate_linear() -> Bool
+    const rate = math_opt_rate_linear(
+        1.0,
+        0.0,
+        50,
+        100
+    )
+
+    return rate == 0.5
+
+proc math_opt_test_rate_step() -> Bool
+    const schedule = math_opt_schedule_create(
+        1.0,
+        0.0,
+        0.5,
+        10
+    )
+
+    return math_opt_rate_step(schedule, 20) == 0.25
+
+proc math_opt_test_rate_warmup() -> Bool
+    return math_opt_rate_warmup(1.0, 5, 10) == 0.5
+
+proc math_opt_test_squared_loss() -> Bool
+    return math_opt_squared_loss(2.0, 4.0) == 2.0
+
+proc math_opt_test_huber() -> Bool
+    return math_opt_huber_loss(0.0, 3.0, 1.0) == 2.5
+
+proc math_opt_test_rosenbrock() -> Bool
+    return math_opt_rosenbrock(1.0, 1.0) == 0.0 and math_opt_rosenbrock_gradient_x(1.0, 1.0) == 0.0 and math_opt_rosenbrock_gradient_y(1.0, 1.0) == 0.0
+
+proc math_opt_test_himmelblau() -> Bool
+    return math_opt_himmelblau(3.0, 2.0) == 0.0
+
+proc math_opt_test_beale() -> Bool
+    return math_opt_beale(3.0, 0.5) == 0.0
+
+proc math_opt_test_booth() -> Bool
+    return math_opt_booth(1.0, 3.0) == 0.0
+
+proc math_opt_test_matyas() -> Bool
+    return math_opt_matyas(0.0, 0.0) == 0.0
+
+proc math_opt_test_statistics() -> Bool
+    mut state = math_opt_statistics_init(10.0)
+
+    state = math_opt_statistics_record(
+        state,
+        5.0,
+        true,
+        MATH_OPT_MINIMIZE
+    )
+
+    return state.best_value == 5.0 and state.accepted_steps == 1 and state.evaluations == 2
+
+# ============================================================
+# Self-test suite
+# ============================================================
+
+proc math_opt_self_test_count() -> i32
+    return 37
+
+proc math_opt_self_test() -> Bool
+    if not math_opt_test_options()
+        return false
+
+    if not math_opt_test_bounds()
+        return false
+
+    if not math_opt_test_quadratic_minimum()
+        return false
+
+    if not math_opt_test_quadratic_maximum()
+        return false
+
+    if not math_opt_test_quadratic_unbounded()
+        return false
+
+    if not math_opt_test_quadratic_bounded()
+        return false
+
+    if not math_opt_test_polynomial()
+        return false
+
+    if not math_opt_test_golden_section()
+        return false
+
+    if not math_opt_test_ternary_search()
+        return false
+
+    if not math_opt_test_grid_search()
+        return false
+
+    if not math_opt_test_gradient_descent()
+        return false
+
+    if not math_opt_test_projected_descent()
+        return false
+
+    if not math_opt_test_newton()
+        return false
+
+    if not math_opt_test_backtracking()
+        return false
+
+    if not math_opt_test_momentum()
+        return false
+
+    if not math_opt_test_adagrad()
+        return false
+
+    if not math_opt_test_rmsprop()
+        return false
+
+    if not math_opt_test_adam()
+        return false
+
+    if not math_opt_test_adamw()
+        return false
+
+    if not math_opt_test_gradient_clipping()
+        return false
+
+    if not math_opt_test_gradient_norm_clipping()
+        return false
+
+    if not math_opt_test_vector_step()
+        return false
+
+    if not math_opt_test_vector_quadratic()
+        return false
+
+    if not math_opt_test_regularization()
+        return false
+
+    if not math_opt_test_soft_threshold()
+        return false
+
+    if not math_opt_test_constraints()
+        return false
+
+    if not math_opt_test_rate_linear()
+        return false
+
+    if not math_opt_test_rate_step()
+        return false
+
+    if not math_opt_test_rate_warmup()
+        return false
+
+    if not math_opt_test_squared_loss()
+        return false
+
+    if not math_opt_test_huber()
+        return false
+
+    if not math_opt_test_rosenbrock()
+        return false
+
+    if not math_opt_test_himmelblau()
+        return false
+
+    if not math_opt_test_beale()
+        return false
+
+    if not math_opt_test_booth()
+        return false
+
+    if not math_opt_test_matyas()
+        return false
+
+    if not math_opt_test_statistics()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_opt_version() -> String
+    return "1.0.0"
+
+proc math_opt_module_name() -> String
+    return "math/optimization"
+
+proc math_opt_precision_bits() -> i32
+    return 53
+
+proc math_opt_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_opt_has_native_dependency() -> Bool
+    return false
+
+proc math_opt_has_simd() -> Bool
+    return false
+
+proc math_opt_has_parallel_execution() -> Bool
+    return false
+
+proc math_opt_has_automatic_differentiation() -> Bool
+    return false
+
+proc math_opt_has_gpu_acceleration() -> Bool
+    return false

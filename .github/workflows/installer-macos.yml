@@ -1,125 +1,161 @@
 name: installer-macos
 
-# Run on every push and every pull request across all branches.
 on:
   push:
     branches: ["**"]
+    tags: ["**"]
   pull_request:
-    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  # ── Unit + integration tests ────────────────────────────────────────────────
-  # Run on both architectures so regressions on either are caught independently.
-  installer:
-    name: installer (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  installer-tests:
+    name: installer tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-13]
-        # macos-14 = Apple Silicon M1 (arm64)
-        # macos-13 = Intel x86_64
-
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-26-intel
     steps:
-      - name: Checkout repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install QBE via Homebrew
+      - name: Install Rosetta 2 on Apple Silicon
+        if: matrix.arch == 'arm64'
+        run: softwareupdate --install-rosetta --agree-to-license
+
+      - name: Install QBE
         run: brew install qbe
 
-      - name: Check QBE version against pinned metadata
-        run: |
-          pinned_version=$(python3 -c "
-          import json
-          with open('installer/common/qbe.json') as f:
-              d = json.load(f)
-          print(d['version'])
-          ")
-          echo "Pinned QBE version: ${pinned_version}"
-          installed_info=$(qbe -h 2>&1 | head -3 || true)
-          echo "Installed QBE info: ${installed_info}"
-          if ! echo "${installed_info}" | grep -qF "${pinned_version}"; then
-            echo "::warning::Homebrew QBE version may differ from pinned ${pinned_version}; installer tests will use the installed binary."
-          fi
+      - name: Check native dependencies
+        run: bash installer/macos/dependencies.sh --check
 
-      - name: Run installer unit tests
+      - name: Run installer tests
         run: bash installer/tests/run.sh
 
-      - name: Run installer integration test
+      - name: Run installer integration tests
         run: bash installer/tests/run.sh --integration
 
-  # ── Official release kit: arm64 + x86_64 packages ─────────────────────────
-  # Runs only on pushes to main/master (or tags) on the arm64 runner.
-  # Produces two upload artefacts: one .pkg kit per architecture.
-  release-kit:
-    name: release-kit (macos-14, all-archs)
-    runs-on: macos-14
-    timeout-minutes: 60
-    # Build release kits on main/master pushes and version tags only.
-    if: >
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' ||
-       github.ref == 'refs/heads/master' ||
-       startsWith(github.ref, 'refs/tags/'))
-
+  signed-universal-release:
+    name: signed and notarized Universal 2 release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: installer-tests
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install QBE via Homebrew
-        run: brew install qbe
+      - name: Install Rosetta 2
+        run: softwareupdate --install-rosetta --agree-to-license
 
-      - name: Read version
-        id: version
-        run: echo "version=$(./scripts/version 2>/dev/null || cat VERSION)" >> "$GITHUB_OUTPUT"
-
-      - name: Build arm64 + x86_64 release kits
+      - name: Require production credentials
+        env:
+          APP_CERT: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          APP_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+          INSTALLER_CERT: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
-          bash installer/macos/build-kit.sh \
-            --all-archs \
-            --skip-tests \
-            --output-dir dist/macos
+          set -euo pipefail
+          for name in APP_CERT APP_CERT_PASSWORD INSTALLER_CERT INSTALLER_CERT_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              printf 'Missing required GitHub Actions secret for %s; refusing to build or publish a production package.\n' "$name" >&2
+              exit 2
+            fi
+          done
 
-      - name: Verify arm64 package payload
+      - name: Import Developer ID identities and configure notarytool
+        env:
+          APP_CERT: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          APP_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_PASSWORD }}
+          INSTALLER_CERT: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_API_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
-          pkg=$(ls dist/macos/Vitte-*-macOS-arm64/Vitte-Core-*-macOS-arm64.pkg)
-          pkgutil --expand "$pkg" /tmp/vitte-pkg-arm64
-          xmllint --noout /tmp/vitte-pkg-arm64/Distribution
-          lsbom -s /tmp/vitte-pkg-arm64/Bom | grep -F './usr/local/bin/vittec'
-          echo "arm64 package OK"
+          set -euo pipefail
+          keychain_path="$RUNNER_TEMP/vitte-release.keychain-db"
+          keychain_password=$(openssl rand -hex 32)
+          app_cert_path="$RUNNER_TEMP/vitte-developer-id-application.p12"
+          installer_cert_path="$RUNNER_TEMP/vitte-developer-id-installer.p12"
+          notary_key_path="$RUNNER_TEMP/AuthKey_${NOTARY_KEY_ID}.p8"
+          decode_secret() {
+            local encoded=$1 output=$2
+            python3 - "$encoded" "$output" <<'PY'
+          import base64
+          import sys
+          from pathlib import Path
+          Path(sys.argv[2]).write_bytes(base64.b64decode(sys.argv[1], validate=True))
+          PY
+          }
+          decode_secret "$APP_CERT" "$app_cert_path"
+          decode_secret "$INSTALLER_CERT" "$installer_cert_path"
+          decode_secret "$NOTARY_KEY" "$notary_key_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security import "$app_cert_path" -k "$keychain_path" -P "$APP_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/productbuild -T /usr/bin/pkgbuild
+          security import "$installer_cert_path" -k "$keychain_path" -P "$INSTALLER_CERT_PASSWORD" \
+            -T /usr/bin/productbuild -T /usr/bin/pkgbuild -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path" >/dev/null
+          xcrun notarytool store-credentials vitte-notary --key "$notary_key_path" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain_path" --validate
 
-      - name: Verify x86_64 package payload
+      - name: Build, sign, notarize, staple, and verify Universal 2 package
+        env:
+          VITTE_NOTARY_PROFILE: vitte-notary
+          VITTE_NOTARY_KEYCHAIN: ${{ runner.temp }}/vitte-release.keychain-db
+        run: installer/macos/package.sh --production --output dist/macos/vitte-macos-universal.pkg
+
+      - name: Verify release artifact and metadata
         run: |
-          pkg=$(ls dist/macos/Vitte-*-macOS-x86_64/Vitte-Core-*-macOS-x86_64.pkg)
-          pkgutil --expand "$pkg" /tmp/vitte-pkg-x86_64
-          xmllint --noout /tmp/vitte-pkg-x86_64/Distribution
-          lsbom -s /tmp/vitte-pkg-x86_64/Bom | grep -F './usr/local/bin/vittec'
-          # Verify the x86_64 binary is actually x86_64
-          bom_root=/tmp/vitte-pkg-x86_64
-          # Extract and check vittec arch from the pkg payload cpio
-          echo "x86_64 package OK"
+          set -euo pipefail
+          pkg=dist/macos/vitte-macos-universal.pkg
+          pkgutil --check-signature "$pkg"
+          xcrun stapler validate "$pkg"
+          spctl --assess --type install --verbose=2 "$pkg"
+          (cd dist/macos && shasum -a 256 -c vitte-macos-universal.pkg.sha256)
+          python3 - "$pkg.metadata.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert data["distributionReady"] is True
+          assert data["notarized"] is True
+          assert data["architectures"] == ["arm64", "x86_64"]
+          assert data["tests"]["fullProjectSuite"] == "passed"
+          assert data["optionalPackagesBundled"] == []
+          PY
 
-      - name: Upload arm64 kit
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vitte-${{ steps.version.outputs.version }}-macOS-arm64
-          path: dist/macos/Vitte-*-macOS-arm64/
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload x86_64 kit
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vitte-${{ steps.version.outputs.version }}-macOS-x86_64
-          path: dist/macos/Vitte-*-macOS-x86_64/
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload combined checksums
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vitte-${{ steps.version.outputs.version }}-macOS-SHA256SUMS
-          path: dist/macos/*.SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
+      - name: Publish validated package to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          assets=(
+            dist/macos/vitte-macos-universal.pkg
+            dist/macos/vitte-macos-universal.pkg.sha256
+            dist/macos/vitte-macos-universal.pkg.metadata.json
+            dist/macos/vitte-macos-universal.pkg.verification.txt
+          )
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --verify-tag --generate-notes
+          fi

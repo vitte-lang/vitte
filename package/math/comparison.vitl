@@ -1,0 +1,2216 @@
+const MATH_COMPARE_LESS: i32 = -1
+const MATH_COMPARE_EQUAL: i32 = 0
+const MATH_COMPARE_GREATER: i32 = 1
+const MATH_COMPARE_UNORDERED: i32 = 2
+
+const MATH_COMPARE_EPSILON_F32: f32 = 0.000001
+const MATH_COMPARE_EPSILON_F64: f64 = 0.000000000001
+
+const MATH_COMPARE_NEGATIVE: i32 = -1
+const MATH_COMPARE_ZERO: i32 = 0
+const MATH_COMPARE_POSITIVE: i32 = 1
+
+const MATH_COMPARE_F32_MAX: f32 = 3.402823466e38
+const MATH_COMPARE_F64_MAX: f64 = 1.7976931348623157e308
+
+struct MathComparisonTolerance
+    absolute: f64
+    relative: f64
+
+struct MathComparisonResult
+    ordering: i32
+    equal: Bool
+    less: Bool
+    greater: Bool
+    unordered: Bool
+
+struct MathIntervalI32
+    lower: i32
+    upper: i32
+
+struct MathIntervalI64
+    lower: i64
+    upper: i64
+
+struct MathIntervalU32
+    lower: u32
+    upper: u32
+
+struct MathIntervalU64
+    lower: u64
+    upper: u64
+
+struct MathIntervalF32
+    lower: f32
+    upper: f32
+
+struct MathIntervalF64
+    lower: f64
+    upper: f64
+
+# Signed integer comparisons
+
+proc math_compare_i8(a: i8, b: i8) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_i16(a: i16, b: i16) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_i32(a: i32, b: i32) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_i64(a: i64, b: i64) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+# Unsigned integer comparisons
+
+proc math_compare_u8(a: u8, b: u8) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_u16(a: u16, b: u16) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_u32(a: u32, b: u32) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_u64(a: u64, b: u64) -> i32
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+# Boolean comparisons
+
+proc math_compare_bool(a: Bool, b: Bool) -> i32
+    if a == b
+        return MATH_COMPARE_EQUAL
+    if a
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_LESS
+
+# Floating-point classification
+
+proc math_compare_is_nan_f32(value: f32) -> Bool
+    return value != value
+
+proc math_compare_is_nan_f64(value: f64) -> Bool
+    return value != value
+
+proc math_compare_is_infinite_f32(value: f32) -> Bool
+    return value > MATH_COMPARE_F32_MAX or value < -MATH_COMPARE_F32_MAX
+
+proc math_compare_is_infinite_f64(value: f64) -> Bool
+    return value > MATH_COMPARE_F64_MAX or value < -MATH_COMPARE_F64_MAX
+
+proc math_compare_is_finite_f32(value: f32) -> Bool
+    if math_compare_is_nan_f32(value)
+        return false
+    return not math_compare_is_infinite_f32(value)
+
+proc math_compare_is_finite_f64(value: f64) -> Bool
+    if math_compare_is_nan_f64(value)
+        return false
+    return not math_compare_is_infinite_f64(value)
+
+proc math_compare_is_ordered_f32(a: f32, b: f32) -> Bool
+    return not math_compare_is_nan_f32(a) and not math_compare_is_nan_f32(b)
+
+proc math_compare_is_ordered_f64(a: f64, b: f64) -> Bool
+    return not math_compare_is_nan_f64(a) and not math_compare_is_nan_f64(b)
+
+proc math_compare_is_unordered_f32(a: f32, b: f32) -> Bool
+    return not math_compare_is_ordered_f32(a, b)
+
+proc math_compare_is_unordered_f64(a: f64, b: f64) -> Bool
+    return not math_compare_is_ordered_f64(a, b)
+
+# Floating-point comparisons
+
+proc math_compare_f32(a: f32, b: f32) -> i32
+    if math_compare_is_unordered_f32(a, b)
+        return MATH_COMPARE_UNORDERED
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_f64(a: f64, b: f64) -> i32
+    if math_compare_is_unordered_f64(a, b)
+        return MATH_COMPARE_UNORDERED
+    if a < b
+        return MATH_COMPARE_LESS
+    if a > b
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+# Ordering operations
+
+proc math_compare_ordering_valid(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_LESS or ordering == MATH_COMPARE_EQUAL or ordering == MATH_COMPARE_GREATER or ordering == MATH_COMPARE_UNORDERED
+
+proc math_compare_ordering_equal(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_EQUAL
+
+proc math_compare_ordering_less(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_LESS
+
+proc math_compare_ordering_greater(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_GREATER
+
+proc math_compare_ordering_less_equal(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_LESS or ordering == MATH_COMPARE_EQUAL
+
+proc math_compare_ordering_greater_equal(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_GREATER or ordering == MATH_COMPARE_EQUAL
+
+proc math_compare_ordering_unordered(ordering: i32) -> Bool
+    return ordering == MATH_COMPARE_UNORDERED
+
+proc math_compare_ordering_reverse(ordering: i32) -> i32
+    if ordering == MATH_COMPARE_LESS
+        return MATH_COMPARE_GREATER
+    if ordering == MATH_COMPARE_GREATER
+        return MATH_COMPARE_LESS
+    if ordering == MATH_COMPARE_EQUAL
+        return MATH_COMPARE_EQUAL
+    return MATH_COMPARE_UNORDERED
+
+proc math_compare_ordering_chain(first: i32, second: i32) -> i32
+    if not math_compare_ordering_valid(first)
+        return MATH_COMPARE_UNORDERED
+    if first != MATH_COMPARE_EQUAL
+        return first
+    if not math_compare_ordering_valid(second)
+        return MATH_COMPARE_UNORDERED
+    return second
+
+proc math_compare_ordering_name(ordering: i32) -> String
+    if ordering == MATH_COMPARE_LESS
+        return "less"
+    if ordering == MATH_COMPARE_EQUAL
+        return "equal"
+    if ordering == MATH_COMPARE_GREATER
+        return "greater"
+    if ordering == MATH_COMPARE_UNORDERED
+        return "unordered"
+    return "invalid"
+
+# Exact equality
+
+proc math_equal_i8(a: i8, b: i8) -> Bool
+    return a == b
+
+proc math_equal_i16(a: i16, b: i16) -> Bool
+    return a == b
+
+proc math_equal_i32(a: i32, b: i32) -> Bool
+    return a == b
+
+proc math_equal_i64(a: i64, b: i64) -> Bool
+    return a == b
+
+proc math_equal_u8(a: u8, b: u8) -> Bool
+    return a == b
+
+proc math_equal_u16(a: u16, b: u16) -> Bool
+    return a == b
+
+proc math_equal_u32(a: u32, b: u32) -> Bool
+    return a == b
+
+proc math_equal_u64(a: u64, b: u64) -> Bool
+    return a == b
+
+proc math_equal_f32(a: f32, b: f32) -> Bool
+    return a == b
+
+proc math_equal_f64(a: f64, b: f64) -> Bool
+    return a == b
+
+# Inequality
+
+proc math_not_equal_i32(a: i32, b: i32) -> Bool
+    return a != b
+
+proc math_not_equal_i64(a: i64, b: i64) -> Bool
+    return a != b
+
+proc math_not_equal_u32(a: u32, b: u32) -> Bool
+    return a != b
+
+proc math_not_equal_u64(a: u64, b: u64) -> Bool
+    return a != b
+
+proc math_not_equal_f32(a: f32, b: f32) -> Bool
+    return a != b
+
+proc math_not_equal_f64(a: f64, b: f64) -> Bool
+    return a != b
+
+# Relational comparisons
+
+proc math_less_i32(a: i32, b: i32) -> Bool
+    return a < b
+
+proc math_less_i64(a: i64, b: i64) -> Bool
+    return a < b
+
+proc math_less_u32(a: u32, b: u32) -> Bool
+    return a < b
+
+proc math_less_u64(a: u64, b: u64) -> Bool
+    return a < b
+
+proc math_less_f32(a: f32, b: f32) -> Bool
+    return a < b
+
+proc math_less_f64(a: f64, b: f64) -> Bool
+    return a < b
+
+proc math_less_equal_i32(a: i32, b: i32) -> Bool
+    return a <= b
+
+proc math_less_equal_i64(a: i64, b: i64) -> Bool
+    return a <= b
+
+proc math_less_equal_u32(a: u32, b: u32) -> Bool
+    return a <= b
+
+proc math_less_equal_u64(a: u64, b: u64) -> Bool
+    return a <= b
+
+proc math_less_equal_f32(a: f32, b: f32) -> Bool
+    return a <= b
+
+proc math_less_equal_f64(a: f64, b: f64) -> Bool
+    return a <= b
+
+proc math_greater_i32(a: i32, b: i32) -> Bool
+    return a > b
+
+proc math_greater_i64(a: i64, b: i64) -> Bool
+    return a > b
+
+proc math_greater_u32(a: u32, b: u32) -> Bool
+    return a > b
+
+proc math_greater_u64(a: u64, b: u64) -> Bool
+    return a > b
+
+proc math_greater_f32(a: f32, b: f32) -> Bool
+    return a > b
+
+proc math_greater_f64(a: f64, b: f64) -> Bool
+    return a > b
+
+proc math_greater_equal_i32(a: i32, b: i32) -> Bool
+    return a >= b
+
+proc math_greater_equal_i64(a: i64, b: i64) -> Bool
+    return a >= b
+
+proc math_greater_equal_u32(a: u32, b: u32) -> Bool
+    return a >= b
+
+proc math_greater_equal_u64(a: u64, b: u64) -> Bool
+    return a >= b
+
+proc math_greater_equal_f32(a: f32, b: f32) -> Bool
+    return a >= b
+
+proc math_greater_equal_f64(a: f64, b: f64) -> Bool
+    return a >= b
+
+# Sign comparisons
+
+proc math_compare_sign_i8(value: i8) -> i32
+    return math_compare_i8(value, 0)
+
+proc math_compare_sign_i16(value: i16) -> i32
+    return math_compare_i16(value, 0)
+
+proc math_compare_sign_i32(value: i32) -> i32
+    return math_compare_i32(value, 0)
+
+proc math_compare_sign_i64(value: i64) -> i32
+    return math_compare_i64(value, 0)
+
+proc math_compare_sign_f32(value: f32) -> i32
+    return math_compare_f32(value, 0.0)
+
+proc math_compare_sign_f64(value: f64) -> i32
+    return math_compare_f64(value, 0.0)
+
+proc math_compare_same_sign_i32(a: i32, b: i32) -> Bool
+    return math_compare_sign_i32(a) == math_compare_sign_i32(b)
+
+proc math_compare_same_sign_i64(a: i64, b: i64) -> Bool
+    return math_compare_sign_i64(a) == math_compare_sign_i64(b)
+
+proc math_compare_same_sign_f32(a: f32, b: f32) -> Bool
+    if math_compare_is_unordered_f32(a, b)
+        return false
+    return math_compare_sign_f32(a) == math_compare_sign_f32(b)
+
+proc math_compare_same_sign_f64(a: f64, b: f64) -> Bool
+    if math_compare_is_unordered_f64(a, b)
+        return false
+    return math_compare_sign_f64(a) == math_compare_sign_f64(b)
+
+proc math_compare_opposite_sign_i32(a: i32, b: i32) -> Bool
+    return (a < 0 and b > 0) or (a > 0 and b < 0)
+
+proc math_compare_opposite_sign_i64(a: i64, b: i64) -> Bool
+    return (a < 0 and b > 0) or (a > 0 and b < 0)
+
+proc math_compare_opposite_sign_f64(a: f64, b: f64) -> Bool
+    return (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0)
+
+# Absolute magnitude
+
+proc math_compare_magnitude_i32(a: i32, b: i32) -> i32
+    mut x = a
+    mut y = b
+
+    if x > 0
+        x = -x
+    if y > 0
+        y = -y
+
+    return math_compare_i32(y, x)
+
+proc math_compare_magnitude_i64(a: i64, b: i64) -> i32
+    mut x = a
+    mut y = b
+
+    if x > 0
+        x = -x
+    if y > 0
+        y = -y
+
+    return math_compare_i64(y, x)
+
+proc math_compare_abs_f32(value: f32) -> f32
+    if value < 0.0
+        return -value
+    return value
+
+proc math_compare_abs_f64(value: f64) -> f64
+    if value < 0.0
+        return -value
+    return value
+
+proc math_compare_magnitude_f32(a: f32, b: f32) -> i32
+    return math_compare_f32(math_compare_abs_f32(a), math_compare_abs_f32(b))
+
+proc math_compare_magnitude_f64(a: f64, b: f64) -> i32
+    return math_compare_f64(math_compare_abs_f64(a), math_compare_abs_f64(b))
+
+# Minimum and maximum
+
+proc math_compare_min_i32(a: i32, b: i32) -> i32
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_i32(a: i32, b: i32) -> i32
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_i64(a: i64, b: i64) -> i64
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_i64(a: i64, b: i64) -> i64
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_u32(a: u32, b: u32) -> u32
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_u32(a: u32, b: u32) -> u32
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_u64(a: u64, b: u64) -> u64
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_u64(a: u64, b: u64) -> u64
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_f32(a: f32, b: f32) -> f32
+    if math_compare_is_nan_f32(a)
+        return a
+    if math_compare_is_nan_f32(b)
+        return b
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_f32(a: f32, b: f32) -> f32
+    if math_compare_is_nan_f32(a)
+        return a
+    if math_compare_is_nan_f32(b)
+        return b
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_f64(a: f64, b: f64) -> f64
+    if math_compare_is_nan_f64(a)
+        return a
+    if math_compare_is_nan_f64(b)
+        return b
+    if a < b
+        return a
+    return b
+
+proc math_compare_max_f64(a: f64, b: f64) -> f64
+    if math_compare_is_nan_f64(a)
+        return a
+    if math_compare_is_nan_f64(b)
+        return b
+    if a > b
+        return a
+    return b
+
+proc math_compare_min_number_f64(a: f64, b: f64) -> f64
+    if math_compare_is_nan_f64(a)
+        return b
+    if math_compare_is_nan_f64(b)
+        return a
+    return math_compare_min_f64(a, b)
+
+proc math_compare_max_number_f64(a: f64, b: f64) -> f64
+    if math_compare_is_nan_f64(a)
+        return b
+    if math_compare_is_nan_f64(b)
+        return a
+    return math_compare_max_f64(a, b)
+
+# Three-value comparisons
+
+proc math_compare_min3_i32(a: i32, b: i32, c: i32) -> i32
+    return math_compare_min_i32(math_compare_min_i32(a, b), c)
+
+proc math_compare_max3_i32(a: i32, b: i32, c: i32) -> i32
+    return math_compare_max_i32(math_compare_max_i32(a, b), c)
+
+proc math_compare_min3_i64(a: i64, b: i64, c: i64) -> i64
+    return math_compare_min_i64(math_compare_min_i64(a, b), c)
+
+proc math_compare_max3_i64(a: i64, b: i64, c: i64) -> i64
+    return math_compare_max_i64(math_compare_max_i64(a, b), c)
+
+proc math_compare_min3_f64(a: f64, b: f64, c: f64) -> f64
+    return math_compare_min_f64(math_compare_min_f64(a, b), c)
+
+proc math_compare_max3_f64(a: f64, b: f64, c: f64) -> f64
+    return math_compare_max_f64(math_compare_max_f64(a, b), c)
+
+proc math_compare_median3_i32(a: i32, b: i32, c: i32) -> i32
+    const lower = math_compare_min_i32(a, b)
+    const upper = math_compare_max_i32(a, b)
+
+    if c < lower
+        return lower
+    if c > upper
+        return upper
+    return c
+
+proc math_compare_median3_i64(a: i64, b: i64, c: i64) -> i64
+    const lower = math_compare_min_i64(a, b)
+    const upper = math_compare_max_i64(a, b)
+
+    if c < lower
+        return lower
+    if c > upper
+        return upper
+    return c
+
+proc math_compare_median3_f64(a: f64, b: f64, c: f64) -> f64
+    if math_compare_is_nan_f64(a)
+        return a
+    if math_compare_is_nan_f64(b)
+        return b
+    if math_compare_is_nan_f64(c)
+        return c
+
+    const lower = math_compare_min_f64(a, b)
+    const upper = math_compare_max_f64(a, b)
+
+    if c < lower
+        return lower
+    if c > upper
+        return upper
+    return c
+
+# Tolerance validation
+
+proc math_compare_tolerance_valid_f32(value: f32) -> Bool
+    return math_compare_is_finite_f32(value) and value >= 0.0
+
+proc math_compare_tolerance_valid_f64(value: f64) -> Bool
+    return math_compare_is_finite_f64(value) and value >= 0.0
+
+# Absolute approximate equality
+
+proc math_almost_equal_absolute_f32(a: f32, b: f32, tolerance: f32) -> Bool
+    if not math_compare_tolerance_valid_f32(tolerance)
+        return false
+
+    if a == b
+        return true
+
+    if not math_compare_is_finite_f32(a) or not math_compare_is_finite_f32(b)
+        return false
+
+    if math_compare_opposite_sign_f64(a, b)
+        const x = math_compare_abs_f32(a)
+        const y = math_compare_abs_f32(b)
+
+        if x > tolerance
+            return false
+
+        return y <= tolerance - x
+
+    return math_compare_abs_f32(a - b) <= tolerance
+
+proc math_almost_equal_absolute_f64(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_compare_tolerance_valid_f64(tolerance)
+        return false
+
+    if a == b
+        return true
+
+    if not math_compare_is_finite_f64(a) or not math_compare_is_finite_f64(b)
+        return false
+
+    if math_compare_opposite_sign_f64(a, b)
+        const x = math_compare_abs_f64(a)
+        const y = math_compare_abs_f64(b)
+
+        if x > tolerance
+            return false
+
+        return y <= tolerance - x
+
+    return math_compare_abs_f64(a - b) <= tolerance
+
+# Relative approximate equality
+
+proc math_almost_equal_relative_f32(a: f32, b: f32, tolerance: f32) -> Bool
+    if not math_compare_tolerance_valid_f32(tolerance)
+        return false
+
+    if a == b
+        return true
+
+    if not math_compare_is_finite_f32(a) or not math_compare_is_finite_f32(b)
+        return false
+
+    const scale = math_compare_max_f32(math_compare_abs_f32(a), math_compare_abs_f32(b))
+
+    if scale == 0.0
+        return true
+
+    if (a < 0.0 and b > 0.0) or (a > 0.0 and b < 0.0)
+        return math_compare_abs_f32(a / scale - b / scale) <= tolerance
+
+    return math_compare_abs_f32(a - b) / scale <= tolerance
+
+proc math_almost_equal_relative_f64(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_compare_tolerance_valid_f64(tolerance)
+        return false
+
+    if a == b
+        return true
+
+    if not math_compare_is_finite_f64(a) or not math_compare_is_finite_f64(b)
+        return false
+
+    const scale = math_compare_max_f64(math_compare_abs_f64(a), math_compare_abs_f64(b))
+
+    if scale == 0.0
+        return true
+
+    if math_compare_opposite_sign_f64(a, b)
+        return math_compare_abs_f64(a / scale - b / scale) <= tolerance
+
+    return math_compare_abs_f64(a - b) / scale <= tolerance
+
+# Combined approximate equality
+
+proc math_almost_equal_ex_f32(a: f32, b: f32, absolute: f32, relative: f32) -> Bool
+    if not math_compare_tolerance_valid_f32(absolute)
+        return false
+    if not math_compare_tolerance_valid_f32(relative)
+        return false
+
+    if math_almost_equal_absolute_f32(a, b, absolute)
+        return true
+
+    return math_almost_equal_relative_f32(a, b, relative)
+
+proc math_almost_equal_ex_f64(a: f64, b: f64, absolute: f64, relative: f64) -> Bool
+    if not math_compare_tolerance_valid_f64(absolute)
+        return false
+    if not math_compare_tolerance_valid_f64(relative)
+        return false
+
+    if math_almost_equal_absolute_f64(a, b, absolute)
+        return true
+
+    return math_almost_equal_relative_f64(a, b, relative)
+
+proc math_almost_equal_f32(a: f32, b: f32) -> Bool
+    return math_almost_equal_ex_f32(a, b, MATH_COMPARE_EPSILON_F32, MATH_COMPARE_EPSILON_F32)
+
+proc math_almost_equal_f64(a: f64, b: f64) -> Bool
+    return math_almost_equal_ex_f64(a, b, MATH_COMPARE_EPSILON_F64, MATH_COMPARE_EPSILON_F64)
+
+proc math_almost_zero_f32(value: f32) -> Bool
+    return math_almost_equal_absolute_f32(value, 0.0, MATH_COMPARE_EPSILON_F32)
+
+proc math_almost_zero_f64(value: f64) -> Bool
+    return math_almost_equal_absolute_f64(value, 0.0, MATH_COMPARE_EPSILON_F64)
+
+proc math_almost_zero_ex_f64(value: f64, tolerance: f64) -> Bool
+    return math_almost_equal_absolute_f64(value, 0.0, tolerance)
+
+proc math_almost_one_f32(value: f32) -> Bool
+    return math_almost_equal_f32(value, 1.0)
+
+proc math_almost_one_f64(value: f64) -> Bool
+    return math_almost_equal_f64(value, 1.0)
+
+# Approximate ordering
+
+proc math_compare_approximate_f32(a: f32, b: f32, absolute: f32, relative: f32) -> i32
+    if not math_compare_tolerance_valid_f32(absolute)
+        return MATH_COMPARE_UNORDERED
+    if not math_compare_tolerance_valid_f32(relative)
+        return MATH_COMPARE_UNORDERED
+
+    if math_almost_equal_ex_f32(a, b, absolute, relative)
+        return MATH_COMPARE_EQUAL
+
+    return math_compare_f32(a, b)
+
+proc math_compare_approximate_f64(a: f64, b: f64, absolute: f64, relative: f64) -> i32
+    if not math_compare_tolerance_valid_f64(absolute)
+        return MATH_COMPARE_UNORDERED
+    if not math_compare_tolerance_valid_f64(relative)
+        return MATH_COMPARE_UNORDERED
+
+    if math_almost_equal_ex_f64(a, b, absolute, relative)
+        return MATH_COMPARE_EQUAL
+
+    return math_compare_f64(a, b)
+
+proc math_compare_near_f32(a: f32, b: f32) -> i32
+    return math_compare_approximate_f32(a, b, MATH_COMPARE_EPSILON_F32, MATH_COMPARE_EPSILON_F32)
+
+proc math_compare_near_f64(a: f64, b: f64) -> i32
+    return math_compare_approximate_f64(a, b, MATH_COMPARE_EPSILON_F64, MATH_COMPARE_EPSILON_F64)
+
+proc math_almost_less_f64(a: f64, b: f64) -> Bool
+    return math_compare_near_f64(a, b) == MATH_COMPARE_LESS
+
+proc math_almost_greater_f64(a: f64, b: f64) -> Bool
+    return math_compare_near_f64(a, b) == MATH_COMPARE_GREATER
+
+proc math_almost_less_equal_f64(a: f64, b: f64) -> Bool
+    return math_compare_ordering_less_equal(math_compare_near_f64(a, b))
+
+proc math_almost_greater_equal_f64(a: f64, b: f64) -> Bool
+    return math_compare_ordering_greater_equal(math_compare_near_f64(a, b))
+
+# Interval validation
+
+proc math_interval_valid_i32(lower: i32, upper: i32) -> Bool
+    return lower <= upper
+
+proc math_interval_valid_i64(lower: i64, upper: i64) -> Bool
+    return lower <= upper
+
+proc math_interval_valid_u32(lower: u32, upper: u32) -> Bool
+    return lower <= upper
+
+proc math_interval_valid_u64(lower: u64, upper: u64) -> Bool
+    return lower <= upper
+
+proc math_interval_valid_f32(lower: f32, upper: f32) -> Bool
+    return lower <= upper
+
+proc math_interval_valid_f64(lower: f64, upper: f64) -> Bool
+    return lower <= upper
+
+# Closed intervals [a, b]
+
+proc math_between_i8(value: i8, lower: i8, upper: i8) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_i16(value: i16, lower: i16, upper: i16) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_i32(value: i32, lower: i32, upper: i32) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_i64(value: i64, lower: i64, upper: i64) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_u8(value: u8, lower: u8, upper: u8) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_u16(value: u16, lower: u16, upper: u16) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_u32(value: u32, lower: u32, upper: u32) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_u64(value: u64, lower: u64, upper: u64) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_f32(value: f32, lower: f32, upper: f32) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+proc math_between_f64(value: f64, lower: f64, upper: f64) -> Bool
+    return lower <= upper and value >= lower and value <= upper
+
+# Open intervals (a, b)
+
+proc math_between_open_i32(value: i32, lower: i32, upper: i32) -> Bool
+    return value > lower and value < upper
+
+proc math_between_open_i64(value: i64, lower: i64, upper: i64) -> Bool
+    return value > lower and value < upper
+
+proc math_between_open_u32(value: u32, lower: u32, upper: u32) -> Bool
+    return value > lower and value < upper
+
+proc math_between_open_u64(value: u64, lower: u64, upper: u64) -> Bool
+    return value > lower and value < upper
+
+proc math_between_open_f32(value: f32, lower: f32, upper: f32) -> Bool
+    return value > lower and value < upper
+
+proc math_between_open_f64(value: f64, lower: f64, upper: f64) -> Bool
+    return value > lower and value < upper
+
+# Half-open intervals [a, b)
+
+proc math_between_left_closed_i32(value: i32, lower: i32, upper: i32) -> Bool
+    return value >= lower and value < upper
+
+proc math_between_left_closed_i64(value: i64, lower: i64, upper: i64) -> Bool
+    return value >= lower and value < upper
+
+proc math_between_left_closed_u32(value: u32, lower: u32, upper: u32) -> Bool
+    return value >= lower and value < upper
+
+proc math_between_left_closed_u64(value: u64, lower: u64, upper: u64) -> Bool
+    return value >= lower and value < upper
+
+proc math_between_left_closed_f32(value: f32, lower: f32, upper: f32) -> Bool
+    return value >= lower and value < upper
+
+proc math_between_left_closed_f64(value: f64, lower: f64, upper: f64) -> Bool
+    return value >= lower and value < upper
+
+# Half-open intervals (a, b]
+
+proc math_between_right_closed_i32(value: i32, lower: i32, upper: i32) -> Bool
+    return value > lower and value <= upper
+
+proc math_between_right_closed_i64(value: i64, lower: i64, upper: i64) -> Bool
+    return value > lower and value <= upper
+
+proc math_between_right_closed_u32(value: u32, lower: u32, upper: u32) -> Bool
+    return value > lower and value <= upper
+
+proc math_between_right_closed_u64(value: u64, lower: u64, upper: u64) -> Bool
+    return value > lower and value <= upper
+
+proc math_between_right_closed_f32(value: f32, lower: f32, upper: f32) -> Bool
+    return value > lower and value <= upper
+
+proc math_between_right_closed_f64(value: f64, lower: f64, upper: f64) -> Bool
+    return value > lower and value <= upper
+
+# Unordered bounds
+
+proc math_between_unordered_i32(value: i32, a: i32, b: i32) -> Bool
+    return math_between_i32(value, math_compare_min_i32(a, b), math_compare_max_i32(a, b))
+
+proc math_between_unordered_i64(value: i64, a: i64, b: i64) -> Bool
+    return math_between_i64(value, math_compare_min_i64(a, b), math_compare_max_i64(a, b))
+
+proc math_between_unordered_f64(value: f64, a: f64, b: f64) -> Bool
+    return math_between_f64(value, math_compare_min_f64(a, b), math_compare_max_f64(a, b))
+
+# Outside intervals
+
+proc math_outside_i32(value: i32, lower: i32, upper: i32) -> Bool
+    if lower > upper
+        return false
+    return value < lower or value > upper
+
+proc math_outside_i64(value: i64, lower: i64, upper: i64) -> Bool
+    if lower > upper
+        return false
+    return value < lower or value > upper
+
+proc math_outside_u64(value: u64, lower: u64, upper: u64) -> Bool
+    if lower > upper
+        return false
+    return value < lower or value > upper
+
+proc math_outside_f64(value: f64, lower: f64, upper: f64) -> Bool
+    if not math_interval_valid_f64(lower, upper)
+        return false
+    return value < lower or value > upper
+
+# Position relative to an interval
+
+proc math_compare_interval_i32(value: i32, lower: i32, upper: i32) -> i32
+    if lower > upper
+        return MATH_COMPARE_UNORDERED
+    if value < lower
+        return MATH_COMPARE_LESS
+    if value > upper
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_interval_i64(value: i64, lower: i64, upper: i64) -> i32
+    if lower > upper
+        return MATH_COMPARE_UNORDERED
+    if value < lower
+        return MATH_COMPARE_LESS
+    if value > upper
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_interval_u64(value: u64, lower: u64, upper: u64) -> i32
+    if lower > upper
+        return MATH_COMPARE_UNORDERED
+    if value < lower
+        return MATH_COMPARE_LESS
+    if value > upper
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+proc math_compare_interval_f64(value: f64, lower: f64, upper: f64) -> i32
+    if math_compare_is_nan_f64(value)
+        return MATH_COMPARE_UNORDERED
+    if not math_interval_valid_f64(lower, upper)
+        return MATH_COMPARE_UNORDERED
+    if value < lower
+        return MATH_COMPARE_LESS
+    if value > upper
+        return MATH_COMPARE_GREATER
+    return MATH_COMPARE_EQUAL
+
+# Interval intersections
+
+proc math_intervals_overlap_i32(a_min: i32, a_max: i32, b_min: i32, b_max: i32) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_min <= b_max and b_min <= a_max
+
+proc math_intervals_overlap_i64(a_min: i64, a_max: i64, b_min: i64, b_max: i64) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_min <= b_max and b_min <= a_max
+
+proc math_intervals_overlap_u64(a_min: u64, a_max: u64, b_min: u64, b_max: u64) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_min <= b_max and b_min <= a_max
+
+proc math_intervals_overlap_f64(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> Bool
+    if not math_interval_valid_f64(a_min, a_max)
+        return false
+    if not math_interval_valid_f64(b_min, b_max)
+        return false
+    return a_min <= b_max and b_min <= a_max
+
+proc math_intervals_overlap_open_f64(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> Bool
+    if not (a_min < a_max and b_min < b_max)
+        return false
+    return a_min < b_max and b_min < a_max
+
+# Interval containment
+
+proc math_interval_contains_i32(a_min: i32, a_max: i32, b_min: i32, b_max: i32) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_min <= b_min and a_max >= b_max
+
+proc math_interval_contains_i64(a_min: i64, a_max: i64, b_min: i64, b_max: i64) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_min <= b_min and a_max >= b_max
+
+proc math_interval_contains_f64(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> Bool
+    if not math_interval_valid_f64(a_min, a_max)
+        return false
+    if not math_interval_valid_f64(b_min, b_max)
+        return false
+    return a_min <= b_min and a_max >= b_max
+
+proc math_intervals_disjoint_i64(a_min: i64, a_max: i64, b_min: i64, b_max: i64) -> Bool
+    if a_min > a_max or b_min > b_max
+        return false
+    return a_max < b_min or b_max < a_min
+
+proc math_intervals_disjoint_f64(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> Bool
+    if not math_interval_valid_f64(a_min, a_max)
+        return false
+    if not math_interval_valid_f64(b_min, b_max)
+        return false
+    return a_max < b_min or b_max < a_min
+
+# Clamping
+
+proc math_compare_clamp_i32(value: i32, lower: i32, upper: i32) -> i32
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_clamp_i64(value: i64, lower: i64, upper: i64) -> i64
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_clamp_u32(value: u32, lower: u32, upper: u32) -> u32
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_clamp_u64(value: u64, lower: u64, upper: u64) -> u64
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_clamp_f32(value: f32, lower: f32, upper: f32) -> f32
+    if math_compare_is_nan_f32(value)
+        return value
+    if math_compare_is_nan_f32(lower)
+        return lower
+    if math_compare_is_nan_f32(upper)
+        return upper
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_clamp_f64(value: f64, lower: f64, upper: f64) -> f64
+    if math_compare_is_nan_f64(value)
+        return value
+    if math_compare_is_nan_f64(lower)
+        return lower
+    if math_compare_is_nan_f64(upper)
+        return upper
+    if lower > upper
+        return value
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_compare_saturate_f32(value: f32) -> f32
+    return math_compare_clamp_f32(value, 0.0, 1.0)
+
+proc math_compare_saturate_f64(value: f64) -> f64
+    return math_compare_clamp_f64(value, 0.0, 1.0)
+
+# Numerical predicates
+
+proc math_compare_is_zero_i32(value: i32) -> Bool
+    return value == 0
+
+proc math_compare_is_zero_i64(value: i64) -> Bool
+    return value == 0
+
+proc math_compare_is_zero_f32(value: f32) -> Bool
+    return value == 0.0
+
+proc math_compare_is_zero_f64(value: f64) -> Bool
+    return value == 0.0
+
+proc math_compare_is_positive_i32(value: i32) -> Bool
+    return value > 0
+
+proc math_compare_is_positive_i64(value: i64) -> Bool
+    return value > 0
+
+proc math_compare_is_positive_f32(value: f32) -> Bool
+    return value > 0.0
+
+proc math_compare_is_positive_f64(value: f64) -> Bool
+    return value > 0.0
+
+proc math_compare_is_negative_i32(value: i32) -> Bool
+    return value < 0
+
+proc math_compare_is_negative_i64(value: i64) -> Bool
+    return value < 0
+
+proc math_compare_is_negative_f32(value: f32) -> Bool
+    return value < 0.0
+
+proc math_compare_is_negative_f64(value: f64) -> Bool
+    return value < 0.0
+
+proc math_compare_is_nonnegative_i64(value: i64) -> Bool
+    return value >= 0
+
+proc math_compare_is_nonnegative_f64(value: f64) -> Bool
+    return value >= 0.0
+
+proc math_compare_is_nonpositive_i64(value: i64) -> Bool
+    return value <= 0
+
+proc math_compare_is_nonpositive_f64(value: f64) -> Bool
+    return value <= 0.0
+
+proc math_compare_is_even_i32(value: i32) -> Bool
+    return value % 2 == 0
+
+proc math_compare_is_even_i64(value: i64) -> Bool
+    return value % 2 == 0
+
+proc math_compare_is_even_u64(value: u64) -> Bool
+    return value % 2 == 0
+
+proc math_compare_is_odd_i32(value: i32) -> Bool
+    return value % 2 != 0
+
+proc math_compare_is_odd_i64(value: i64) -> Bool
+    return value % 2 != 0
+
+proc math_compare_is_odd_u64(value: u64) -> Bool
+    return value % 2 != 0
+
+# Ordered sequences
+
+proc math_compare_ascending3_i32(a: i32, b: i32, c: i32) -> Bool
+    return a <= b and b <= c
+
+proc math_compare_ascending3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a <= b and b <= c
+
+proc math_compare_ascending3_f64(a: f64, b: f64, c: f64) -> Bool
+    return a <= b and b <= c
+
+proc math_compare_descending3_i32(a: i32, b: i32, c: i32) -> Bool
+    return a >= b and b >= c
+
+proc math_compare_descending3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a >= b and b >= c
+
+proc math_compare_descending3_f64(a: f64, b: f64, c: f64) -> Bool
+    return a >= b and b >= c
+
+proc math_compare_strict_ascending3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a < b and b < c
+
+proc math_compare_strict_ascending3_f64(a: f64, b: f64, c: f64) -> Bool
+    return a < b and b < c
+
+proc math_compare_strict_descending3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a > b and b > c
+
+proc math_compare_strict_descending3_f64(a: f64, b: f64, c: f64) -> Bool
+    return a > b and b > c
+
+proc math_compare_all_equal3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a == b and b == c
+
+proc math_compare_all_equal3_f64(a: f64, b: f64, c: f64) -> Bool
+    return a == b and b == c
+
+proc math_compare_all_distinct3_i64(a: i64, b: i64, c: i64) -> Bool
+    return a != b and a != c and b != c
+
+proc math_compare_all_distinct3_f64(a: f64, b: f64, c: f64) -> Bool
+    if math_compare_is_nan_f64(a)
+        return false
+    if math_compare_is_nan_f64(b)
+        return false
+    if math_compare_is_nan_f64(c)
+        return false
+    return a != b and a != c and b != c
+
+# Lexicographic comparisons
+
+proc math_compare_pair_i32(ax: i32, ay: i32, bx: i32, by: i32) -> i32
+    const first = math_compare_i32(ax, bx)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_i32(ay, by)
+
+proc math_compare_pair_i64(ax: i64, ay: i64, bx: i64, by: i64) -> i32
+    const first = math_compare_i64(ax, bx)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_i64(ay, by)
+
+proc math_compare_pair_u64(ax: u64, ay: u64, bx: u64, by: u64) -> i32
+    const first = math_compare_u64(ax, bx)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_u64(ay, by)
+
+proc math_compare_pair_f64(ax: f64, ay: f64, bx: f64, by: f64) -> i32
+    const first = math_compare_f64(ax, bx)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_f64(ay, by)
+
+proc math_compare_triple_i64(ax: i64, ay: i64, az: i64, bx: i64, by: i64, bz: i64) -> i32
+    const first = math_compare_pair_i64(ax, ay, bx, by)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_i64(az, bz)
+
+proc math_compare_triple_f64(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> i32
+    const first = math_compare_pair_f64(ax, ay, bx, by)
+
+    if first != MATH_COMPARE_EQUAL
+        return first
+
+    return math_compare_f64(az, bz)
+
+# Array comparisons
+# Caller must provide valid buffers and lengths.
+
+proc math_compare_array_i32(a: *const i32, a_length: u64, b: *const i32, b_length: u64) -> i32
+    if a_length > 0 and a == null
+        return MATH_COMPARE_UNORDERED
+    if b_length > 0 and b == null
+        return MATH_COMPARE_UNORDERED
+
+    const count = math_compare_min_u64(a_length, b_length)
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_compare_i32(a[index], b[index])
+
+        if result != MATH_COMPARE_EQUAL
+            return result
+
+        index += 1
+
+    return math_compare_u64(a_length, b_length)
+
+proc math_compare_array_i64(a: *const i64, a_length: u64, b: *const i64, b_length: u64) -> i32
+    if a_length > 0 and a == null
+        return MATH_COMPARE_UNORDERED
+    if b_length > 0 and b == null
+        return MATH_COMPARE_UNORDERED
+
+    const count = math_compare_min_u64(a_length, b_length)
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_compare_i64(a[index], b[index])
+
+        if result != MATH_COMPARE_EQUAL
+            return result
+
+        index += 1
+
+    return math_compare_u64(a_length, b_length)
+
+proc math_compare_array_u64(a: *const u64, a_length: u64, b: *const u64, b_length: u64) -> i32
+    if a_length > 0 and a == null
+        return MATH_COMPARE_UNORDERED
+    if b_length > 0 and b == null
+        return MATH_COMPARE_UNORDERED
+
+    const count = math_compare_min_u64(a_length, b_length)
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_compare_u64(a[index], b[index])
+
+        if result != MATH_COMPARE_EQUAL
+            return result
+
+        index += 1
+
+    return math_compare_u64(a_length, b_length)
+
+proc math_compare_array_f64(a: *const f64, a_length: u64, b: *const f64, b_length: u64) -> i32
+    if a_length > 0 and a == null
+        return MATH_COMPARE_UNORDERED
+    if b_length > 0 and b == null
+        return MATH_COMPARE_UNORDERED
+
+    const count = math_compare_min_u64(a_length, b_length)
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_compare_f64(a[index], b[index])
+
+        if result != MATH_COMPARE_EQUAL
+            return result
+
+        index += 1
+
+    return math_compare_u64(a_length, b_length)
+
+# Array equality
+
+proc math_compare_array_equal_i32(a: *const i32, b: *const i32, length: u64) -> Bool
+    return math_compare_array_i32(a, length, b, length) == MATH_COMPARE_EQUAL
+
+proc math_compare_array_equal_i64(a: *const i64, b: *const i64, length: u64) -> Bool
+    return math_compare_array_i64(a, length, b, length) == MATH_COMPARE_EQUAL
+
+proc math_compare_array_equal_u64(a: *const u64, b: *const u64, length: u64) -> Bool
+    return math_compare_array_u64(a, length, b, length) == MATH_COMPARE_EQUAL
+
+proc math_compare_array_equal_f64(a: *const f64, b: *const f64, length: u64) -> Bool
+    return math_compare_array_f64(a, length, b, length) == MATH_COMPARE_EQUAL
+
+proc math_compare_array_almost_equal_f64(a: *const f64, b: *const f64, length: u64, absolute: f64, relative: f64) -> Bool
+    if not math_compare_tolerance_valid_f64(absolute)
+        return false
+    if not math_compare_tolerance_valid_f64(relative)
+        return false
+
+    if length == 0
+        return true
+    if a == null or b == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if not math_almost_equal_ex_f64(a[index], b[index], absolute, relative)
+            return false
+
+        index += 1
+
+    return true
+
+# Array ordering
+
+proc math_compare_array_ascending_i64(values: *const i64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index - 1] > values[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_descending_i64(values: *const i64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index - 1] < values[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_strict_ascending_i64(values: *const i64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index - 1] >= values[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_strict_descending_i64(values: *const i64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index - 1] <= values[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_ascending_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+    if math_compare_is_nan_f64(values[0])
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if not (values[index - 1] <= values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_descending_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+    if math_compare_is_nan_f64(values[0])
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if not (values[index - 1] >= values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_strict_ascending_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+    if math_compare_is_nan_f64(values[0])
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if not (values[index - 1] < values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_strict_descending_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+    if math_compare_is_nan_f64(values[0])
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if not (values[index - 1] > values[index])
+            return false
+
+        index += 1
+
+    return true
+
+# Array extrema
+# Returns -1 for an empty or invalid array.
+
+proc math_compare_argmin_i64(values: *const i64, length: i64) -> i64
+    if values == null or length <= 0
+        return -1
+
+    mut best: i64 = 0
+    mut index: i64 = 1
+
+    while index < length
+        if values[index] < values[best]
+            best = index
+
+        index += 1
+
+    return best
+
+proc math_compare_argmax_i64(values: *const i64, length: i64) -> i64
+    if values == null or length <= 0
+        return -1
+
+    mut best: i64 = 0
+    mut index: i64 = 1
+
+    while index < length
+        if values[index] > values[best]
+            best = index
+
+        index += 1
+
+    return best
+
+proc math_compare_argmin_f64(values: *const f64, length: i64) -> i64
+    if values == null or length <= 0
+        return -1
+
+    mut best: i64 = -1
+    mut index: i64 = 0
+
+    while index < length
+        if not math_compare_is_nan_f64(values[index])
+            if best < 0
+                best = index
+            elif values[index] < values[best]
+                best = index
+
+        index += 1
+
+    return best
+
+proc math_compare_argmax_f64(values: *const f64, length: i64) -> i64
+    if values == null or length <= 0
+        return -1
+
+    mut best: i64 = -1
+    mut index: i64 = 0
+
+    while index < length
+        if not math_compare_is_nan_f64(values[index])
+            if best < 0
+                best = index
+            elif values[index] > values[best]
+                best = index
+
+        index += 1
+
+    return best
+
+# Array predicate operations
+
+proc math_compare_array_all_equal_i64(values: *const i64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    const first = values[0]
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index] != first
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_all_equal_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    const first = values[0]
+
+    if math_compare_is_nan_f64(first)
+        return false
+
+    mut index: u64 = 1
+
+    while index < length
+        if values[index] != first
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_all_finite_f64(values: *const f64, length: u64) -> Bool
+    if length == 0
+        return true
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if not math_compare_is_finite_f64(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_compare_array_any_nan_f64(values: *const f64, length: u64) -> Bool
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if math_compare_is_nan_f64(values[index])
+            return true
+
+        index += 1
+
+    return false
+
+proc math_compare_array_any_infinite_f64(values: *const f64, length: u64) -> Bool
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < length
+        if math_compare_is_infinite_f64(values[index])
+            return true
+
+        index += 1
+
+    return false
+
+# Counting operations
+
+proc math_compare_count_equal_i64(values: *const i64, length: u64, target: i64) -> u64
+    if values == null
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if values[index] == target
+            count += 1
+
+        index += 1
+
+    return count
+
+proc math_compare_count_less_i64(values: *const i64, length: u64, target: i64) -> u64
+    if values == null
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if values[index] < target
+            count += 1
+
+        index += 1
+
+    return count
+
+proc math_compare_count_greater_i64(values: *const i64, length: u64, target: i64) -> u64
+    if values == null
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if values[index] > target
+            count += 1
+
+        index += 1
+
+    return count
+
+proc math_compare_count_between_i64(values: *const i64, length: u64, lower: i64, upper: i64) -> u64
+    if values == null or lower > upper
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if math_between_i64(values[index], lower, upper)
+            count += 1
+
+        index += 1
+
+    return count
+
+proc math_compare_count_almost_equal_f64(values: *const f64, length: u64, target: f64, absolute: f64, relative: f64) -> u64
+    if values == null
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if math_almost_equal_ex_f64(values[index], target, absolute, relative)
+            count += 1
+
+        index += 1
+
+    return count
+
+proc math_compare_count_nan_f64(values: *const f64, length: u64) -> u64
+    if values == null
+        return 0
+
+    mut count: u64 = 0
+    mut index: u64 = 0
+
+    while index < length
+        if math_compare_is_nan_f64(values[index])
+            count += 1
+
+        index += 1
+
+    return count
+
+# Binary search bounds
+# Input must be sorted in ascending order.
+
+proc math_compare_lower_bound_i64(values: *const i64, length: i64, target: i64) -> i64
+    if length < 0
+        return -1
+    if length == 0
+        return 0
+    if values == null
+        return -1
+
+    mut lower: i64 = 0
+    mut upper = length
+
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+
+        if values[middle] < target
+            lower = middle + 1
+        else
+            upper = middle
+
+    return lower
+
+proc math_compare_upper_bound_i64(values: *const i64, length: i64, target: i64) -> i64
+    if length < 0
+        return -1
+    if length == 0
+        return 0
+    if values == null
+        return -1
+
+    mut lower: i64 = 0
+    mut upper = length
+
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+
+        if values[middle] <= target
+            lower = middle + 1
+        else
+            upper = middle
+
+    return lower
+
+proc math_compare_binary_search_i64(values: *const i64, length: i64, target: i64) -> i64
+    const index = math_compare_lower_bound_i64(values, length, target)
+
+    if index < 0 or index >= length
+        return -1
+
+    if values[index] == target
+        return index
+
+    return -1
+
+proc math_compare_lower_bound_f64(values: *const f64, length: i64, target: f64) -> i64
+    if length < 0 or math_compare_is_nan_f64(target)
+        return -1
+    if length == 0
+        return 0
+    if values == null
+        return -1
+
+    mut lower: i64 = 0
+    mut upper = length
+
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+
+        if math_compare_is_nan_f64(values[middle])
+            return -1
+
+        if values[middle] < target
+            lower = middle + 1
+        else
+            upper = middle
+
+    return lower
+
+proc math_compare_upper_bound_f64(values: *const f64, length: i64, target: f64) -> i64
+    if length < 0 or math_compare_is_nan_f64(target)
+        return -1
+    if length == 0
+        return 0
+    if values == null
+        return -1
+
+    mut lower: i64 = 0
+    mut upper = length
+
+    while lower < upper
+        const middle = lower + (upper - lower) / 2
+
+        if math_compare_is_nan_f64(values[middle])
+            return -1
+
+        if values[middle] <= target
+            lower = middle + 1
+        else
+            upper = middle
+
+    return lower
+
+proc math_compare_binary_search_f64(values: *const f64, length: i64, target: f64) -> i64
+    const index = math_compare_lower_bound_f64(values, length, target)
+
+    if index < 0 or index >= length
+        return -1
+
+    if values[index] == target
+        return index
+
+    return -1
+
+# Relative error
+
+proc math_compare_relative_error_f64(actual: f64, expected: f64) -> f64
+    if not math_compare_is_finite_f64(actual)
+        return -1.0
+    if not math_compare_is_finite_f64(expected)
+        return -1.0
+    if actual == expected
+        return 0.0
+    if expected == 0.0
+        return -1.0
+
+    if math_compare_opposite_sign_f64(actual, expected)
+        return math_compare_abs_f64(actual / expected) + 1.0
+
+    return math_compare_abs_f64(actual - expected) / math_compare_abs_f64(expected)
+
+proc math_compare_symmetric_error_f64(a: f64, b: f64) -> f64
+    if not math_compare_is_finite_f64(a)
+        return -1.0
+    if not math_compare_is_finite_f64(b)
+        return -1.0
+    if a == b
+        return 0.0
+
+    const scale = math_compare_max_f64(math_compare_abs_f64(a), math_compare_abs_f64(b))
+
+    if scale == 0.0
+        return 0.0
+
+    const x = a / scale
+    const y = b / scale
+    const denominator = math_compare_abs_f64(x) + math_compare_abs_f64(y)
+
+    return 2.0 * math_compare_abs_f64(x - y) / denominator
+
+# Self-tests: integer ordering
+
+proc math_comparison_test_signed() -> Bool
+    if math_compare_i8(-5, 5) != MATH_COMPARE_LESS
+        return false
+    if math_compare_i16(100, 100) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_i32(50, -50) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_i64(-1000, -2000) != MATH_COMPARE_GREATER
+        return false
+    return true
+
+proc math_comparison_test_unsigned() -> Bool
+    if math_compare_u8(0, 255) != MATH_COMPARE_LESS
+        return false
+    if math_compare_u16(65535, 0) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_u32(100, 100) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_u64(1000000, 999999) != MATH_COMPARE_GREATER
+        return false
+    return true
+
+proc math_comparison_test_boolean() -> Bool
+    if math_compare_bool(false, true) != MATH_COMPARE_LESS
+        return false
+    if math_compare_bool(true, false) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_bool(true, true) != MATH_COMPARE_EQUAL
+        return false
+    return true
+
+proc math_comparison_test_float() -> Bool
+    if math_compare_f32(1.0, 2.0) != MATH_COMPARE_LESS
+        return false
+    if math_compare_f64(3.0, 2.0) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_f64(-0.0, 0.0) != MATH_COMPARE_EQUAL
+        return false
+    if not math_compare_is_finite_f64(100.0)
+        return false
+    return true
+
+proc math_comparison_test_ordering() -> Bool
+    if math_compare_ordering_reverse(MATH_COMPARE_LESS) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_ordering_reverse(MATH_COMPARE_EQUAL) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_ordering_reverse(MATH_COMPARE_UNORDERED) != MATH_COMPARE_UNORDERED
+        return false
+    if math_compare_ordering_chain(MATH_COMPARE_EQUAL, MATH_COMPARE_LESS) != MATH_COMPARE_LESS
+        return false
+    if math_compare_ordering_less_equal(MATH_COMPARE_UNORDERED)
+        return false
+    return true
+
+proc math_comparison_test_sign() -> Bool
+    if math_compare_sign_i64(-100) != -1
+        return false
+    if math_compare_sign_i64(0) != 0
+        return false
+    if math_compare_sign_f64(0.5) != 1
+        return false
+    if not math_compare_same_sign_i64(-2, -3)
+        return false
+    if not math_compare_opposite_sign_i64(-2, 3)
+        return false
+    if math_compare_opposite_sign_i64(0, -3)
+        return false
+    return true
+
+proc math_comparison_test_magnitude() -> Bool
+    if math_compare_magnitude_i64(-10, 5) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_magnitude_i64(-10, 10) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_magnitude_i64(-9223372036854775807 - 1, 9223372036854775807) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_magnitude_f64(-0.5, 1.0) != MATH_COMPARE_LESS
+        return false
+    return true
+
+proc math_comparison_test_extrema() -> Bool
+    if math_compare_min_i64(5, -2) != -2
+        return false
+    if math_compare_max_i64(5, -2) != 5
+        return false
+    if math_compare_min3_i64(3, 1, 2) != 1
+        return false
+    if math_compare_max3_i64(3, 1, 2) != 3
+        return false
+    if math_compare_median3_i64(3, 1, 2) != 2
+        return false
+    if math_compare_median3_f64(3.0, 1.0, 2.0) != 2.0
+        return false
+    return true
+
+proc math_comparison_test_absolute() -> Bool
+    if not math_almost_equal_absolute_f64(1.0, 1.125, 0.125)
+        return false
+    if math_almost_equal_absolute_f64(1.0, 1.5, 0.125)
+        return false
+    if math_almost_equal_absolute_f64(1.0, 1.0, -1.0)
+        return false
+    if not math_almost_equal_absolute_f64(-0.125, 0.125, 0.25)
+        return false
+    return true
+
+proc math_comparison_test_relative() -> Bool
+    if not math_almost_equal_relative_f64(1000000.0, 1000001.0, 0.00001)
+        return false
+    if math_almost_equal_relative_f64(100.0, 200.0, 0.01)
+        return false
+    if not math_almost_equal_relative_f64(0.0, 0.0, 0.0)
+        return false
+    return true
+
+proc math_comparison_test_approximate() -> Bool
+    if not math_almost_equal_f64(0.1 + 0.2, 0.3)
+        return false
+    if not math_almost_zero_f64(0.0000000000001)
+        return false
+    if math_almost_zero_f64(0.001)
+        return false
+    if math_compare_near_f64(1.0, 1.0000000000001) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_approximate_f64(1.0, 2.0, -1.0, 0.0) != MATH_COMPARE_UNORDERED
+        return false
+    return true
+
+proc math_comparison_test_closed_intervals() -> Bool
+    if not math_between_i64(5, 0, 10)
+        return false
+    if not math_between_i64(0, 0, 10)
+        return false
+    if not math_between_i64(10, 0, 10)
+        return false
+    if math_between_i64(11, 0, 10)
+        return false
+    if math_between_i64(5, 10, 0)
+        return false
+    return true
+
+proc math_comparison_test_open_intervals() -> Bool
+    if not math_between_open_i64(5, 0, 10)
+        return false
+    if math_between_open_i64(0, 0, 10)
+        return false
+    if math_between_open_i64(10, 0, 10)
+        return false
+    if not math_between_left_closed_i64(0, 0, 10)
+        return false
+    if not math_between_right_closed_i64(10, 0, 10)
+        return false
+    return true
+
+proc math_comparison_test_interval_overlap() -> Bool
+    if not math_intervals_overlap_i64(0, 10, 5, 15)
+        return false
+    if not math_intervals_overlap_i64(0, 10, 10, 20)
+        return false
+    if math_intervals_overlap_i64(0, 10, 11, 20)
+        return false
+    if not math_interval_contains_i64(0, 10, 2, 8)
+        return false
+    if not math_intervals_disjoint_i64(0, 10, 20, 30)
+        return false
+    return true
+
+proc math_comparison_test_interval_position() -> Bool
+    if math_compare_interval_i64(-1, 0, 10) != MATH_COMPARE_LESS
+        return false
+    if math_compare_interval_i64(5, 0, 10) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_interval_i64(11, 0, 10) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_interval_i64(5, 10, 0) != MATH_COMPARE_UNORDERED
+        return false
+    return true
+
+proc math_comparison_test_clamp() -> Bool
+    if math_compare_clamp_i64(-10, 0, 100) != 0
+        return false
+    if math_compare_clamp_i64(200, 0, 100) != 100
+        return false
+    if math_compare_clamp_i64(50, 0, 100) != 50
+        return false
+    if math_compare_saturate_f64(-0.5) != 0.0
+        return false
+    if math_compare_saturate_f64(2.0) != 1.0
+        return false
+    return true
+
+proc math_comparison_test_predicates() -> Bool
+    if not math_compare_is_even_i64(-4)
+        return false
+    if not math_compare_is_odd_i64(-3)
+        return false
+    if not math_compare_is_positive_i64(1)
+        return false
+    if not math_compare_is_negative_i64(-1)
+        return false
+    if not math_compare_is_zero_i64(0)
+        return false
+    return true
+
+proc math_comparison_test_sequences() -> Bool
+    if not math_compare_ascending3_i64(1, 2, 3)
+        return false
+    if not math_compare_ascending3_i64(1, 1, 3)
+        return false
+    if math_compare_strict_ascending3_i64(1, 1, 3)
+        return false
+    if not math_compare_strict_descending3_i64(3, 2, 1)
+        return false
+    if not math_compare_all_equal3_i64(2, 2, 2)
+        return false
+    if not math_compare_all_distinct3_i64(1, 2, 3)
+        return false
+    return true
+
+proc math_comparison_test_lexicographic() -> Bool
+    if math_compare_pair_i64(1, 9, 2, 0) != MATH_COMPARE_LESS
+        return false
+    if math_compare_pair_i64(1, 9, 1, 8) != MATH_COMPARE_GREATER
+        return false
+    if math_compare_pair_i64(1, 9, 1, 9) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_triple_i64(1, 2, 3, 1, 2, 4) != MATH_COMPARE_LESS
+        return false
+    return true
+
+proc math_comparison_test_errors() -> Bool
+    if not math_almost_equal_f64(math_compare_relative_error_f64(110.0, 100.0), 0.1)
+        return false
+    if math_compare_relative_error_f64(1.0, 0.0) != -1.0
+        return false
+    if math_compare_symmetric_error_f64(10.0, 10.0) != 0.0
+        return false
+    if math_compare_symmetric_error_f64(-10.0, 10.0) != 2.0
+        return false
+    return true
+
+proc math_comparison_test_empty_arrays() -> Bool
+    if math_compare_array_i64(null, 0, null, 0) != MATH_COMPARE_EQUAL
+        return false
+    if math_compare_array_i64(null, 1, null, 0) != MATH_COMPARE_UNORDERED
+        return false
+    if not math_compare_array_ascending_i64(null, 0)
+        return false
+    if math_compare_array_ascending_i64(null, 1)
+        return false
+    if math_compare_argmin_i64(null, 0) != -1
+        return false
+    if math_compare_lower_bound_i64(null, 0, 10) != 0
+        return false
+    return true
+
+# Self-test runner
+
+proc math_comparison_self_test_count() -> i32
+    return 21
+
+proc math_comparison_self_test() -> Bool
+    if not math_comparison_test_signed()
+        return false
+    if not math_comparison_test_unsigned()
+        return false
+    if not math_comparison_test_boolean()
+        return false
+    if not math_comparison_test_float()
+        return false
+    if not math_comparison_test_ordering()
+        return false
+    if not math_comparison_test_sign()
+        return false
+    if not math_comparison_test_magnitude()
+        return false
+    if not math_comparison_test_extrema()
+        return false
+    if not math_comparison_test_absolute()
+        return false
+    if not math_comparison_test_relative()
+        return false
+    if not math_comparison_test_approximate()
+        return false
+    if not math_comparison_test_closed_intervals()
+        return false
+    if not math_comparison_test_open_intervals()
+        return false
+    if not math_comparison_test_interval_overlap()
+        return false
+    if not math_comparison_test_interval_position()
+        return false
+    if not math_comparison_test_clamp()
+        return false
+    if not math_comparison_test_predicates()
+        return false
+    if not math_comparison_test_sequences()
+        return false
+    if not math_comparison_test_lexicographic()
+        return false
+    if not math_comparison_test_errors()
+        return false
+    if not math_comparison_test_empty_arrays()
+        return false
+    return true

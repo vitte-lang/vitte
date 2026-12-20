@@ -1,0 +1,92 @@
+#import <io/writer>
+
+
+const BUFFERED_WRITER_OK: i32 = IO_WRITER_OK
+const BUFFERED_WRITER_ERROR: i32 = IO_WRITER_ERROR
+const BUFFERED_WRITER_INVALID: i32 = IO_WRITER_INVALID
+
+const BUFFERED_WRITER_STATE_CLOSED: i32 = 0
+const BUFFERED_WRITER_STATE_OPEN: i32 = 1
+
+struct BufferedWriter
+    descriptor: i32
+    pending: u64
+    state: i32
+
+
+proc buffered_writer_capacity(buffer: u8[]) -> u64
+    return io_writer_buffer_capacity(buffer)
+
+proc buffered_writer_pending(writer: BufferedWriter) -> u64
+    return writer.pending
+
+proc buffered_writer_is_open(writer: BufferedWriter) -> Bool
+    return writer.state == BUFFERED_WRITER_STATE_OPEN and writer.descriptor >= 0
+
+proc buffered_writer_is_empty(writer: BufferedWriter) -> Bool
+    return writer.pending == 0
+
+proc buffered_writer_is_full(buffer: u8[], writer: BufferedWriter) -> Bool
+    return io_writer_buffer_is_full(buffer, writer.pending)
+
+proc buffered_writer_is_valid(buffer: u8[], writer: BufferedWriter) -> Bool
+    if not buffered_writer_is_open(writer)
+        return false
+
+    const capacity = buffered_writer_capacity(buffer)
+
+    return capacity > 0 and writer.pending <= capacity
+
+proc buffered_writer_initialize(descriptor: i32, buffer: u8[], output: *BufferedWriter) -> i32
+    if output == null or descriptor < 0 or buffered_writer_capacity(buffer) == 0
+        return BUFFERED_WRITER_INVALID
+
+    (*output).descriptor = descriptor
+    (*output).pending = 0
+    (*output).state = BUFFERED_WRITER_STATE_OPEN
+
+    return BUFFERED_WRITER_OK
+
+proc buffered_writer_write(writer: *BufferedWriter, buffer: u8[], source: u8[]) -> i64
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return BUFFERED_WRITER_INVALID
+
+    return io_writer_buffer_write((*writer).descriptor, buffer, &mut (*writer).pending, source)
+
+proc buffered_writer_write_byte(writer: *BufferedWriter, buffer: u8[], value: u8) -> i64
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return BUFFERED_WRITER_INVALID
+
+    return io_writer_buffer_write_byte((*writer).descriptor, buffer, &mut (*writer).pending, value)
+
+proc buffered_writer_flush(writer: *BufferedWriter, buffer: u8[]) -> i32
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return BUFFERED_WRITER_INVALID
+
+    return io_writer_buffer_flush((*writer).descriptor, buffer, &mut (*writer).pending)
+
+proc buffered_writer_finish(writer: *BufferedWriter, buffer: u8[]) -> i32
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return BUFFERED_WRITER_INVALID
+
+    return io_writer_buffer_finish((*writer).descriptor, buffer, &mut (*writer).pending)
+
+proc buffered_writer_discard(writer: *BufferedWriter, buffer: u8[]) -> Bool
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return false
+
+    (*writer).pending = 0
+
+    return true
+
+proc buffered_writer_close(writer: *BufferedWriter, buffer: u8[]) -> i32
+    if writer == null or not buffered_writer_is_valid(buffer, *writer)
+        return BUFFERED_WRITER_INVALID
+
+    const status = io_writer_buffer_close((*writer).descriptor, buffer, &mut (*writer).pending)
+
+    if status == BUFFERED_WRITER_OK
+        (*writer).state = BUFFERED_WRITER_STATE_CLOSED
+        (*writer).descriptor = -1
+
+    return status

@@ -1,0 +1,3586 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: floating_point
+# ============================================================================
+
+# ============================================================================
+# IEEE 754 constants
+# ============================================================================
+
+const MATH_FLOAT_F32_RADIX: i32 = 2
+const MATH_FLOAT_F32_BITS: i32 = 32
+const MATH_FLOAT_F32_MANTISSA_BITS: i32 = 24
+const MATH_FLOAT_F32_EXPONENT_BITS: i32 = 8
+const MATH_FLOAT_F32_EXPONENT_BIAS: i32 = 127
+const MATH_FLOAT_F32_MIN_EXPONENT: i32 = -126
+const MATH_FLOAT_F32_MAX_EXPONENT: i32 = 127
+const MATH_FLOAT_F32_DECIMAL_DIGITS: i32 = 6
+const MATH_FLOAT_F32_ROUNDTRIP_DIGITS: i32 = 9
+
+const MATH_FLOAT_F32_MAX: f32 = 3.4028234663852886e38
+const MATH_FLOAT_F32_MIN_NORMAL: f32 = 1.1754943508222875e-38
+const MATH_FLOAT_F32_MIN_SUBNORMAL: f32 = 1.401298464324817e-45
+const MATH_FLOAT_F32_EPSILON: f32 = 1.1920928955078125e-7
+
+const MATH_FLOAT_F64_RADIX: i32 = 2
+const MATH_FLOAT_F64_BITS: i32 = 64
+const MATH_FLOAT_F64_MANTISSA_BITS: i32 = 53
+const MATH_FLOAT_F64_EXPONENT_BITS: i32 = 11
+const MATH_FLOAT_F64_EXPONENT_BIAS: i32 = 1023
+const MATH_FLOAT_F64_MIN_EXPONENT: i32 = -1022
+const MATH_FLOAT_F64_MAX_EXPONENT: i32 = 1023
+const MATH_FLOAT_F64_DECIMAL_DIGITS: i32 = 15
+const MATH_FLOAT_F64_ROUNDTRIP_DIGITS: i32 = 17
+
+const MATH_FLOAT_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_FLOAT_F64_MIN_NORMAL: f64 = 2.2250738585072014e-308
+const MATH_FLOAT_F64_MIN_SUBNORMAL: f64 = 4.9406564584124654e-324
+const MATH_FLOAT_F64_EPSILON: f64 = 2.2204460492503131e-16
+
+const MATH_FLOAT_F32_EXACT_INTEGER: f32 = 16777216.0
+const MATH_FLOAT_F64_EXACT_INTEGER: f64 = 9007199254740992.0
+
+const MATH_FLOAT_DEFAULT_ABSOLUTE: f64 = 1.0e-12
+const MATH_FLOAT_DEFAULT_RELATIVE: f64 = 1.0e-12
+
+# ============================================================================
+# Classification constants
+# ============================================================================
+
+const MATH_FLOAT_CLASS_NAN: i32 = 0
+const MATH_FLOAT_CLASS_INFINITE: i32 = 1
+const MATH_FLOAT_CLASS_ZERO: i32 = 2
+const MATH_FLOAT_CLASS_SUBNORMAL: i32 = 3
+const MATH_FLOAT_CLASS_NORMAL: i32 = 4
+
+const MATH_FLOAT_LESS: i32 = -1
+const MATH_FLOAT_EQUAL: i32 = 0
+const MATH_FLOAT_GREATER: i32 = 1
+const MATH_FLOAT_UNORDERED: i32 = 2
+
+# ============================================================================
+# Status codes
+# ============================================================================
+
+const MATH_FLOAT_OK: i32 = 0
+const MATH_FLOAT_INVALID: i32 = -1
+const MATH_FLOAT_OVERFLOW: i32 = -2
+const MATH_FLOAT_UNDERFLOW: i32 = -3
+const MATH_FLOAT_DIVISION_BY_ZERO: i32 = -4
+const MATH_FLOAT_DOMAIN_ERROR: i32 = -5
+const MATH_FLOAT_NON_FINITE: i32 = -6
+const MATH_FLOAT_NOT_CONVERGED: i32 = -7
+const MATH_FLOAT_BUFFER_ERROR: i32 = -8
+
+# ============================================================================
+# Rounding modes
+# ============================================================================
+
+const MATH_FLOAT_ROUND_ZERO: i32 = 0
+const MATH_FLOAT_ROUND_FLOOR: i32 = 1
+const MATH_FLOAT_ROUND_CEIL: i32 = 2
+const MATH_FLOAT_ROUND_NEAREST: i32 = 3
+const MATH_FLOAT_ROUND_EVEN: i32 = 4
+const MATH_FLOAT_ROUND_AWAY: i32 = 5
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct MathFloat32Result
+    value: f32
+    status: i32
+
+struct MathFloat64Result
+    value: f64
+    status: i32
+
+struct MathFloatIntegerResult
+    value: i64
+    status: i32
+
+struct MathFloatUnsignedResult
+    value: u64
+    status: i32
+
+struct MathFloatTolerance
+    absolute: f64
+    relative: f64
+
+struct MathFloatDecomposition
+    mantissa: f64
+    exponent: i32
+    status: i32
+
+struct MathFloatParts
+    integer: f64
+    fraction: f64
+
+struct MathFloatPair
+    first: f64
+    second: f64
+
+struct MathFloatInterval
+    lower: f64
+    upper: f64
+
+struct MathFloatError
+    absolute: f64
+    relative: f64
+    squared: f64
+    status: i32
+
+struct MathFloatAccumulator
+    sum: f64
+    compensation: f64
+    count: u64
+    status: i32
+
+struct MathFloatStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    mean: f64
+    variance: f64
+    deviation: f64
+    status: i32
+
+struct MathFloatNorm
+    scale: f64
+    squares: f64
+    status: i32
+
+struct MathFloatProperties
+    bits: i32
+    radix: i32
+    mantissa_bits: i32
+    exponent_bits: i32
+    exponent_bias: i32
+    minimum_exponent: i32
+    maximum_exponent: i32
+    decimal_digits: i32
+    roundtrip_digits: i32
+    epsilon: f64
+    maximum: f64
+    minimum_normal: f64
+    minimum_subnormal: f64
+
+# ============================================================================
+# Result constructors
+# ============================================================================
+
+proc math_float_result_f32(value: f32, status: i32) -> MathFloat32Result
+    mut result: MathFloat32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_float_result_f64(value: f64, status: i32) -> MathFloat64Result
+    mut result: MathFloat64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_float_result_i64(value: i64, status: i32) -> MathFloatIntegerResult
+    mut result: MathFloatIntegerResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_float_result_u64(value: u64, status: i32) -> MathFloatUnsignedResult
+    mut result: MathFloatUnsignedResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_float_success(value: f64) -> MathFloat64Result
+    return math_float_result_f64(value, MATH_FLOAT_OK)
+
+proc math_float_failure(status: i32) -> MathFloat64Result
+    return math_float_result_f64(0.0, status)
+
+proc math_float_result_ok(result: MathFloat64Result) -> Bool
+    return result.status == MATH_FLOAT_OK
+
+proc math_float_result_error(result: MathFloat64Result) -> Bool
+    return result.status != MATH_FLOAT_OK
+
+proc math_float_result_or(result: MathFloat64Result, fallback: f64) -> f64
+    if result.status != MATH_FLOAT_OK
+        return fallback
+
+    return result.value
+
+# ============================================================================
+# Special values
+# Requires non-trapping IEEE 754 arithmetic.
+# ============================================================================
+
+proc math_float_nan_f32() -> f32
+    mut zero: f32 = 0.0
+    return zero / zero
+
+proc math_float_nan_f64() -> f64
+    mut zero: f64 = 0.0
+    return zero / zero
+
+proc math_float_infinity_f32() -> f32
+    mut zero: f32 = 0.0
+    return 1.0 / zero
+
+proc math_float_infinity_f64() -> f64
+    mut zero: f64 = 0.0
+    return 1.0 / zero
+
+proc math_float_negative_infinity_f32() -> f32
+    return -math_float_infinity_f32()
+
+proc math_float_negative_infinity_f64() -> f64
+    return -math_float_infinity_f64()
+
+proc math_float_negative_zero_f32() -> f32
+    mut zero: f32 = 0.0
+    return -zero
+
+proc math_float_negative_zero_f64() -> f64
+    mut zero: f64 = 0.0
+    return -zero
+
+# ============================================================================
+# NaN classification
+# ============================================================================
+
+proc math_float_is_nan_f32(value: f32) -> Bool
+    return value != value
+
+proc math_float_is_nan_f64(value: f64) -> Bool
+    return value != value
+
+# ============================================================================
+# Infinity classification
+# ============================================================================
+
+proc math_float_is_infinite_f32(value: f32) -> Bool
+    return value > MATH_FLOAT_F32_MAX or value < -MATH_FLOAT_F32_MAX
+
+proc math_float_is_infinite_f64(value: f64) -> Bool
+    return value > MATH_FLOAT_F64_MAX or value < -MATH_FLOAT_F64_MAX
+
+proc math_float_is_positive_infinity_f32(value: f32) -> Bool
+    return value > MATH_FLOAT_F32_MAX
+
+proc math_float_is_positive_infinity_f64(value: f64) -> Bool
+    return value > MATH_FLOAT_F64_MAX
+
+proc math_float_is_negative_infinity_f32(value: f32) -> Bool
+    return value < -MATH_FLOAT_F32_MAX
+
+proc math_float_is_negative_infinity_f64(value: f64) -> Bool
+    return value < -MATH_FLOAT_F64_MAX
+
+# ============================================================================
+# Finite values
+# ============================================================================
+
+proc math_float_is_finite_f32(value: f32) -> Bool
+    return value >= -MATH_FLOAT_F32_MAX and value <= MATH_FLOAT_F32_MAX
+
+proc math_float_is_finite_f64(value: f64) -> Bool
+    return value >= -MATH_FLOAT_F64_MAX and value <= MATH_FLOAT_F64_MAX
+
+proc math_float_is_zero_f32(value: f32) -> Bool
+    return value == 0.0
+
+proc math_float_is_zero_f64(value: f64) -> Bool
+    return value == 0.0
+
+# ============================================================================
+# Signed zero
+# ============================================================================
+
+proc math_float_is_negative_zero_f32(value: f32) -> Bool
+    if value != 0.0
+        return false
+
+    const reciprocal: f32 = 1.0 / value
+
+    return reciprocal < 0.0
+
+proc math_float_is_negative_zero_f64(value: f64) -> Bool
+    if value != 0.0
+        return false
+
+    const reciprocal: f64 = 1.0 / value
+
+    return reciprocal < 0.0
+
+proc math_float_is_positive_zero_f32(value: f32) -> Bool
+    return value == 0.0 and not math_float_is_negative_zero_f32(value)
+
+proc math_float_is_positive_zero_f64(value: f64) -> Bool
+    return value == 0.0 and not math_float_is_negative_zero_f64(value)
+
+# ============================================================================
+# Absolute value
+# ============================================================================
+
+proc math_float_abs_f32(value: f32) -> f32
+    if value == 0.0
+        return 0.0
+
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_float_abs_f64(value: f64) -> f64
+    if value == 0.0
+        return 0.0
+
+    if value < 0.0
+        return -value
+
+    return value
+
+# ============================================================================
+# Normal and subnormal numbers
+# ============================================================================
+
+proc math_float_is_subnormal_f32(value: f32) -> Bool
+    const magnitude = math_float_abs_f32(value)
+
+    return magnitude > 0.0 and magnitude < MATH_FLOAT_F32_MIN_NORMAL
+
+proc math_float_is_subnormal_f64(value: f64) -> Bool
+    const magnitude = math_float_abs_f64(value)
+
+    return magnitude > 0.0 and magnitude < MATH_FLOAT_F64_MIN_NORMAL
+
+proc math_float_is_normal_f32(value: f32) -> Bool
+    const magnitude = math_float_abs_f32(value)
+
+    return magnitude >= MATH_FLOAT_F32_MIN_NORMAL and magnitude <= MATH_FLOAT_F32_MAX
+
+proc math_float_is_normal_f64(value: f64) -> Bool
+    const magnitude = math_float_abs_f64(value)
+
+    return magnitude >= MATH_FLOAT_F64_MIN_NORMAL and magnitude <= MATH_FLOAT_F64_MAX
+
+# ============================================================================
+# General classification
+# ============================================================================
+
+proc math_float_classify_f32(value: f32) -> i32
+    if math_float_is_nan_f32(value)
+        return MATH_FLOAT_CLASS_NAN
+
+    if math_float_is_infinite_f32(value)
+        return MATH_FLOAT_CLASS_INFINITE
+
+    if value == 0.0
+        return MATH_FLOAT_CLASS_ZERO
+
+    if math_float_is_subnormal_f32(value)
+        return MATH_FLOAT_CLASS_SUBNORMAL
+
+    return MATH_FLOAT_CLASS_NORMAL
+
+proc math_float_classify_f64(value: f64) -> i32
+    if math_float_is_nan_f64(value)
+        return MATH_FLOAT_CLASS_NAN
+
+    if math_float_is_infinite_f64(value)
+        return MATH_FLOAT_CLASS_INFINITE
+
+    if value == 0.0
+        return MATH_FLOAT_CLASS_ZERO
+
+    if math_float_is_subnormal_f64(value)
+        return MATH_FLOAT_CLASS_SUBNORMAL
+
+    return MATH_FLOAT_CLASS_NORMAL
+
+proc math_float_class_name(classification: i32) -> String
+    if classification == MATH_FLOAT_CLASS_NAN
+        return "nan"
+
+    if classification == MATH_FLOAT_CLASS_INFINITE
+        return "infinite"
+
+    if classification == MATH_FLOAT_CLASS_ZERO
+        return "zero"
+
+    if classification == MATH_FLOAT_CLASS_SUBNORMAL
+        return "subnormal"
+
+    if classification == MATH_FLOAT_CLASS_NORMAL
+        return "normal"
+
+    return "unknown"
+
+# ============================================================================
+# Sign operations
+# ============================================================================
+
+proc math_float_sign_f32(value: f32) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_float_sign_f64(value: f64) -> i32
+    if value < 0.0
+        return -1
+
+    if value > 0.0
+        return 1
+
+    return 0
+
+proc math_float_signbit_f32(value: f32) -> Bool
+    if value < 0.0
+        return true
+
+    return math_float_is_negative_zero_f32(value)
+
+proc math_float_signbit_f64(value: f64) -> Bool
+    if value < 0.0
+        return true
+
+    return math_float_is_negative_zero_f64(value)
+
+proc math_float_copy_sign_f32(value: f32, sign: f32) -> f32
+    const magnitude = math_float_abs_f32(value)
+
+    if math_float_signbit_f32(sign)
+        return -magnitude
+
+    return magnitude
+
+proc math_float_copy_sign_f64(value: f64, sign: f64) -> f64
+    const magnitude = math_float_abs_f64(value)
+
+    if math_float_signbit_f64(sign)
+        return -magnitude
+
+    return magnitude
+
+proc math_float_same_sign_f64(first: f64, second: f64) -> Bool
+    if math_float_is_nan_f64(first) or math_float_is_nan_f64(second)
+        return false
+
+    return math_float_signbit_f64(first) == math_float_signbit_f64(second)
+
+# ============================================================================
+# Comparisons
+# ============================================================================
+
+proc math_float_compare_f32(first: f32, second: f32) -> i32
+    if math_float_is_nan_f32(first) or math_float_is_nan_f32(second)
+        return MATH_FLOAT_UNORDERED
+
+    if first < second
+        return MATH_FLOAT_LESS
+
+    if first > second
+        return MATH_FLOAT_GREATER
+
+    return MATH_FLOAT_EQUAL
+
+proc math_float_compare_f64(first: f64, second: f64) -> i32
+    if math_float_is_nan_f64(first) or math_float_is_nan_f64(second)
+        return MATH_FLOAT_UNORDERED
+
+    if first < second
+        return MATH_FLOAT_LESS
+
+    if first > second
+        return MATH_FLOAT_GREATER
+
+    return MATH_FLOAT_EQUAL
+
+proc math_float_is_ordered_f64(first: f64, second: f64) -> Bool
+    return not math_float_is_nan_f64(first) and not math_float_is_nan_f64(second)
+
+proc math_float_is_unordered_f64(first: f64, second: f64) -> Bool
+    return math_float_is_nan_f64(first) or math_float_is_nan_f64(second)
+
+# ============================================================================
+# Minimum and maximum
+# NaN-propagating variants
+# ============================================================================
+
+proc math_float_min_f32(first: f32, second: f32) -> f32
+    if math_float_is_nan_f32(first)
+        return first
+
+    if math_float_is_nan_f32(second)
+        return second
+
+    if first == 0.0 and second == 0.0
+        if math_float_signbit_f32(first)
+            return first
+
+        return second
+
+    if first <= second
+        return first
+
+    return second
+
+proc math_float_max_f32(first: f32, second: f32) -> f32
+    if math_float_is_nan_f32(first)
+        return first
+
+    if math_float_is_nan_f32(second)
+        return second
+
+    if first == 0.0 and second == 0.0
+        if not math_float_signbit_f32(first)
+            return first
+
+        return second
+
+    if first >= second
+        return first
+
+    return second
+
+proc math_float_min_f64(first: f64, second: f64) -> f64
+    if math_float_is_nan_f64(first)
+        return first
+
+    if math_float_is_nan_f64(second)
+        return second
+
+    if first == 0.0 and second == 0.0
+        if math_float_signbit_f64(first)
+            return first
+
+        return second
+
+    if first <= second
+        return first
+
+    return second
+
+proc math_float_max_f64(first: f64, second: f64) -> f64
+    if math_float_is_nan_f64(first)
+        return first
+
+    if math_float_is_nan_f64(second)
+        return second
+
+    if first == 0.0 and second == 0.0
+        if not math_float_signbit_f64(first)
+            return first
+
+        return second
+
+    if first >= second
+        return first
+
+    return second
+
+# ============================================================================
+# NaN-ignoring minimum and maximum
+# ============================================================================
+
+proc math_float_min_number_f64(first: f64, second: f64) -> f64
+    if math_float_is_nan_f64(first)
+        return second
+
+    if math_float_is_nan_f64(second)
+        return first
+
+    return math_float_min_f64(first, second)
+
+proc math_float_max_number_f64(first: f64, second: f64) -> f64
+    if math_float_is_nan_f64(first)
+        return second
+
+    if math_float_is_nan_f64(second)
+        return first
+
+    return math_float_max_f64(first, second)
+
+proc math_float_min3_f64(first: f64, second: f64, third: f64) -> f64
+    return math_float_min_f64(math_float_min_f64(first, second), third)
+
+proc math_float_max3_f64(first: f64, second: f64, third: f64) -> f64
+    return math_float_max_f64(math_float_max_f64(first, second), third)
+
+# ============================================================================
+# Checked arithmetic
+# ============================================================================
+
+proc math_float_add_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const result = first + second
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    return math_float_success(result)
+
+proc math_float_subtract_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const result = first - second
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    return math_float_success(result)
+
+proc math_float_multiply_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const result = first * second
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0 and first != 0.0 and second != 0.0
+        return math_float_result_f64(result, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_success(result)
+
+proc math_float_divide_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if second == 0.0
+        return math_float_failure(MATH_FLOAT_DIVISION_BY_ZERO)
+
+    const result = first / second
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0 and first != 0.0
+        return math_float_result_f64(result, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_success(result)
+
+proc math_float_add_f32(first: f32, second: f32) -> MathFloat32Result
+    if not math_float_is_finite_f32(first) or not math_float_is_finite_f32(second)
+        return math_float_result_f32(0.0, MATH_FLOAT_NON_FINITE)
+
+    const result: f32 = first + second
+
+    if not math_float_is_finite_f32(result)
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    return math_float_result_f32(result, MATH_FLOAT_OK)
+
+proc math_float_subtract_f32(first: f32, second: f32) -> MathFloat32Result
+    if not math_float_is_finite_f32(first) or not math_float_is_finite_f32(second)
+        return math_float_result_f32(0.0, MATH_FLOAT_NON_FINITE)
+
+    const result: f32 = first - second
+
+    if not math_float_is_finite_f32(result)
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    return math_float_result_f32(result, MATH_FLOAT_OK)
+
+proc math_float_multiply_f32(first: f32, second: f32) -> MathFloat32Result
+    if not math_float_is_finite_f32(first) or not math_float_is_finite_f32(second)
+        return math_float_result_f32(0.0, MATH_FLOAT_NON_FINITE)
+
+    const result: f32 = first * second
+
+    if not math_float_is_finite_f32(result)
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0 and first != 0.0 and second != 0.0
+        return math_float_result_f32(result, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_result_f32(result, MATH_FLOAT_OK)
+
+proc math_float_divide_f32(first: f32, second: f32) -> MathFloat32Result
+    if not math_float_is_finite_f32(first) or not math_float_is_finite_f32(second)
+        return math_float_result_f32(0.0, MATH_FLOAT_NON_FINITE)
+
+    if second == 0.0
+        return math_float_result_f32(0.0, MATH_FLOAT_DIVISION_BY_ZERO)
+
+    const result: f32 = first / second
+
+    if not math_float_is_finite_f32(result)
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0 and first != 0.0
+        return math_float_result_f32(result, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_result_f32(result, MATH_FLOAT_OK)
+
+# ============================================================================
+# Arithmetic utilities
+# ============================================================================
+
+proc math_float_negate_f64(value: f64) -> f64
+    return -value
+
+proc math_float_reciprocal_f64(value: f64) -> MathFloat64Result
+    return math_float_divide_f64(1.0, value)
+
+proc math_float_square_f64(value: f64) -> MathFloat64Result
+    return math_float_multiply_f64(value, value)
+
+proc math_float_cube_f64(value: f64) -> MathFloat64Result
+    const square = math_float_square_f64(value)
+
+    if square.status != MATH_FLOAT_OK
+        return square
+
+    return math_float_multiply_f64(square.value, value)
+
+proc math_float_double_f64(value: f64) -> MathFloat64Result
+    return math_float_multiply_f64(value, 2.0)
+
+proc math_float_half_f64(value: f64) -> f64
+    return value * 0.5
+
+proc math_float_multiply_add_f64(first: f64, second: f64, third: f64) -> MathFloat64Result
+    const product = math_float_multiply_f64(first, second)
+
+    if product.status != MATH_FLOAT_OK
+        return product
+
+    return math_float_add_f64(product.value, third)
+
+proc math_float_positive_difference_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if first <= second
+        return math_float_success(0.0)
+
+    return math_float_subtract_f64(first, second)
+
+# ============================================================================
+# Tolerance management
+# ============================================================================
+
+proc math_float_tolerance_create(absolute: f64, relative: f64) -> MathFloatTolerance
+    mut result: MathFloatTolerance
+    result.absolute = absolute
+    result.relative = relative
+    return result
+
+proc math_float_tolerance_default() -> MathFloatTolerance
+    return math_float_tolerance_create(MATH_FLOAT_DEFAULT_ABSOLUTE, MATH_FLOAT_DEFAULT_RELATIVE)
+
+proc math_float_tolerance_valid(tolerance: MathFloatTolerance) -> Bool
+    if not math_float_is_finite_f64(tolerance.absolute)
+        return false
+
+    if not math_float_is_finite_f64(tolerance.relative)
+        return false
+
+    return tolerance.absolute >= 0.0 and tolerance.relative >= 0.0
+
+# ============================================================================
+# Approximate comparisons
+# ============================================================================
+
+proc math_float_almost_equal_absolute_f64(first: f64, second: f64, tolerance: f64) -> Bool
+    if not math_float_is_finite_f64(tolerance) or tolerance < 0.0
+        return false
+
+    if first == second
+        return true
+
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return false
+
+    return math_float_abs_f64(first - second) <= tolerance
+
+proc math_float_almost_equal_relative_f64(first: f64, second: f64, tolerance: f64) -> Bool
+    if not math_float_is_finite_f64(tolerance) or tolerance < 0.0
+        return false
+
+    if first == second
+        return true
+
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return false
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+    const scale = math_float_max_f64(a, b)
+
+    if scale == 0.0
+        return true
+
+    if math_float_same_sign_f64(first, second)
+        return math_float_abs_f64(first - second) / scale <= tolerance
+
+    const distance = a / scale + b / scale
+
+    return distance <= tolerance
+
+proc math_float_almost_equal_ex_f64(first: f64, second: f64, absolute: f64, relative: f64) -> Bool
+    const tolerance = math_float_tolerance_create(absolute, relative)
+
+    if not math_float_tolerance_valid(tolerance)
+        return false
+
+    if math_float_almost_equal_absolute_f64(first, second, absolute)
+        return true
+
+    return math_float_almost_equal_relative_f64(first, second, relative)
+
+proc math_float_almost_equal_f64(first: f64, second: f64) -> Bool
+    return math_float_almost_equal_ex_f64(first, second, MATH_FLOAT_DEFAULT_ABSOLUTE, MATH_FLOAT_DEFAULT_RELATIVE)
+
+proc math_float_almost_equal_f32(first: f32, second: f32) -> Bool
+    const a: f64 = first
+    const b: f64 = second
+
+    return math_float_almost_equal_ex_f64(a, b, 1.0e-6, 1.0e-6)
+
+proc math_float_almost_zero_f64(value: f64, tolerance: f64) -> Bool
+    return math_float_almost_equal_absolute_f64(value, 0.0, tolerance)
+
+proc math_float_almost_one_f64(value: f64, tolerance: f64) -> Bool
+    return math_float_almost_equal_absolute_f64(value, 1.0, tolerance)
+
+proc math_float_compare_approximate_f64(first: f64, second: f64, tolerance: MathFloatTolerance) -> i32
+    if not math_float_tolerance_valid(tolerance)
+        return MATH_FLOAT_UNORDERED
+
+    if math_float_almost_equal_ex_f64(first, second, tolerance.absolute, tolerance.relative)
+        return MATH_FLOAT_EQUAL
+
+    return math_float_compare_f64(first, second)
+
+# ============================================================================
+# Integer conversion
+# ============================================================================
+
+proc math_float_to_i64(value: f64) -> MathFloatIntegerResult
+    if not math_float_is_finite_f64(value)
+        return math_float_result_i64(0, MATH_FLOAT_NON_FINITE)
+
+    if value >= 9223372036854775808.0
+        return math_float_result_i64(0, MATH_FLOAT_OVERFLOW)
+
+    if value < -9223372036854775808.0
+        return math_float_result_i64(0, MATH_FLOAT_OVERFLOW)
+
+    const converted: i64 = (value) as i64
+
+    return math_float_result_i64(converted, MATH_FLOAT_OK)
+
+proc math_float_to_u64(value: f64) -> MathFloatUnsignedResult
+    if not math_float_is_finite_f64(value)
+        return math_float_result_u64(0, MATH_FLOAT_NON_FINITE)
+
+    if value < 0.0
+        return math_float_result_u64(0, MATH_FLOAT_DOMAIN_ERROR)
+
+    if value >= 18446744073709551616.0
+        return math_float_result_u64(0, MATH_FLOAT_OVERFLOW)
+
+    const converted: u64 = (value) as u64
+
+    return math_float_result_u64(converted, MATH_FLOAT_OK)
+
+proc math_float_from_i64(value: i64) -> f64
+    const result: f64 = (value) as f64
+    return result
+
+proc math_float_from_u64(value: u64) -> f64
+    const result: f64 = (value) as f64
+    return result
+
+proc math_float_from_i32(value: i32) -> f64
+    const result: f64 = (value) as f64
+    return result
+
+proc math_float_from_u32(value: u32) -> f64
+    const result: f64 = (value) as f64
+    return result
+
+# ============================================================================
+# Precision conversion
+# ============================================================================
+
+proc math_float_extend_f32(value: f32) -> f64
+    const result: f64 = value
+    return result
+
+proc math_float_narrow_f64(value: f64) -> MathFloat32Result
+    if not math_float_is_finite_f64(value)
+        return math_float_result_f32(0.0, MATH_FLOAT_NON_FINITE)
+
+    const maximum: f64 = MATH_FLOAT_F32_MAX
+
+    if value > maximum or value < -maximum
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    const converted: f32 = (value) as f32
+
+    if converted == 0.0 and value != 0.0
+        return math_float_result_f32(converted, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_result_f32(converted, MATH_FLOAT_OK)
+
+proc math_float_f32_exactly_representable(value: f64) -> Bool
+    const converted = math_float_narrow_f64(value)
+
+    if converted.status != MATH_FLOAT_OK
+        return false
+
+    const restored: f64 = converted.value
+
+    return restored == value
+
+# ============================================================================
+# Truncation
+# ============================================================================
+
+proc math_float_truncate_f64(value: f64) -> f64
+    if not math_float_is_finite_f64(value)
+        return value
+
+    if math_float_abs_f64(value) >= MATH_FLOAT_F64_EXACT_INTEGER
+        return value
+
+    const integer: i64 = (value) as i64
+    const result: f64 = (integer) as f64
+
+    if result == 0.0
+        return math_float_copy_sign_f64(0.0, value)
+
+    return result
+
+proc math_float_truncate_f32(value: f32) -> f32
+    const extended: f64 = value
+    const result: f32 = (math_float_truncate_f64(extended)) as f32
+
+    return result
+
+# ============================================================================
+# Floor and ceiling
+# ============================================================================
+
+proc math_float_floor_f64(value: f64) -> f64
+    if not math_float_is_finite_f64(value)
+        return value
+
+    const truncated = math_float_truncate_f64(value)
+
+    if value < truncated
+        return truncated - 1.0
+
+    return truncated
+
+proc math_float_ceil_f64(value: f64) -> f64
+    if not math_float_is_finite_f64(value)
+        return value
+
+    const truncated = math_float_truncate_f64(value)
+
+    if value > truncated
+        return truncated + 1.0
+
+    return truncated
+
+proc math_float_floor_f32(value: f32) -> f32
+    const extended: f64 = value
+    const result: f32 = (math_float_floor_f64(extended)) as f32
+
+    return result
+
+proc math_float_ceil_f32(value: f32) -> f32
+    const extended: f64 = value
+    const result: f32 = (math_float_ceil_f64(extended)) as f32
+
+    return result
+
+# ============================================================================
+# Nearest rounding
+# Halfway values rounded away from zero.
+# ============================================================================
+
+proc math_float_round_f64(value: f64) -> f64
+    if not math_float_is_finite_f64(value)
+        return value
+
+    const truncated = math_float_truncate_f64(value)
+    const fraction = value - truncated
+
+    if fraction >= 0.5
+        return truncated + 1.0
+
+    if fraction <= -0.5
+        return truncated - 1.0
+
+    return truncated
+
+proc math_float_round_f32(value: f32) -> f32
+    const extended: f64 = value
+    const result: f32 = (math_float_round_f64(extended)) as f32
+
+    return result
+
+# ============================================================================
+# Round to nearest, ties to even
+# ============================================================================
+
+proc math_float_round_even_f64(value: f64) -> f64
+    if not math_float_is_finite_f64(value)
+        return value
+
+    if math_float_abs_f64(value) >= MATH_FLOAT_F64_EXACT_INTEGER
+        return value
+
+    const truncated = math_float_truncate_f64(value)
+    const fraction = value - truncated
+
+    if fraction > 0.5
+        return truncated + 1.0
+
+    if fraction < -0.5
+        return truncated - 1.0
+
+    if fraction == 0.5 or fraction == -0.5
+        const integer: i64 = (truncated) as i64
+
+        if integer % 2 != 0
+            if fraction > 0.0
+                return truncated + 1.0
+
+            return truncated - 1.0
+
+    return truncated
+
+proc math_float_round_even_f32(value: f32) -> f32
+    const extended: f64 = value
+    const result: f32 = (math_float_round_even_f64(extended)) as f32
+
+    return result
+
+proc math_float_round_away_f64(value: f64) -> f64
+    if value < 0.0
+        return math_float_floor_f64(value)
+
+    return math_float_ceil_f64(value)
+
+proc math_float_round_mode_f64(value: f64, mode: i32) -> MathFloat64Result
+    if mode == MATH_FLOAT_ROUND_ZERO
+        return math_float_success(math_float_truncate_f64(value))
+
+    if mode == MATH_FLOAT_ROUND_FLOOR
+        return math_float_success(math_float_floor_f64(value))
+
+    if mode == MATH_FLOAT_ROUND_CEIL
+        return math_float_success(math_float_ceil_f64(value))
+
+    if mode == MATH_FLOAT_ROUND_NEAREST
+        return math_float_success(math_float_round_f64(value))
+
+    if mode == MATH_FLOAT_ROUND_EVEN
+        return math_float_success(math_float_round_even_f64(value))
+
+    if mode == MATH_FLOAT_ROUND_AWAY
+        return math_float_success(math_float_round_away_f64(value))
+
+    return math_float_failure(MATH_FLOAT_INVALID)
+
+# ============================================================================
+# Integer predicates
+# ============================================================================
+
+proc math_float_is_integer_f64(value: f64) -> Bool
+    if not math_float_is_finite_f64(value)
+        return false
+
+    return math_float_truncate_f64(value) == value
+
+proc math_float_is_integer_f32(value: f32) -> Bool
+    const extended: f64 = value
+
+    return math_float_is_integer_f64(extended)
+
+proc math_float_has_fraction_f64(value: f64) -> Bool
+    if not math_float_is_finite_f64(value)
+        return false
+
+    return math_float_truncate_f64(value) != value
+
+proc math_float_is_even_f64(value: f64) -> Bool
+    if not math_float_is_integer_f64(value)
+        return false
+
+    if math_float_abs_f64(value) >= MATH_FLOAT_F64_EXACT_INTEGER
+        return true
+
+    const integer: i64 = (value) as i64
+
+    return integer % 2 == 0
+
+proc math_float_is_odd_f64(value: f64) -> Bool
+    if not math_float_is_integer_f64(value)
+        return false
+
+    return not math_float_is_even_f64(value)
+
+# ============================================================================
+# Fractional decomposition
+# ============================================================================
+
+proc math_float_fraction_f64(value: f64) -> f64
+    if math_float_is_nan_f64(value)
+        return value
+
+    if math_float_is_infinite_f64(value)
+        return math_float_copy_sign_f64(0.0, value)
+
+    const integer = math_float_truncate_f64(value)
+    const fraction = value - integer
+
+    if fraction == 0.0
+        return math_float_copy_sign_f64(0.0, value)
+
+    return fraction
+
+proc math_float_parts_f64(value: f64) -> MathFloatParts
+    mut result: MathFloatParts
+
+    result.integer = math_float_truncate_f64(value)
+    result.fraction = math_float_fraction_f64(value)
+
+    return result
+
+# ============================================================================
+# Powers of two
+# ============================================================================
+
+proc math_float_power2_f64(exponent: i32) -> MathFloat64Result
+    if exponent > 1023
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if exponent < -1074
+        return math_float_failure(MATH_FLOAT_UNDERFLOW)
+
+    mut result: f64 = 1.0
+    mut remaining = exponent
+
+    while remaining >= 32
+        result *= 4294967296.0
+        remaining -= 32
+
+    while remaining <= -32
+        result *= 2.3283064365386963e-10
+        remaining += 32
+
+    while remaining > 0
+        result *= 2.0
+        remaining -= 1
+
+    while remaining < 0
+        result *= 0.5
+        remaining += 1
+
+    return math_float_success(result)
+
+proc math_float_power2_f32(exponent: i32) -> MathFloat32Result
+    if exponent > 127
+        return math_float_result_f32(0.0, MATH_FLOAT_OVERFLOW)
+
+    if exponent < -149
+        return math_float_result_f32(0.0, MATH_FLOAT_UNDERFLOW)
+
+    const result = math_float_power2_f64(exponent)
+
+    return math_float_narrow_f64(result.value)
+
+# ============================================================================
+# Binary decomposition
+#
+# value = mantissa * 2^exponent
+# 0.5 <= abs(mantissa) < 1.0
+# ============================================================================
+
+proc math_float_decompose_f64(value: f64) -> MathFloatDecomposition
+    mut result: MathFloatDecomposition
+
+    result.mantissa = value
+    result.exponent = 0
+    result.status = MATH_FLOAT_OK
+
+    if not math_float_is_finite_f64(value)
+        result.status = MATH_FLOAT_NON_FINITE
+        return result
+
+    if value == 0.0
+        return result
+
+    mut magnitude = math_float_abs_f64(value)
+    mut exponent: i32 = 0
+
+    while magnitude >= 4294967296.0
+        magnitude *= 2.3283064365386963e-10
+        exponent += 32
+
+    while magnitude >= 1.0
+        magnitude *= 0.5
+        exponent += 1
+
+    while magnitude < 2.3283064365386963e-10
+        magnitude *= 4294967296.0
+        exponent -= 32
+
+    while magnitude < 0.5
+        magnitude *= 2.0
+        exponent -= 1
+
+    result.mantissa = math_float_copy_sign_f64(magnitude, value)
+    result.exponent = exponent
+
+    return result
+
+proc math_float_decompose_f32(value: f32) -> MathFloatDecomposition
+    const extended: f64 = value
+
+    return math_float_decompose_f64(extended)
+
+# ============================================================================
+# Binary scaling
+# ============================================================================
+
+proc math_float_scale2_f64(value: f64, exponent: i32) -> MathFloat64Result
+    if not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if value == 0.0
+        return math_float_success(value)
+
+    const parts = math_float_decompose_f64(value)
+
+    const current: i64 = parts.exponent
+    const adjustment: i64 = exponent
+    const target = current + adjustment
+
+    if target > 1024
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if target < -1074
+        const zero = math_float_copy_sign_f64(0.0, value)
+
+        return math_float_result_f64(zero, MATH_FLOAT_UNDERFLOW)
+
+    mut result = parts.mantissa
+    mut remaining: i32 = (target) as i32
+
+    while remaining >= 32
+        result *= 4294967296.0
+        remaining -= 32
+
+    while remaining > 0
+        result *= 2.0
+        remaining -= 1
+
+    while remaining < -1022
+        result *= 0.5
+        remaining += 1
+
+    if remaining < 0
+        const factor = math_float_power2_f64(remaining)
+
+        result *= factor.value
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0
+        return math_float_result_f64(result, MATH_FLOAT_UNDERFLOW)
+
+    return math_float_success(result)
+
+proc math_float_scale2_f32(value: f32, exponent: i32) -> MathFloat32Result
+    const extended: f64 = value
+    const result = math_float_scale2_f64(extended, exponent)
+
+    if result.status != MATH_FLOAT_OK
+        return math_float_result_f32(0.0, result.status)
+
+    return math_float_narrow_f64(result.value)
+
+proc math_float_compose_f64(mantissa: f64, exponent: i32) -> MathFloat64Result
+    return math_float_scale2_f64(mantissa, exponent)
+
+# ============================================================================
+# Binary exponent
+# ============================================================================
+
+proc math_float_exponent_f64(value: f64) -> MathFloatIntegerResult
+    if not math_float_is_finite_f64(value)
+        return math_float_result_i64(0, MATH_FLOAT_NON_FINITE)
+
+    if value == 0.0
+        return math_float_result_i64(0, MATH_FLOAT_DOMAIN_ERROR)
+
+    const parts = math_float_decompose_f64(value)
+    const exponent: i64 = parts.exponent - 1
+
+    return math_float_result_i64(exponent, MATH_FLOAT_OK)
+
+# ============================================================================
+# Unit in the last place
+# ============================================================================
+
+proc math_float_ulp_f64(value: f64) -> f64
+    if math_float_is_nan_f64(value)
+        return value
+
+    if math_float_is_infinite_f64(value)
+        return math_float_infinity_f64()
+
+    const magnitude = math_float_abs_f64(value)
+
+    if magnitude < MATH_FLOAT_F64_MIN_NORMAL
+        return MATH_FLOAT_F64_MIN_SUBNORMAL
+
+    const parts = math_float_decompose_f64(magnitude)
+
+    const exponent = parts.exponent - MATH_FLOAT_F64_MANTISSA_BITS
+    const result = math_float_power2_f64(exponent)
+
+    return result.value
+
+proc math_float_ulp_f32(value: f32) -> f32
+    if math_float_is_nan_f32(value)
+        return value
+
+    if math_float_is_infinite_f32(value)
+        return math_float_infinity_f32()
+
+    const magnitude = math_float_abs_f32(value)
+
+    if magnitude < MATH_FLOAT_F32_MIN_NORMAL
+        return MATH_FLOAT_F32_MIN_SUBNORMAL
+
+    const parts = math_float_decompose_f32(magnitude)
+
+    const exponent = parts.exponent - MATH_FLOAT_F32_MANTISSA_BITS
+    const result = math_float_power2_f32(exponent)
+
+    return result.value
+
+# ============================================================================
+# Adjacent representable values
+# Assumes round-to-nearest IEEE 754 arithmetic.
+# ============================================================================
+
+proc math_float_next_up_f64(value: f64) -> f64
+    if math_float_is_nan_f64(value)
+        return value
+
+    if math_float_is_positive_infinity_f64(value)
+        return value
+
+    if math_float_is_negative_infinity_f64(value)
+        return -MATH_FLOAT_F64_MAX
+
+    if value == 0.0
+        return MATH_FLOAT_F64_MIN_SUBNORMAL
+
+    if value == MATH_FLOAT_F64_MAX
+        return math_float_infinity_f64()
+
+    mut step = math_float_ulp_f64(value)
+
+    if value < 0.0
+        const parts = math_float_decompose_f64(value)
+
+        if parts.mantissa == -0.5
+            if math_float_abs_f64(value) > MATH_FLOAT_F64_MIN_NORMAL
+                step *= 0.5
+
+    return value + step
+
+proc math_float_next_down_f64(value: f64) -> f64
+    return -math_float_next_up_f64(-value)
+
+proc math_float_next_after_f64(value: f64, direction: f64) -> f64
+    if math_float_is_nan_f64(value)
+        return value
+
+    if math_float_is_nan_f64(direction)
+        return direction
+
+    if value == direction
+        return direction
+
+    if direction > value
+        return math_float_next_up_f64(value)
+
+    return math_float_next_down_f64(value)
+
+proc math_float_next_up_f32(value: f32) -> f32
+    if math_float_is_nan_f32(value)
+        return value
+
+    if math_float_is_positive_infinity_f32(value)
+        return value
+
+    if math_float_is_negative_infinity_f32(value)
+        return -MATH_FLOAT_F32_MAX
+
+    if value == 0.0
+        return MATH_FLOAT_F32_MIN_SUBNORMAL
+
+    if value == MATH_FLOAT_F32_MAX
+        return math_float_infinity_f32()
+
+    mut step = math_float_ulp_f32(value)
+
+    if value < 0.0
+        const parts = math_float_decompose_f32(value)
+
+        if parts.mantissa == -0.5
+            if math_float_abs_f32(value) > MATH_FLOAT_F32_MIN_NORMAL
+                step *= 0.5
+
+    return value + step
+
+proc math_float_next_down_f32(value: f32) -> f32
+    return -math_float_next_up_f32(-value)
+
+proc math_float_next_after_f32(value: f32, direction: f32) -> f32
+    if math_float_is_nan_f32(value)
+        return value
+
+    if math_float_is_nan_f32(direction)
+        return direction
+
+    if value == direction
+        return direction
+
+    if direction > value
+        return math_float_next_up_f32(value)
+
+    return math_float_next_down_f32(value)
+
+# ============================================================================
+# Decimal powers
+# ============================================================================
+
+proc math_float_power10_f64(exponent: i32) -> MathFloat64Result
+    if exponent > 308
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if exponent < -323
+        return math_float_failure(MATH_FLOAT_UNDERFLOW)
+
+    mut result: f64 = 1.0
+    mut remaining = exponent
+
+    while remaining >= 16
+        result *= 1.0e16
+        remaining -= 16
+
+    while remaining <= -16
+        result *= 1.0e-16
+        remaining += 16
+
+    while remaining > 0
+        result *= 10.0
+        remaining -= 1
+
+    while remaining < 0
+        result *= 0.1
+        remaining += 1
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if result == 0.0
+        return math_float_failure(MATH_FLOAT_UNDERFLOW)
+
+    return math_float_success(result)
+
+# ============================================================================
+# Decimal rounding
+# ============================================================================
+
+proc math_float_round_decimals_f64(value: f64, digits: i32, mode: i32) -> MathFloat64Result
+    if not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if digits < -308 or digits > 308
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    if mode < MATH_FLOAT_ROUND_ZERO or mode > MATH_FLOAT_ROUND_AWAY
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    if value == 0.0
+        return math_float_success(value)
+
+    const factor = math_float_power10_f64(digits)
+
+    if factor.status != MATH_FLOAT_OK
+        return factor
+
+    const scaled = math_float_multiply_f64(value, factor.value)
+
+    if scaled.status == MATH_FLOAT_OVERFLOW and digits > 0
+        return math_float_success(value)
+
+    if scaled.status != MATH_FLOAT_OK
+        return scaled
+
+    const rounded = math_float_round_mode_f64(scaled.value, mode)
+
+    if rounded.status != MATH_FLOAT_OK
+        return rounded
+
+    return math_float_divide_f64(rounded.value, factor.value)
+
+# ============================================================================
+# Remainder
+# Floating-point binary reduction.
+# ============================================================================
+
+proc math_float_remainder_f64(value: f64, divisor: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if math_float_is_nan_f64(divisor)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if divisor == 0.0
+        return math_float_failure(MATH_FLOAT_DIVISION_BY_ZERO)
+
+    if math_float_is_infinite_f64(divisor)
+        return math_float_success(value)
+
+    mut remainder = math_float_abs_f64(value)
+    const denominator = math_float_abs_f64(divisor)
+
+    if remainder < denominator
+        return math_float_success(value)
+
+    mut scaled = denominator
+
+    while scaled <= remainder * 0.5
+        scaled *= 2.0
+
+    while scaled >= denominator
+        if remainder >= scaled
+            remainder -= scaled
+
+        if scaled == denominator
+            return math_float_success(math_float_copy_sign_f64(remainder, value))
+
+        scaled *= 0.5
+
+    return math_float_success(math_float_copy_sign_f64(remainder, value))
+
+proc math_float_modulo_f64(value: f64, divisor: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(divisor) or divisor <= 0.0
+        return math_float_failure(MATH_FLOAT_DOMAIN_ERROR)
+
+    const result = math_float_remainder_f64(value, divisor)
+
+    if result.status != MATH_FLOAT_OK
+        return result
+
+    if result.value == 0.0
+        return math_float_success(0.0)
+
+    if result.value < 0.0
+        const adjusted = result.value + divisor
+
+        if adjusted >= divisor
+            return math_float_success(math_float_next_down_f64(divisor))
+
+        return math_float_success(adjusted)
+
+    return result
+
+# ============================================================================
+# Integer powers
+# ============================================================================
+
+proc math_float_power_unsigned_f64(value: f64, exponent: u64) -> MathFloat64Result
+    if not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    mut base = value
+    mut remaining = exponent
+    mut result: f64 = 1.0
+
+    while remaining > 0
+        if remaining % 2 == 1
+            const product = math_float_multiply_f64(result, base)
+
+            if product.status != MATH_FLOAT_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_float_square_f64(base)
+
+            if square.status != MATH_FLOAT_OK
+                return square
+
+            base = square.value
+
+    return math_float_success(result)
+
+proc math_float_power_integer_f64(value: f64, exponent: i64) -> MathFloat64Result
+    if exponent >= 0
+        const converted: u64 = (exponent) as u64
+
+        return math_float_power_unsigned_f64(value, converted)
+
+    const reciprocal = math_float_reciprocal_f64(value)
+
+    if reciprocal.status != MATH_FLOAT_OK
+        return reciprocal
+
+    const magnitude: u64 = (-(exponent + 1)) as u64
+
+    return math_float_power_unsigned_f64(reciprocal.value, magnitude + 1)
+
+# ============================================================================
+# Square root
+# Newton iteration after binary normalization.
+# ============================================================================
+
+proc math_float_sqrt_f64(value: f64) -> MathFloat64Result
+    if math_float_is_nan_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if value < 0.0
+        return math_float_failure(MATH_FLOAT_DOMAIN_ERROR)
+
+    if value == 0.0
+        return math_float_success(value)
+
+    if math_float_is_positive_infinity_f64(value)
+        return math_float_success(value)
+
+    const parts = math_float_decompose_f64(value)
+
+    mut mantissa = parts.mantissa
+    mut exponent = parts.exponent
+
+    if exponent % 2 != 0
+        mantissa *= 2.0
+        exponent -= 1
+
+    mut estimate: f64 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 16
+        const next = 0.5 * (estimate + mantissa / estimate)
+
+        if next == estimate
+            return math_float_scale2_f64(next, exponent / 2)
+
+        if math_float_abs_f64(next - estimate) <= MATH_FLOAT_F64_EPSILON * next
+            return math_float_scale2_f64(next, exponent / 2)
+
+        estimate = next
+        iteration += 1
+
+    const result = math_float_scale2_f64(estimate, exponent / 2)
+
+    if result.status != MATH_FLOAT_OK
+        return result
+
+    return math_float_result_f64(result.value, MATH_FLOAT_NOT_CONVERGED)
+
+proc math_float_sqrt_f32(value: f32) -> MathFloat32Result
+    const extended: f64 = value
+    const result = math_float_sqrt_f64(extended)
+
+    if result.status != MATH_FLOAT_OK
+        return math_float_result_f32(0.0, result.status)
+
+    if math_float_is_positive_infinity_f64(result.value)
+        return math_float_result_f32(math_float_infinity_f32(), MATH_FLOAT_OK)
+
+    return math_float_narrow_f64(result.value)
+
+proc math_float_inverse_sqrt_f64(value: f64) -> MathFloat64Result
+    if value <= 0.0
+        return math_float_failure(MATH_FLOAT_DOMAIN_ERROR)
+
+    if math_float_is_positive_infinity_f64(value)
+        return math_float_success(0.0)
+
+    const root = math_float_sqrt_f64(value)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_reciprocal_f64(root.value)
+
+# ============================================================================
+# Cube root
+# ============================================================================
+
+proc math_float_cbrt_f64(value: f64) -> MathFloat64Result
+    if math_float_is_nan_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if value == 0.0 or math_float_is_infinite_f64(value)
+        return math_float_success(value)
+
+    const magnitude = math_float_abs_f64(value)
+    const parts = math_float_decompose_f64(magnitude)
+
+    mut mantissa = parts.mantissa
+    mut exponent = parts.exponent
+
+    while exponent % 3 != 0
+        mantissa *= 2.0
+        exponent -= 1
+
+    mut estimate: f64 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 32
+        const next = (2.0 * estimate + mantissa / (estimate * estimate)) / 3.0
+
+        if next == estimate or math_float_abs_f64(next - estimate) <= MATH_FLOAT_F64_EPSILON * next
+            const result = math_float_scale2_f64(next, exponent / 3)
+
+            return math_float_result_f64(math_float_copy_sign_f64(result.value, value), result.status)
+
+        estimate = next
+        iteration += 1
+
+    const result = math_float_scale2_f64(estimate, exponent / 3)
+
+    if result.status != MATH_FLOAT_OK
+        return result
+
+    return math_float_result_f64(math_float_copy_sign_f64(result.value, value), MATH_FLOAT_NOT_CONVERGED)
+
+# ============================================================================
+# Stable hypotenuse
+# ============================================================================
+
+proc math_float_hypot_f64(first: f64, second: f64) -> MathFloat64Result
+    if math_float_is_infinite_f64(first) or math_float_is_infinite_f64(second)
+        return math_float_success(math_float_infinity_f64())
+
+    if math_float_is_nan_f64(first) or math_float_is_nan_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+
+    const maximum = math_float_max_f64(a, b)
+    const minimum = math_float_min_f64(a, b)
+
+    if maximum == 0.0
+        return math_float_success(0.0)
+
+    const ratio = minimum / maximum
+    const root = math_float_sqrt_f64(1.0 + ratio * ratio)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_multiply_f64(maximum, root.value)
+
+proc math_float_hypot3_f64(first: f64, second: f64, third: f64) -> MathFloat64Result
+    if math_float_is_infinite_f64(first) or math_float_is_infinite_f64(second) or math_float_is_infinite_f64(third)
+        return math_float_success(math_float_infinity_f64())
+
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second) or not math_float_is_finite_f64(third)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+    const c = math_float_abs_f64(third)
+
+    const scale = math_float_max3_f64(a, b, c)
+
+    if scale == 0.0
+        return math_float_success(0.0)
+
+    const x = a / scale
+    const y = b / scale
+    const z = c / scale
+
+    const root = math_float_sqrt_f64(x * x + y * y + z * z)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_multiply_f64(scale, root.value)
+
+# ============================================================================
+# Intervals
+# ============================================================================
+
+proc math_float_interval_create(lower: f64, upper: f64) -> MathFloatInterval
+    mut result: MathFloatInterval
+
+    result.lower = lower
+    result.upper = upper
+
+    return result
+
+proc math_float_interval_valid(interval: MathFloatInterval) -> Bool
+    if math_float_is_nan_f64(interval.lower) or math_float_is_nan_f64(interval.upper)
+        return false
+
+    return interval.lower <= interval.upper
+
+proc math_float_interval_contains(interval: MathFloatInterval, value: f64) -> Bool
+    if not math_float_interval_valid(interval)
+        return false
+
+    return value >= interval.lower and value <= interval.upper
+
+proc math_float_interval_contains_open(interval: MathFloatInterval, value: f64) -> Bool
+    if not math_float_interval_valid(interval)
+        return false
+
+    return value > interval.lower and value < interval.upper
+
+proc math_float_interval_width(interval: MathFloatInterval) -> MathFloat64Result
+    if not math_float_interval_valid(interval)
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    return math_float_subtract_f64(interval.upper, interval.lower)
+
+proc math_float_interval_overlap(first: MathFloatInterval, second: MathFloatInterval) -> Bool
+    if not math_float_interval_valid(first)
+        return false
+
+    if not math_float_interval_valid(second)
+        return false
+
+    return first.lower <= second.upper and second.lower <= first.upper
+
+# ============================================================================
+# Clamping
+# ============================================================================
+
+proc math_float_clamp_f64(value: f64, lower: f64, upper: f64) -> MathFloat64Result
+    if math_float_is_nan_f64(value) or math_float_is_nan_f64(lower) or math_float_is_nan_f64(upper)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if lower > upper
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    if value < lower
+        return math_float_success(lower)
+
+    if value > upper
+        return math_float_success(upper)
+
+    return math_float_success(value)
+
+proc math_float_saturate_f64(value: f64) -> f64
+    if math_float_is_nan_f64(value)
+        return value
+
+    if value < 0.0
+        return 0.0
+
+    if value > 1.0
+        return 1.0
+
+    return value
+
+# ============================================================================
+# Stable midpoint
+# ============================================================================
+
+proc math_float_midpoint_f64(first: f64, second: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+
+    if a <= MATH_FLOAT_F64_MAX * 0.5 and b <= MATH_FLOAT_F64_MAX * 0.5
+        return math_float_success((first + second) * 0.5)
+
+    if a < MATH_FLOAT_F64_MIN_NORMAL * 2.0
+        return math_float_success(first + second * 0.5)
+
+    if b < MATH_FLOAT_F64_MIN_NORMAL * 2.0
+        return math_float_success(first * 0.5 + second)
+
+    return math_float_success(first * 0.5 + second * 0.5)
+
+# ============================================================================
+# Interpolation
+# ============================================================================
+
+proc math_float_lerp_f64(first: f64, second: f64, factor: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second) or not math_float_is_finite_f64(factor)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if factor == 0.0
+        return math_float_success(first)
+
+    if factor == 1.0
+        return math_float_success(second)
+
+    if first == second
+        return math_float_success(first)
+
+    mut result: f64 = 0.0
+
+    if factor >= 0.0 and factor <= 1.0
+        if not math_float_same_sign_f64(first, second)
+            result = first * (1.0 - factor) + second * factor
+        else
+            result = first + (second - first) * factor
+    else
+        result = first + (second - first) * factor
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+    if factor >= 0.0 and factor <= 1.0
+        const lower = math_float_min_f64(first, second)
+        const upper = math_float_max_f64(first, second)
+
+        return math_float_clamp_f64(result, lower, upper)
+
+    return math_float_success(result)
+
+proc math_float_lerp_clamped_f64(first: f64, second: f64, factor: f64) -> MathFloat64Result
+    return math_float_lerp_f64(first, second, math_float_saturate_f64(factor))
+
+proc math_float_inverse_lerp_f64(first: f64, second: f64, value: f64) -> MathFloat64Result
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second) or not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    if first == second
+        return math_float_failure(MATH_FLOAT_DIVISION_BY_ZERO)
+
+    const numerator = value - first
+    const denominator = second - first
+
+    if math_float_is_finite_f64(numerator) and math_float_is_finite_f64(denominator)
+        return math_float_divide_f64(numerator, denominator)
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+    const c = math_float_abs_f64(value)
+
+    const scale = math_float_max3_f64(a, b, c)
+
+    const scaled_numerator = value / scale - first / scale
+    const scaled_denominator = second / scale - first / scale
+
+    return math_float_divide_f64(scaled_numerator, scaled_denominator)
+
+proc math_float_smoothstep_f64(value: f64) -> f64
+    const t = math_float_saturate_f64(value)
+
+    return t * t * (3.0 - 2.0 * t)
+
+proc math_float_smootherstep_f64(value: f64) -> f64
+    const t = math_float_saturate_f64(value)
+
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
+# ============================================================================
+# Numerical error
+# ============================================================================
+
+proc math_float_absolute_error_f64(actual: f64, expected: f64) -> f64
+    if actual == expected
+        return 0.0
+
+    return math_float_abs_f64(actual - expected)
+
+proc math_float_relative_error_f64(actual: f64, expected: f64) -> f64
+    if actual == expected
+        return 0.0
+
+    if math_float_is_nan_f64(actual) or math_float_is_nan_f64(expected)
+        return math_float_nan_f64()
+
+    if expected == 0.0
+        return math_float_infinity_f64()
+
+    if not math_float_is_finite_f64(actual) or not math_float_is_finite_f64(expected)
+        return math_float_infinity_f64()
+
+    const difference = actual - expected
+
+    if math_float_is_finite_f64(difference)
+        return math_float_abs_f64(difference / expected)
+
+    return math_float_abs_f64(actual / expected - 1.0)
+
+proc math_float_squared_error_f64(actual: f64, expected: f64) -> f64
+    const difference = actual - expected
+
+    return difference * difference
+
+proc math_float_percentage_error_f64(actual: f64, expected: f64) -> f64
+    return math_float_relative_error_f64(actual, expected) * 100.0
+
+proc math_float_symmetric_error_f64(first: f64, second: f64) -> f64
+    if first == second
+        return 0.0
+
+    if not math_float_is_finite_f64(first) or not math_float_is_finite_f64(second)
+        return math_float_nan_f64()
+
+    const a = math_float_abs_f64(first)
+    const b = math_float_abs_f64(second)
+    const scale = math_float_max_f64(a, b)
+
+    if scale == 0.0
+        return 0.0
+
+    const x = first / scale
+    const y = second / scale
+
+    return 2.0 * math_float_abs_f64(x - y) / (a / scale + b / scale)
+
+proc math_float_error_analyze(actual: f64, expected: f64) -> MathFloatError
+    mut result: MathFloatError
+
+    result.absolute = math_float_absolute_error_f64(actual, expected)
+    result.relative = math_float_relative_error_f64(actual, expected)
+    result.squared = math_float_squared_error_f64(actual, expected)
+    result.status = MATH_FLOAT_OK
+
+    if not math_float_is_finite_f64(actual) or not math_float_is_finite_f64(expected)
+        result.status = MATH_FLOAT_NON_FINITE
+        return result
+
+    if not math_float_is_finite_f64(result.absolute) or not math_float_is_finite_f64(result.squared)
+        result.status = MATH_FLOAT_OVERFLOW
+
+    return result
+
+# ============================================================================
+# Error-free transformation: TwoSum
+# Assumes IEEE round-to-nearest and no reassociation.
+# ============================================================================
+
+proc math_float_two_sum_f64(first: f64, second: f64) -> MathFloatPair
+    mut result: MathFloatPair
+
+    const sum = first + second
+    const virtual_second = sum - first
+    const virtual_first = sum - virtual_second
+
+    const error_first = first - virtual_first
+    const error_second = second - virtual_second
+
+    result.first = sum
+    result.second = error_first + error_second
+
+    return result
+
+# ============================================================================
+# FastTwoSum
+# Reorders operands to satisfy abs(a) >= abs(b).
+# ============================================================================
+
+proc math_float_fast_two_sum_f64(first: f64, second: f64) -> MathFloatPair
+    mut a = first
+    mut b = second
+
+    if math_float_abs_f64(a) < math_float_abs_f64(b)
+        a = second
+        b = first
+
+    mut result: MathFloatPair
+
+    const sum = a + b
+    const correction = b - (sum - a)
+
+    result.first = sum
+    result.second = correction
+
+    return result
+
+# ============================================================================
+# Compensated accumulator
+# Neumaier summation
+# ============================================================================
+
+proc math_float_accumulator_create() -> MathFloatAccumulator
+    mut result: MathFloatAccumulator
+
+    result.sum = 0.0
+    result.compensation = 0.0
+    result.count = 0
+    result.status = MATH_FLOAT_OK
+
+    return result
+
+proc math_float_accumulator_add(accumulator: MathFloatAccumulator, value: f64) -> MathFloatAccumulator
+    mut result = accumulator
+
+    if result.status != MATH_FLOAT_OK
+        return result
+
+    if not math_float_is_finite_f64(value)
+        result.status = MATH_FLOAT_NON_FINITE
+        return result
+
+    if result.count == 18446744073709551615
+        result.status = MATH_FLOAT_OVERFLOW
+        return result
+
+    const sum = result.sum + value
+
+    if not math_float_is_finite_f64(sum)
+        result.status = MATH_FLOAT_OVERFLOW
+        return result
+
+    if math_float_abs_f64(result.sum) >= math_float_abs_f64(value)
+        result.compensation += (result.sum - sum) + value
+    else
+        result.compensation += (value - sum) + result.sum
+
+    if not math_float_is_finite_f64(result.compensation)
+        result.status = MATH_FLOAT_OVERFLOW
+        return result
+
+    result.sum = sum
+    result.count += 1
+
+    return result
+
+proc math_float_accumulator_value(accumulator: MathFloatAccumulator) -> MathFloat64Result
+    if accumulator.status != MATH_FLOAT_OK
+        return math_float_failure(accumulator.status)
+
+    return math_float_add_f64(accumulator.sum, accumulator.compensation)
+
+proc math_float_accumulator_mean(accumulator: MathFloatAccumulator) -> MathFloat64Result
+    if accumulator.count == 0
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    const value = math_float_accumulator_value(accumulator)
+
+    if value.status != MATH_FLOAT_OK
+        return value
+
+    const count: f64 = (accumulator.count) as f64
+
+    return math_float_divide_f64(value.value, count)
+
+# ============================================================================
+# Array summation
+# ============================================================================
+
+proc math_float_array_sum(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut accumulator = math_float_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_float_accumulator_add(accumulator, values[index])
+
+        if accumulator.status != MATH_FLOAT_OK
+            return math_float_failure(accumulator.status)
+
+        index += 1
+
+    return math_float_accumulator_value(accumulator)
+
+# ============================================================================
+# Kahan summation
+# ============================================================================
+
+proc math_float_array_sum_kahan(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut sum: f64 = 0.0
+    mut compensation: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if not math_float_is_finite_f64(value)
+            return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+        const adjusted = value - compensation
+        const next = sum + adjusted
+
+        if not math_float_is_finite_f64(next)
+            return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+        compensation = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    return math_float_success(sum)
+
+# ============================================================================
+# Pairwise summation
+# ============================================================================
+
+proc math_float_array_sum_pairwise(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    if count <= 32
+        return math_float_array_sum(values, count)
+
+    const middle = count / 2
+
+    const left = math_float_array_sum_pairwise(values, middle)
+    const right = math_float_array_sum_pairwise(&values[middle], count - middle)
+
+    if left.status != MATH_FLOAT_OK
+        return left
+
+    if right.status != MATH_FLOAT_OK
+        return right
+
+    return math_float_add_f64(left.value, right.value)
+
+# ============================================================================
+# Array products
+# ============================================================================
+
+proc math_float_array_product(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(1.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut result: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_float_multiply_f64(result, values[index])
+
+        if product.status != MATH_FLOAT_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_float_success(result)
+
+# ============================================================================
+# Array minimum and maximum
+# ============================================================================
+
+proc math_float_array_minimum(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+        result = math_float_min_f64(result, values[index])
+        index += 1
+
+    return math_float_success(result)
+
+proc math_float_array_maximum(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+        result = math_float_max_f64(result, values[index])
+        index += 1
+
+    return math_float_success(result)
+
+# ============================================================================
+# Array mean
+# Scaled summation reduces intermediate overflow.
+# ============================================================================
+
+proc math_float_array_mean(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    mut scale: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+        scale = math_float_max_f64(scale, math_float_abs_f64(values[index]))
+        index += 1
+
+    if scale == 0.0
+        return math_float_success(0.0)
+
+    mut accumulator = math_float_accumulator_create()
+
+    index = 0
+
+    while index < count
+        accumulator = math_float_accumulator_add(accumulator, values[index] / scale)
+        index += 1
+
+    const mean = math_float_accumulator_mean(accumulator)
+
+    if mean.status != MATH_FLOAT_OK
+        return mean
+
+    const normalized = math_float_clamp_f64(mean.value, -1.0, 1.0)
+
+    return math_float_multiply_f64(normalized.value, scale)
+
+# ============================================================================
+# Dot product
+# ============================================================================
+
+proc math_float_array_dot(first: *const f64, second: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if first == null or second == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut accumulator = math_float_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_float_multiply_f64(first[index], second[index])
+
+        if product.status != MATH_FLOAT_OK
+            return product
+
+        accumulator = math_float_accumulator_add(accumulator, product.value)
+
+        if accumulator.status != MATH_FLOAT_OK
+            return math_float_failure(accumulator.status)
+
+        index += 1
+
+    return math_float_accumulator_value(accumulator)
+
+# ============================================================================
+# Stable norm accumulator
+# Scaled sum of squares.
+# ============================================================================
+
+proc math_float_norm_create() -> MathFloatNorm
+    mut result: MathFloatNorm
+
+    result.scale = 0.0
+    result.squares = 1.0
+    result.status = MATH_FLOAT_OK
+
+    return result
+
+proc math_float_norm_add(norm: MathFloatNorm, value: f64) -> MathFloatNorm
+    mut result = norm
+
+    if result.status != MATH_FLOAT_OK
+        return result
+
+    if not math_float_is_finite_f64(value)
+        result.status = MATH_FLOAT_NON_FINITE
+        return result
+
+    const magnitude = math_float_abs_f64(value)
+
+    if magnitude == 0.0
+        return result
+
+    if magnitude > result.scale
+        const ratio = result.scale / magnitude
+
+        result.squares = 1.0 + result.squares * ratio * ratio
+        result.scale = magnitude
+    else
+        const ratio = magnitude / result.scale
+
+        result.squares += ratio * ratio
+
+    return result
+
+proc math_float_norm_value(norm: MathFloatNorm) -> MathFloat64Result
+    if norm.status != MATH_FLOAT_OK
+        return math_float_failure(norm.status)
+
+    if norm.scale == 0.0
+        return math_float_success(0.0)
+
+    const root = math_float_sqrt_f64(norm.squares)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_multiply_f64(norm.scale, root.value)
+
+# ============================================================================
+# Vector norms
+# ============================================================================
+
+proc math_float_array_norm_l1(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut accumulator = math_float_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_float_accumulator_add(accumulator, math_float_abs_f64(values[index]))
+
+        if accumulator.status != MATH_FLOAT_OK
+            return math_float_failure(accumulator.status)
+
+        index += 1
+
+    return math_float_accumulator_value(accumulator)
+
+proc math_float_array_norm_l2(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut norm = math_float_norm_create()
+    mut index: u64 = 0
+
+    while index < count
+        norm = math_float_norm_add(norm, values[index])
+
+        if norm.status != MATH_FLOAT_OK
+            return math_float_failure(norm.status)
+
+        index += 1
+
+    return math_float_norm_value(norm)
+
+proc math_float_array_norm_linf(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if values == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    mut result: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+        const magnitude = math_float_abs_f64(values[index])
+
+        result = math_float_max_f64(result, magnitude)
+        index += 1
+
+    return math_float_success(result)
+
+# ============================================================================
+# Root mean square
+# ============================================================================
+
+proc math_float_array_rms(values: *const f64, count: u64) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    mut norm = math_float_norm_create()
+    mut index: u64 = 0
+
+    while index < count
+        norm = math_float_norm_add(norm, values[index])
+
+        if norm.status != MATH_FLOAT_OK
+            return math_float_failure(norm.status)
+
+        index += 1
+
+    if norm.scale == 0.0
+        return math_float_success(0.0)
+
+    const length: f64 = (count) as f64
+    const root = math_float_sqrt_f64(norm.squares / length)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_multiply_f64(norm.scale, root.value)
+
+# ============================================================================
+# Variance and standard deviation
+# Two-pass algorithm.
+# ============================================================================
+
+proc math_float_array_variance(values: *const f64, count: u64, sample: Bool) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    if sample and count < 2
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    const mean = math_float_array_mean(values, count)
+
+    if mean.status != MATH_FLOAT_OK
+        return mean
+
+    mut norm = math_float_norm_create()
+    mut index: u64 = 0
+
+    while index < count
+        const difference = values[index] - mean.value
+
+        if not math_float_is_finite_f64(difference)
+            return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+        norm = math_float_norm_add(norm, difference)
+
+        if norm.status != MATH_FLOAT_OK
+            return math_float_failure(norm.status)
+
+        index += 1
+
+    if norm.scale == 0.0
+        return math_float_success(0.0)
+
+    mut denominator: f64 = (count) as f64
+
+    if sample
+        const adjusted: f64 = (count - 1) as f64
+        denominator = adjusted
+
+    const normalized = norm.squares / denominator
+
+    const first = math_float_multiply_f64(norm.scale, normalized)
+
+    if first.status != MATH_FLOAT_OK
+        return first
+
+    return math_float_multiply_f64(first.value, norm.scale)
+
+proc math_float_array_deviation(values: *const f64, count: u64, sample: Bool) -> MathFloat64Result
+    if count == 0 or values == null
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    if sample and count < 2
+        return math_float_failure(MATH_FLOAT_INVALID)
+
+    const mean = math_float_array_mean(values, count)
+
+    if mean.status != MATH_FLOAT_OK
+        return mean
+
+    mut norm = math_float_norm_create()
+    mut index: u64 = 0
+
+    while index < count
+        const difference = values[index] - mean.value
+
+        if not math_float_is_finite_f64(difference)
+            return math_float_failure(MATH_FLOAT_OVERFLOW)
+
+        norm = math_float_norm_add(norm, difference)
+
+        if norm.status != MATH_FLOAT_OK
+            return math_float_failure(norm.status)
+
+        index += 1
+
+    if norm.scale == 0.0
+        return math_float_success(0.0)
+
+    mut denominator: f64 = (count) as f64
+
+    if sample
+        const adjusted: f64 = (count - 1) as f64
+        denominator = adjusted
+
+    const root = math_float_sqrt_f64(norm.squares / denominator)
+
+    if root.status != MATH_FLOAT_OK
+        return root
+
+    return math_float_multiply_f64(norm.scale, root.value)
+
+# ============================================================================
+# Descriptive statistics
+# ============================================================================
+
+proc math_float_statistics(values: *const f64, count: u64) -> MathFloatStatistics
+    mut result: MathFloatStatistics
+
+    result.count = count
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.deviation = 0.0
+    result.status = MATH_FLOAT_OK
+
+    if count == 0 or values == null
+        result.status = MATH_FLOAT_INVALID
+        return result
+
+    const minimum = math_float_array_minimum(values, count)
+    const maximum = math_float_array_maximum(values, count)
+    const mean = math_float_array_mean(values, count)
+
+    if minimum.status != MATH_FLOAT_OK
+        result.status = minimum.status
+        return result
+
+    if maximum.status != MATH_FLOAT_OK
+        result.status = maximum.status
+        return result
+
+    if mean.status != MATH_FLOAT_OK
+        result.status = mean.status
+        return result
+
+    result.minimum = minimum.value
+    result.maximum = maximum.value
+    result.mean = mean.value
+
+    const deviation = math_float_array_deviation(values, count, false)
+
+    if deviation.status != MATH_FLOAT_OK
+        result.status = deviation.status
+        return result
+
+    result.deviation = deviation.value
+
+    const variance = math_float_square_f64(deviation.value)
+
+    result.variance = variance.value
+    result.status = variance.status
+
+    return result
+
+# ============================================================================
+# Array classification
+# ============================================================================
+
+proc math_float_array_all_finite(values: *const f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_float_array_any_nan(values: *const f64, count: u64) -> Bool
+    if count == 0 or values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_nan_f64(values[index])
+            return true
+
+        index += 1
+
+    return false
+
+proc math_float_array_any_infinite(values: *const f64, count: u64) -> Bool
+    if count == 0 or values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_infinite_f64(values[index])
+            return true
+
+        index += 1
+
+    return false
+
+proc math_float_array_count_nan(values: *const f64, count: u64) -> u64
+    if count == 0 or values == null
+        return 0
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_nan_f64(values[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+proc math_float_array_count_subnormal(values: *const f64, count: u64) -> u64
+    if count == 0 or values == null
+        return 0
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_subnormal_f64(values[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+proc math_float_array_count_infinite(values: *const f64, count: u64) -> u64
+    if count == 0 or values == null
+        return 0
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_infinite_f64(values[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+# ============================================================================
+# Array comparisons
+# ============================================================================
+
+proc math_float_array_equal(first: *const f64, second: *const f64, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if first == null or second == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if first[index] != second[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_float_array_almost_equal(first: *const f64, second: *const f64, count: u64, tolerance: MathFloatTolerance) -> Bool
+    if not math_float_tolerance_valid(tolerance)
+        return false
+
+    if count == 0
+        return true
+
+    if first == null or second == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_almost_equal_ex_f64(first[index], second[index], tolerance.absolute, tolerance.relative)
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================================
+# Array transformation
+# ============================================================================
+
+proc math_float_array_fill(destination: *f64, count: u64, value: f64) -> i32
+    if count == 0
+        return MATH_FLOAT_OK
+
+    if destination == null
+        return MATH_FLOAT_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = value
+        index += 1
+
+    return MATH_FLOAT_OK
+
+proc math_float_array_absolute(values: *f64, count: u64) -> i32
+    if count == 0
+        return MATH_FLOAT_OK
+
+    if values == null
+        return MATH_FLOAT_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] = math_float_abs_f64(values[index])
+        index += 1
+
+    return MATH_FLOAT_OK
+
+proc math_float_array_negate(values: *f64, count: u64) -> i32
+    if count == 0
+        return MATH_FLOAT_OK
+
+    if values == null
+        return MATH_FLOAT_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] = -values[index]
+        index += 1
+
+    return MATH_FLOAT_OK
+
+proc math_float_array_scale(values: *f64, count: u64, factor: f64) -> i32
+    if count == 0
+        return MATH_FLOAT_OK
+
+    if values == null
+        return MATH_FLOAT_BUFFER_ERROR
+
+    if not math_float_is_finite_f64(factor)
+        return MATH_FLOAT_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_float_multiply_f64(values[index], factor)
+
+        if result.status != MATH_FLOAT_OK
+            return result.status
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        values[index] *= factor
+        index += 1
+
+    return MATH_FLOAT_OK
+
+proc math_float_array_replace_nan(values: *f64, count: u64, replacement: f64) -> u64
+    if count == 0 or values == null
+        return 0
+
+    mut replaced: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_float_is_nan_f64(values[index])
+            values[index] = replacement
+            replaced += 1
+
+        index += 1
+
+    return replaced
+
+proc math_float_array_replace_non_finite(values: *f64, count: u64, replacement: f64) -> u64
+    if count == 0 or values == null
+        return 0
+
+    mut replaced: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if not math_float_is_finite_f64(values[index])
+            values[index] = replacement
+            replaced += 1
+
+        index += 1
+
+    return replaced
+
+# ============================================================================
+# Vector normalization
+# ============================================================================
+
+proc math_float_array_normalize(values: *f64, count: u64) -> i32
+    if count == 0 or values == null
+        return MATH_FLOAT_INVALID
+
+    mut norm = math_float_norm_create()
+    mut index: u64 = 0
+
+    while index < count
+        norm = math_float_norm_add(norm, values[index])
+
+        if norm.status != MATH_FLOAT_OK
+            return norm.status
+
+        index += 1
+
+    if norm.scale == 0.0
+        return MATH_FLOAT_DIVISION_BY_ZERO
+
+    const root = math_float_sqrt_f64(norm.squares)
+
+    if root.status != MATH_FLOAT_OK
+        return root.status
+
+    index = 0
+
+    while index < count
+        values[index] = (values[index] / norm.scale) / root.value
+        index += 1
+
+    return MATH_FLOAT_OK
+
+# ============================================================================
+# Polynomial evaluation
+# Coefficients in ascending degree order.
+# ============================================================================
+
+proc math_float_polynomial_f64(coefficients: *const f64, count: u64, value: f64) -> MathFloat64Result
+    if count == 0
+        return math_float_success(0.0)
+
+    if coefficients == null
+        return math_float_failure(MATH_FLOAT_BUFFER_ERROR)
+
+    if not math_float_is_finite_f64(value)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    mut index = count - 1
+    mut result = coefficients[index]
+
+    if not math_float_is_finite_f64(result)
+        return math_float_failure(MATH_FLOAT_NON_FINITE)
+
+    while index > 0
+        index -= 1
+
+        const evaluated = math_float_multiply_add_f64(result, value, coefficients[index])
+
+        if evaluated.status != MATH_FLOAT_OK
+            return evaluated
+
+        result = evaluated.value
+
+    return math_float_success(result)
+
+# ============================================================================
+# Floating-point metadata
+# ============================================================================
+
+proc math_float_properties_f32() -> MathFloatProperties
+    mut result: MathFloatProperties
+
+    result.bits = MATH_FLOAT_F32_BITS
+    result.radix = MATH_FLOAT_F32_RADIX
+    result.mantissa_bits = MATH_FLOAT_F32_MANTISSA_BITS
+    result.exponent_bits = MATH_FLOAT_F32_EXPONENT_BITS
+    result.exponent_bias = MATH_FLOAT_F32_EXPONENT_BIAS
+    result.minimum_exponent = MATH_FLOAT_F32_MIN_EXPONENT
+    result.maximum_exponent = MATH_FLOAT_F32_MAX_EXPONENT
+    result.decimal_digits = MATH_FLOAT_F32_DECIMAL_DIGITS
+    result.roundtrip_digits = MATH_FLOAT_F32_ROUNDTRIP_DIGITS
+    result.epsilon = MATH_FLOAT_F32_EPSILON
+    result.maximum = MATH_FLOAT_F32_MAX
+    result.minimum_normal = MATH_FLOAT_F32_MIN_NORMAL
+    result.minimum_subnormal = MATH_FLOAT_F32_MIN_SUBNORMAL
+
+    return result
+
+proc math_float_properties_f64() -> MathFloatProperties
+    mut result: MathFloatProperties
+
+    result.bits = MATH_FLOAT_F64_BITS
+    result.radix = MATH_FLOAT_F64_RADIX
+    result.mantissa_bits = MATH_FLOAT_F64_MANTISSA_BITS
+    result.exponent_bits = MATH_FLOAT_F64_EXPONENT_BITS
+    result.exponent_bias = MATH_FLOAT_F64_EXPONENT_BIAS
+    result.minimum_exponent = MATH_FLOAT_F64_MIN_EXPONENT
+    result.maximum_exponent = MATH_FLOAT_F64_MAX_EXPONENT
+    result.decimal_digits = MATH_FLOAT_F64_DECIMAL_DIGITS
+    result.roundtrip_digits = MATH_FLOAT_F64_ROUNDTRIP_DIGITS
+    result.epsilon = MATH_FLOAT_F64_EPSILON
+    result.maximum = MATH_FLOAT_F64_MAX
+    result.minimum_normal = MATH_FLOAT_F64_MIN_NORMAL
+    result.minimum_subnormal = MATH_FLOAT_F64_MIN_SUBNORMAL
+
+    return result
+
+# ============================================================================
+# Runtime precision detection
+# ============================================================================
+
+proc math_float_detect_epsilon_f64() -> f64
+    mut epsilon: f64 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 128
+        const next = epsilon * 0.5
+
+        if 1.0 + next == 1.0
+            return epsilon
+
+        epsilon = next
+        iteration += 1
+
+    return epsilon
+
+proc math_float_detect_epsilon_f32() -> f32
+    mut epsilon: f32 = 1.0
+    mut one: f32 = 1.0
+    mut iteration: i32 = 0
+
+    while iteration < 64
+        const next: f32 = epsilon * 0.5
+        const sum: f32 = one + next
+
+        if sum == one
+            return epsilon
+
+        epsilon = next
+        iteration += 1
+
+    return epsilon
+
+proc math_float_supports_subnormal_f64() -> Bool
+    mut minimum = MATH_FLOAT_F64_MIN_NORMAL
+    const half = minimum * 0.5
+
+    return half > 0.0 and half < minimum
+
+proc math_float_supports_subnormal_f32() -> Bool
+    mut minimum = MATH_FLOAT_F32_MIN_NORMAL
+    const half: f32 = minimum * 0.5
+
+    return half > 0.0 and half < minimum
+
+proc math_float_supports_signed_zero() -> Bool
+    const zero = math_float_negative_zero_f64()
+
+    return math_float_is_negative_zero_f64(zero)
+
+proc math_float_supports_nan() -> Bool
+    const value = math_float_nan_f64()
+
+    return math_float_is_nan_f64(value)
+
+proc math_float_supports_infinity() -> Bool
+    const value = math_float_infinity_f64()
+
+    return math_float_is_infinite_f64(value)
+
+proc math_float_check_ieee754() -> Bool
+    if not math_float_supports_nan()
+        return false
+
+    if not math_float_supports_infinity()
+        return false
+
+    if not math_float_supports_signed_zero()
+        return false
+
+    if not math_float_supports_subnormal_f64()
+        return false
+
+    if not math_float_supports_subnormal_f32()
+        return false
+
+    if math_float_detect_epsilon_f64() != MATH_FLOAT_F64_EPSILON
+        return false
+
+    return math_float_detect_epsilon_f32() == MATH_FLOAT_F32_EPSILON
+
+# ============================================================================
+# Status utilities
+# ============================================================================
+
+proc math_float_status_name(status: i32) -> String
+    if status == MATH_FLOAT_OK
+        return "success"
+
+    if status == MATH_FLOAT_INVALID
+        return "invalid argument"
+
+    if status == MATH_FLOAT_OVERFLOW
+        return "floating-point overflow"
+
+    if status == MATH_FLOAT_UNDERFLOW
+        return "floating-point underflow to zero"
+
+    if status == MATH_FLOAT_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_FLOAT_DOMAIN_ERROR
+        return "domain error"
+
+    if status == MATH_FLOAT_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_FLOAT_NOT_CONVERGED
+        return "algorithm did not converge"
+
+    if status == MATH_FLOAT_BUFFER_ERROR
+        return "invalid buffer"
+
+    return "unknown floating-point error"
+
+proc math_float_status_success(status: i32) -> Bool
+    return status == MATH_FLOAT_OK
+
+proc math_float_status_error(status: i32) -> Bool
+    return status != MATH_FLOAT_OK
+
+# ============================================================================
+# Self-tests: classification
+# ============================================================================
+
+proc math_float_test_nan() -> Bool
+    const value = math_float_nan_f64()
+
+    return math_float_is_nan_f64(value) and math_float_classify_f64(value) == MATH_FLOAT_CLASS_NAN
+
+proc math_float_test_infinity() -> Bool
+    const positive = math_float_infinity_f64()
+    const negative = math_float_negative_infinity_f64()
+
+    return math_float_is_positive_infinity_f64(positive) and math_float_is_negative_infinity_f64(negative)
+
+proc math_float_test_signed_zero() -> Bool
+    const negative = math_float_negative_zero_f64()
+
+    return math_float_is_negative_zero_f64(negative) and math_float_is_positive_zero_f64(0.0)
+
+proc math_float_test_normal() -> Bool
+    return math_float_is_normal_f64(1.0) and math_float_is_normal_f64(MATH_FLOAT_F64_MIN_NORMAL)
+
+proc math_float_test_subnormal() -> Bool
+    return math_float_is_subnormal_f64(MATH_FLOAT_F64_MIN_SUBNORMAL)
+
+proc math_float_test_finite() -> Bool
+    if not math_float_is_finite_f64(MATH_FLOAT_F64_MAX)
+        return false
+
+    if math_float_is_finite_f64(math_float_nan_f64())
+        return false
+
+    return not math_float_is_finite_f64(math_float_infinity_f64())
+
+# ============================================================================
+# Self-tests: arithmetic
+# ============================================================================
+
+proc math_float_test_add() -> Bool
+    const result = math_float_add_f64(1.5, 2.5)
+
+    return result.status == 0 and result.value == 4.0
+
+proc math_float_test_subtract() -> Bool
+    const result = math_float_subtract_f64(5.0, 2.5)
+
+    return result.status == 0 and result.value == 2.5
+
+proc math_float_test_multiply() -> Bool
+    const result = math_float_multiply_f64(1.5, 2.0)
+
+    return result.status == 0 and result.value == 3.0
+
+proc math_float_test_divide() -> Bool
+    const result = math_float_divide_f64(7.0, 2.0)
+
+    return result.status == 0 and result.value == 3.5
+
+proc math_float_test_division_zero() -> Bool
+    const result = math_float_divide_f64(1.0, 0.0)
+
+    return result.status == MATH_FLOAT_DIVISION_BY_ZERO
+
+proc math_float_test_overflow() -> Bool
+    const result = math_float_multiply_f64(MATH_FLOAT_F64_MAX, 2.0)
+
+    return result.status == MATH_FLOAT_OVERFLOW
+
+proc math_float_test_underflow() -> Bool
+    const result = math_float_multiply_f64(MATH_FLOAT_F64_MIN_SUBNORMAL, 0.25)
+
+    return result.status == MATH_FLOAT_UNDERFLOW
+
+# ============================================================================
+# Self-tests: rounding
+# ============================================================================
+
+proc math_float_test_truncate() -> Bool
+    return math_float_truncate_f64(3.75) == 3.0 and math_float_truncate_f64(-3.75) == -3.0
+
+proc math_float_test_floor() -> Bool
+    return math_float_floor_f64(2.5) == 2.0 and math_float_floor_f64(-2.5) == -3.0
+
+proc math_float_test_ceil() -> Bool
+    return math_float_ceil_f64(2.5) == 3.0 and math_float_ceil_f64(-2.5) == -2.0
+
+proc math_float_test_round() -> Bool
+    return math_float_round_f64(2.5) == 3.0 and math_float_round_f64(-2.5) == -3.0
+
+proc math_float_test_round_even() -> Bool
+    if math_float_round_even_f64(2.5) != 2.0
+        return false
+
+    if math_float_round_even_f64(3.5) != 4.0
+        return false
+
+    if math_float_round_even_f64(-2.5) != -2.0
+        return false
+
+    return math_float_round_even_f64(-3.5) == -4.0
+
+# ============================================================================
+# Self-tests: binary representation
+# ============================================================================
+
+proc math_float_test_decompose() -> Bool
+    const result = math_float_decompose_f64(12.0)
+
+    return result.status == 0 and result.mantissa == 0.75 and result.exponent == 4
+
+proc math_float_test_compose() -> Bool
+    const result = math_float_compose_f64(0.75, 4)
+
+    return result.status == 0 and result.value == 12.0
+
+proc math_float_test_power2() -> Bool
+    const first = math_float_power2_f64(10)
+    const second = math_float_power2_f64(-3)
+
+    return first.value == 1024.0 and second.value == 0.125
+
+proc math_float_test_ulp() -> Bool
+    return math_float_ulp_f64(1.0) == MATH_FLOAT_F64_EPSILON
+
+proc math_float_test_next_up() -> Bool
+    return math_float_next_up_f64(1.0) == 1.0 + MATH_FLOAT_F64_EPSILON
+
+proc math_float_test_next_down() -> Bool
+    return math_float_next_down_f64(1.0) == 1.0 - MATH_FLOAT_F64_EPSILON * 0.5
+
+proc math_float_test_next_zero() -> Bool
+    return math_float_next_up_f64(0.0) == MATH_FLOAT_F64_MIN_SUBNORMAL
+
+proc math_float_test_next_boundary() -> Bool
+    const next = math_float_next_up_f64(-1.0)
+
+    return next == -1.0 + MATH_FLOAT_F64_EPSILON * 0.5
+
+# ============================================================================
+# Self-tests: mathematical operations
+# ============================================================================
+
+proc math_float_test_sqrt() -> Bool
+    const result = math_float_sqrt_f64(2.0)
+
+    return result.status == 0 and math_float_almost_equal_f64(result.value, 1.4142135623730951)
+
+proc math_float_test_sqrt_domain() -> Bool
+    const result = math_float_sqrt_f64(-1.0)
+
+    return result.status == MATH_FLOAT_DOMAIN_ERROR
+
+proc math_float_test_cbrt() -> Bool
+    const result = math_float_cbrt_f64(-27.0)
+
+    return result.status == 0 and math_float_almost_equal_f64(result.value, -3.0)
+
+proc math_float_test_hypot() -> Bool
+    const result = math_float_hypot_f64(3.0, 4.0)
+
+    return result.status == 0 and math_float_almost_equal_f64(result.value, 5.0)
+
+proc math_float_test_power() -> Bool
+    const result = math_float_power_integer_f64(2.0, -3)
+
+    return result.status == 0 and result.value == 0.125
+
+proc math_float_test_remainder() -> Bool
+    const result = math_float_remainder_f64(7.5, 2.0)
+
+    return result.status == 0 and result.value == 1.5
+
+proc math_float_test_modulo() -> Bool
+    const result = math_float_modulo_f64(-7.0, 3.0)
+
+    return result.status == 0 and result.value == 2.0
+
+proc math_float_test_midpoint() -> Bool
+    const result = math_float_midpoint_f64(MATH_FLOAT_F64_MAX, MATH_FLOAT_F64_MAX)
+
+    return result.status == 0 and result.value == MATH_FLOAT_F64_MAX
+
+proc math_float_test_lerp() -> Bool
+    const result = math_float_lerp_f64(10.0, 20.0, 0.25)
+
+    return result.status == 0 and result.value == 12.5
+
+# ============================================================================
+# Self-tests: numerical stability
+# ============================================================================
+
+proc math_float_test_two_sum() -> Bool
+    const result = math_float_two_sum_f64(1.0e16, 1.0)
+
+    return result.first == 1.0e16 and result.second == 1.0
+
+proc math_float_test_compensation() -> Bool
+    mut accumulator = math_float_accumulator_create()
+
+    accumulator = math_float_accumulator_add(accumulator, 1.0e16)
+    accumulator = math_float_accumulator_add(accumulator, 1.0)
+    accumulator = math_float_accumulator_add(accumulator, -1.0e16)
+
+    const result = math_float_accumulator_value(accumulator)
+
+    return result.status == 0 and result.value == 1.0
+
+proc math_float_test_norm() -> Bool
+    mut norm = math_float_norm_create()
+
+    norm = math_float_norm_add(norm, 3.0)
+    norm = math_float_norm_add(norm, 4.0)
+
+    const result = math_float_norm_value(norm)
+
+    return result.status == 0 and math_float_almost_equal_f64(result.value, 5.0)
+
+proc math_float_test_approximate() -> Bool
+    return math_float_almost_equal_f64(0.1 + 0.2, 0.3)
+
+proc math_float_test_relative_error() -> Bool
+    const result = math_float_relative_error_f64(110.0, 100.0)
+
+    return math_float_almost_equal_f64(result, 0.1)
+
+proc math_float_test_conversion() -> Bool
+    const result = math_float_to_i64(-42.75)
+
+    return result.status == 0 and result.value == -42
+
+proc math_float_test_narrow() -> Bool
+    const result = math_float_narrow_f64(1.5)
+
+    return result.status == 0 and result.value == 1.5
+
+proc math_float_test_epsilon() -> Bool
+    if math_float_detect_epsilon_f64() != MATH_FLOAT_F64_EPSILON
+        return false
+
+    return math_float_detect_epsilon_f32() == MATH_FLOAT_F32_EPSILON
+
+# ============================================================================
+# Self-test groups
+# ============================================================================
+
+proc math_float_self_test_classification() -> Bool
+    if not math_float_test_nan()
+        return false
+
+    if not math_float_test_infinity()
+        return false
+
+    if not math_float_test_signed_zero()
+        return false
+
+    if not math_float_test_normal()
+        return false
+
+    if not math_float_test_subnormal()
+        return false
+
+    return math_float_test_finite()
+
+proc math_float_self_test_arithmetic() -> Bool
+    if not math_float_test_add()
+        return false
+
+    if not math_float_test_subtract()
+        return false
+
+    if not math_float_test_multiply()
+        return false
+
+    if not math_float_test_divide()
+        return false
+
+    if not math_float_test_division_zero()
+        return false
+
+    if not math_float_test_overflow()
+        return false
+
+    return math_float_test_underflow()
+
+proc math_float_self_test_rounding() -> Bool
+    if not math_float_test_truncate()
+        return false
+
+    if not math_float_test_floor()
+        return false
+
+    if not math_float_test_ceil()
+        return false
+
+    if not math_float_test_round()
+        return false
+
+    return math_float_test_round_even()
+
+proc math_float_self_test_binary() -> Bool
+    if not math_float_test_decompose()
+        return false
+
+    if not math_float_test_compose()
+        return false
+
+    if not math_float_test_power2()
+        return false
+
+    if not math_float_test_ulp()
+        return false
+
+    if not math_float_test_next_up()
+        return false
+
+    if not math_float_test_next_down()
+        return false
+
+    if not math_float_test_next_zero()
+        return false
+
+    return math_float_test_next_boundary()
+
+proc math_float_self_test_mathematical() -> Bool
+    if not math_float_test_sqrt()
+        return false
+
+    if not math_float_test_sqrt_domain()
+        return false
+
+    if not math_float_test_cbrt()
+        return false
+
+    if not math_float_test_hypot()
+        return false
+
+    if not math_float_test_power()
+        return false
+
+    if not math_float_test_remainder()
+        return false
+
+    if not math_float_test_modulo()
+        return false
+
+    if not math_float_test_midpoint()
+        return false
+
+    return math_float_test_lerp()
+
+proc math_float_self_test_stability() -> Bool
+    if not math_float_test_two_sum()
+        return false
+
+    if not math_float_test_compensation()
+        return false
+
+    if not math_float_test_norm()
+        return false
+
+    if not math_float_test_approximate()
+        return false
+
+    if not math_float_test_relative_error()
+        return false
+
+    if not math_float_test_conversion()
+        return false
+
+    if not math_float_test_narrow()
+        return false
+
+    return math_float_test_epsilon()
+
+# ============================================================================
+# Global self-test
+# ============================================================================
+
+proc math_float_self_test_count() -> i32
+    return 43
+
+proc math_float_self_test() -> Bool
+    if not math_float_self_test_classification()
+        return false
+
+    if not math_float_self_test_arithmetic()
+        return false
+
+    if not math_float_self_test_rounding()
+        return false
+
+    if not math_float_self_test_binary()
+        return false
+
+    if not math_float_self_test_mathematical()
+        return false
+
+    return math_float_self_test_stability()
+
+proc math_float_version() -> String
+    return "1.0.0"

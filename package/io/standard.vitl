@@ -599,7 +599,7 @@ proc io_standard_terminal_dimensions(descriptor: i32, output: *IoStandardTermina
     mut rows: u64 = 0
     mut columns: u64 = 0
 
-    if not io_standard_terminal_size(descriptor, &rows, &columns)
+    if not io_standard_terminal_size(descriptor, &mut rows, &mut columns)
         return false
 
     (*output).rows = rows
@@ -617,7 +617,7 @@ proc io_standard_terminal_width(descriptor: i32) -> u64
     mut rows: u64 = 0
     mut columns: u64 = 0
 
-    if not io_standard_terminal_size(descriptor, &rows, &columns)
+    if not io_standard_terminal_size(descriptor, &mut rows, &mut columns)
         return 0
 
     return columns
@@ -626,7 +626,7 @@ proc io_standard_terminal_height(descriptor: i32) -> u64
     mut rows: u64 = 0
     mut columns: u64 = 0
 
-    if not io_standard_terminal_size(descriptor, &rows, &columns)
+    if not io_standard_terminal_size(descriptor, &mut rows, &mut columns)
         return 0
 
     return rows
@@ -804,7 +804,7 @@ proc io_standard_discard_chars(count: u64) -> u64
     return discarded
 
 proc io_standard_discard_until(delimiter: u8) -> i32
-    const target: i32 = delimiter
+    const target: i32 = delimiter as i32
 
     while true
         const value = io_standard_read_byte()
@@ -818,7 +818,6 @@ proc io_standard_discard_until(delimiter: u8) -> i32
         if value == target
             return IO_OK
 
-    return IO_ERROR
 
 proc io_standard_discard_line() -> i32
     return io_standard_discard_until(IO_STANDARD_ASCII_LF)
@@ -829,7 +828,7 @@ proc io_standard_discard_until_limited(delimiter: u8, maximum: u64, count: *u64)
 
     *count = 0
 
-    const target: i32 = delimiter
+    const target: i32 = delimiter as i32
 
     while *count < maximum
         const value = io_standard_read_byte()
@@ -1933,49 +1932,49 @@ proc io_standard_statistics_record_failure(statistics: *IoStandardStatistics) ->
     if statistics == null
         return false
 
-    return io_standard_statistics_add(&(*statistics).failures, 1)
+    return io_standard_statistics_add(&mut (*statistics).failures, 1)
 
 proc io_standard_statistics_record_read(statistics: *IoStandardStatistics, count: i64) -> Bool
     if statistics == null
         return false
 
-    if not io_standard_statistics_add(&(*statistics).read_operations, 1)
+    if not io_standard_statistics_add(&mut (*statistics).read_operations, 1)
         return false
 
     if count < 0
         return io_standard_statistics_record_failure(statistics)
 
-    const received: u64 = count
+    const received: u64 = count as u64
 
-    return io_standard_statistics_add(&(*statistics).bytes_read, received)
+    return io_standard_statistics_add(&mut (*statistics).bytes_read, received)
 
 proc io_standard_statistics_record_write(statistics: *IoStandardStatistics, count: i64) -> Bool
     if statistics == null
         return false
 
-    if not io_standard_statistics_add(&(*statistics).write_operations, 1)
+    if not io_standard_statistics_add(&mut (*statistics).write_operations, 1)
         return false
 
     if count < 0
         return io_standard_statistics_record_failure(statistics)
 
-    const written: u64 = count
+    const written: u64 = count as u64
 
-    return io_standard_statistics_add(&(*statistics).bytes_written, written)
+    return io_standard_statistics_add(&mut (*statistics).bytes_written, written)
 
 proc io_standard_statistics_record_error(statistics: *IoStandardStatistics, count: i64) -> Bool
     if statistics == null
         return false
 
-    if not io_standard_statistics_add(&(*statistics).error_operations, 1)
+    if not io_standard_statistics_add(&mut (*statistics).error_operations, 1)
         return false
 
     if count < 0
         return io_standard_statistics_record_failure(statistics)
 
-    const written: u64 = count
+    const written: u64 = count as u64
 
-    return io_standard_statistics_add(&(*statistics).bytes_error, written)
+    return io_standard_statistics_add(&mut (*statistics).bytes_error, written)
 
 proc io_standard_statistics_read(statistics: IoStandardStatistics) -> u64
     return statistics.bytes_read
@@ -2014,7 +2013,7 @@ proc io_standard_statistics_total_bytes(statistics: IoStandardStatistics, output
 
     mut written: u64 = 0
 
-    if not io_standard_statistics_total_output(statistics, &written)
+    if not io_standard_statistics_total_output(statistics, &mut written)
         return false
 
     const maximum: u64 = 18446744073709551615
@@ -2216,7 +2215,7 @@ proc io_standard_test_mode_permissions() -> Bool
 proc io_standard_test_stream() -> Bool
     mut stream: IoStandardStream
 
-    if not io_standard_stream_input(&stream)
+    if not io_standard_stream_input(&mut stream)
         return false
 
     if not io_standard_stream_valid(stream)
@@ -2230,7 +2229,7 @@ proc io_standard_test_stream() -> Bool
 proc io_standard_test_streams() -> Bool
     mut streams: IoStandardStreams
 
-    if not io_standard_streams_initialize(&streams)
+    if not io_standard_streams_initialize(&mut streams)
         return false
 
     if not io_standard_streams_valid(streams)
@@ -2241,16 +2240,16 @@ proc io_standard_test_streams() -> Bool
 proc io_standard_test_streams_setters() -> Bool
     mut streams: IoStandardStreams
 
-    if not io_standard_streams_initialize(&streams)
+    if not io_standard_streams_initialize(&mut streams)
         return false
 
-    if not io_standard_streams_set_input(&streams, 10)
+    if not io_standard_streams_set_input(&mut streams, 10)
         return false
 
-    if not io_standard_streams_set_output(&streams, 11)
+    if not io_standard_streams_set_output(&mut streams, 11)
         return false
 
-    if not io_standard_streams_set_error(&streams, 12)
+    if not io_standard_streams_set_error(&mut streams, 12)
         return false
 
     if streams.input != 10
@@ -2269,19 +2268,19 @@ proc io_standard_test_streams_setters() -> Bool
 proc io_standard_test_redirect() -> Bool
     mut redirect: IoStandardRedirect
 
-    if not io_standard_redirect_initialize(IO_STDOUT, 10, &redirect)
+    if not io_standard_redirect_initialize(IO_STDOUT, 10, &mut redirect)
         return false
 
     if io_standard_redirect_descriptor(redirect) != IO_STDOUT
         return false
 
-    if not io_standard_redirect_enable(&redirect)
+    if not io_standard_redirect_enable(&mut redirect)
         return false
 
     if io_standard_redirect_descriptor(redirect) != 10
         return false
 
-    if not io_standard_redirect_disable(&redirect)
+    if not io_standard_redirect_disable(&mut redirect)
         return false
 
     return io_standard_redirect_descriptor(redirect) == IO_STDOUT
@@ -2289,13 +2288,13 @@ proc io_standard_test_redirect() -> Bool
 proc io_standard_test_redirect_reset() -> Bool
     mut redirect: IoStandardRedirect
 
-    if not io_standard_redirect_initialize(IO_STDERR, 20, &redirect)
+    if not io_standard_redirect_initialize(IO_STDERR, 20, &mut redirect)
         return false
 
-    if not io_standard_redirect_enable(&redirect)
+    if not io_standard_redirect_enable(&mut redirect)
         return false
 
-    if not io_standard_redirect_reset(&redirect)
+    if not io_standard_redirect_reset(&mut redirect)
         return false
 
     if redirect.active
@@ -2311,7 +2310,7 @@ proc io_standard_test_redirect_reset() -> Bool
 proc io_standard_test_configuration() -> Bool
     mut configuration: IoStandardConfiguration
 
-    if not io_standard_configuration_initialize(&configuration)
+    if not io_standard_configuration_initialize(&mut configuration)
         return false
 
     if not io_standard_configuration_valid(configuration)
@@ -2331,13 +2330,13 @@ proc io_standard_test_configuration() -> Bool
 proc io_standard_test_configuration_flush() -> Bool
     mut configuration: IoStandardConfiguration
 
-    if not io_standard_configuration_initialize(&configuration)
+    if not io_standard_configuration_initialize(&mut configuration)
         return false
 
-    if not io_standard_configuration_set_flush_output(&configuration, true)
+    if not io_standard_configuration_set_flush_output(&mut configuration, true)
         return false
 
-    if not io_standard_configuration_set_flush_error(&configuration, false)
+    if not io_standard_configuration_set_flush_error(&mut configuration, false)
         return false
 
     return configuration.flush_output and not configuration.flush_error
@@ -2350,7 +2349,7 @@ proc io_standard_test_configuration_flush() -> Bool
 proc io_standard_test_transfer() -> Bool
     mut transfer: IoStandardTransfer
 
-    if not io_standard_transfer_initialize(IO_STDOUT, 10, &transfer)
+    if not io_standard_transfer_initialize(IO_STDOUT, 10, &mut transfer)
         return false
 
     if not io_standard_transfer_success(transfer)
@@ -2364,7 +2363,7 @@ proc io_standard_test_transfer() -> Bool
 proc io_standard_test_transfer_failure() -> Bool
     mut transfer: IoStandardTransfer
 
-    if io_standard_transfer_initialize(IO_STDERR, -1, &transfer)
+    if io_standard_transfer_initialize(IO_STDERR, -1, &mut transfer)
         return false
 
     if not io_standard_transfer_failed(transfer)
@@ -2380,19 +2379,19 @@ proc io_standard_test_transfer_failure() -> Bool
 proc io_standard_test_statistics() -> Bool
     mut statistics: IoStandardStatistics
 
-    if not io_standard_statistics_initialize(&statistics)
+    if not io_standard_statistics_initialize(&mut statistics)
         return false
 
     if not io_standard_statistics_empty(statistics)
         return false
 
-    if not io_standard_statistics_record_read(&statistics, 100)
+    if not io_standard_statistics_record_read(&mut statistics, 100)
         return false
 
-    if not io_standard_statistics_record_write(&statistics, 200)
+    if not io_standard_statistics_record_write(&mut statistics, 200)
         return false
 
-    if not io_standard_statistics_record_error(&statistics, 50)
+    if not io_standard_statistics_record_error(&mut statistics, 50)
         return false
 
     if statistics.bytes_read != 100
@@ -2406,10 +2405,10 @@ proc io_standard_test_statistics() -> Bool
 proc io_standard_test_statistics_failure() -> Bool
     mut statistics: IoStandardStatistics
 
-    if not io_standard_statistics_initialize(&statistics)
+    if not io_standard_statistics_initialize(&mut statistics)
         return false
 
-    if not io_standard_statistics_record_read(&statistics, -1)
+    if not io_standard_statistics_record_read(&mut statistics, -1)
         return false
 
     if not io_standard_statistics_has_failures(statistics)
@@ -2421,19 +2420,19 @@ proc io_standard_test_statistics_total() -> Bool
     mut statistics: IoStandardStatistics
     mut total: u64 = 0
 
-    if not io_standard_statistics_initialize(&statistics)
+    if not io_standard_statistics_initialize(&mut statistics)
         return false
 
-    if not io_standard_statistics_record_read(&statistics, 100)
+    if not io_standard_statistics_record_read(&mut statistics, 100)
         return false
 
-    if not io_standard_statistics_record_write(&statistics, 200)
+    if not io_standard_statistics_record_write(&mut statistics, 200)
         return false
 
-    if not io_standard_statistics_record_error(&statistics, 50)
+    if not io_standard_statistics_record_error(&mut statistics, 50)
         return false
 
-    if not io_standard_statistics_total_bytes(statistics, &total)
+    if not io_standard_statistics_total_bytes(statistics, &mut total)
         return false
 
     return total == 350
@@ -2443,7 +2442,7 @@ proc io_standard_test_statistics_overflow() -> Bool
 
     mut counter: u64 = maximum
 
-    if io_standard_statistics_add(&counter, 1)
+    if io_standard_statistics_add(&mut counter, 1)
         return false
 
     return counter == maximum

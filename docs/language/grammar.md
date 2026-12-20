@@ -81,16 +81,18 @@ comparison_expression       ::= additive_expression
 additive_expression         ::= multiplicative_expression { ( "+" | "-" ) multiplicative_expression }
 multiplicative_expression   ::= unary_expression { ( "*" | "/" | "%" ) unary_expression }
 unary_expression            ::= ( "+" | "-" | "not" | "&" [ "mut" ] | "*" ) unary_expression
-                              | postfix_expression
+                              | cast_expression
+cast_expression              ::= postfix_expression { "as" value_type }
 postfix_expression          ::= primary_expression
-                                { "(" [ arguments ] ")" | "[" expression "]" }
+                                { "(" [ arguments ] ")" | "[" expression "]"
+                                | "." identifier }
 arguments                   ::= expression { "," expression } [ "," ]
 primary_expression          ::= integer | float | string | "true" | "false" | "null"
                               | identifier | "(" expression ")" | array_expression
 array_expression            ::= "[" [ arguments ] "]"
 ```
 
-No member-selection, structure literal, named-argument, generic-call, cast, or postfix-`?` production appears in the current expression grammar.
+Postfix field selection (`value.field`) is available for structure fields, and `value as Type` explicitly casts between numeric types or converts `null` to a pointer type. Casts do not perform range validation. There is still no structure literal, named-argument, generic-call, or postfix-`?` production.
 
 ## Types
 
@@ -121,14 +123,15 @@ float ::= digit { digit } "." digit { digit } [ exponent ]
         | digit { digit } exponent
 exponent ::= ( "e" | "E" ) [ "+" | "-" ] digit { digit }
 string ::= '"' { string_character | escape_sequence } '"'
-escape_sequence ::= BACKSLASH ( '"' | BACKSLASH | "n" | "r" | "t" | "0" )
+escape_sequence ::= BACKSLASH ( '"' | BACKSLASH | "n" | "r" | "t" | "0"
+                               | "x" hexadecimal_digit hexadecimal_digit )
 ```
 
 Integers have no digit separators or suffixes. Floating-point forms are decimal. A line beginning with `#` is a line comment except where `#import` begins a directive. Physical newlines are suppressed inside `()` and `[]`.
 
 ## Reserved words and implemented productions
 
-The complete reserved token inventory is in `syntax/keywords.txt`. Active syntax words include `and`, `break`, `const`, `continue`, `elif`, `else`, `extern`, `false`, `for`, `if`, `in`, `mut`, `not`, `null`, `or`, `printn`, `println`, `proc`, `return`, `struct`, `true`, and `while`, plus the primitive spellings listed above. Other reserved words can be rejected as identifiers without having a statement or declaration production. In particular, `enum`, `match`, `fn`, `let`, `use`, `as`, and `yield` are not implemented language constructs.
+The complete reserved token inventory is in `syntax/keywords.txt`. Active syntax words include `and`, `as`, `break`, `const`, `continue`, `elif`, `else`, `extern`, `false`, `for`, `if`, `in`, `mut`, `not`, `null`, `or`, `printn`, `println`, `proc`, `return`, `struct`, `true`, and `while`. The primitive spelling `size` is recognized in type position and may also be used as an identifier. Other reserved words can be rejected as identifiers without having a statement or declaration production; `enum`, `match`, `fn`, `let`, `use`, and `yield` remain unsupported language constructs.
 
 ## Implementation boundary
 

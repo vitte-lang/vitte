@@ -1,0 +1,2939 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: exponential
+# ============================================================================
+
+#import <math/error>
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+const MATH_EXP_E: f64 = 2.71828182845904523536
+const MATH_EXP_LN2: f64 = 0.69314718055994530942
+const MATH_EXP_LN2_HIGH: f64 = 0.6931471803691238
+const MATH_EXP_LN2_LOW: f64 = 1.9082149292705877e-10
+const MATH_EXP_LN10: f64 = 2.30258509299404568402
+const MATH_EXP_LOG2E: f64 = 1.44269504088896340736
+const MATH_EXP_LOG10E: f64 = 0.43429448190325182765
+const MATH_EXP_SQRT2: f64 = 1.41421356237309504880
+const MATH_EXP_SQRT_HALF: f64 = 0.70710678118654752440
+
+const MATH_EXP_MAX_F64: f64 = 1.7976931348623157e308
+const MATH_EXP_MIN_NORMAL_F64: f64 = 2.2250738585072014e-308
+const MATH_EXP_EPSILON: f64 = 2.220446049250313e-16
+
+const MATH_EXP_MAX_INPUT: f64 = 709.782712893384
+const MATH_EXP_MIN_INPUT: f64 = -745.1332191019411
+
+const MATH_EXP_DEFAULT_TOLERANCE: f64 = 1.0e-14
+const MATH_EXP_MAX_ITERATIONS: i32 = 128
+const MATH_EXP_MAX_SERIES_TERMS: i32 = 256
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct MathExponentialResult
+    value: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathExponentialOptions
+    tolerance: f64
+    maximum_iterations: i32
+
+struct MathExponentialDecomposition
+    mantissa: f64
+    exponent: i32
+    status: i32
+
+struct MathExponentialHyperbolic
+    sine: f64
+    cosine: f64
+    status: i32
+
+struct MathExponentialGrowth
+    initial: f64
+    rate: f64
+    duration: f64
+    value: f64
+    status: i32
+
+struct MathExponentialStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    logarithmic_sum: f64
+    status: i32
+
+# ============================================================================
+# Result management
+# ============================================================================
+
+proc math_exp_result(value: f64, error: f64, iterations: i32, status: i32) -> MathExponentialResult
+    mut result: MathExponentialResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_exp_success(value: f64) -> MathExponentialResult
+    return math_exp_result(value, 0.0, 0, MATH_OK)
+
+proc math_exp_failure(status: i32) -> MathExponentialResult
+    return math_exp_result(0.0, 0.0, 0, status)
+
+proc math_exp_result_valid(result: MathExponentialResult) -> Bool
+    return result.status >= MATH_OK
+
+proc math_exp_result_failed(result: MathExponentialResult) -> Bool
+    return result.status < MATH_OK
+
+proc math_exp_value_or(result: MathExponentialResult, fallback: f64) -> f64
+    if result.status < MATH_OK
+        return fallback
+
+    return result.value
+
+proc math_exp_options_create(tolerance: f64, maximum_iterations: i32) -> MathExponentialOptions
+    mut result: MathExponentialOptions
+
+    result.tolerance = tolerance
+    result.maximum_iterations = maximum_iterations
+
+    return result
+
+proc math_exp_options_default() -> MathExponentialOptions
+    return math_exp_options_create(MATH_EXP_DEFAULT_TOLERANCE, MATH_EXP_MAX_ITERATIONS)
+
+proc math_exp_options_valid(options: MathExponentialOptions) -> Bool
+    if not math_error_is_finite_f64(options.tolerance)
+        return false
+
+    if options.tolerance <= 0.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    return options.maximum_iterations <= 4096
+
+# ============================================================================
+# Scalar utilities
+# ============================================================================
+
+proc math_exp_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_exp_min(first: f64, second: f64) -> f64
+    if first < second
+        return first
+
+    return second
+
+proc math_exp_max(first: f64, second: f64) -> f64
+    if first > second
+        return first
+
+    return second
+
+proc math_exp_is_finite(value: f64) -> Bool
+    return math_error_is_finite_f64(value)
+
+proc math_exp_near(first: f64, second: f64, tolerance: f64) -> Bool
+    const options = math_error_tolerance_create(tolerance, tolerance)
+
+    return math_error_within_tolerance(first, second, options)
+
+proc math_exp_checked_value(value: f64) -> MathExponentialResult
+    if math_error_is_nan_f64(value)
+        return math_exp_failure(MATH_ERROR_NAN)
+
+    if math_error_is_infinite_f64(value)
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if math_error_is_subnormal_f64(value)
+        return math_exp_result(value, 0.0, 0, MATH_WARNING_SUBNORMAL)
+
+    return math_exp_success(value)
+
+# ============================================================================
+# Binary scaling
+# ============================================================================
+
+proc math_exp_scale2(value: f64, exponent: i32) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    if exponent > 2098
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if exponent < -2098
+        return math_exp_result(value * 0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    mut result = value
+    mut remaining = exponent
+
+    while remaining >= 32
+        if math_exp_abs(result) > MATH_EXP_MAX_F64 / 4294967296.0
+            return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+        result *= 4294967296.0
+        remaining -= 32
+
+    while remaining <= -32
+        result *= 2.3283064365386962890625e-10
+        remaining += 32
+
+        if result == 0.0
+            return math_exp_result(result, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    while remaining > 0
+        if math_exp_abs(result) > MATH_EXP_MAX_F64 / 2.0
+            return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+        result *= 2.0
+        remaining -= 1
+
+    while remaining < 0
+        result *= 0.5
+        remaining += 1
+
+    if result == 0.0
+        return math_exp_result(result, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    return math_exp_checked_value(result)
+
+proc math_exp_decompose(value: f64) -> MathExponentialDecomposition
+    mut result: MathExponentialDecomposition
+
+    result.mantissa = value
+    result.exponent = 0
+    result.status = MATH_OK
+
+    if not math_exp_is_finite(value)
+        result.status = MATH_ERROR_NON_FINITE
+
+        return result
+
+    if value == 0.0
+        return result
+
+    mut magnitude = math_exp_abs(value)
+    mut exponent: i32 = 0
+
+    while magnitude >= 4294967296.0
+        magnitude *= 2.3283064365386962890625e-10
+        exponent += 32
+
+    while magnitude < 2.3283064365386962890625e-10
+        magnitude *= 4294967296.0
+        exponent -= 32
+
+    while magnitude >= 1.0
+        magnitude *= 0.5
+        exponent += 1
+
+    while magnitude < 0.5
+        magnitude *= 2.0
+        exponent -= 1
+
+    if value < 0.0
+        magnitude = -magnitude
+
+    result.mantissa = magnitude
+    result.exponent = exponent
+
+    return result
+
+proc math_exp_recompose(decomposition: MathExponentialDecomposition) -> MathExponentialResult
+    if decomposition.status < MATH_OK
+        return math_exp_failure(decomposition.status)
+
+    return math_exp_scale2(decomposition.mantissa, decomposition.exponent)
+
+proc math_exp_binary_exponent(value: f64) -> MathResultI32
+    if value == 0.0
+        return math_error_failure_i32(MATH_ERROR_ZERO)
+
+    const result = math_exp_decompose(value)
+
+    if result.status < MATH_OK
+        return math_error_failure_i32(result.status)
+
+    return math_error_success_i32(result.exponent - 1)
+
+# ============================================================================
+# Exponential series
+# ============================================================================
+
+proc math_exp_series(value: f64, terms: i32) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if terms <= 0 or terms > MATH_EXP_MAX_SERIES_TERMS
+        return math_exp_failure(MATH_ERROR_INVALID)
+
+    if math_exp_abs(value) > 1.0
+        return math_exp_failure(MATH_ERROR_RANGE)
+
+    mut sum: f64 = 1.0
+    mut term: f64 = 1.0
+    mut index: i32 = 1
+
+    while index <= terms
+        const divisor: f64 = (index) as f64
+
+        term *= value / divisor
+        sum += term
+
+        index += 1
+
+    const next_divisor: f64 = (terms + 1) as f64
+    const estimate = math_exp_abs(term * value / next_divisor)
+
+    return math_exp_result(sum, estimate, terms, MATH_WARNING_APPROXIMATION)
+
+proc math_exp_reduced(value: f64, options: MathExponentialOptions) -> MathExponentialResult
+    if not math_exp_options_valid(options)
+        return math_exp_failure(MATH_ERROR_INVALID_TOLERANCE)
+
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if math_exp_abs(value) > 0.5
+        return math_exp_failure(MATH_ERROR_RANGE)
+
+    mut term: f64 = 1.0
+    mut sum: f64 = 1.0
+    mut index: i32 = 1
+
+    while index <= options.maximum_iterations
+        const divisor: f64 = (index) as f64
+
+        term *= value / divisor
+
+        const next = sum + term
+
+        if next == sum or math_exp_abs(term) <= options.tolerance * math_exp_abs(next)
+            return math_exp_result(next, math_exp_abs(term), index, MATH_WARNING_APPROXIMATION)
+
+        sum = next
+        index += 1
+
+    return math_exp_result(sum, math_exp_abs(term), options.maximum_iterations, MATH_ERROR_NOT_CONVERGED)
+
+# ============================================================================
+# Natural exponential
+# ============================================================================
+
+proc math_exp_exponential_with_options(value: f64, options: MathExponentialOptions) -> MathExponentialResult
+    if not math_exp_options_valid(options)
+        return math_exp_failure(MATH_ERROR_INVALID_TOLERANCE)
+
+    if math_error_is_nan_f64(value)
+        return math_exp_failure(MATH_ERROR_NAN)
+
+    if math_error_is_negative_infinity_f64(value)
+        return math_exp_success(0.0)
+
+    if math_error_is_positive_infinity_f64(value)
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if value == 0.0
+        return math_exp_success(1.0)
+
+    if value > MATH_EXP_MAX_INPUT
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if value < MATH_EXP_MIN_INPUT
+        return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    mut exponent: i32 = 0
+    mut reduced = value
+
+    while reduced > MATH_EXP_LN2 * 0.5
+        reduced -= MATH_EXP_LN2
+        exponent += 1
+
+    while reduced < -MATH_EXP_LN2 * 0.5
+        reduced += MATH_EXP_LN2
+        exponent -= 1
+
+    const exponent_value: f64 = (exponent) as f64
+
+    reduced = (value - exponent_value * MATH_EXP_LN2_HIGH) - exponent_value * MATH_EXP_LN2_LOW
+
+    const approximation = math_exp_reduced(reduced, options)
+
+    if approximation.status < MATH_OK
+        return approximation
+
+    const scaled = math_exp_scale2(approximation.value, exponent)
+
+    if scaled.status < MATH_OK
+        return scaled
+
+    const estimate = math_exp_abs(scaled.value) * options.tolerance
+
+    return math_exp_result(scaled.value, estimate, approximation.iterations, math_error_merge(scaled.status, approximation.status))
+
+proc math_exp_exponential(value: f64) -> MathExponentialResult
+    return math_exp_exponential_with_options(value, math_exp_options_default())
+
+proc math_exp_f64(value: f64) -> MathResultF64
+    const result = math_exp_exponential(value)
+
+    return math_error_result_f64(result.value, result.status)
+
+proc math_exp_f32(value: f32) -> MathResultF32
+    const input: f64 = value
+    const result = math_exp_exponential(input)
+
+    if result.status < MATH_OK
+        return math_error_failure_f32(result.status)
+
+    if result.value > 3.402823466e38
+        return math_error_failure_f32(MATH_ERROR_OVERFLOW)
+
+    const output: f32 = (result.value) as f32
+
+    if output == 0.0 and result.value != 0.0
+        return math_error_result_f32(output, MATH_WARNING_UNDERFLOW)
+
+    return math_error_result_f32(output, math_error_merge(result.status, math_error_validate_f32(output)))
+
+proc math_exp2(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value >= 1024.0
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if value <= -1075.0
+        return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    mut exponent: i32 = 0
+    mut fraction = value
+
+    while fraction >= 1.0
+        fraction -= 1.0
+        exponent += 1
+
+    while fraction < 0.0
+        fraction += 1.0
+        exponent -= 1
+
+    if fraction == 0.0
+        return math_exp_scale2(1.0, exponent)
+
+    const result = math_exp_exponential(fraction * MATH_EXP_LN2)
+
+    if result.status < MATH_OK
+        return result
+
+    const scaled = math_exp_scale2(result.value, exponent)
+
+    return math_exp_result(scaled.value, math_exp_abs(scaled.value) * MATH_EXP_DEFAULT_TOLERANCE, result.iterations, math_error_merge(result.status, scaled.status))
+
+proc math_exp10(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value > 308.25471555991675
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    if value < -323.60724533877976
+        return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    return math_exp_exponential(value * MATH_EXP_LN10)
+
+# ============================================================================
+# Stable exp(x) - 1
+# ============================================================================
+
+proc math_expm1(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    if math_exp_abs(value) < MATH_EXP_EPSILON
+        return math_exp_result(value, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+    if math_exp_abs(value) <= 0.5
+        mut term = value
+        mut sum = value
+        mut index: i32 = 2
+
+        while index <= MATH_EXP_MAX_ITERATIONS
+            const divisor: f64 = (index) as f64
+
+            term *= value / divisor
+
+            const next = sum + term
+
+            if next == sum or math_exp_abs(term) <= MATH_EXP_DEFAULT_TOLERANCE * math_exp_abs(next)
+                return math_exp_result(next, math_exp_abs(term), index, MATH_WARNING_APPROXIMATION)
+
+            sum = next
+            index += 1
+
+        return math_exp_result(sum, math_exp_abs(term), MATH_EXP_MAX_ITERATIONS, MATH_ERROR_NOT_CONVERGED)
+
+    const result = math_exp_exponential(value)
+
+    if result.status < MATH_OK
+        return result
+
+    return math_exp_result(result.value - 1.0, result.error, result.iterations, result.status)
+
+# ============================================================================
+# Natural logarithm
+# ============================================================================
+
+proc math_exp_logarithm_with_options(value: f64, options: MathExponentialOptions) -> MathExponentialResult
+    if not math_exp_options_valid(options)
+        return math_exp_failure(MATH_ERROR_INVALID_TOLERANCE)
+
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value == 1.0
+        return math_exp_success(0.0)
+
+    const decomposition = math_exp_decompose(value)
+
+    if decomposition.status < MATH_OK
+        return math_exp_failure(decomposition.status)
+
+    mut mantissa = decomposition.mantissa
+    mut exponent = decomposition.exponent
+
+    if mantissa < MATH_EXP_SQRT_HALF
+        mantissa *= 2.0
+        exponent -= 1
+
+    const z = (mantissa - 1.0) / (mantissa + 1.0)
+    const z_squared = z * z
+
+    mut term = z
+    mut sum = z
+    mut index: i32 = 1
+
+    const exponent_value: f64 = (exponent) as f64
+
+    while index <= options.maximum_iterations
+        term *= z_squared
+
+        const divisor: f64 = (index * 2 + 1) as f64
+        const addition = term / divisor
+        const next = sum + addition
+
+        if next == sum or math_exp_abs(addition) <= options.tolerance * math_exp_abs(next)
+            const logarithm = exponent_value * MATH_EXP_LN2_HIGH + (2.0 * next + exponent_value * MATH_EXP_LN2_LOW)
+
+            return math_exp_result(logarithm, 2.0 * math_exp_abs(addition), index, MATH_WARNING_APPROXIMATION)
+
+        sum = next
+        index += 1
+
+    const logarithm = exponent_value * MATH_EXP_LN2 + 2.0 * sum
+
+    return math_exp_result(logarithm, math_exp_abs(term), options.maximum_iterations, MATH_ERROR_NOT_CONVERGED)
+
+proc math_exp_logarithm(value: f64) -> MathExponentialResult
+    return math_exp_logarithm_with_options(value, math_exp_options_default())
+
+proc math_ln(value: f64) -> MathExponentialResult
+    return math_exp_logarithm(value)
+
+proc math_ln_f64(value: f64) -> MathResultF64
+    const result = math_ln(value)
+
+    return math_error_result_f64(result.value, result.status)
+
+proc math_ln_f32(value: f32) -> MathResultF32
+    const input: f64 = value
+    const result = math_ln(input)
+
+    if result.status < MATH_OK
+        return math_error_failure_f32(result.status)
+
+    const output: f32 = (result.value) as f32
+
+    return math_error_result_f32(output, result.status)
+
+proc math_log2(value: f64) -> MathExponentialResult
+    const result = math_ln(value)
+
+    if result.status < MATH_OK
+        return result
+
+    return math_exp_result(result.value * MATH_EXP_LOG2E, result.error * MATH_EXP_LOG2E, result.iterations, result.status)
+
+proc math_log10(value: f64) -> MathExponentialResult
+    const result = math_ln(value)
+
+    if result.status < MATH_OK
+        return result
+
+    return math_exp_result(result.value * MATH_EXP_LOG10E, result.error * MATH_EXP_LOG10E, result.iterations, result.status)
+
+proc math_log_base(value: f64, base: f64) -> MathExponentialResult
+    const status = math_error_validate_log_base(value, base)
+
+    if status < MATH_OK
+        return math_exp_failure(status)
+
+    const numerator = math_ln(value)
+    const denominator = math_ln(base)
+
+    if numerator.status < MATH_OK
+        return numerator
+
+    if denominator.status < MATH_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const result = math_error_checked_divide_f64(numerator.value, denominator.value)
+
+    return math_exp_result(result.value, 0.0, numerator.iterations + denominator.iterations, math_error_merge3(numerator.status, denominator.status, result.status))
+
+# ============================================================================
+# Stable log(1 + x)
+# ============================================================================
+
+proc math_log1p(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value <= -1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    if math_exp_abs(value) < MATH_EXP_EPSILON
+        return math_exp_result(value, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+    if math_exp_abs(value) <= 0.5
+        const z = value / (2.0 + value)
+        const z_squared = z * z
+
+        mut term = z
+        mut sum = z
+        mut index: i32 = 1
+
+        while index <= MATH_EXP_MAX_ITERATIONS
+            term *= z_squared
+
+            const divisor: f64 = (index * 2 + 1) as f64
+            const addition = term / divisor
+            const next = sum + addition
+
+            if next == sum or math_exp_abs(addition) <= MATH_EXP_DEFAULT_TOLERANCE * math_exp_abs(next)
+                return math_exp_result(2.0 * next, 2.0 * math_exp_abs(addition), index, MATH_WARNING_APPROXIMATION)
+
+            sum = next
+            index += 1
+
+        return math_exp_result(2.0 * sum, math_exp_abs(term), MATH_EXP_MAX_ITERATIONS, MATH_ERROR_NOT_CONVERGED)
+
+    const shifted = 1.0 + value
+    const result = math_ln(shifted)
+
+    if result.status < MATH_OK
+        return result
+
+    const correction = (value - (shifted - 1.0)) / shifted
+
+    return math_exp_result(result.value + correction, result.error, result.iterations, result.status)
+
+proc math_log1pmx(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value <= -1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if math_exp_abs(value) <= 0.25
+        mut power = value * value
+        mut sum = -power / 2.0
+        mut index: i32 = 3
+
+        while index <= MATH_EXP_MAX_ITERATIONS
+            power *= value
+
+            const divisor: f64 = (index) as f64
+            mut term = power / divisor
+
+            if index % 2 == 0
+                term = -term
+
+            const next = sum + term
+
+            if next == sum
+                return math_exp_result(next, math_exp_abs(term), index, MATH_WARNING_APPROXIMATION)
+
+            sum = next
+            index += 1
+
+        return math_exp_result(sum, math_exp_abs(power), MATH_EXP_MAX_ITERATIONS, MATH_ERROR_NOT_CONVERGED)
+
+    const result = math_log1p(value)
+
+    if result.status < MATH_OK
+        return result
+
+    return math_exp_result(result.value - value, result.error, result.iterations, result.status)
+
+# ============================================================================
+# Integer powers
+# ============================================================================
+
+proc math_exp_power_unsigned(base: f64, exponent: u64) -> MathExponentialResult
+    if not math_exp_is_finite(base)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+    mut iterations: i32 = 0
+    mut status: i32 = MATH_OK
+
+    while remaining > 0
+        if remaining % 2 == 1
+            const product = math_error_checked_multiply_f64(result, factor)
+
+            if product.status < MATH_OK
+                return math_exp_failure(product.status)
+
+            result = product.value
+            status = math_error_merge(status, product.status)
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_error_checked_multiply_f64(factor, factor)
+
+            if square.status < MATH_OK
+                return math_exp_failure(square.status)
+
+            factor = square.value
+            status = math_error_merge(status, square.status)
+
+        iterations += 1
+
+    return math_exp_result(result, 0.0, iterations, status)
+
+proc math_exp_power_integer(base: f64, exponent: i64) -> MathExponentialResult
+    if not math_exp_is_finite(base)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if exponent == 0
+        return math_exp_success(1.0)
+
+    if exponent > 0
+        const magnitude: u64 = (exponent) as u64
+
+        return math_exp_power_unsigned(base, magnitude)
+
+    if base == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const reciprocal = math_error_checked_divide_f64(1.0, base)
+
+    if reciprocal.status < MATH_OK
+        return math_exp_failure(reciprocal.status)
+
+    const partial: u64 = (-(exponent + 1)) as u64
+    const magnitude: u64 = partial + 1
+
+    const result = math_exp_power_unsigned(reciprocal.value, magnitude)
+
+    return math_exp_result(result.value, result.error, result.iterations, math_error_merge(result.status, reciprocal.status))
+
+proc math_exp_square(value: f64) -> MathExponentialResult
+    return math_exp_power_unsigned(value, 2)
+
+proc math_exp_cube(value: f64) -> MathExponentialResult
+    return math_exp_power_unsigned(value, 3)
+
+proc math_exp_fourth(value: f64) -> MathExponentialResult
+    return math_exp_power_unsigned(value, 4)
+
+proc math_exp_fifth(value: f64) -> MathExponentialResult
+    return math_exp_power_unsigned(value, 5)
+
+proc math_exp_reciprocal(value: f64) -> MathExponentialResult
+    return math_exp_power_integer(value, -1)
+
+# ============================================================================
+# Real powers
+# ============================================================================
+
+proc math_exp_power(base: f64, exponent: f64) -> MathExponentialResult
+    if not math_exp_is_finite(base) or not math_exp_is_finite(exponent)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if exponent == 0.0
+        return math_exp_success(1.0)
+
+    if base == 1.0
+        return math_exp_success(1.0)
+
+    if base == 0.0
+        if exponent < 0.0
+            return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+        return math_exp_success(0.0)
+
+    if exponent >= -9007199254740992.0 and exponent <= 9007199254740992.0
+        const integer: i64 = (exponent) as i64
+        const restored: f64 = (integer) as f64
+
+        if restored == exponent
+            return math_exp_power_integer(base, integer)
+
+    if base < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const logarithm = math_ln(base)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const product = math_error_checked_multiply_f64(logarithm.value, exponent)
+
+    if product.status < MATH_OK
+        if product.status == MATH_ERROR_OVERFLOW
+            if logarithm.value < 0.0 and exponent > 0.0
+                return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+            if logarithm.value > 0.0 and exponent < 0.0
+                return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+        return math_exp_failure(product.status)
+
+    const result = math_exp_exponential(product.value)
+
+    return math_exp_result(result.value, result.error, logarithm.iterations + result.iterations, math_error_merge3(logarithm.status, product.status, result.status))
+
+proc math_exp_power_f64(base: f64, exponent: f64) -> MathResultF64
+    const result = math_exp_power(base, exponent)
+
+    return math_error_result_f64(result.value, result.status)
+
+proc math_exp_power_fraction(base: f64, numerator: i64, denominator: i64) -> MathExponentialResult
+    if denominator == 0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    if base < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const first: f64 = (numerator) as f64
+    const second: f64 = (denominator) as f64
+
+    return math_exp_power(base, first / second)
+
+# ============================================================================
+# Square root
+# ============================================================================
+
+proc math_exp_sqrt_with_options(value: f64, options: MathExponentialOptions) -> MathExponentialResult
+    if not math_exp_options_valid(options)
+        return math_exp_failure(MATH_ERROR_INVALID_TOLERANCE)
+
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value == 0.0 or value == 1.0
+        return math_exp_success(value)
+
+    const decomposition = math_exp_decompose(value)
+
+    if decomposition.status < MATH_OK
+        return math_exp_failure(decomposition.status)
+
+    mut mantissa = decomposition.mantissa
+    mut exponent = decomposition.exponent
+
+    if exponent % 2 != 0
+        mantissa *= 2.0
+        exponent -= 1
+
+    mut current: f64 = 1.0
+    mut index: i32 = 1
+
+    while index <= options.maximum_iterations
+        const next = 0.5 * (current + mantissa / current)
+        const difference = math_exp_abs(next - current)
+
+        if next == current or difference <= options.tolerance * math_exp_abs(next)
+            const scaled = math_exp_scale2(next, exponent / 2)
+
+            if scaled.status < MATH_OK
+                return scaled
+
+            return math_exp_result(scaled.value, math_exp_abs(scaled.value) * options.tolerance, index, math_error_merge(scaled.status, MATH_WARNING_APPROXIMATION))
+
+        current = next
+        index += 1
+
+    return math_exp_failure(MATH_ERROR_NOT_CONVERGED)
+
+proc math_exp_sqrt(value: f64) -> MathExponentialResult
+    return math_exp_sqrt_with_options(value, math_exp_options_default())
+
+proc math_exp_inverse_sqrt(value: f64) -> MathExponentialResult
+    if value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const root = math_exp_sqrt(value)
+
+    if root.status < MATH_OK
+        return root
+
+    const reciprocal = math_error_checked_divide_f64(1.0, root.value)
+
+    return math_exp_result(reciprocal.value, 0.0, root.iterations, math_error_merge(root.status, reciprocal.status))
+
+# ============================================================================
+# General roots
+# ============================================================================
+
+proc math_exp_nth_root(value: f64, degree: i32) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if degree <= 0
+        return math_exp_failure(MATH_ERROR_INVALID_DEGREE)
+
+    if degree == 1
+        return math_exp_success(value)
+
+    if degree == 2
+        return math_exp_sqrt(value)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    if value < 0.0 and degree % 2 == 0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const magnitude = math_exp_abs(value)
+    const logarithm = math_ln(magnitude)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const divisor: f64 = (degree) as f64
+    const root = math_exp_exponential(logarithm.value / divisor)
+
+    if root.status < MATH_OK
+        return root
+
+    mut output = root.value
+
+    if value < 0.0
+        output = -output
+
+    return math_exp_result(output, root.error, logarithm.iterations + root.iterations, math_error_merge(logarithm.status, root.status))
+
+proc math_exp_cbrt(value: f64) -> MathExponentialResult
+    return math_exp_nth_root(value, 3)
+
+proc math_exp_fourth_root(value: f64) -> MathExponentialResult
+    return math_exp_nth_root(value, 4)
+
+proc math_exp_fifth_root(value: f64) -> MathExponentialResult
+    return math_exp_nth_root(value, 5)
+
+proc math_exp_root_reciprocal(value: f64, degree: i32) -> MathExponentialResult
+    if value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const root = math_exp_nth_root(value, degree)
+
+    if root.status < MATH_OK
+        return root
+
+    const result = math_error_checked_divide_f64(1.0, root.value)
+
+    return math_exp_result(result.value, 0.0, root.iterations, math_error_merge(root.status, result.status))
+
+# ============================================================================
+# Hyperbolic functions
+# ============================================================================
+
+proc math_exp_sinh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    const magnitude = math_exp_abs(value)
+
+    mut output: f64 = 0.0
+    mut status: i32 = MATH_WARNING_APPROXIMATION
+
+    if magnitude <= 0.5
+        const result = math_expm1(magnitude)
+
+        if result.status < MATH_OK
+            return result
+
+        output = 0.5 * (result.value + result.value / (1.0 + result.value))
+        status = result.status
+    elif magnitude <= 20.0
+        const positive = math_exp_exponential(magnitude)
+        const negative = math_exp_exponential(-magnitude)
+
+        if positive.status < MATH_OK
+            return positive
+
+        if negative.status < MATH_OK
+            return negative
+
+        output = 0.5 * (positive.value - negative.value)
+        status = math_error_merge(positive.status, negative.status)
+    else
+        const result = math_exp_exponential(magnitude - MATH_EXP_LN2)
+
+        if result.status < MATH_OK
+            return result
+
+        output = result.value
+        status = result.status
+
+    if value < 0.0
+        output = -output
+
+    return math_exp_result(output, 0.0, 0, status)
+
+proc math_exp_cosh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    const magnitude = math_exp_abs(value)
+
+    if magnitude == 0.0
+        return math_exp_success(1.0)
+
+    if magnitude <= 0.5
+        const result = math_expm1(magnitude)
+
+        if result.status < MATH_OK
+            return result
+
+        const output = 1.0 + result.value * result.value / (2.0 * (1.0 + result.value))
+
+        return math_exp_result(output, 0.0, result.iterations, result.status)
+
+    if magnitude > 20.0
+        return math_exp_exponential(magnitude - MATH_EXP_LN2)
+
+    const positive = math_exp_exponential(magnitude)
+    const negative = math_exp_exponential(-magnitude)
+
+    if positive.status < MATH_OK
+        return positive
+
+    if negative.status < MATH_OK
+        return negative
+
+    return math_exp_result(0.5 * (positive.value + negative.value), 0.0, positive.iterations + negative.iterations, math_error_merge(positive.status, negative.status))
+
+proc math_exp_tanh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    const magnitude = math_exp_abs(value)
+
+    if magnitude >= 20.0
+        if value < 0.0
+            return math_exp_result(-1.0, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+        return math_exp_result(1.0, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+    const result = math_expm1(-2.0 * magnitude)
+
+    if result.status < MATH_OK
+        return result
+
+    mut output = -result.value / (2.0 + result.value)
+
+    if value < 0.0
+        output = -output
+
+    return math_exp_result(output, 0.0, result.iterations, result.status)
+
+proc math_exp_sinhcosh(value: f64) -> MathExponentialHyperbolic
+    mut result: MathExponentialHyperbolic
+
+    const sine = math_exp_sinh(value)
+    const cosine = math_exp_cosh(value)
+
+    result.sine = sine.value
+    result.cosine = cosine.value
+    result.status = math_error_merge(sine.status, cosine.status)
+
+    return result
+
+proc math_exp_coth(value: f64) -> MathExponentialResult
+    const result = math_exp_tanh(value)
+
+    if result.status < MATH_OK
+        return result
+
+    if result.value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const reciprocal = math_error_checked_divide_f64(1.0, result.value)
+
+    return math_exp_result(reciprocal.value, 0.0, result.iterations, math_error_merge(result.status, reciprocal.status))
+
+proc math_exp_sech(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    const magnitude = math_exp_abs(value)
+    const result = math_exp_exponential(MATH_EXP_LN2 - magnitude)
+
+    if result.status < MATH_OK
+        return result
+
+    if magnitude > 20.0
+        return result
+
+    const correction = math_exp_exponential(-2.0 * magnitude)
+
+    if correction.status < MATH_OK
+        return correction
+
+    return math_exp_result(result.value / (1.0 + correction.value), 0.0, result.iterations + correction.iterations, math_error_merge(result.status, correction.status))
+
+proc math_exp_csch(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const magnitude = math_exp_abs(value)
+
+    if magnitude > 20.0
+        const result = math_exp_exponential(MATH_EXP_LN2 - magnitude)
+
+        if result.status < MATH_OK
+            return result
+
+        if value < 0.0
+            return math_exp_result(-result.value, result.error, result.iterations, result.status)
+
+        return result
+
+    const result = math_exp_sinh(value)
+
+    if result.status < MATH_OK
+        return result
+
+    const reciprocal = math_error_checked_divide_f64(1.0, result.value)
+
+    return math_exp_result(reciprocal.value, 0.0, result.iterations, math_error_merge(result.status, reciprocal.status))
+
+# ============================================================================
+# Inverse hyperbolic functions
+# ============================================================================
+
+proc math_exp_asinh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    const magnitude = math_exp_abs(value)
+
+    mut result: MathExponentialResult
+
+    if magnitude > 1.0e150
+        result = math_ln(magnitude)
+
+        if result.status < MATH_OK
+            return result
+
+        result.value += MATH_EXP_LN2
+    else
+        const root = math_exp_sqrt(1.0 + magnitude * magnitude)
+
+        if root.status < MATH_OK
+            return root
+
+        result = math_log1p(magnitude + magnitude * magnitude / (1.0 + root.value))
+
+    if result.status < MATH_OK
+        return result
+
+    if value < 0.0
+        result.value = -result.value
+
+    return result
+
+proc math_exp_acosh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value < 1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value == 1.0
+        return math_exp_success(0.0)
+
+    if value > 1.0e150
+        mut result = math_ln(value)
+
+        if result.status < MATH_OK
+            return result
+
+        result.value += MATH_EXP_LN2
+
+        return result
+
+    const difference = value - 1.0
+    const root = math_exp_sqrt(difference * (value + 1.0))
+
+    if root.status < MATH_OK
+        return root
+
+    return math_log1p(difference + root.value)
+
+proc math_exp_atanh(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value <= -1.0 or value >= 1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value == 0.0
+        return math_exp_success(value)
+
+    const first = math_log1p(value)
+    const second = math_log1p(-value)
+
+    if first.status < MATH_OK
+        return first
+
+    if second.status < MATH_OK
+        return second
+
+    return math_exp_result(0.5 * (first.value - second.value), 0.5 * (first.error + second.error), first.iterations + second.iterations, math_error_merge(first.status, second.status))
+
+proc math_exp_acoth(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if math_exp_abs(value) <= 1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    return math_exp_atanh(1.0 / value)
+
+proc math_exp_asech(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value <= 0.0 or value > 1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value < 1.0e-150
+        mut result = math_ln(value)
+
+        if result.status < MATH_OK
+            return result
+
+        result.value = MATH_EXP_LN2 - result.value
+
+        return result
+
+    return math_exp_acosh(1.0 / value)
+
+proc math_exp_acsch(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value == 0.0
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const magnitude = math_exp_abs(value)
+
+    if magnitude < 1.0e-150
+        mut result = math_ln(magnitude)
+
+        if result.status < MATH_OK
+            return result
+
+        result.value = MATH_EXP_LN2 - result.value
+
+        if value < 0.0
+            result.value = -result.value
+
+        return result
+
+    return math_exp_asinh(1.0 / value)
+
+# ============================================================================
+# Special exponential functions
+# ============================================================================
+
+proc math_exp_exprel(value: f64) -> MathExponentialResult
+    if value == 0.0
+        return math_exp_success(1.0)
+
+    const result = math_expm1(value)
+
+    if result.status < MATH_OK
+        return result
+
+    const quotient = math_error_checked_divide_f64(result.value, value)
+
+    return math_exp_result(quotient.value, 0.0, result.iterations, math_error_merge(result.status, quotient.status))
+
+proc math_exp_logrel(value: f64) -> MathExponentialResult
+    if value == 0.0
+        return math_exp_success(1.0)
+
+    const result = math_log1p(value)
+
+    if result.status < MATH_OK
+        return result
+
+    const quotient = math_error_checked_divide_f64(result.value, value)
+
+    return math_exp_result(quotient.value, 0.0, result.iterations, math_error_merge(result.status, quotient.status))
+
+proc math_exp_sinhc(value: f64) -> MathExponentialResult
+    if value == 0.0
+        return math_exp_success(1.0)
+
+    const result = math_exp_sinh(value)
+
+    if result.status < MATH_OK
+        return result
+
+    const quotient = math_error_checked_divide_f64(result.value, value)
+
+    return math_exp_result(quotient.value, 0.0, result.iterations, math_error_merge(result.status, quotient.status))
+
+proc math_exp_negative(value: f64) -> MathExponentialResult
+    return math_exp_exponential(-value)
+
+proc math_exp_negative_square(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if math_exp_abs(value) > 27.2971284039538
+        return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    return math_exp_exponential(-(value * value))
+
+proc math_exp_square_exponential(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if math_exp_abs(value) > 26.641747557046326
+        return math_exp_failure(MATH_ERROR_OVERFLOW)
+
+    return math_exp_exponential(value * value)
+
+# ============================================================================
+# Stable logarithmic operations
+# ============================================================================
+
+proc math_exp_logaddexp(first: f64, second: f64) -> MathExponentialResult
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    const maximum = math_exp_max(first, second)
+    const minimum = math_exp_min(first, second)
+
+    const difference = minimum - maximum
+
+    if difference < MATH_EXP_MIN_INPUT
+        return math_exp_result(maximum, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+    const exponential = math_exp_exponential(difference)
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    const logarithm = math_log1p(exponential.value)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const result = math_error_checked_add_f64(maximum, logarithm.value)
+
+    return math_exp_result(result.value, logarithm.error, exponential.iterations + logarithm.iterations, math_error_merge3(exponential.status, logarithm.status, result.status))
+
+proc math_exp_logsubexp(first: f64, second: f64) -> MathExponentialResult
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if first <= second
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const difference = second - first
+
+    if difference < MATH_EXP_MIN_INPUT
+        return math_exp_result(first, 0.0, 0, MATH_WARNING_APPROXIMATION)
+
+    const exponential = math_expm1(difference)
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    const logarithm = math_ln(-exponential.value)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const result = math_error_checked_add_f64(first, logarithm.value)
+
+    return math_exp_result(result.value, logarithm.error, exponential.iterations + logarithm.iterations, math_error_merge3(exponential.status, logarithm.status, result.status))
+
+proc math_exp_logsumexp(values: *const f64, length: u64) -> MathExponentialResult
+    if length == 0
+        return math_exp_failure(MATH_ERROR_EMPTY)
+
+    if values == null
+        return math_exp_failure(MATH_ERROR_INVALID)
+
+    mut maximum = values[0]
+    mut index: u64 = 0
+
+    while index < length
+        if not math_exp_is_finite(values[index])
+            return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+        if values[index] > maximum
+            maximum = values[index]
+
+        index += 1
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < length
+        const difference = values[index] - maximum
+
+        if difference >= MATH_EXP_MIN_INPUT
+            const result = math_exp_exponential(difference)
+
+            if result.status < MATH_OK
+                return result
+
+            const adjusted = result.value - correction
+            const next = sum + adjusted
+
+            correction = (next - sum) - adjusted
+            sum = next
+
+        index += 1
+
+    const logarithm = math_ln(sum)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const result = math_error_checked_add_f64(maximum, logarithm.value)
+
+    return math_exp_result(result.value, logarithm.error, logarithm.iterations, math_error_merge(result.status, logarithm.status))
+
+# ============================================================================
+# Logistic functions
+# ============================================================================
+
+proc math_exp_sigmoid(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value >= 0.0
+        const result = math_exp_exponential(-value)
+
+        if result.status < MATH_OK
+            return result
+
+        return math_exp_result(1.0 / (1.0 + result.value), 0.0, result.iterations, result.status)
+
+    const result = math_exp_exponential(value)
+
+    if result.status < MATH_OK
+        return result
+
+    return math_exp_result(result.value / (1.0 + result.value), 0.0, result.iterations, result.status)
+
+proc math_exp_sigmoid_derivative(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    const result = math_exp_exponential(-math_exp_abs(value))
+
+    if result.status < MATH_OK
+        return result
+
+    const denominator = 1.0 + result.value
+
+    return math_exp_result(result.value / (denominator * denominator), 0.0, result.iterations, result.status)
+
+proc math_exp_log_sigmoid(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if value >= 0.0
+        const exponential = math_exp_exponential(-value)
+
+        if exponential.status < MATH_OK
+            return exponential
+
+        mut result = math_log1p(exponential.value)
+
+        result.value = -result.value
+
+        return result
+
+    const exponential = math_exp_exponential(value)
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    mut result = math_log1p(exponential.value)
+
+    if result.status < MATH_OK
+        return result
+
+    result.value = value - result.value
+
+    return result
+
+proc math_exp_logit(probability: f64) -> MathExponentialResult
+    if not math_exp_is_finite(probability)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if probability <= 0.0 or probability >= 1.0
+        return math_exp_failure(MATH_ERROR_PROBABILITY)
+
+    const first = math_ln(probability)
+    const second = math_log1p(-probability)
+
+    if first.status < MATH_OK
+        return first
+
+    if second.status < MATH_OK
+        return second
+
+    return math_exp_result(first.value - second.value, first.error + second.error, first.iterations + second.iterations, math_error_merge(first.status, second.status))
+
+proc math_exp_logistic(value: f64, maximum: f64, rate: f64, midpoint: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value) or not math_exp_is_finite(maximum)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(rate) or not math_exp_is_finite(midpoint)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if maximum <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const difference = math_error_checked_subtract_f64(value, midpoint)
+
+    if difference.status < MATH_OK
+        return math_exp_failure(difference.status)
+
+    const argument = math_error_checked_multiply_f64(rate, difference.value)
+
+    if argument.status < MATH_OK
+        return math_exp_failure(argument.status)
+
+    const sigmoid = math_exp_sigmoid(argument.value)
+
+    if sigmoid.status < MATH_OK
+        return sigmoid
+
+    const result = math_error_checked_multiply_f64(maximum, sigmoid.value)
+
+    return math_exp_result(result.value, 0.0, sigmoid.iterations, math_error_merge(sigmoid.status, result.status))
+
+# ============================================================================
+# Activation functions
+# ============================================================================
+
+proc math_exp_softplus(value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    const exponential = math_exp_exponential(-math_exp_abs(value))
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    const logarithm = math_log1p(exponential.value)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const result = math_error_checked_add_f64(math_exp_max(value, 0.0), logarithm.value)
+
+    return math_exp_result(result.value, logarithm.error, exponential.iterations + logarithm.iterations, math_error_merge3(exponential.status, logarithm.status, result.status))
+
+proc math_exp_softplus_derivative(value: f64) -> MathExponentialResult
+    return math_exp_sigmoid(value)
+
+proc math_exp_elu(value: f64, alpha: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value) or not math_exp_is_finite(alpha)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if alpha < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value >= 0.0
+        return math_exp_success(value)
+
+    const exponential = math_expm1(value)
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    const result = math_error_checked_multiply_f64(alpha, exponential.value)
+
+    return math_exp_result(result.value, 0.0, exponential.iterations, math_error_merge(result.status, exponential.status))
+
+proc math_exp_selu(value: f64) -> MathExponentialResult
+    const alpha: f64 = 1.6732632423543772
+    const scale: f64 = 1.0507009873554805
+
+    const elu = math_exp_elu(value, alpha)
+
+    if elu.status < MATH_OK
+        return elu
+
+    const result = math_error_checked_multiply_f64(scale, elu.value)
+
+    return math_exp_result(result.value, 0.0, elu.iterations, math_error_merge(result.status, elu.status))
+
+proc math_exp_swish(value: f64) -> MathExponentialResult
+    const sigmoid = math_exp_sigmoid(value)
+
+    if sigmoid.status < MATH_OK
+        return sigmoid
+
+    const result = math_error_checked_multiply_f64(value, sigmoid.value)
+
+    return math_exp_result(result.value, 0.0, sigmoid.iterations, math_error_merge(result.status, sigmoid.status))
+
+proc math_exp_swish_beta(value: f64, beta: f64) -> MathExponentialResult
+    const argument = math_error_checked_multiply_f64(value, beta)
+
+    if argument.status < MATH_OK
+        return math_exp_failure(argument.status)
+
+    const sigmoid = math_exp_sigmoid(argument.value)
+
+    if sigmoid.status < MATH_OK
+        return sigmoid
+
+    const result = math_error_checked_multiply_f64(value, sigmoid.value)
+
+    return math_exp_result(result.value, 0.0, sigmoid.iterations, math_error_merge(result.status, sigmoid.status))
+
+proc math_exp_mish(value: f64) -> MathExponentialResult
+    const softplus = math_exp_softplus(value)
+
+    if softplus.status < MATH_OK
+        return softplus
+
+    const hyperbolic = math_exp_tanh(softplus.value)
+
+    if hyperbolic.status < MATH_OK
+        return hyperbolic
+
+    const result = math_error_checked_multiply_f64(value, hyperbolic.value)
+
+    return math_exp_result(result.value, 0.0, softplus.iterations + hyperbolic.iterations, math_error_merge3(result.status, softplus.status, hyperbolic.status))
+
+# ============================================================================
+# Softmax
+# ============================================================================
+
+proc math_exp_softmax(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_ERROR_EMPTY
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut maximum = source[0]
+    mut index: u64 = 0
+
+    while index < length
+        if not math_exp_is_finite(source[index])
+            return MATH_ERROR_NON_FINITE
+
+        if source[index] > maximum
+            maximum = source[index]
+
+        index += 1
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < length
+        const difference = source[index] - maximum
+
+        mut value: f64 = 0.0
+
+        if difference >= MATH_EXP_MIN_INPUT
+            const result = math_exp_exponential(difference)
+
+            if result.status < MATH_OK
+                return result.status
+
+            value = result.value
+
+        destination[index] = value
+
+        const adjusted = value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    if sum <= 0.0
+        return MATH_ERROR_DIVISION_BY_ZERO
+
+    index = 0
+
+    while index < length
+        destination[index] /= sum
+
+        index += 1
+
+    return MATH_WARNING_APPROXIMATION
+
+proc math_exp_log_softmax(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_ERROR_EMPTY
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut maximum = source[0]
+    mut index: u64 = 0
+
+    while index < length
+        if not math_exp_is_finite(source[index])
+            return MATH_ERROR_NON_FINITE
+
+        if source[index] > maximum
+            maximum = source[index]
+
+        index += 1
+
+    mut sum: f64 = 0.0
+
+    index = 0
+
+    while index < length
+        const difference = source[index] - maximum
+
+        if difference >= MATH_EXP_MIN_INPUT
+            const exponential = math_exp_exponential(difference)
+
+            if exponential.status < MATH_OK
+                return exponential.status
+
+            sum += exponential.value
+
+        index += 1
+
+    const logarithm = math_ln(sum)
+
+    if logarithm.status < MATH_OK
+        return logarithm.status
+
+    index = 0
+
+    while index < length
+        const difference = source[index] - maximum
+        const output = difference - logarithm.value
+
+        if not math_exp_is_finite(output)
+            return MATH_ERROR_OVERFLOW
+
+        destination[index] = output
+
+        index += 1
+
+    return MATH_WARNING_APPROXIMATION
+
+# ============================================================================
+# Exponential growth and decay
+# ============================================================================
+
+proc math_exp_growth(initial: f64, rate: f64, duration: f64) -> MathExponentialResult
+    if not math_exp_is_finite(initial) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(duration)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if initial == 0.0
+        return math_exp_success(0.0)
+
+    const argument = math_error_checked_multiply_f64(rate, duration)
+
+    if argument.status < MATH_OK
+        return math_exp_failure(argument.status)
+
+    const logarithm = math_ln(math_exp_abs(initial))
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const combined = math_error_checked_add_f64(logarithm.value, argument.value)
+
+    if combined.status < MATH_OK
+        return math_exp_failure(combined.status)
+
+    mut result = math_exp_exponential(combined.value)
+
+    if result.status < MATH_OK
+        return result
+
+    if initial < 0.0
+        result.value = -result.value
+
+    return result
+
+proc math_exp_decay(initial: f64, rate: f64, duration: f64) -> MathExponentialResult
+    if not math_exp_is_finite(rate) or not math_exp_is_finite(duration)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate < 0.0 or duration < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    return math_exp_growth(initial, -rate, duration)
+
+proc math_exp_growth_model(initial: f64, rate: f64, duration: f64) -> MathExponentialGrowth
+    mut result: MathExponentialGrowth
+
+    const growth = math_exp_growth(initial, rate, duration)
+
+    result.initial = initial
+    result.rate = rate
+    result.duration = duration
+    result.value = growth.value
+    result.status = growth.status
+
+    return result
+
+proc math_exp_growth_rate(initial: f64, final_value: f64, duration: f64) -> MathExponentialResult
+    if not math_exp_is_finite(initial) or not math_exp_is_finite(final_value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(duration)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if initial <= 0.0 or final_value <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if duration <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const first = math_ln(initial)
+    const second = math_ln(final_value)
+
+    if first.status < MATH_OK
+        return first
+
+    if second.status < MATH_OK
+        return second
+
+    const quotient = math_error_checked_divide_f64(second.value - first.value, duration)
+
+    return math_exp_result(quotient.value, 0.0, first.iterations + second.iterations, math_error_merge3(first.status, second.status, quotient.status))
+
+proc math_exp_growth_duration(initial: f64, final_value: f64, rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(initial) or not math_exp_is_finite(final_value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if initial <= 0.0 or final_value <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if rate == 0.0
+        if initial == final_value
+            return math_exp_failure(MATH_ERROR_INFINITE_SOLUTIONS)
+
+        return math_exp_failure(MATH_ERROR_NO_SOLUTION)
+
+    const first = math_ln(initial)
+    const second = math_ln(final_value)
+
+    if first.status < MATH_OK
+        return first
+
+    if second.status < MATH_OK
+        return second
+
+    const result = math_error_checked_divide_f64(second.value - first.value, rate)
+
+    if result.status < MATH_OK
+        return math_exp_failure(result.status)
+
+    if result.value < 0.0
+        return math_exp_failure(MATH_ERROR_NO_SOLUTION)
+
+    return math_exp_result(result.value, 0.0, first.iterations + second.iterations, math_error_merge3(first.status, second.status, result.status))
+
+proc math_exp_doubling_time(rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const result = math_error_checked_divide_f64(MATH_EXP_LN2, rate)
+
+    return math_exp_result(result.value, 0.0, 0, result.status)
+
+proc math_exp_half_life(rate: f64) -> MathExponentialResult
+    return math_exp_doubling_time(rate)
+
+proc math_exp_decay_constant(half_life: f64) -> MathExponentialResult
+    return math_exp_doubling_time(half_life)
+
+proc math_exp_decay_half_life(initial: f64, half_life: f64, duration: f64) -> MathExponentialResult
+    if not math_exp_is_finite(duration)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if duration < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const rate = math_exp_decay_constant(half_life)
+
+    if rate.status < MATH_OK
+        return rate
+
+    return math_exp_decay(initial, rate.value, duration)
+
+# ============================================================================
+# Compound growth
+# ============================================================================
+
+proc math_exp_compound(initial: f64, rate: f64, periods: u64) -> MathExponentialResult
+    if not math_exp_is_finite(initial) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate < -1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if periods == 0
+        return math_exp_success(initial)
+
+    if rate == -1.0
+        return math_exp_success(0.0)
+
+    if initial == 0.0
+        return math_exp_success(0.0)
+
+    const logarithm = math_log1p(rate)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const duration: f64 = (periods) as f64
+
+    return math_exp_growth(initial, logarithm.value, duration)
+
+proc math_exp_compound_periodic(initial: f64, annual_rate: f64, periods_per_year: i32, years: f64) -> MathExponentialResult
+    if not math_exp_is_finite(annual_rate) or not math_exp_is_finite(years)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if periods_per_year <= 0 or years < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const frequency: f64 = (periods_per_year) as f64
+    const periodic_rate = annual_rate / frequency
+
+    if periodic_rate <= -1.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const logarithm = math_log1p(periodic_rate)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const rate = math_error_checked_multiply_f64(logarithm.value, frequency)
+
+    if rate.status < MATH_OK
+        return math_exp_failure(rate.status)
+
+    return math_exp_growth(initial, rate.value, years)
+
+proc math_exp_effective_rate(nominal_rate: f64, periods_per_year: i32) -> MathExponentialResult
+    if not math_exp_is_finite(nominal_rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if periods_per_year <= 0
+        return math_exp_failure(MATH_ERROR_INVALID)
+
+    const frequency: f64 = (periods_per_year) as f64
+
+    const logarithm = math_log1p(nominal_rate / frequency)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    return math_expm1(logarithm.value * frequency)
+
+proc math_exp_continuous_rate(effective_rate: f64) -> MathExponentialResult
+    return math_log1p(effective_rate)
+
+proc math_exp_discrete_rate(continuous_rate: f64) -> MathExponentialResult
+    return math_expm1(continuous_rate)
+
+# ============================================================================
+# Exponential smoothing
+# ============================================================================
+
+proc math_exp_smooth(previous: f64, current: f64, alpha: f64) -> MathExponentialResult
+    if not math_exp_is_finite(previous) or not math_exp_is_finite(current)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if math_error_validate_probability(alpha) < MATH_OK
+        return math_exp_failure(MATH_ERROR_PROBABILITY)
+
+    const output = (1.0 - alpha) * previous + alpha * current
+
+    return math_exp_checked_value(output)
+
+proc math_exp_smooth_time(previous: f64, current: f64, duration: f64, time_constant: f64) -> MathExponentialResult
+    if not math_exp_is_finite(duration) or not math_exp_is_finite(time_constant)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if duration < 0.0 or time_constant <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const ratio = duration / time_constant
+
+    if math_error_is_positive_infinity_f64(ratio)
+        return math_exp_checked_value(current)
+
+    const exponential = math_expm1(-ratio)
+
+    if exponential.status < MATH_OK
+        return exponential
+
+    return math_exp_smooth(previous, current, -exponential.value)
+
+proc math_exp_smooth_half_life(previous: f64, current: f64, duration: f64, half_life: f64) -> MathExponentialResult
+    if not math_exp_is_finite(half_life)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if half_life <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    return math_exp_smooth_time(previous, current, duration, half_life / MATH_EXP_LN2)
+
+# ============================================================================
+# Exponential interpolation
+# ============================================================================
+
+proc math_exp_interpolate(first: f64, second: f64, position: f64) -> MathExponentialResult
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(position)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if first <= 0.0 or second <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if position == 0.0
+        return math_exp_success(first)
+
+    if position == 1.0
+        return math_exp_success(second)
+
+    const first_logarithm = math_ln(first)
+    const second_logarithm = math_ln(second)
+
+    if first_logarithm.status < MATH_OK
+        return first_logarithm
+
+    if second_logarithm.status < MATH_OK
+        return second_logarithm
+
+    const argument = (1.0 - position) * first_logarithm.value + position * second_logarithm.value
+
+    return math_exp_exponential(argument)
+
+proc math_exp_interpolate_clamped(first: f64, second: f64, position: f64) -> MathExponentialResult
+    if not math_exp_is_finite(position)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    mut bounded = position
+
+    if bounded < 0.0
+        bounded = 0.0
+
+    if bounded > 1.0
+        bounded = 1.0
+
+    mut result = math_exp_interpolate(first, second, bounded)
+
+    if result.status >= MATH_OK and bounded != position
+        result.status = MATH_WARNING_CLAMPED
+
+    return result
+
+proc math_exp_inverse_interpolate(first: f64, second: f64, value: f64) -> MathExponentialResult
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if not math_exp_is_finite(value)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if first <= 0.0 or second <= 0.0 or value <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if first == second
+        return math_exp_failure(MATH_ERROR_DIVISION_BY_ZERO)
+
+    const first_logarithm = math_ln(first)
+    const second_logarithm = math_ln(second)
+    const value_logarithm = math_ln(value)
+
+    if first_logarithm.status < MATH_OK
+        return first_logarithm
+
+    if second_logarithm.status < MATH_OK
+        return second_logarithm
+
+    if value_logarithm.status < MATH_OK
+        return value_logarithm
+
+    const denominator = second_logarithm.value - first_logarithm.value
+
+    if denominator == 0.0
+        return math_exp_failure(MATH_ERROR_PRECISION)
+
+    const result = math_error_checked_divide_f64(value_logarithm.value - first_logarithm.value, denominator)
+
+    return math_exp_result(result.value, 0.0, 0, math_error_merge(result.status, MATH_WARNING_APPROXIMATION))
+
+# ============================================================================
+# Geometric means
+# ============================================================================
+
+proc math_exp_geometric_mean(first: f64, second: f64) -> MathExponentialResult
+    if not math_exp_is_finite(first) or not math_exp_is_finite(second)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if first < 0.0 or second < 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if first == 0.0 or second == 0.0
+        return math_exp_success(0.0)
+
+    return math_exp_interpolate(first, second, 0.5)
+
+proc math_exp_geometric_mean_array(values: *const f64, length: u64) -> MathExponentialResult
+    if length == 0
+        return math_exp_failure(MATH_ERROR_EMPTY)
+
+    if values == null
+        return math_exp_failure(MATH_ERROR_INVALID)
+
+    mut index: u64 = 0
+    mut has_zero: Bool = false
+
+    while index < length
+        if not math_exp_is_finite(values[index])
+            return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+        if values[index] < 0.0
+            return math_exp_failure(MATH_ERROR_DOMAIN)
+
+        if values[index] == 0.0
+            has_zero = true
+
+        index += 1
+
+    if has_zero
+        return math_exp_success(0.0)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    index = 0
+
+    while index < length
+        const logarithm = math_ln(values[index])
+
+        if logarithm.status < MATH_OK
+            return logarithm
+
+        const adjusted = logarithm.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    const count: f64 = (length) as f64
+
+    return math_exp_exponential(sum / count)
+
+# ============================================================================
+# Logarithmic transformations
+# ============================================================================
+
+proc math_exp_decibels_power(ratio: f64) -> MathExponentialResult
+    const logarithm = math_log10(ratio)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    return math_exp_result(10.0 * logarithm.value, 10.0 * logarithm.error, logarithm.iterations, logarithm.status)
+
+proc math_exp_decibels_amplitude(ratio: f64) -> MathExponentialResult
+    const logarithm = math_log10(ratio)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    return math_exp_result(20.0 * logarithm.value, 20.0 * logarithm.error, logarithm.iterations, logarithm.status)
+
+proc math_exp_power_from_decibels(value: f64) -> MathExponentialResult
+    return math_exp10(value / 10.0)
+
+proc math_exp_amplitude_from_decibels(value: f64) -> MathExponentialResult
+    return math_exp10(value / 20.0)
+
+proc math_exp_nepers_from_decibels(value: f64) -> MathExponentialResult
+    const result = math_error_checked_multiply_f64(value, MATH_EXP_LN10 / 20.0)
+
+    return math_exp_result(result.value, 0.0, 0, result.status)
+
+proc math_exp_decibels_from_nepers(value: f64) -> MathExponentialResult
+    const result = math_error_checked_multiply_f64(value, 20.0 / MATH_EXP_LN10)
+
+    return math_exp_result(result.value, 0.0, 0, result.status)
+
+# ============================================================================
+# Exponential probability functions
+# ============================================================================
+
+proc math_exp_probability_density(value: f64, rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value < 0.0
+        return math_exp_success(0.0)
+
+    return math_exp_decay(rate, rate, value)
+
+proc math_exp_probability_cumulative(value: f64, rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value <= 0.0
+        return math_exp_success(0.0)
+
+    const argument = rate * value
+
+    if math_error_is_positive_infinity_f64(argument)
+        return math_exp_success(1.0)
+
+    mut result = math_expm1(-argument)
+
+    if result.status < MATH_OK
+        return result
+
+    result.value = -result.value
+
+    return result
+
+proc math_exp_probability_survival(value: f64, rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(value) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if rate <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    if value <= 0.0
+        return math_exp_success(1.0)
+
+    const argument = rate * value
+
+    if math_error_is_positive_infinity_f64(argument)
+        return math_exp_result(0.0, 0.0, 0, MATH_WARNING_UNDERFLOW)
+
+    return math_exp_exponential(-argument)
+
+proc math_exp_probability_quantile(probability: f64, rate: f64) -> MathExponentialResult
+    if not math_exp_is_finite(probability) or not math_exp_is_finite(rate)
+        return math_exp_failure(MATH_ERROR_NON_FINITE)
+
+    if probability < 0.0 or probability >= 1.0
+        return math_exp_failure(MATH_ERROR_PROBABILITY)
+
+    if rate <= 0.0
+        return math_exp_failure(MATH_ERROR_DOMAIN)
+
+    const logarithm = math_log1p(-probability)
+
+    if logarithm.status < MATH_OK
+        return logarithm
+
+    const result = math_error_checked_divide_f64(-logarithm.value, rate)
+
+    return math_exp_result(result.value, 0.0, logarithm.iterations, math_error_merge(result.status, logarithm.status))
+
+# ============================================================================
+# Array transformations
+# ============================================================================
+
+proc math_exp_array(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_OK
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut index: u64 = 0
+    mut status: i32 = MATH_OK
+
+    while index < length
+        const result = math_exp_exponential(source[index])
+
+        if result.status < MATH_OK
+            return result.status
+
+        destination[index] = result.value
+        status = math_error_merge(status, result.status)
+
+        index += 1
+
+    return status
+
+proc math_exp_array_ln(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_OK
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut index: u64 = 0
+    mut status: i32 = MATH_OK
+
+    while index < length
+        const result = math_ln(source[index])
+
+        if result.status < MATH_OK
+            return result.status
+
+        destination[index] = result.value
+        status = math_error_merge(status, result.status)
+
+        index += 1
+
+    return status
+
+proc math_exp_array_power(source: *const f64, destination: *f64, length: u64, exponent: f64) -> i32
+    if length == 0
+        return MATH_OK
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    if not math_exp_is_finite(exponent)
+        return MATH_ERROR_NON_FINITE
+
+    mut index: u64 = 0
+    mut status: i32 = MATH_OK
+
+    while index < length
+        const result = math_exp_power(source[index], exponent)
+
+        if result.status < MATH_OK
+            return result.status
+
+        destination[index] = result.value
+        status = math_error_merge(status, result.status)
+
+        index += 1
+
+    return status
+
+proc math_exp_array_sigmoid(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_OK
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut index: u64 = 0
+    mut status: i32 = MATH_OK
+
+    while index < length
+        const result = math_exp_sigmoid(source[index])
+
+        if result.status < MATH_OK
+            return result.status
+
+        destination[index] = result.value
+        status = math_error_merge(status, result.status)
+
+        index += 1
+
+    return status
+
+proc math_exp_array_sqrt(source: *const f64, destination: *f64, length: u64) -> i32
+    if length == 0
+        return MATH_OK
+
+    if source == null or destination == null
+        return MATH_ERROR_INVALID
+
+    mut index: u64 = 0
+    mut status: i32 = MATH_OK
+
+    while index < length
+        const result = math_exp_sqrt(source[index])
+
+        if result.status < MATH_OK
+            return result.status
+
+        destination[index] = result.value
+        status = math_error_merge(status, result.status)
+
+        index += 1
+
+    return status
+
+# ============================================================================
+# Statistics
+# ============================================================================
+
+proc math_exp_statistics_create() -> MathExponentialStatistics
+    mut result: MathExponentialStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.logarithmic_sum = 0.0
+    result.status = MATH_OK
+
+    return result
+
+proc math_exp_statistics_add(statistics: MathExponentialStatistics, value: f64) -> MathExponentialStatistics
+    mut result = statistics
+
+    if statistics.status < MATH_OK
+        return result
+
+    if not math_exp_is_finite(value)
+        result.status = MATH_ERROR_NON_FINITE
+
+        return result
+
+    if value <= 0.0
+        result.status = MATH_ERROR_DOMAIN
+
+        return result
+
+    const count = math_error_checked_add_u64(statistics.count, 1)
+    const sum = math_error_checked_add_f64(statistics.sum, value)
+    const logarithm = math_ln(value)
+
+    const status = math_error_merge3(count.status, sum.status, logarithm.status)
+
+    if status < MATH_OK
+        result.status = status
+
+        return result
+
+    const logarithmic_sum = math_error_checked_add_f64(statistics.logarithmic_sum, logarithm.value)
+
+    if logarithmic_sum.status < MATH_OK
+        result.status = logarithmic_sum.status
+
+        return result
+
+    if statistics.count == 0
+        result.minimum = value
+        result.maximum = value
+    else
+        result.minimum = math_exp_min(statistics.minimum, value)
+        result.maximum = math_exp_max(statistics.maximum, value)
+
+    result.count = count.value
+    result.sum = sum.value
+    result.logarithmic_sum = logarithmic_sum.value
+    result.status = math_error_merge3(statistics.status, status, logarithmic_sum.status)
+
+    return result
+
+proc math_exp_statistics_mean(statistics: MathExponentialStatistics) -> MathExponentialResult
+    if statistics.status < MATH_OK
+        return math_exp_failure(statistics.status)
+
+    if statistics.count == 0
+        return math_exp_failure(MATH_ERROR_EMPTY)
+
+    const count: f64 = (statistics.count) as f64
+
+    return math_exp_result(statistics.sum / count, 0.0, 0, statistics.status)
+
+proc math_exp_statistics_geometric_mean(statistics: MathExponentialStatistics) -> MathExponentialResult
+    if statistics.status < MATH_OK
+        return math_exp_failure(statistics.status)
+
+    if statistics.count == 0
+        return math_exp_failure(MATH_ERROR_EMPTY)
+
+    const count: f64 = (statistics.count) as f64
+
+    return math_exp_exponential(statistics.logarithmic_sum / count)
+
+# ============================================================================
+# Self-tests
+# ============================================================================
+
+proc math_exp_test_value(result: MathExponentialResult, expected: f64, tolerance: f64) -> Bool
+    if result.status < MATH_OK
+        return false
+
+    return math_exp_near(result.value, expected, tolerance)
+
+proc math_exp_test_exponential() -> Bool
+    if not math_exp_test_value(math_exp_exponential(0.0), 1.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_exponential(1.0), MATH_EXP_E, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_exponential(-1.0), 1.0 / MATH_EXP_E, 1.0e-12)
+        return false
+
+    return true
+
+proc math_exp_test_binary() -> Bool
+    if not math_exp_test_value(math_exp2(10.0), 1024.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp2(-3.0), 0.125, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp2(0.5), MATH_EXP_SQRT2, 1.0e-12)
+        return false
+
+    return true
+
+proc math_exp_test_decimal() -> Bool
+    if not math_exp_test_value(math_exp10(3.0), 1000.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp10(-2.0), 0.01, 1.0e-12)
+        return false
+
+    return true
+
+proc math_exp_test_logarithms() -> Bool
+    if not math_exp_test_value(math_ln(1.0), 0.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_ln(MATH_EXP_E), 1.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_log2(1024.0), 10.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_log10(1000.0), 3.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_log_base(81.0, 3.0), 4.0, 1.0e-12)
+
+proc math_exp_test_expm1() -> Bool
+    if not math_exp_test_value(math_expm1(0.0), 0.0, 1.0e-15)
+        return false
+
+    if not math_exp_test_value(math_expm1(1.0), MATH_EXP_E - 1.0, 1.0e-12)
+        return false
+
+    const result = math_expm1(1.0e-12)
+
+    if result.status < MATH_OK
+        return false
+
+    return math_exp_abs(result.value / 1.0e-12 - 1.0) < 1.0e-10
+
+proc math_exp_test_log1p() -> Bool
+    if not math_exp_test_value(math_log1p(0.0), 0.0, 1.0e-15)
+        return false
+
+    if not math_exp_test_value(math_log1p(1.0), MATH_EXP_LN2, 1.0e-12)
+        return false
+
+    const result = math_log1p(1.0e-12)
+
+    if result.status < MATH_OK
+        return false
+
+    return math_exp_abs(result.value / 1.0e-12 - 1.0) < 1.0e-10
+
+proc math_exp_test_integer_power() -> Bool
+    if not math_exp_test_value(math_exp_power_integer(2.0, 10), 1024.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_power_integer(-2.0, 3), -8.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_power_integer(2.0, -3), 0.125, 1.0e-12)
+        return false
+
+    return true
+
+proc math_exp_test_real_power() -> Bool
+    if not math_exp_test_value(math_exp_power(9.0, 0.5), 3.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_power(16.0, 0.25), 2.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_power(4.0, -0.5), 0.5, 1.0e-12)
+
+proc math_exp_test_roots() -> Bool
+    if not math_exp_test_value(math_exp_sqrt(144.0), 12.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_cbrt(-27.0), -3.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_nth_root(1024.0, 10), 2.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_inverse_sqrt(4.0), 0.5, 1.0e-12)
+
+proc math_exp_test_decomposition() -> Bool
+    const decomposition = math_exp_decompose(12.0)
+
+    if decomposition.status < MATH_OK
+        return false
+
+    if decomposition.mantissa != 0.75
+        return false
+
+    if decomposition.exponent != 4
+        return false
+
+    return math_exp_test_value(math_exp_recompose(decomposition), 12.0, 1.0e-12)
+
+proc math_exp_test_hyperbolic() -> Bool
+    if not math_exp_test_value(math_exp_sinh(0.0), 0.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_cosh(0.0), 1.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_tanh(0.0), 0.0, 1.0e-12)
+        return false
+
+    const pair = math_exp_sinhcosh(1.0)
+
+    if pair.status < MATH_OK
+        return false
+
+    return math_exp_near(pair.cosine * pair.cosine - pair.sine * pair.sine, 1.0, 1.0e-12)
+
+proc math_exp_test_inverse_hyperbolic() -> Bool
+    const sine = math_exp_sinh(0.5)
+    const cosine = math_exp_cosh(0.5)
+    const tangent = math_exp_tanh(0.5)
+
+    if sine.status < MATH_OK or cosine.status < MATH_OK or tangent.status < MATH_OK
+        return false
+
+    if not math_exp_test_value(math_exp_asinh(sine.value), 0.5, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_acosh(cosine.value), 0.5, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_atanh(tangent.value), 0.5, 1.0e-12)
+
+proc math_exp_test_sigmoid() -> Bool
+    if not math_exp_test_value(math_exp_sigmoid(0.0), 0.5, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_sigmoid_derivative(0.0), 0.25, 1.0e-12)
+        return false
+
+    const result = math_exp_sigmoid(2.0)
+
+    if result.status < MATH_OK
+        return false
+
+    return math_exp_test_value(math_exp_logit(result.value), 2.0, 1.0e-12)
+
+proc math_exp_test_activation() -> Bool
+    if not math_exp_test_value(math_exp_softplus(0.0), MATH_EXP_LN2, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_elu(2.0, 1.0), 2.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_swish(0.0), 0.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_mish(0.0), 0.0, 1.0e-12)
+
+proc math_exp_test_growth() -> Bool
+    if not math_exp_test_value(math_exp_growth(100.0, MATH_EXP_LN2, 1.0), 200.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_decay(100.0, MATH_EXP_LN2, 1.0), 50.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_doubling_time(MATH_EXP_LN2), 1.0, 1.0e-12)
+
+proc math_exp_test_compound() -> Bool
+    if not math_exp_test_value(math_exp_compound(100.0, 0.1, 2), 121.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_compound(100.0, 0.1, 0), 100.0, 1.0e-12)
+
+proc math_exp_test_smoothing() -> Bool
+    if not math_exp_test_value(math_exp_smooth(10.0, 20.0, 0.5), 15.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_smooth_half_life(0.0, 100.0, 1.0, 1.0), 50.0, 1.0e-12)
+
+proc math_exp_test_interpolation() -> Bool
+    if not math_exp_test_value(math_exp_interpolate(1.0, 100.0, 0.5), 10.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_inverse_interpolate(1.0, 100.0, 10.0), 0.5, 1.0e-12)
+
+proc math_exp_test_geometric_mean() -> Bool
+    if not math_exp_test_value(math_exp_geometric_mean(4.0, 9.0), 6.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_geometric_mean(0.0, 9.0), 0.0, 1.0e-12)
+
+proc math_exp_test_decibels() -> Bool
+    if not math_exp_test_value(math_exp_decibels_power(100.0), 20.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_decibels_amplitude(10.0), 20.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_amplitude_from_decibels(20.0), 10.0, 1.0e-12)
+
+proc math_exp_test_probability() -> Bool
+    if not math_exp_test_value(math_exp_probability_density(0.0, 2.0), 2.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_probability_cumulative(0.0, 2.0), 0.0, 1.0e-12)
+        return false
+
+    if not math_exp_test_value(math_exp_probability_survival(0.0, 2.0), 1.0, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_probability_quantile(0.5, MATH_EXP_LN2), 1.0, 1.0e-12)
+
+proc math_exp_test_logarithmic_operations() -> Bool
+    if not math_exp_test_value(math_exp_logaddexp(0.0, 0.0), MATH_EXP_LN2, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_logsubexp(MATH_EXP_LN2, 0.0), 0.0, 1.0e-12)
+
+proc math_exp_test_statistics() -> Bool
+    mut statistics = math_exp_statistics_create()
+
+    statistics = math_exp_statistics_add(statistics, 4.0)
+    statistics = math_exp_statistics_add(statistics, 9.0)
+
+    if statistics.count != 2
+        return false
+
+    if not math_exp_test_value(math_exp_statistics_mean(statistics), 6.5, 1.0e-12)
+        return false
+
+    return math_exp_test_value(math_exp_statistics_geometric_mean(statistics), 6.0, 1.0e-12)
+
+proc math_exp_test_extreme_values() -> Bool
+    const overflow = math_exp_exponential(1000.0)
+    const underflow = math_exp_exponential(-1000.0)
+    const large = math_exp_exponential(700.0)
+    const small = math_exp_exponential(-700.0)
+
+    if overflow.status != MATH_ERROR_OVERFLOW
+        return false
+
+    if underflow.status != MATH_WARNING_UNDERFLOW
+        return false
+
+    if large.status < MATH_OK or small.status < MATH_OK
+        return false
+
+    return math_exp_near(large.value * small.value, 1.0, 1.0e-11)
+
+proc math_exp_test_errors() -> Bool
+    const logarithm = math_ln(-1.0)
+    const root = math_exp_sqrt(-1.0)
+    const power = math_exp_power_integer(0.0, -1)
+    const base = math_log_base(10.0, 1.0)
+    const degree = math_exp_nth_root(10.0, 0)
+
+    if logarithm.status != MATH_ERROR_DOMAIN
+        return false
+
+    if root.status != MATH_ERROR_DOMAIN
+        return false
+
+    if power.status != MATH_ERROR_DIVISION_BY_ZERO
+        return false
+
+    if base.status != MATH_ERROR_INVALID_BASE
+        return false
+
+    return degree.status == MATH_ERROR_INVALID_DEGREE
+
+proc math_exp_self_test_count() -> i32
+    return 25
+
+proc math_exp_self_test() -> Bool
+    if not math_exp_test_exponential()
+        return false
+
+    if not math_exp_test_binary()
+        return false
+
+    if not math_exp_test_decimal()
+        return false
+
+    if not math_exp_test_logarithms()
+        return false
+
+    if not math_exp_test_expm1()
+        return false
+
+    if not math_exp_test_log1p()
+        return false
+
+    if not math_exp_test_integer_power()
+        return false
+
+    if not math_exp_test_real_power()
+        return false
+
+    if not math_exp_test_roots()
+        return false
+
+    if not math_exp_test_decomposition()
+        return false
+
+    if not math_exp_test_hyperbolic()
+        return false
+
+    if not math_exp_test_inverse_hyperbolic()
+        return false
+
+    if not math_exp_test_sigmoid()
+        return false
+
+    if not math_exp_test_activation()
+        return false
+
+    if not math_exp_test_growth()
+        return false
+
+    if not math_exp_test_compound()
+        return false
+
+    if not math_exp_test_smoothing()
+        return false
+
+    if not math_exp_test_interpolation()
+        return false
+
+    if not math_exp_test_geometric_mean()
+        return false
+
+    if not math_exp_test_decibels()
+        return false
+
+    if not math_exp_test_probability()
+        return false
+
+    if not math_exp_test_logarithmic_operations()
+        return false
+
+    if not math_exp_test_statistics()
+        return false
+
+    if not math_exp_test_extreme_values()
+        return false
+
+    if not math_exp_test_errors()
+        return false
+
+    return true
+
+proc math_exp_version() -> String
+    return "1.0.0"

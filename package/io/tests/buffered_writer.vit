@@ -1,0 +1,32 @@
+#import <core/assert>
+#import <io/buffered_writer>
+#import <io/descriptor>
+#import <io/error>
+#import <io/pipe>
+
+proc main()
+    mut read_descriptor: i32 = -1
+    mut write_descriptor: i32 = -1
+    core_assert(io_pipe_create(&mut read_descriptor, &mut write_descriptor))
+
+    mut storage: u8[4] = [0, 0, 0, 0]
+    mut writer: BufferedWriter
+    core_assert(buffered_writer_initialize(write_descriptor, storage, &mut writer) == BUFFERED_WRITER_OK)
+    core_assert(buffered_writer_is_valid(storage, writer))
+    core_assert(buffered_writer_is_empty(writer))
+
+    mut source: u8[3] = [65, 66, 67]
+    core_assert(buffered_writer_write(&mut writer, storage, source) == 3)
+    core_assert(buffered_writer_pending(writer) == 3)
+    core_assert(buffered_writer_flush(&mut writer, storage) == BUFFERED_WRITER_OK)
+    core_assert(buffered_writer_is_empty(writer))
+
+    mut received: u8[3] = [0, 0, 0]
+    mut count: u64 = 0
+    core_assert(io_read_exact_slice(read_descriptor, received, &mut count) == IO_OK)
+    core_assert(count == 3)
+    core_assert(received[0] == 65 and received[1] == 66 and received[2] == 67)
+
+    core_assert(buffered_writer_close(&mut writer, storage) == BUFFERED_WRITER_OK)
+    core_assert(not buffered_writer_is_open(writer))
+    core_assert(io_close(read_descriptor))

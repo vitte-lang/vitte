@@ -19,7 +19,7 @@ try {
     $version = Get-VittePackageVersion -SourceRoot $SourceRoot
     $output = [IO.Path]::GetFullPath($OutputDirectory)
     if ($DryRun -or $WhatIfPreference) {
-        Write-Output "Validated native payload: Vitte $version x64; $($payload.ModuleCount) .vitl modules."
+        Write-Output "Validated native payload: Vitte $version x64; no package source modules bundled."
         Write-Output ("Planned formats: " + ($Format -join ', '))
         if ($ReleaseBaseUrl) { Write-Output 'Release metadata requested; real package URLs and SHA-256 values will be used.' }
         Write-Output 'MSIX is not generated: no MSIX application identity, publisher signing certificate, or tested package deployment contract is configured.'

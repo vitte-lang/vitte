@@ -1,0 +1,2439 @@
+#import <math/absolute>
+
+const MATH_ALGEBRA_EPSILON: f64 = 0.000000000001
+const MATH_ALGEBRA_MAX_ITERATIONS: i32 = 256
+
+const MATH_ALGEBRA_OK: i32 = 0
+const MATH_ALGEBRA_NO_SOLUTION: i32 = 1
+const MATH_ALGEBRA_INFINITE_SOLUTIONS: i32 = 2
+const MATH_ALGEBRA_COMPLEX_SOLUTIONS: i32 = 3
+
+const MATH_ALGEBRA_INVALID: i32 = -1
+const MATH_ALGEBRA_SINGULAR: i32 = -2
+const MATH_ALGEBRA_OVERFLOW: i32 = -3
+const MATH_ALGEBRA_NOT_CONVERGED: i32 = -4
+
+const MATH_ALGEBRA_I64_MAX: i64 = 9223372036854775807
+const MATH_ALGEBRA_I64_MIN: i64 = -9223372036854775807 - 1
+
+struct AlgebraScalarResult
+    value: f64
+    status: i32
+
+struct AlgebraIntegerResult
+    value: i64
+    status: i32
+
+struct AlgebraLinearResult
+    root: f64
+    status: i32
+
+struct AlgebraQuadraticResult
+    root1: f64
+    root2: f64
+    imaginary1: f64
+    imaginary2: f64
+    discriminant: f64
+    count: i32
+    status: i32
+
+struct AlgebraSystem2Result
+    x: f64
+    y: f64
+    determinant: f64
+    status: i32
+
+struct AlgebraSystem3Result
+    x: f64
+    y: f64
+    z: f64
+    determinant: f64
+    status: i32
+
+struct AlgebraComplex
+    real: f64
+    imaginary: f64
+
+struct AlgebraVector2
+    x: f64
+    y: f64
+
+struct AlgebraVector3
+    x: f64
+    y: f64
+    z: f64
+
+struct AlgebraMatrix2
+    m11: f64
+    m12: f64
+    m21: f64
+    m22: f64
+
+struct AlgebraMatrix3
+    m11: f64
+    m12: f64
+    m13: f64
+    m21: f64
+    m22: f64
+    m23: f64
+    m31: f64
+    m32: f64
+    m33: f64
+
+struct AlgebraMatrix2Result
+    value: AlgebraMatrix2
+    status: i32
+
+struct AlgebraMatrix3Result
+    value: AlgebraMatrix3
+    status: i32
+
+struct AlgebraComplexResult
+    value: AlgebraComplex
+    status: i32
+
+struct AlgebraIterationResult
+    value: f64
+    residual: f64
+    iterations: i32
+    status: i32
+
+proc math_algebra_is_zero(value: f64) -> Bool
+    return math_abs_f64(value) <= MATH_ALGEBRA_EPSILON
+
+proc math_algebra_is_finite(value: f64) -> Bool
+    return math_abs_is_finite_f64(value)
+
+proc math_algebra_equal(left: f64, right: f64) -> Bool
+    return math_abs_almost_equal_f64(left, right, MATH_ALGEBRA_EPSILON, MATH_ALGEBRA_EPSILON)
+
+proc math_algebra_scalar_result(value: f64, status: i32) -> AlgebraScalarResult
+    mut result: AlgebraScalarResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_algebra_integer_result(value: i64, status: i32) -> AlgebraIntegerResult
+    mut result: AlgebraIntegerResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_algebra_add(left: f64, right: f64) -> f64
+    return left + right
+
+proc math_algebra_subtract(left: f64, right: f64) -> f64
+    return left - right
+
+proc math_algebra_multiply(left: f64, right: f64) -> f64
+    return left * right
+
+proc math_algebra_divide(left: f64, right: f64) -> AlgebraScalarResult
+    if right == 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    const value = left / right
+
+    if not math_algebra_is_finite(value)
+        return math_algebra_scalar_result(value, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(value, MATH_ALGEBRA_OK)
+
+proc math_algebra_reciprocal(value: f64) -> AlgebraScalarResult
+    return math_algebra_divide(1.0, value)
+
+proc math_algebra_negate(value: f64) -> f64
+    return -value
+
+proc math_algebra_square(value: f64) -> f64
+    return value * value
+
+proc math_algebra_cube(value: f64) -> f64
+    return value * value * value
+
+proc math_algebra_fourth_power(value: f64) -> f64
+    const square = value * value
+    return square * square
+
+proc math_algebra_fifth_power(value: f64) -> f64
+    const square = value * value
+    return square * square * value
+
+proc math_algebra_power_unsigned(base: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+    return result
+
+proc math_algebra_power_integer(base: f64, exponent: i64) -> AlgebraScalarResult
+    if exponent == 0
+        return math_algebra_scalar_result(1.0, MATH_ALGEBRA_OK)
+
+    if base == 0.0 and exponent < 0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    mut factor = base
+    mut remaining = exponent
+    mut result: f64 = 1.0
+
+    if remaining < 0
+        factor = 1.0 / factor
+
+    while remaining != 0
+        if remaining % 2 != 0
+            result *= factor
+
+        remaining /= 2
+
+        if remaining != 0
+            factor *= factor
+
+    if not math_algebra_is_finite(result)
+        return math_algebra_scalar_result(result, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_add_checked_i64(left: i64, right: i64) -> AlgebraIntegerResult
+    if right > 0
+        if left > MATH_ALGEBRA_I64_MAX - right
+            return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    if right < 0
+        if left < MATH_ALGEBRA_I64_MIN - right
+            return math_algebra_integer_result(MATH_ALGEBRA_I64_MIN, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_integer_result(left + right, MATH_ALGEBRA_OK)
+
+proc math_algebra_subtract_checked_i64(left: i64, right: i64) -> AlgebraIntegerResult
+    if right > 0
+        if left < MATH_ALGEBRA_I64_MIN + right
+            return math_algebra_integer_result(MATH_ALGEBRA_I64_MIN, MATH_ALGEBRA_OVERFLOW)
+
+    if right < 0
+        if left > MATH_ALGEBRA_I64_MAX + right
+            return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_integer_result(left - right, MATH_ALGEBRA_OK)
+
+proc math_algebra_multiply_checked_i64(left: i64, right: i64) -> AlgebraIntegerResult
+    if left == 0 or right == 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_OK)
+
+    if left > 0
+        if right > 0
+            if left > MATH_ALGEBRA_I64_MAX / right
+                return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+        else
+            if right < MATH_ALGEBRA_I64_MIN / left
+                return math_algebra_integer_result(MATH_ALGEBRA_I64_MIN, MATH_ALGEBRA_OVERFLOW)
+    else
+        if right > 0
+            if left < MATH_ALGEBRA_I64_MIN / right
+                return math_algebra_integer_result(MATH_ALGEBRA_I64_MIN, MATH_ALGEBRA_OVERFLOW)
+        else
+            if left < MATH_ALGEBRA_I64_MAX / right
+                return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_integer_result(left * right, MATH_ALGEBRA_OK)
+
+proc math_algebra_divide_checked_i64(left: i64, right: i64) -> AlgebraIntegerResult
+    if right == 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    if left == MATH_ALGEBRA_I64_MIN and right == -1
+        return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_integer_result(left / right, MATH_ALGEBRA_OK)
+
+proc math_algebra_power_checked_i64(base: i64, exponent: u64) -> AlgebraIntegerResult
+    mut result: i64 = 1
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            const product = math_algebra_multiply_checked_i64(result, factor)
+
+            if product.status != MATH_ALGEBRA_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_algebra_multiply_checked_i64(factor, factor)
+
+            if square.status != MATH_ALGEBRA_OK
+                return square
+
+            factor = square.value
+
+    return math_algebra_integer_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_sqrt(value: f64) -> AlgebraScalarResult
+    if value < 0.0 or not math_algebra_is_finite(value)
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    if value == 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_OK)
+
+    mut normalized = value
+    mut scale: f64 = 1.0
+
+    while normalized >= 4.0
+        normalized /= 4.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 4.0
+        scale /= 2.0
+
+    mut estimate: f64 = 1.0
+    mut iteration = 0
+
+    while iteration < 32
+        const next = 0.5 * (estimate + normalized / estimate)
+
+        if math_abs_f64(next - estimate) <= MATH_ALGEBRA_EPSILON
+            return math_algebra_scalar_result(next * scale, MATH_ALGEBRA_OK)
+
+        estimate = next
+        iteration += 1
+
+    return math_algebra_scalar_result(estimate * scale, MATH_ALGEBRA_NOT_CONVERGED)
+
+proc math_algebra_difference_of_squares(a: f64, b: f64) -> f64
+    return (a - b) * (a + b)
+
+proc math_algebra_square_of_sum(a: f64, b: f64) -> f64
+    const value = a + b
+    return value * value
+
+proc math_algebra_square_of_difference(a: f64, b: f64) -> f64
+    const value = a - b
+    return value * value
+
+proc math_algebra_cube_of_sum(a: f64, b: f64) -> f64
+    return math_algebra_cube(a + b)
+
+proc math_algebra_cube_of_difference(a: f64, b: f64) -> f64
+    return math_algebra_cube(a - b)
+
+proc math_algebra_sum_of_cubes(a: f64, b: f64) -> f64
+    return (a + b) * (a * a - a * b + b * b)
+
+proc math_algebra_difference_of_cubes(a: f64, b: f64) -> f64
+    return (a - b) * (a * a + a * b + b * b)
+
+proc math_algebra_distributive(a: f64, b: f64, c: f64) -> f64
+    return a * b + a * c
+
+proc math_algebra_linear_evaluate(a: f64, b: f64, x: f64) -> f64
+    return a * x + b
+
+proc math_algebra_linear_solve(a: f64, b: f64) -> AlgebraLinearResult
+    mut result: AlgebraLinearResult
+
+    result.root = 0.0
+    result.status = MATH_ALGEBRA_OK
+
+    if not math_algebra_is_finite(a) or not math_algebra_is_finite(b)
+        result.status = MATH_ALGEBRA_INVALID
+        return result
+
+    if a == 0.0
+        if b == 0.0
+            result.status = MATH_ALGEBRA_INFINITE_SOLUTIONS
+        else
+            result.status = MATH_ALGEBRA_NO_SOLUTION
+
+        return result
+
+    result.root = -b / a
+
+    if not math_algebra_is_finite(result.root)
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_linear_solve_equal(a: f64, b: f64, c: f64, d: f64) -> AlgebraLinearResult
+    return math_algebra_linear_solve(a - c, b - d)
+
+proc math_algebra_linear_intercept(a: f64, b: f64) -> AlgebraLinearResult
+    return math_algebra_linear_solve(a, b)
+
+proc math_algebra_linear_slope(x1: f64, y1: f64, x2: f64, y2: f64) -> AlgebraScalarResult
+    return math_algebra_divide(y2 - y1, x2 - x1)
+
+proc math_algebra_quadratic_evaluate(a: f64, b: f64, c: f64, x: f64) -> f64
+    return (a * x + b) * x + c
+
+proc math_algebra_quadratic_derivative(a: f64, b: f64, x: f64) -> f64
+    return 2.0 * a * x + b
+
+proc math_algebra_quadratic_discriminant(a: f64, b: f64, c: f64) -> f64
+    return b * b - 4.0 * a * c
+
+proc math_algebra_quadratic_vertex_x(a: f64, b: f64) -> AlgebraScalarResult
+    return math_algebra_divide(-0.5 * b, a)
+
+proc math_algebra_quadratic_vertex_y(a: f64, b: f64, c: f64) -> AlgebraScalarResult
+    const vertex = math_algebra_quadratic_vertex_x(a, b)
+
+    if vertex.status != MATH_ALGEBRA_OK
+        return vertex
+
+    return math_algebra_scalar_result(math_algebra_quadratic_evaluate(a, b, c, vertex.value), MATH_ALGEBRA_OK)
+
+proc math_algebra_quadratic_solve(a: f64, b: f64, c: f64) -> AlgebraQuadraticResult
+    mut result: AlgebraQuadraticResult
+
+    result.root1 = 0.0
+    result.root2 = 0.0
+    result.imaginary1 = 0.0
+    result.imaginary2 = 0.0
+    result.discriminant = 0.0
+    result.count = 0
+    result.status = MATH_ALGEBRA_OK
+
+    if not math_algebra_is_finite(a) or not math_algebra_is_finite(b) or not math_algebra_is_finite(c)
+        result.status = MATH_ALGEBRA_INVALID
+        return result
+
+    if a == 0.0
+        const linear = math_algebra_linear_solve(b, c)
+
+        result.status = linear.status
+
+        if linear.status == MATH_ALGEBRA_OK
+            result.root1 = linear.root
+            result.root2 = linear.root
+            result.count = 1
+
+        return result
+
+    const scale = math_abs_max_f64(math_abs_max_f64(a, b), c)
+
+    const aa = a / scale
+    const bb = b / scale
+    const cc = c / scale
+
+    if aa == 0.0
+        result.status = MATH_ALGEBRA_OVERFLOW
+        return result
+
+    const discriminant = math_algebra_quadratic_discriminant(aa, bb, cc)
+
+    result.discriminant = math_algebra_quadratic_discriminant(a, b, c)
+
+    if discriminant == 0.0
+        result.root1 = (-0.5 * bb) / aa
+        result.root2 = result.root1
+        result.count = 1
+
+        if not math_algebra_is_finite(result.root1)
+            result.status = MATH_ALGEBRA_OVERFLOW
+
+        return result
+
+    if discriminant < 0.0
+        const magnitude = math_algebra_sqrt(-discriminant)
+
+        if magnitude.status != MATH_ALGEBRA_OK
+            result.status = magnitude.status
+            return result
+
+        result.root1 = (-0.5 * bb) / aa
+        result.root2 = result.root1
+
+        result.imaginary1 = (0.5 * magnitude.value) / math_abs_f64(aa)
+        result.imaginary2 = -result.imaginary1
+
+        result.count = 2
+        result.status = MATH_ALGEBRA_COMPLEX_SOLUTIONS
+
+        if not math_algebra_is_finite(result.root1) or not math_algebra_is_finite(result.imaginary1)
+            result.status = MATH_ALGEBRA_OVERFLOW
+
+        return result
+
+    const square_root = math_algebra_sqrt(discriminant)
+
+    if square_root.status != MATH_ALGEBRA_OK
+        result.status = square_root.status
+        return result
+
+    mut q: f64 = 0.0
+
+    if bb >= 0.0
+        q = -0.5 * (bb + square_root.value)
+    else
+        q = -0.5 * (bb - square_root.value)
+
+    if q == 0.0
+        result.status = MATH_ALGEBRA_OVERFLOW
+        return result
+
+    result.root1 = q / aa
+    result.root2 = cc / q
+    result.count = 2
+
+    if result.root1 > result.root2
+        const temporary = result.root1
+        result.root1 = result.root2
+        result.root2 = temporary
+
+    if not math_algebra_is_finite(result.root1) or not math_algebra_is_finite(result.root2)
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_quadratic_root_sum(a: f64, b: f64) -> AlgebraScalarResult
+    return math_algebra_divide(-b, a)
+
+proc math_algebra_quadratic_root_product(a: f64, c: f64) -> AlgebraScalarResult
+    return math_algebra_divide(c, a)
+
+proc math_algebra_cubic_evaluate(a: f64, b: f64, c: f64, d: f64, x: f64) -> f64
+    return ((a * x + b) * x + c) * x + d
+
+proc math_algebra_cubic_derivative(a: f64, b: f64, c: f64, x: f64) -> f64
+    return (3.0 * a * x + 2.0 * b) * x + c
+
+proc math_algebra_cubic_second_derivative(a: f64, b: f64, x: f64) -> f64
+    return 6.0 * a * x + 2.0 * b
+
+proc math_algebra_quartic_evaluate(a: f64, b: f64, c: f64, d: f64, e: f64, x: f64) -> f64
+    return (((a * x + b) * x + c) * x + d) * x + e
+
+proc math_algebra_polynomial_evaluate(coefficients: f64[], x: f64) -> f64
+    const length = core_slice_length(coefficients)
+
+    mut index = length
+    mut result: f64 = 0.0
+
+    while index > 0
+        index -= 1
+        result = result * x + coefficients[index]
+
+    return result
+
+proc math_algebra_polynomial_derivative_evaluate(coefficients: f64[], x: f64) -> f64
+    const length = core_slice_length(coefficients)
+
+    if length <= 1
+        return 0.0
+
+    mut index = length
+    mut degree: f64 = 0.0
+
+    mut counter: size = 1
+
+    while counter < length
+        degree += 1.0
+        counter += 1
+
+    mut result: f64 = 0.0
+
+    while index > 1
+        index -= 1
+        result = result * x + coefficients[index] * degree
+        degree -= 1.0
+
+    return result
+
+proc math_algebra_polynomial_integral_evaluate(coefficients: f64[], x: f64, constant: f64) -> f64
+    const length = core_slice_length(coefficients)
+
+    mut index = length
+    mut degree: f64 = 0.0
+    mut counter: size = 0
+
+    while counter < length
+        degree += 1.0
+        counter += 1
+
+    mut result: f64 = 0.0
+
+    while index > 0
+        index -= 1
+        result = result * x + coefficients[index] / degree
+        degree -= 1.0
+
+    return result * x + constant
+
+proc math_algebra_polynomial_definite_integral(coefficients: f64[], lower: f64, upper: f64) -> f64
+    const left = math_algebra_polynomial_integral_evaluate(coefficients, lower, 0.0)
+    const right = math_algebra_polynomial_integral_evaluate(coefficients, upper, 0.0)
+
+    return right - left
+
+proc math_algebra_polynomial_degree(coefficients: f64[]) -> i64
+    mut index = core_slice_length(coefficients)
+    mut degree: i64 = 0
+
+    mut counter: size = 0
+
+    while counter < index
+        degree += 1
+        counter += 1
+
+    while index > 0
+        index -= 1
+        degree -= 1
+
+        if coefficients[index] != 0.0
+            return degree
+
+    return -1
+
+proc math_algebra_polynomial_is_zero(coefficients: f64[]) -> Bool
+    return math_algebra_polynomial_degree(coefficients) == -1
+
+proc math_algebra_polynomial_scale(coefficients: f64[], factor: f64)
+    const length = core_slice_length(coefficients)
+
+    mut index: size = 0
+
+    while index < length
+        coefficients[index] *= factor
+        index += 1
+
+proc math_algebra_polynomial_clear(coefficients: f64[])
+    const length = core_slice_length(coefficients)
+
+    mut index: size = 0
+
+    while index < length
+        coefficients[index] = 0.0
+        index += 1
+
+proc math_algebra_polynomial_add(left: f64[], right: f64[], destination: f64[]) -> i32
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+    const destination_length = core_slice_length(destination)
+
+    mut required = left_length
+
+    if right_length > required
+        required = right_length
+
+    if destination_length < required
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 0
+
+    while index < required
+        mut value: f64 = 0.0
+
+        if index < left_length
+            value += left[index]
+
+        if index < right_length
+            value += right[index]
+
+        destination[index] = value
+        index += 1
+
+    while index < destination_length
+        destination[index] = 0.0
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_polynomial_subtract(left: f64[], right: f64[], destination: f64[]) -> i32
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+    const destination_length = core_slice_length(destination)
+
+    mut required = left_length
+
+    if right_length > required
+        required = right_length
+
+    if destination_length < required
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 0
+
+    while index < required
+        mut value: f64 = 0.0
+
+        if index < left_length
+            value += left[index]
+
+        if index < right_length
+            value -= right[index]
+
+        destination[index] = value
+        index += 1
+
+    while index < destination_length
+        destination[index] = 0.0
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_polynomial_multiply(left: f64[], right: f64[], destination: f64[]) -> i32
+    const left_length = core_slice_length(left)
+    const right_length = core_slice_length(right)
+    const destination_length = core_slice_length(destination)
+
+    if left_length == 0 or right_length == 0
+        math_algebra_polynomial_clear(destination)
+        return MATH_ALGEBRA_OK
+
+    if destination_length < left_length
+        return MATH_ALGEBRA_INVALID
+
+    if destination_length - left_length < right_length - 1
+        return MATH_ALGEBRA_INVALID
+
+    math_algebra_polynomial_clear(destination)
+
+    mut i: size = 0
+
+    while i < left_length
+        mut j: size = 0
+
+        while j < right_length
+            destination[i + j] += left[i] * right[j]
+            j += 1
+
+        i += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_polynomial_derivative(source: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    if length <= 1
+        math_algebra_polynomial_clear(destination)
+        return MATH_ALGEBRA_OK
+
+    if capacity < length - 1
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 1
+    mut degree: f64 = 1.0
+
+    while index < length
+        destination[index - 1] = source[index] * degree
+
+        index += 1
+        degree += 1.0
+
+    index = length - 1
+
+    while index < capacity
+        destination[index] = 0.0
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_polynomial_integral(source: f64[], destination: f64[], constant: f64) -> i32
+    const length = core_slice_length(source)
+    const capacity = core_slice_length(destination)
+
+    if capacity <= length
+        return MATH_ALGEBRA_INVALID
+
+    mut index = length
+    mut degree: f64 = 0.0
+    mut counter: size = 0
+
+    while counter < length
+        degree += 1.0
+        counter += 1
+
+    while index > 0
+        destination[index] = source[index - 1] / degree
+
+        index -= 1
+        degree -= 1.0
+
+    destination[0] = constant
+
+    index = length + 1
+
+    while index < capacity
+        destination[index] = 0.0
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_polynomial_remainder(coefficients: f64[], root: f64) -> f64
+    return math_algebra_polynomial_evaluate(coefficients, root)
+
+proc math_algebra_polynomial_has_root(coefficients: f64[], root: f64, tolerance: f64) -> Bool
+    if tolerance < 0.0
+        return false
+
+    return math_abs_f64(math_algebra_polynomial_evaluate(coefficients, root)) <= tolerance
+
+proc math_algebra_arithmetic_term(first: f64, difference: f64, index: f64) -> f64
+    return first + index * difference
+
+proc math_algebra_arithmetic_sum(first: f64, difference: f64, count: f64) -> f64
+    if count <= 0.0
+        return 0.0
+
+    return 0.5 * count * (2.0 * first + (count - 1.0) * difference)
+
+proc math_algebra_arithmetic_sum_bounds(first: f64, last: f64, count: f64) -> f64
+    if count <= 0.0
+        return 0.0
+
+    return count * (0.5 * first + 0.5 * last)
+
+proc math_algebra_arithmetic_difference(first: f64, second: f64) -> f64
+    return second - first
+
+proc math_algebra_arithmetic_mean(left: f64, right: f64) -> f64
+    return 0.5 * left + 0.5 * right
+
+proc math_algebra_geometric_term(first: f64, ratio: f64, index: u64) -> f64
+    return first * math_algebra_power_unsigned(ratio, index)
+
+proc math_algebra_geometric_sum(first: f64, ratio: f64, count: u64) -> f64
+    mut remaining = count
+    mut block_power = ratio
+    mut block_sum: f64 = 1.0
+
+    mut total_power: f64 = 1.0
+    mut total_sum: f64 = 0.0
+
+    while remaining > 0
+        if remaining % 2 == 1
+            total_sum += total_power * block_sum
+            total_power *= block_power
+
+        remaining /= 2
+
+        if remaining > 0
+            block_sum += block_power * block_sum
+            block_power *= block_power
+
+    return first * total_sum
+
+proc math_algebra_geometric_infinite_sum(first: f64, ratio: f64) -> AlgebraScalarResult
+    if math_abs_f64(ratio) >= 1.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    return math_algebra_divide(first, 1.0 - ratio)
+
+proc math_algebra_geometric_ratio(first: f64, second: f64) -> AlgebraScalarResult
+    return math_algebra_divide(second, first)
+
+proc math_algebra_geometric_mean(left: f64, right: f64) -> AlgebraScalarResult
+    if left < 0.0 or right < 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    const a = math_algebra_sqrt(left)
+    const b = math_algebra_sqrt(right)
+
+    if a.status != MATH_ALGEBRA_OK
+        return a
+
+    if b.status != MATH_ALGEBRA_OK
+        return b
+
+    return math_algebra_scalar_result(a.value * b.value, MATH_ALGEBRA_OK)
+
+proc math_algebra_harmonic_mean(left: f64, right: f64) -> AlgebraScalarResult
+    if left <= 0.0 or right <= 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    mut minimum = left
+    mut maximum = right
+
+    if left > right
+        minimum = right
+        maximum = left
+
+    const value = minimum / (0.5 + 0.5 * minimum / maximum)
+
+    return math_algebra_scalar_result(value, MATH_ALGEBRA_OK)
+
+proc math_algebra_gcd(left: u64, right: u64) -> u64
+    mut a = left
+    mut b = right
+
+    while b != 0
+        const remainder = a % b
+        a = b
+        b = remainder
+
+    return a
+
+proc math_algebra_coprime(left: u64, right: u64) -> Bool
+    return math_algebra_gcd(left, right) == 1
+
+proc math_algebra_is_even(value: i64) -> Bool
+    return value % 2 == 0
+
+proc math_algebra_is_odd(value: i64) -> Bool
+    return value % 2 != 0
+
+proc math_algebra_divisible(value: i64, divisor: i64) -> Bool
+    if divisor == 0
+        return false
+
+    if divisor == -1
+        return true
+
+    return value % divisor == 0
+
+proc math_algebra_modulo(value: i64, modulus: i64) -> AlgebraIntegerResult
+    if modulus <= 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    mut remainder = value % modulus
+
+    if remainder < 0
+        remainder += modulus
+
+    return math_algebra_integer_result(remainder, MATH_ALGEBRA_OK)
+
+proc math_algebra_factorial(value: i64) -> AlgebraIntegerResult
+    if value < 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    if value > 20
+        return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    mut result: i64 = 1
+    mut index: i64 = 2
+
+    while index <= value
+        result *= index
+        index += 1
+
+    return math_algebra_integer_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_permutations(n: i64, k: i64) -> AlgebraIntegerResult
+    if n < 0 or k < 0 or k > n
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    mut index: i64 = 0
+    mut result: i64 = 1
+
+    while index < k
+        const product = math_algebra_multiply_checked_i64(result, n - index)
+
+        if product.status != MATH_ALGEBRA_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_algebra_integer_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_gcd_positive_i64(left: i64, right: i64) -> i64
+    if left < 0 or right < 0
+        return 0
+
+    mut a = left
+    mut b = right
+
+    while b != 0
+        const remainder = a % b
+        a = b
+        b = remainder
+
+    return a
+
+proc math_algebra_lcm(left: i64, right: i64) -> AlgebraIntegerResult
+    if left < 0 or right < 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    if left == 0 or right == 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_OK)
+
+    const divisor = math_algebra_gcd_positive_i64(left, right)
+
+    return math_algebra_multiply_checked_i64(left / divisor, right)
+
+proc math_algebra_binomial(n: i64, k: i64) -> AlgebraIntegerResult
+    if n < 0 or k < 0 or k > n
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    mut count = k
+
+    if n - k < count
+        count = n - k
+
+    mut result: i64 = 1
+    mut index: i64 = 1
+
+    while index <= count
+        mut numerator = n - count + index
+        mut denominator = index
+
+        const divisor = math_algebra_gcd_positive_i64(numerator, denominator)
+
+        numerator /= divisor
+        denominator /= divisor
+
+        const result_divisor = math_algebra_gcd_positive_i64(result, denominator)
+
+        result /= result_divisor
+        denominator /= result_divisor
+
+        if denominator != 1
+            return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+        const product = math_algebra_multiply_checked_i64(result, numerator)
+
+        if product.status != MATH_ALGEBRA_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_algebra_integer_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_fibonacci(index: i64) -> AlgebraIntegerResult
+    if index < 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_INVALID)
+
+    if index > 92
+        return math_algebra_integer_result(MATH_ALGEBRA_I64_MAX, MATH_ALGEBRA_OVERFLOW)
+
+    if index == 0
+        return math_algebra_integer_result(0, MATH_ALGEBRA_OK)
+
+    mut previous: i64 = 0
+    mut current: i64 = 1
+    mut position: i64 = 1
+
+    while position < index
+        const next = previous + current
+
+        previous = current
+        current = next
+
+        position += 1
+
+    return math_algebra_integer_result(current, MATH_ALGEBRA_OK)
+
+proc math_algebra_complex_create(real: f64, imaginary: f64) -> AlgebraComplex
+    mut result: AlgebraComplex
+
+    result.real = real
+    result.imaginary = imaginary
+
+    return result
+
+proc math_algebra_complex_zero() -> AlgebraComplex
+    return math_algebra_complex_create(0.0, 0.0)
+
+proc math_algebra_complex_one() -> AlgebraComplex
+    return math_algebra_complex_create(1.0, 0.0)
+
+proc math_algebra_complex_i() -> AlgebraComplex
+    return math_algebra_complex_create(0.0, 1.0)
+
+proc math_algebra_complex_add(left: AlgebraComplex, right: AlgebraComplex) -> AlgebraComplex
+    return math_algebra_complex_create(left.real + right.real, left.imaginary + right.imaginary)
+
+proc math_algebra_complex_subtract(left: AlgebraComplex, right: AlgebraComplex) -> AlgebraComplex
+    return math_algebra_complex_create(left.real - right.real, left.imaginary - right.imaginary)
+
+proc math_algebra_complex_negate(value: AlgebraComplex) -> AlgebraComplex
+    return math_algebra_complex_create(-value.real, -value.imaginary)
+
+proc math_algebra_complex_conjugate(value: AlgebraComplex) -> AlgebraComplex
+    return math_algebra_complex_create(value.real, -value.imaginary)
+
+proc math_algebra_complex_scale(value: AlgebraComplex, factor: f64) -> AlgebraComplex
+    return math_algebra_complex_create(value.real * factor, value.imaginary * factor)
+
+proc math_algebra_complex_multiply(left: AlgebraComplex, right: AlgebraComplex) -> AlgebraComplex
+    const real = left.real * right.real - left.imaginary * right.imaginary
+    const imaginary = left.real * right.imaginary + left.imaginary * right.real
+
+    return math_algebra_complex_create(real, imaginary)
+
+proc math_algebra_complex_norm_squared(value: AlgebraComplex) -> f64
+    return value.real * value.real + value.imaginary * value.imaginary
+
+proc math_algebra_complex_magnitude(value: AlgebraComplex) -> AlgebraScalarResult
+    const scale = math_abs_max_f64(value.real, value.imaginary)
+
+    if not math_algebra_is_finite(scale)
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    if scale == 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_OK)
+
+    const real = value.real / scale
+    const imaginary = value.imaginary / scale
+
+    const root = math_algebra_sqrt(real * real + imaginary * imaginary)
+
+    if root.status != MATH_ALGEBRA_OK
+        return root
+
+    const magnitude = root.value * scale
+
+    if not math_algebra_is_finite(magnitude)
+        return math_algebra_scalar_result(magnitude, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(magnitude, MATH_ALGEBRA_OK)
+
+proc math_algebra_complex_divide(left: AlgebraComplex, right: AlgebraComplex) -> AlgebraComplexResult
+    mut result: AlgebraComplexResult
+
+    result.value = math_algebra_complex_zero()
+    result.status = MATH_ALGEBRA_OK
+
+    const scale = math_abs_max_f64(right.real, right.imaginary)
+
+    if scale == 0.0 or not math_algebra_is_finite(scale)
+        result.status = MATH_ALGEBRA_INVALID
+        return result
+
+    const c = right.real / scale
+    const d = right.imaginary / scale
+
+    const a = left.real / scale
+    const b = left.imaginary / scale
+
+    const denominator = c * c + d * d
+
+    result.value.real = (a * c + b * d) / denominator
+    result.value.imaginary = (b * c - a * d) / denominator
+
+    if not math_algebra_is_finite(result.value.real) or not math_algebra_is_finite(result.value.imaginary)
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_complex_inverse(value: AlgebraComplex) -> AlgebraComplexResult
+    return math_algebra_complex_divide(math_algebra_complex_one(), value)
+
+proc math_algebra_complex_square(value: AlgebraComplex) -> AlgebraComplex
+    return math_algebra_complex_multiply(value, value)
+
+proc math_algebra_complex_power(value: AlgebraComplex, exponent: u64) -> AlgebraComplex
+    mut result = math_algebra_complex_one()
+    mut factor = value
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_algebra_complex_multiply(result, factor)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_algebra_complex_square(factor)
+
+    return result
+
+proc math_algebra_complex_equal(left: AlgebraComplex, right: AlgebraComplex) -> Bool
+    return math_algebra_equal(left.real, right.real) and math_algebra_equal(left.imaginary, right.imaginary)
+
+proc math_algebra_complex_is_real(value: AlgebraComplex) -> Bool
+    return value.imaginary == 0.0
+
+proc math_algebra_complex_is_imaginary(value: AlgebraComplex) -> Bool
+    return value.real == 0.0 and value.imaginary != 0.0
+
+proc math_algebra_complex_is_zero(value: AlgebraComplex) -> Bool
+    return value.real == 0.0 and value.imaginary == 0.0
+
+proc math_algebra_vector2_create(x: f64, y: f64) -> AlgebraVector2
+    mut result: AlgebraVector2
+
+    result.x = x
+    result.y = y
+
+    return result
+
+proc math_algebra_vector2_zero() -> AlgebraVector2
+    return math_algebra_vector2_create(0.0, 0.0)
+
+proc math_algebra_vector2_add(left: AlgebraVector2, right: AlgebraVector2) -> AlgebraVector2
+    return math_algebra_vector2_create(left.x + right.x, left.y + right.y)
+
+proc math_algebra_vector2_subtract(left: AlgebraVector2, right: AlgebraVector2) -> AlgebraVector2
+    return math_algebra_vector2_create(left.x - right.x, left.y - right.y)
+
+proc math_algebra_vector2_scale(value: AlgebraVector2, factor: f64) -> AlgebraVector2
+    return math_algebra_vector2_create(value.x * factor, value.y * factor)
+
+proc math_algebra_vector2_dot(left: AlgebraVector2, right: AlgebraVector2) -> f64
+    return left.x * right.x + left.y * right.y
+
+proc math_algebra_vector2_cross(left: AlgebraVector2, right: AlgebraVector2) -> f64
+    return left.x * right.y - left.y * right.x
+
+proc math_algebra_vector2_perpendicular(value: AlgebraVector2) -> AlgebraVector2
+    return math_algebra_vector2_create(-value.y, value.x)
+
+proc math_algebra_vector2_length_squared(value: AlgebraVector2) -> f64
+    return math_algebra_vector2_dot(value, value)
+
+proc math_algebra_vector2_length(value: AlgebraVector2) -> AlgebraScalarResult
+    return math_algebra_complex_magnitude(math_algebra_complex_create(value.x, value.y))
+
+proc math_algebra_vector2_normalize(value: AlgebraVector2) -> AlgebraVector2
+    const scale = math_abs_max_f64(value.x, value.y)
+
+    if scale == 0.0 or not math_algebra_is_finite(scale)
+        return math_algebra_vector2_zero()
+
+    const x = value.x / scale
+    const y = value.y / scale
+
+    const length = math_algebra_sqrt(x * x + y * y)
+
+    if length.status != MATH_ALGEBRA_OK
+        return math_algebra_vector2_zero()
+
+    return math_algebra_vector2_create(x / length.value, y / length.value)
+
+proc math_algebra_vector2_distance(left: AlgebraVector2, right: AlgebraVector2) -> AlgebraScalarResult
+    return math_algebra_vector2_length(math_algebra_vector2_subtract(left, right))
+
+proc math_algebra_vector2_lerp(left: AlgebraVector2, right: AlgebraVector2, t: f64) -> AlgebraVector2
+    const x = left.x * (1.0 - t) + right.x * t
+    const y = left.y * (1.0 - t) + right.y * t
+
+    return math_algebra_vector2_create(x, y)
+
+proc math_algebra_vector2_project(value: AlgebraVector2, direction: AlgebraVector2) -> AlgebraVector2
+    const normalized = math_algebra_vector2_normalize(direction)
+
+    return math_algebra_vector2_scale(normalized, math_algebra_vector2_dot(value, normalized))
+
+proc math_algebra_vector2_reject(value: AlgebraVector2, direction: AlgebraVector2) -> AlgebraVector2
+    return math_algebra_vector2_subtract(value, math_algebra_vector2_project(value, direction))
+
+proc math_algebra_vector3_create(x: f64, y: f64, z: f64) -> AlgebraVector3
+    mut result: AlgebraVector3
+
+    result.x = x
+    result.y = y
+    result.z = z
+
+    return result
+
+proc math_algebra_vector3_zero() -> AlgebraVector3
+    return math_algebra_vector3_create(0.0, 0.0, 0.0)
+
+proc math_algebra_vector3_add(left: AlgebraVector3, right: AlgebraVector3) -> AlgebraVector3
+    return math_algebra_vector3_create(left.x + right.x, left.y + right.y, left.z + right.z)
+
+proc math_algebra_vector3_subtract(left: AlgebraVector3, right: AlgebraVector3) -> AlgebraVector3
+    return math_algebra_vector3_create(left.x - right.x, left.y - right.y, left.z - right.z)
+
+proc math_algebra_vector3_scale(value: AlgebraVector3, factor: f64) -> AlgebraVector3
+    return math_algebra_vector3_create(value.x * factor, value.y * factor, value.z * factor)
+
+proc math_algebra_vector3_dot(left: AlgebraVector3, right: AlgebraVector3) -> f64
+    return left.x * right.x + left.y * right.y + left.z * right.z
+
+proc math_algebra_vector3_cross(left: AlgebraVector3, right: AlgebraVector3) -> AlgebraVector3
+    const x = left.y * right.z - left.z * right.y
+    const y = left.z * right.x - left.x * right.z
+    const z = left.x * right.y - left.y * right.x
+
+    return math_algebra_vector3_create(x, y, z)
+
+proc math_algebra_vector3_length_squared(value: AlgebraVector3) -> f64
+    return math_algebra_vector3_dot(value, value)
+
+proc math_algebra_vector3_length(value: AlgebraVector3) -> AlgebraScalarResult
+    const scale = math_abs_max_f64(math_abs_max_f64(value.x, value.y), value.z)
+
+    if not math_algebra_is_finite(scale)
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    if scale == 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_OK)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    const root = math_algebra_sqrt(x * x + y * y + z * z)
+
+    if root.status != MATH_ALGEBRA_OK
+        return root
+
+    const length = root.value * scale
+
+    if not math_algebra_is_finite(length)
+        return math_algebra_scalar_result(length, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(length, MATH_ALGEBRA_OK)
+
+proc math_algebra_vector3_normalize(value: AlgebraVector3) -> AlgebraVector3
+    const scale = math_abs_max_f64(math_abs_max_f64(value.x, value.y), value.z)
+
+    if scale == 0.0 or not math_algebra_is_finite(scale)
+        return math_algebra_vector3_zero()
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    const length = math_algebra_sqrt(x * x + y * y + z * z)
+
+    if length.status != MATH_ALGEBRA_OK
+        return math_algebra_vector3_zero()
+
+    return math_algebra_vector3_create(x / length.value, y / length.value, z / length.value)
+
+proc math_algebra_vector3_distance(left: AlgebraVector3, right: AlgebraVector3) -> AlgebraScalarResult
+    return math_algebra_vector3_length(math_algebra_vector3_subtract(left, right))
+
+proc math_algebra_vector3_project(value: AlgebraVector3, direction: AlgebraVector3) -> AlgebraVector3
+    const normalized = math_algebra_vector3_normalize(direction)
+
+    return math_algebra_vector3_scale(normalized, math_algebra_vector3_dot(value, normalized))
+
+proc math_algebra_vector3_reject(value: AlgebraVector3, direction: AlgebraVector3) -> AlgebraVector3
+    return math_algebra_vector3_subtract(value, math_algebra_vector3_project(value, direction))
+
+proc math_algebra_vector3_lerp(left: AlgebraVector3, right: AlgebraVector3, t: f64) -> AlgebraVector3
+    const x = left.x * (1.0 - t) + right.x * t
+    const y = left.y * (1.0 - t) + right.y * t
+    const z = left.z * (1.0 - t) + right.z * t
+
+    return math_algebra_vector3_create(x, y, z)
+
+proc math_algebra_vector3_triple_product(a: AlgebraVector3, b: AlgebraVector3, c: AlgebraVector3) -> f64
+    return math_algebra_vector3_dot(a, math_algebra_vector3_cross(b, c))
+
+proc math_algebra_matrix2_create(m11: f64, m12: f64, m21: f64, m22: f64) -> AlgebraMatrix2
+    mut result: AlgebraMatrix2
+
+    result.m11 = m11
+    result.m12 = m12
+    result.m21 = m21
+    result.m22 = m22
+
+    return result
+
+proc math_algebra_matrix2_zero() -> AlgebraMatrix2
+    return math_algebra_matrix2_create(0.0, 0.0, 0.0, 0.0)
+
+proc math_algebra_matrix2_identity() -> AlgebraMatrix2
+    return math_algebra_matrix2_create(1.0, 0.0, 0.0, 1.0)
+
+proc math_algebra_matrix2_diagonal(x: f64, y: f64) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(x, 0.0, 0.0, y)
+
+proc math_algebra_matrix2_add(a: AlgebraMatrix2, b: AlgebraMatrix2) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(a.m11 + b.m11, a.m12 + b.m12, a.m21 + b.m21, a.m22 + b.m22)
+
+proc math_algebra_matrix2_subtract(a: AlgebraMatrix2, b: AlgebraMatrix2) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(a.m11 - b.m11, a.m12 - b.m12, a.m21 - b.m21, a.m22 - b.m22)
+
+proc math_algebra_matrix2_scale(a: AlgebraMatrix2, factor: f64) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(a.m11 * factor, a.m12 * factor, a.m21 * factor, a.m22 * factor)
+
+proc math_algebra_matrix2_multiply(a: AlgebraMatrix2, b: AlgebraMatrix2) -> AlgebraMatrix2
+    const m11 = a.m11 * b.m11 + a.m12 * b.m21
+    const m12 = a.m11 * b.m12 + a.m12 * b.m22
+    const m21 = a.m21 * b.m11 + a.m22 * b.m21
+    const m22 = a.m21 * b.m12 + a.m22 * b.m22
+
+    return math_algebra_matrix2_create(m11, m12, m21, m22)
+
+proc math_algebra_matrix2_transpose(value: AlgebraMatrix2) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(value.m11, value.m21, value.m12, value.m22)
+
+proc math_algebra_matrix2_trace(value: AlgebraMatrix2) -> f64
+    return value.m11 + value.m22
+
+proc math_algebra_matrix2_determinant(value: AlgebraMatrix2) -> f64
+    return value.m11 * value.m22 - value.m12 * value.m21
+
+proc math_algebra_matrix2_adjugate(value: AlgebraMatrix2) -> AlgebraMatrix2
+    return math_algebra_matrix2_create(value.m22, -value.m12, -value.m21, value.m11)
+
+proc math_algebra_matrix2_max_magnitude(value: AlgebraMatrix2) -> f64
+    const first = math_abs_max_f64(value.m11, value.m12)
+    const second = math_abs_max_f64(value.m21, value.m22)
+
+    return math_abs_max_f64(first, second)
+
+proc math_algebra_matrix2_inverse(value: AlgebraMatrix2) -> AlgebraMatrix2Result
+    mut result: AlgebraMatrix2Result
+
+    result.value = math_algebra_matrix2_zero()
+    result.status = MATH_ALGEBRA_OK
+
+    const scale = math_algebra_matrix2_max_magnitude(value)
+
+    if not math_algebra_is_finite(scale)
+        result.status = MATH_ALGEBRA_INVALID
+        return result
+
+    if scale == 0.0
+        result.status = MATH_ALGEBRA_SINGULAR
+        return result
+
+    const normalized = math_algebra_matrix2_create(value.m11 / scale, value.m12 / scale, value.m21 / scale, value.m22 / scale)
+
+    const determinant = math_algebra_matrix2_determinant(normalized)
+
+    if math_algebra_is_zero(determinant)
+        result.status = MATH_ALGEBRA_SINGULAR
+        return result
+
+    const adjugate = math_algebra_matrix2_adjugate(normalized)
+
+    result.value.m11 = (adjugate.m11 / determinant) / scale
+    result.value.m12 = (adjugate.m12 / determinant) / scale
+    result.value.m21 = (adjugate.m21 / determinant) / scale
+    result.value.m22 = (adjugate.m22 / determinant) / scale
+
+    if not math_algebra_is_finite(math_algebra_matrix2_max_magnitude(result.value))
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_matrix2_transform(matrix: AlgebraMatrix2, vector: AlgebraVector2) -> AlgebraVector2
+    const x = matrix.m11 * vector.x + matrix.m12 * vector.y
+    const y = matrix.m21 * vector.x + matrix.m22 * vector.y
+
+    return math_algebra_vector2_create(x, y)
+
+proc math_algebra_matrix2_power(matrix: AlgebraMatrix2, exponent: u64) -> AlgebraMatrix2
+    mut result = math_algebra_matrix2_identity()
+    mut factor = matrix
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_algebra_matrix2_multiply(result, factor)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_algebra_matrix2_multiply(factor, factor)
+
+    return result
+
+proc math_algebra_matrix2_is_symmetric(value: AlgebraMatrix2) -> Bool
+    return math_algebra_equal(value.m12, value.m21)
+
+proc math_algebra_matrix2_is_diagonal(value: AlgebraMatrix2) -> Bool
+    return math_algebra_is_zero(value.m12) and math_algebra_is_zero(value.m21)
+
+proc math_algebra_matrix2_is_identity(value: AlgebraMatrix2) -> Bool
+    return math_algebra_matrix2_is_diagonal(value) and math_algebra_equal(value.m11, 1.0) and math_algebra_equal(value.m22, 1.0)
+
+proc math_algebra_matrix2_eigenvalues(value: AlgebraMatrix2) -> AlgebraQuadraticResult
+    const trace = math_algebra_matrix2_trace(value)
+    const determinant = math_algebra_matrix2_determinant(value)
+
+    return math_algebra_quadratic_solve(1.0, -trace, determinant)
+
+proc math_algebra_matrix3_create(m11: f64, m12: f64, m13: f64, m21: f64, m22: f64, m23: f64, m31: f64, m32: f64, m33: f64) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = m11
+    result.m12 = m12
+    result.m13 = m13
+
+    result.m21 = m21
+    result.m22 = m22
+    result.m23 = m23
+
+    result.m31 = m31
+    result.m32 = m32
+    result.m33 = m33
+
+    return result
+
+proc math_algebra_matrix3_zero() -> AlgebraMatrix3
+    return math_algebra_matrix3_create(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+proc math_algebra_matrix3_identity() -> AlgebraMatrix3
+    return math_algebra_matrix3_create(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+proc math_algebra_matrix3_diagonal(x: f64, y: f64, z: f64) -> AlgebraMatrix3
+    return math_algebra_matrix3_create(x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, z)
+
+proc math_algebra_matrix3_add(a: AlgebraMatrix3, b: AlgebraMatrix3) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = a.m11 + b.m11
+    result.m12 = a.m12 + b.m12
+    result.m13 = a.m13 + b.m13
+
+    result.m21 = a.m21 + b.m21
+    result.m22 = a.m22 + b.m22
+    result.m23 = a.m23 + b.m23
+
+    result.m31 = a.m31 + b.m31
+    result.m32 = a.m32 + b.m32
+    result.m33 = a.m33 + b.m33
+
+    return result
+
+proc math_algebra_matrix3_subtract(a: AlgebraMatrix3, b: AlgebraMatrix3) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = a.m11 - b.m11
+    result.m12 = a.m12 - b.m12
+    result.m13 = a.m13 - b.m13
+
+    result.m21 = a.m21 - b.m21
+    result.m22 = a.m22 - b.m22
+    result.m23 = a.m23 - b.m23
+
+    result.m31 = a.m31 - b.m31
+    result.m32 = a.m32 - b.m32
+    result.m33 = a.m33 - b.m33
+
+    return result
+
+proc math_algebra_matrix3_scale(a: AlgebraMatrix3, factor: f64) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = a.m11 * factor
+    result.m12 = a.m12 * factor
+    result.m13 = a.m13 * factor
+
+    result.m21 = a.m21 * factor
+    result.m22 = a.m22 * factor
+    result.m23 = a.m23 * factor
+
+    result.m31 = a.m31 * factor
+    result.m32 = a.m32 * factor
+    result.m33 = a.m33 * factor
+
+    return result
+
+proc math_algebra_matrix3_multiply(a: AlgebraMatrix3, b: AlgebraMatrix3) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = a.m11 * b.m11 + a.m12 * b.m21 + a.m13 * b.m31
+    result.m12 = a.m11 * b.m12 + a.m12 * b.m22 + a.m13 * b.m32
+    result.m13 = a.m11 * b.m13 + a.m12 * b.m23 + a.m13 * b.m33
+
+    result.m21 = a.m21 * b.m11 + a.m22 * b.m21 + a.m23 * b.m31
+    result.m22 = a.m21 * b.m12 + a.m22 * b.m22 + a.m23 * b.m32
+    result.m23 = a.m21 * b.m13 + a.m22 * b.m23 + a.m23 * b.m33
+
+    result.m31 = a.m31 * b.m11 + a.m32 * b.m21 + a.m33 * b.m31
+    result.m32 = a.m31 * b.m12 + a.m32 * b.m22 + a.m33 * b.m32
+    result.m33 = a.m31 * b.m13 + a.m32 * b.m23 + a.m33 * b.m33
+
+    return result
+
+proc math_algebra_matrix3_transpose(value: AlgebraMatrix3) -> AlgebraMatrix3
+    return math_algebra_matrix3_create(value.m11, value.m21, value.m31, value.m12, value.m22, value.m32, value.m13, value.m23, value.m33)
+
+proc math_algebra_matrix3_trace(value: AlgebraMatrix3) -> f64
+    return value.m11 + value.m22 + value.m33
+
+proc math_algebra_matrix3_determinant(value: AlgebraMatrix3) -> f64
+    const a = value.m11 * (value.m22 * value.m33 - value.m23 * value.m32)
+    const b = value.m12 * (value.m21 * value.m33 - value.m23 * value.m31)
+    const c = value.m13 * (value.m21 * value.m32 - value.m22 * value.m31)
+
+    return a - b + c
+
+proc math_algebra_matrix3_cofactor(value: AlgebraMatrix3) -> AlgebraMatrix3
+    mut result: AlgebraMatrix3
+
+    result.m11 = value.m22 * value.m33 - value.m23 * value.m32
+    result.m12 = value.m23 * value.m31 - value.m21 * value.m33
+    result.m13 = value.m21 * value.m32 - value.m22 * value.m31
+
+    result.m21 = value.m13 * value.m32 - value.m12 * value.m33
+    result.m22 = value.m11 * value.m33 - value.m13 * value.m31
+    result.m23 = value.m12 * value.m31 - value.m11 * value.m32
+
+    result.m31 = value.m12 * value.m23 - value.m13 * value.m22
+    result.m32 = value.m13 * value.m21 - value.m11 * value.m23
+    result.m33 = value.m11 * value.m22 - value.m12 * value.m21
+
+    return result
+
+proc math_algebra_matrix3_adjugate(value: AlgebraMatrix3) -> AlgebraMatrix3
+    return math_algebra_matrix3_transpose(math_algebra_matrix3_cofactor(value))
+
+proc math_algebra_matrix3_max_magnitude(value: AlgebraMatrix3) -> f64
+    const first = math_abs_max_f64(math_abs_max_f64(value.m11, value.m12), value.m13)
+    const second = math_abs_max_f64(math_abs_max_f64(value.m21, value.m22), value.m23)
+    const third = math_abs_max_f64(math_abs_max_f64(value.m31, value.m32), value.m33)
+
+    return math_abs_max_f64(math_abs_max_f64(first, second), third)
+
+proc math_algebra_matrix3_inverse(value: AlgebraMatrix3) -> AlgebraMatrix3Result
+    mut result: AlgebraMatrix3Result
+
+    result.value = math_algebra_matrix3_zero()
+    result.status = MATH_ALGEBRA_OK
+
+    const scale = math_algebra_matrix3_max_magnitude(value)
+
+    if not math_algebra_is_finite(scale)
+        result.status = MATH_ALGEBRA_INVALID
+        return result
+
+    if scale == 0.0
+        result.status = MATH_ALGEBRA_SINGULAR
+        return result
+
+    mut normalized: AlgebraMatrix3
+
+    normalized.m11 = value.m11 / scale
+    normalized.m12 = value.m12 / scale
+    normalized.m13 = value.m13 / scale
+
+    normalized.m21 = value.m21 / scale
+    normalized.m22 = value.m22 / scale
+    normalized.m23 = value.m23 / scale
+
+    normalized.m31 = value.m31 / scale
+    normalized.m32 = value.m32 / scale
+    normalized.m33 = value.m33 / scale
+
+    const determinant = math_algebra_matrix3_determinant(normalized)
+
+    if math_algebra_is_zero(determinant)
+        result.status = MATH_ALGEBRA_SINGULAR
+        return result
+
+    const adjugate = math_algebra_matrix3_adjugate(normalized)
+
+    result.value.m11 = (adjugate.m11 / determinant) / scale
+    result.value.m12 = (adjugate.m12 / determinant) / scale
+    result.value.m13 = (adjugate.m13 / determinant) / scale
+
+    result.value.m21 = (adjugate.m21 / determinant) / scale
+    result.value.m22 = (adjugate.m22 / determinant) / scale
+    result.value.m23 = (adjugate.m23 / determinant) / scale
+
+    result.value.m31 = (adjugate.m31 / determinant) / scale
+    result.value.m32 = (adjugate.m32 / determinant) / scale
+    result.value.m33 = (adjugate.m33 / determinant) / scale
+
+    if not math_algebra_is_finite(math_algebra_matrix3_max_magnitude(result.value))
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_matrix3_transform(matrix: AlgebraMatrix3, vector: AlgebraVector3) -> AlgebraVector3
+    const x = matrix.m11 * vector.x + matrix.m12 * vector.y + matrix.m13 * vector.z
+    const y = matrix.m21 * vector.x + matrix.m22 * vector.y + matrix.m23 * vector.z
+    const z = matrix.m31 * vector.x + matrix.m32 * vector.y + matrix.m33 * vector.z
+
+    return math_algebra_vector3_create(x, y, z)
+
+proc math_algebra_matrix3_power(matrix: AlgebraMatrix3, exponent: u64) -> AlgebraMatrix3
+    mut result = math_algebra_matrix3_identity()
+    mut factor = matrix
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result = math_algebra_matrix3_multiply(result, factor)
+
+        remaining /= 2
+
+        if remaining > 0
+            factor = math_algebra_matrix3_multiply(factor, factor)
+
+    return result
+
+proc math_algebra_matrix3_is_symmetric(value: AlgebraMatrix3) -> Bool
+    return math_algebra_equal(value.m12, value.m21) and math_algebra_equal(value.m13, value.m31) and math_algebra_equal(value.m23, value.m32)
+
+proc math_algebra_matrix3_is_diagonal(value: AlgebraMatrix3) -> Bool
+    return math_algebra_is_zero(value.m12) and math_algebra_is_zero(value.m13) and math_algebra_is_zero(value.m21) and math_algebra_is_zero(value.m23) and math_algebra_is_zero(value.m31) and math_algebra_is_zero(value.m32)
+
+proc math_algebra_matrix3_is_identity(value: AlgebraMatrix3) -> Bool
+    return math_algebra_matrix3_is_diagonal(value) and math_algebra_equal(value.m11, 1.0) and math_algebra_equal(value.m22, 1.0) and math_algebra_equal(value.m33, 1.0)
+
+proc math_algebra_system2_solve(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> AlgebraSystem2Result
+    mut result: AlgebraSystem2Result
+
+    result.x = 0.0
+    result.y = 0.0
+
+    const matrix = math_algebra_matrix2_create(a, b, c, d)
+
+    result.determinant = math_algebra_matrix2_determinant(matrix)
+
+    const inverse = math_algebra_matrix2_inverse(matrix)
+
+    result.status = inverse.status
+
+    if inverse.status != MATH_ALGEBRA_OK
+        return result
+
+    const solution = math_algebra_matrix2_transform(inverse.value, math_algebra_vector2_create(e, f))
+
+    result.x = solution.x
+    result.y = solution.y
+
+    if not math_algebra_is_finite(result.x) or not math_algebra_is_finite(result.y)
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_system3_solve(matrix: AlgebraMatrix3, right: AlgebraVector3) -> AlgebraSystem3Result
+    mut result: AlgebraSystem3Result
+
+    result.x = 0.0
+    result.y = 0.0
+    result.z = 0.0
+
+    result.determinant = math_algebra_matrix3_determinant(matrix)
+
+    const inverse = math_algebra_matrix3_inverse(matrix)
+
+    result.status = inverse.status
+
+    if inverse.status != MATH_ALGEBRA_OK
+        return result
+
+    const solution = math_algebra_matrix3_transform(inverse.value, right)
+
+    result.x = solution.x
+    result.y = solution.y
+    result.z = solution.z
+
+    if not math_algebra_is_finite(result.x) or not math_algebra_is_finite(result.y) or not math_algebra_is_finite(result.z)
+        result.status = MATH_ALGEBRA_OVERFLOW
+
+    return result
+
+proc math_algebra_iteration_result(value: f64, residual: f64, iterations: i32, status: i32) -> AlgebraIterationResult
+    mut result: AlgebraIterationResult
+
+    result.value = value
+    result.residual = residual
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_algebra_polynomial_newton(coefficients: f64[], initial: f64, tolerance: f64, maximum_iterations: i32) -> AlgebraIterationResult
+    if tolerance <= 0.0 or not math_algebra_is_finite(tolerance)
+        return math_algebra_iteration_result(initial, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    if maximum_iterations <= 0 or not math_algebra_is_finite(initial)
+        return math_algebra_iteration_result(initial, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    mut value = initial
+    mut iteration = 0
+
+    while iteration < maximum_iterations
+        const residual = math_algebra_polynomial_evaluate(coefficients, value)
+
+        if not math_algebra_is_finite(residual)
+            return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_OVERFLOW)
+
+        if math_abs_f64(residual) <= tolerance
+            return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_OK)
+
+        const derivative = math_algebra_polynomial_derivative_evaluate(coefficients, value)
+
+        if derivative == 0.0 or not math_algebra_is_finite(derivative)
+            return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+        const next = value - residual / derivative
+
+        if not math_algebra_is_finite(next)
+            return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_OVERFLOW)
+
+        iteration += 1
+
+        if next == value
+            return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+        value = next
+
+    const residual = math_algebra_polynomial_evaluate(coefficients, value)
+
+    if math_abs_f64(residual) <= tolerance
+        return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_OK)
+
+    return math_algebra_iteration_result(value, residual, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+proc math_algebra_polynomial_bisection(coefficients: f64[], lower: f64, upper: f64, tolerance: f64, maximum_iterations: i32) -> AlgebraIterationResult
+    if lower > upper or tolerance <= 0.0 or maximum_iterations <= 0
+        return math_algebra_iteration_result(0.0, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    if not math_algebra_is_finite(lower) or not math_algebra_is_finite(upper) or not math_algebra_is_finite(tolerance)
+        return math_algebra_iteration_result(0.0, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    mut left = lower
+    mut right = upper
+
+    mut left_value = math_algebra_polynomial_evaluate(coefficients, left)
+    const right_value = math_algebra_polynomial_evaluate(coefficients, right)
+
+    if not math_algebra_is_finite(left_value) or not math_algebra_is_finite(right_value)
+        return math_algebra_iteration_result(0.0, 0.0, 0, MATH_ALGEBRA_OVERFLOW)
+
+    if math_abs_f64(left_value) <= tolerance
+        return math_algebra_iteration_result(left, left_value, 0, MATH_ALGEBRA_OK)
+
+    if math_abs_f64(right_value) <= tolerance
+        return math_algebra_iteration_result(right, right_value, 0, MATH_ALGEBRA_OK)
+
+    if (left_value > 0.0 and right_value > 0.0) or (left_value < 0.0 and right_value < 0.0)
+        return math_algebra_iteration_result(0.0, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    mut iteration = 0
+
+    while iteration < maximum_iterations
+        const middle = 0.5 * left + 0.5 * right
+        const middle_value = math_algebra_polynomial_evaluate(coefficients, middle)
+
+        iteration += 1
+
+        if not math_algebra_is_finite(middle_value)
+            return math_algebra_iteration_result(middle, middle_value, iteration, MATH_ALGEBRA_OVERFLOW)
+
+        if math_abs_f64(middle_value) <= tolerance
+            return math_algebra_iteration_result(middle, middle_value, iteration, MATH_ALGEBRA_OK)
+
+        if math_abs_f64(0.5 * right - 0.5 * left) <= tolerance
+            return math_algebra_iteration_result(middle, middle_value, iteration, MATH_ALGEBRA_OK)
+
+        if middle == left or middle == right
+            return math_algebra_iteration_result(middle, middle_value, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+        if (left_value < 0.0 and middle_value > 0.0) or (left_value > 0.0 and middle_value < 0.0)
+            right = middle
+        else
+            left = middle
+            left_value = middle_value
+
+    const middle = 0.5 * left + 0.5 * right
+    const residual = math_algebra_polynomial_evaluate(coefficients, middle)
+
+    return math_algebra_iteration_result(middle, residual, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+proc math_algebra_polynomial_secant(coefficients: f64[], first: f64, second: f64, tolerance: f64, maximum_iterations: i32) -> AlgebraIterationResult
+    if tolerance <= 0.0 or maximum_iterations <= 0
+        return math_algebra_iteration_result(second, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    if not math_algebra_is_finite(first) or not math_algebra_is_finite(second) or not math_algebra_is_finite(tolerance)
+        return math_algebra_iteration_result(second, 0.0, 0, MATH_ALGEBRA_INVALID)
+
+    mut previous = first
+    mut current = second
+    mut iteration = 0
+
+    mut previous_value = math_algebra_polynomial_evaluate(coefficients, previous)
+    mut current_value = math_algebra_polynomial_evaluate(coefficients, current)
+
+    while iteration < maximum_iterations
+        if not math_algebra_is_finite(previous_value) or not math_algebra_is_finite(current_value)
+            return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_OVERFLOW)
+
+        if math_abs_f64(current_value) <= tolerance
+            return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_OK)
+
+        const denominator = current_value - previous_value
+
+        if denominator == 0.0 or not math_algebra_is_finite(denominator)
+            return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+        const next = current - (current_value / denominator) * (current - previous)
+
+        if not math_algebra_is_finite(next)
+            return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_OVERFLOW)
+
+        if next == current
+            return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+        previous = current
+        previous_value = current_value
+
+        current = next
+        current_value = math_algebra_polynomial_evaluate(coefficients, current)
+
+        iteration += 1
+
+    if math_abs_f64(current_value) <= tolerance
+        return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_OK)
+
+    return math_algebra_iteration_result(current, current_value, iteration, MATH_ALGEBRA_NOT_CONVERGED)
+
+proc math_algebra_lerp(start: f64, finish: f64, t: f64) -> f64
+    return start * (1.0 - t) + finish * t
+
+proc math_algebra_inverse_lerp(start: f64, finish: f64, value: f64) -> AlgebraScalarResult
+    return math_algebra_divide(value - start, finish - start)
+
+proc math_algebra_remap(value: f64, source_minimum: f64, source_maximum: f64, destination_minimum: f64, destination_maximum: f64) -> AlgebraScalarResult
+    const normalized = math_algebra_inverse_lerp(source_minimum, source_maximum, value)
+
+    if normalized.status != MATH_ALGEBRA_OK
+        return normalized
+
+    const result = math_algebra_lerp(destination_minimum, destination_maximum, normalized.value)
+
+    if not math_algebra_is_finite(result)
+        return math_algebra_scalar_result(result, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_clamp(value: f64, minimum: f64, maximum: f64) -> f64
+    if minimum > maximum
+        return value
+
+    if value < minimum
+        return minimum
+
+    if value > maximum
+        return maximum
+
+    return value
+
+proc math_algebra_saturate(value: f64) -> f64
+    return math_algebra_clamp(value, 0.0, 1.0)
+
+proc math_algebra_smoothstep(value: f64) -> f64
+    const t = math_algebra_saturate(value)
+
+    return t * t * (3.0 - 2.0 * t)
+
+proc math_algebra_smootherstep(value: f64) -> f64
+    const t = math_algebra_saturate(value)
+
+    return t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+
+proc math_algebra_bezier_quadratic(a: f64, b: f64, c: f64, t: f64) -> f64
+    const first = math_algebra_lerp(a, b, t)
+    const second = math_algebra_lerp(b, c, t)
+
+    return math_algebra_lerp(first, second, t)
+
+proc math_algebra_bezier_cubic(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64
+    const first = math_algebra_lerp(a, b, t)
+    const second = math_algebra_lerp(b, c, t)
+    const third = math_algebra_lerp(c, d, t)
+
+    const left = math_algebra_lerp(first, second, t)
+    const right = math_algebra_lerp(second, third, t)
+
+    return math_algebra_lerp(left, right, t)
+
+proc math_algebra_sum(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut total: f64 = 0.0
+
+    while index < length
+        total += values[index]
+        index += 1
+
+    return total
+
+proc math_algebra_sum_compensated(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut total: f64 = 0.0
+    mut compensation: f64 = 0.0
+
+    while index < length
+        const corrected = values[index] - compensation
+        const next = total + corrected
+
+        compensation = (next - total) - corrected
+        total = next
+
+        index += 1
+
+    return total
+
+proc math_algebra_product(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut result: f64 = 1.0
+
+    while index < length
+        result *= values[index]
+        index += 1
+
+    return result
+
+proc math_algebra_sum_squares(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut result: f64 = 0.0
+
+    while index < length
+        result += values[index] * values[index]
+        index += 1
+
+    return result
+
+proc math_algebra_dot(left: f64[], right: f64[]) -> AlgebraScalarResult
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right)
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+    mut index: size = 0
+    mut result: f64 = 0.0
+
+    while index < length
+        result += left[index] * right[index]
+        index += 1
+
+    if not math_algebra_is_finite(result)
+        return math_algebra_scalar_result(result, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_norm_l2(values: f64[]) -> AlgebraScalarResult
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut scale: f64 = 0.0
+    mut sum: f64 = 1.0
+
+    while index < length
+        const magnitude = math_abs_f64(values[index])
+
+        if not math_algebra_is_finite(magnitude)
+            return math_algebra_scalar_result(0.0, MATH_ALGEBRA_INVALID)
+
+        if magnitude != 0.0
+            if magnitude > scale
+                const ratio = scale / magnitude
+
+                sum = 1.0 + sum * ratio * ratio
+                scale = magnitude
+            else
+                const ratio = magnitude / scale
+
+                sum += ratio * ratio
+
+        index += 1
+
+    if scale == 0.0
+        return math_algebra_scalar_result(0.0, MATH_ALGEBRA_OK)
+
+    const root = math_algebra_sqrt(sum)
+
+    if root.status != MATH_ALGEBRA_OK
+        return root
+
+    const result = scale * root.value
+
+    if not math_algebra_is_finite(result)
+        return math_algebra_scalar_result(result, MATH_ALGEBRA_OVERFLOW)
+
+    return math_algebra_scalar_result(result, MATH_ALGEBRA_OK)
+
+proc math_algebra_array_scale(values: f64[], factor: f64)
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] *= factor
+        index += 1
+
+proc math_algebra_array_add(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right) or length != core_slice_length(destination)
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = left[index] + right[index]
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_array_subtract(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right) or length != core_slice_length(destination)
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = left[index] - right[index]
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_array_multiply(left: f64[], right: f64[], destination: f64[]) -> i32
+    const length = core_slice_length(left)
+
+    if length != core_slice_length(right) or length != core_slice_length(destination)
+        return MATH_ALGEBRA_INVALID
+
+    mut index: size = 0
+
+    while index < length
+        destination[index] = left[index] * right[index]
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_array_normalize(values: f64[]) -> i32
+    const norm = math_algebra_norm_l2(values)
+
+    if norm.status != MATH_ALGEBRA_OK
+        return norm.status
+
+    if norm.value == 0.0
+        return MATH_ALGEBRA_INVALID
+
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] /= norm.value
+        index += 1
+
+    return MATH_ALGEBRA_OK
+
+proc math_algebra_status_name(status: i32) -> String
+    if status == MATH_ALGEBRA_OK
+        return "ok"
+
+    if status == MATH_ALGEBRA_NO_SOLUTION
+        return "no_solution"
+
+    if status == MATH_ALGEBRA_INFINITE_SOLUTIONS
+        return "infinite_solutions"
+
+    if status == MATH_ALGEBRA_COMPLEX_SOLUTIONS
+        return "complex_solutions"
+
+    if status == MATH_ALGEBRA_INVALID
+        return "invalid_argument"
+
+    if status == MATH_ALGEBRA_SINGULAR
+        return "singular_matrix"
+
+    if status == MATH_ALGEBRA_OVERFLOW
+        return "overflow"
+
+    if status == MATH_ALGEBRA_NOT_CONVERGED
+        return "not_converged"
+
+    return "unknown"
+
+proc math_algebra_status_is_error(status: i32) -> Bool
+    return status < 0
+
+proc math_algebra_status_is_success(status: i32) -> Bool
+    return status == MATH_ALGEBRA_OK or status == MATH_ALGEBRA_COMPLEX_SOLUTIONS
+
+proc math_algebra_self_test() -> i32
+    mut failures = 0
+
+    if math_algebra_square(5.0) != 25.0
+        failures += 1
+
+    if math_algebra_cube(3.0) != 27.0
+        failures += 1
+
+    if math_algebra_fourth_power(2.0) != 16.0
+        failures += 1
+
+    if math_algebra_fifth_power(2.0) != 32.0
+        failures += 1
+
+    if math_algebra_power_unsigned(2.0, 10) != 1024.0
+        failures += 1
+
+    const negative_power = math_algebra_power_integer(2.0, -3)
+
+    if negative_power.value != 0.125
+        failures += 1
+
+    const zero_power = math_algebra_power_integer(0.0, -1)
+
+    if zero_power.status != MATH_ALGEBRA_INVALID
+        failures += 1
+
+    const addition = math_algebra_add_checked_i64(MATH_ALGEBRA_I64_MAX, 1)
+
+    if addition.status != MATH_ALGEBRA_OVERFLOW
+        failures += 1
+
+    const subtraction = math_algebra_subtract_checked_i64(MATH_ALGEBRA_I64_MIN, 1)
+
+    if subtraction.status != MATH_ALGEBRA_OVERFLOW
+        failures += 1
+
+    const multiplication = math_algebra_multiply_checked_i64(MATH_ALGEBRA_I64_MIN, -1)
+
+    if multiplication.status != MATH_ALGEBRA_OVERFLOW
+        failures += 1
+
+    const integer_power = math_algebra_power_checked_i64(2, 10)
+
+    if integer_power.value != 1024
+        failures += 1
+
+    const root = math_algebra_sqrt(144.0)
+
+    if not math_algebra_equal(root.value, 12.0)
+        failures += 1
+
+    const invalid_root = math_algebra_sqrt(-1.0)
+
+    if invalid_root.status != MATH_ALGEBRA_INVALID
+        failures += 1
+
+    if math_algebra_difference_of_squares(5.0, 3.0) != 16.0
+        failures += 1
+
+    if math_algebra_square_of_sum(2.0, 3.0) != 25.0
+        failures += 1
+
+    if math_algebra_sum_of_cubes(2.0, 3.0) != 35.0
+        failures += 1
+
+    const linear = math_algebra_linear_solve(2.0, -10.0)
+
+    if linear.root != 5.0
+        failures += 1
+
+    const impossible = math_algebra_linear_solve(0.0, 1.0)
+
+    if impossible.status != MATH_ALGEBRA_NO_SOLUTION
+        failures += 1
+
+    const infinite = math_algebra_linear_solve(0.0, 0.0)
+
+    if infinite.status != MATH_ALGEBRA_INFINITE_SOLUTIONS
+        failures += 1
+
+    const quadratic = math_algebra_quadratic_solve(1.0, -5.0, 6.0)
+
+    if not math_algebra_equal(quadratic.root1, 2.0)
+        failures += 1
+
+    if not math_algebra_equal(quadratic.root2, 3.0)
+        failures += 1
+
+    const repeated = math_algebra_quadratic_solve(1.0, -4.0, 4.0)
+
+    if repeated.count != 1
+        failures += 1
+
+    const complex_roots = math_algebra_quadratic_solve(1.0, 0.0, 1.0)
+
+    if complex_roots.status != MATH_ALGEBRA_COMPLEX_SOLUTIONS
+        failures += 1
+
+    if not math_algebra_equal(complex_roots.imaginary1, 1.0)
+        failures += 1
+
+    if math_algebra_cubic_evaluate(1.0, 0.0, 0.0, -8.0, 2.0) != 0.0
+        failures += 1
+
+    if math_algebra_arithmetic_term(2.0, 3.0, 4.0) != 14.0
+        failures += 1
+
+    if math_algebra_arithmetic_sum(1.0, 1.0, 10.0) != 55.0
+        failures += 1
+
+    if math_algebra_geometric_term(2.0, 3.0, 3) != 54.0
+        failures += 1
+
+    if math_algebra_geometric_sum(1.0, 2.0, 5) != 31.0
+        failures += 1
+
+    if math_algebra_geometric_sum(3.0, 1.0, 4) != 12.0
+        failures += 1
+
+    if math_algebra_gcd(48, 18) != 6
+        failures += 1
+
+    const lcm = math_algebra_lcm(12, 18)
+
+    if lcm.value != 36
+        failures += 1
+
+    if not math_algebra_coprime(17, 19)
+        failures += 1
+
+    if not math_algebra_is_even(-4)
+        failures += 1
+
+    if not math_algebra_is_odd(-3)
+        failures += 1
+
+    const modulo = math_algebra_modulo(-7, 5)
+
+    if modulo.value != 3
+        failures += 1
+
+    const factorial = math_algebra_factorial(10)
+
+    if factorial.value != 3628800
+        failures += 1
+
+    const permutations = math_algebra_permutations(5, 3)
+
+    if permutations.value != 60
+        failures += 1
+
+    const binomial = math_algebra_binomial(10, 3)
+
+    if binomial.value != 120
+        failures += 1
+
+    const fibonacci = math_algebra_fibonacci(20)
+
+    if fibonacci.value != 6765
+        failures += 1
+
+    const complex = math_algebra_complex_create(3.0, 4.0)
+    const magnitude = math_algebra_complex_magnitude(complex)
+
+    if not math_algebra_equal(magnitude.value, 5.0)
+        failures += 1
+
+    const imaginary_square = math_algebra_complex_square(math_algebra_complex_i())
+
+    if imaginary_square.real != -1.0 or imaginary_square.imaginary != 0.0
+        failures += 1
+
+    const complex_division = math_algebra_complex_divide(complex, complex)
+
+    if not math_algebra_complex_equal(complex_division.value, math_algebra_complex_one())
+        failures += 1
+
+    const vector = math_algebra_vector2_create(3.0, 4.0)
+    const vector_length = math_algebra_vector2_length(vector)
+
+    if not math_algebra_equal(vector_length.value, 5.0)
+        failures += 1
+
+    const unit = math_algebra_vector2_normalize(vector)
+    const unit_length = math_algebra_vector2_length(unit)
+
+    if not math_algebra_equal(unit_length.value, 1.0)
+        failures += 1
+
+    const axis_x = math_algebra_vector3_create(1.0, 0.0, 0.0)
+    const axis_y = math_algebra_vector3_create(0.0, 1.0, 0.0)
+
+    const cross = math_algebra_vector3_cross(axis_x, axis_y)
+
+    if cross.x != 0.0 or cross.y != 0.0 or cross.z != 1.0
+        failures += 1
+
+    if math_algebra_vector3_dot(axis_x, axis_y) != 0.0
+        failures += 1
+
+    const matrix2 = math_algebra_matrix2_create(4.0, 7.0, 2.0, 6.0)
+
+    if math_algebra_matrix2_determinant(matrix2) != 10.0
+        failures += 1
+
+    const inverse2 = math_algebra_matrix2_inverse(matrix2)
+
+    if inverse2.status != MATH_ALGEBRA_OK
+        failures += 1
+
+    if not math_algebra_matrix2_is_identity(math_algebra_matrix2_multiply(matrix2, inverse2.value))
+        failures += 1
+
+    const matrix3 = math_algebra_matrix3_create(1.0, 2.0, 3.0, 0.0, 1.0, 4.0, 5.0, 6.0, 0.0)
+
+    if math_algebra_matrix3_determinant(matrix3) != 1.0
+        failures += 1
+
+    const inverse3 = math_algebra_matrix3_inverse(matrix3)
+
+    if inverse3.status != MATH_ALGEBRA_OK
+        failures += 1
+
+    if not math_algebra_matrix3_is_identity(math_algebra_matrix3_multiply(matrix3, inverse3.value))
+        failures += 1
+
+    const singular = math_algebra_matrix2_inverse(math_algebra_matrix2_create(1.0, 2.0, 2.0, 4.0))
+
+    if singular.status != MATH_ALGEBRA_SINGULAR
+        failures += 1
+
+    const system2 = math_algebra_system2_solve(2.0, 1.0, 1.0, -1.0, 7.0, 2.0)
+
+    if not math_algebra_equal(system2.x, 3.0)
+        failures += 1
+
+    if not math_algebra_equal(system2.y, 1.0)
+        failures += 1
+
+    const diagonal = math_algebra_matrix3_diagonal(2.0, 3.0, 4.0)
+    const right = math_algebra_vector3_create(4.0, 9.0, 16.0)
+
+    const system3 = math_algebra_system3_solve(diagonal, right)
+
+    if not math_algebra_equal(system3.x, 2.0)
+        failures += 1
+
+    if not math_algebra_equal(system3.y, 3.0)
+        failures += 1
+
+    if not math_algebra_equal(system3.z, 4.0)
+        failures += 1
+
+    if math_algebra_lerp(0.0, 100.0, 0.5) != 50.0
+        failures += 1
+
+    if math_algebra_smoothstep(0.5) != 0.5
+        failures += 1
+
+    if math_algebra_smootherstep(0.5) != 0.5
+        failures += 1
+
+    if math_algebra_clamp(100.0, 0.0, 10.0) != 10.0
+        failures += 1
+
+    const remapped = math_algebra_remap(5.0, 0.0, 10.0, 0.0, 100.0)
+
+    if remapped.value != 50.0
+        failures += 1
+
+    if math_algebra_bezier_quadratic(0.0, 10.0, 20.0, 0.5) != 10.0
+        failures += 1
+
+    if math_algebra_bezier_cubic(0.0, 10.0, 20.0, 30.0, 0.5) != 15.0
+        failures += 1
+
+    return failures
+
+proc math_algebra_self_test_passed() -> Bool
+    return math_algebra_self_test() == 0

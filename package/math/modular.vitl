@@ -1,0 +1,2226 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/modular
+# ============================================================
+
+const MATH_MODULAR_OK: i32 = 0
+const MATH_MODULAR_INVALID: i32 = -1
+const MATH_MODULAR_ZERO_MODULUS: i32 = -2
+const MATH_MODULAR_NO_INVERSE: i32 = -3
+const MATH_MODULAR_NO_SOLUTION: i32 = -4
+const MATH_MODULAR_OVERFLOW: i32 = -5
+const MATH_MODULAR_BUFFER_ERROR: i32 = -6
+const MATH_MODULAR_NOT_PRIME: i32 = -7
+const MATH_MODULAR_LIMIT_REACHED: i32 = -8
+
+const MATH_MODULAR_U64_MAX: u64 = 18446744073709551615
+const MATH_MODULAR_I64_MAX: i64 = 9223372036854775807
+const MATH_MODULAR_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_MODULAR_DEFAULT_LIMIT: u64 = 1000000
+
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct ModularResult
+    value: u64
+    status: i32
+
+struct ModularIntegerResult
+    value: i64
+    status: i32
+
+struct ModularContext
+    modulus: u64
+
+struct ModularValue
+    value: u64
+    modulus: u64
+
+struct ModularValueResult
+    value: ModularValue
+    status: i32
+
+struct ModularCongruence
+    residue: u64
+    modulus: u64
+
+struct ModularCongruenceResult
+    residue: u64
+    modulus: u64
+    status: i32
+
+struct ModularLinearResult
+    solution: u64
+    period: u64
+    count: u64
+    status: i32
+
+struct ModularExtendedGcd
+    gcd: u64
+    x: i64
+    y: i64
+    status: i32
+
+struct ModularFactorizationResult
+    count: u64
+    remaining: u64
+    status: i32
+
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_modular_result(value: u64, status: i32) -> ModularResult
+    mut result: ModularResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_modular_success(value: u64) -> ModularResult
+    return math_modular_result(value, MATH_MODULAR_OK)
+
+proc math_modular_failure(status: i32) -> ModularResult
+    return math_modular_result(0, status)
+
+proc math_modular_result_ok(result: ModularResult) -> Bool
+    return result.status == MATH_MODULAR_OK
+
+proc math_modular_result_or(result: ModularResult, fallback: u64) -> u64
+    if result.status == MATH_MODULAR_OK
+        return result.value
+
+    return fallback
+
+proc math_modular_congruence_result(residue: u64, modulus: u64, status: i32) -> ModularCongruenceResult
+    mut result: ModularCongruenceResult
+    result.residue = residue
+    result.modulus = modulus
+    result.status = status
+    return result
+
+proc math_modular_linear_result(solution: u64, period: u64, count: u64, status: i32) -> ModularLinearResult
+    mut result: ModularLinearResult
+    result.solution = solution
+    result.period = period
+    result.count = count
+    result.status = status
+    return result
+
+
+# ============================================================
+# Integer utilities
+# ============================================================
+
+proc math_modular_min(a: u64, b: u64) -> u64
+    if a < b
+        return a
+
+    return b
+
+proc math_modular_max(a: u64, b: u64) -> u64
+    if a > b
+        return a
+
+    return b
+
+proc math_modular_magnitude(value: i64) -> u64
+    if value >= 0
+        const result: u64 = (value) as u64
+        return result
+
+    const magnitude: u64 = (-(value + 1)) as u64
+
+    return magnitude + 1
+
+proc math_modular_is_even(value: u64) -> Bool
+    return value % 2 == 0
+
+proc math_modular_is_odd(value: u64) -> Bool
+    return value % 2 != 0
+
+proc math_modular_checked_add(a: u64, b: u64) -> ModularResult
+    if a > MATH_MODULAR_U64_MAX - b
+        return math_modular_failure(MATH_MODULAR_OVERFLOW)
+
+    return math_modular_success(a + b)
+
+proc math_modular_checked_multiply(a: u64, b: u64) -> ModularResult
+    if a == 0 or b == 0
+        return math_modular_success(0)
+
+    if a > MATH_MODULAR_U64_MAX / b
+        return math_modular_failure(MATH_MODULAR_OVERFLOW)
+
+    return math_modular_success(a * b)
+
+
+# ============================================================
+# Greatest common divisor
+# ============================================================
+
+proc math_modular_gcd(a: u64, b: u64) -> u64
+    mut left = a
+    mut right = b
+
+    while right != 0
+        const remainder = left % right
+        left = right
+        right = remainder
+
+    return left
+
+proc math_modular_gcd3(a: u64, b: u64, c: u64) -> u64
+    return math_modular_gcd(math_modular_gcd(a, b), c)
+
+proc math_modular_lcm(a: u64, b: u64) -> ModularResult
+    if a == 0 or b == 0
+        return math_modular_success(0)
+
+    const divisor = math_modular_gcd(a, b)
+
+    return math_modular_checked_multiply(a / divisor, b)
+
+proc math_modular_coprime(a: u64, b: u64) -> Bool
+    return math_modular_gcd(a, b) == 1
+
+proc math_modular_divides(divisor: u64, value: u64) -> Bool
+    if divisor == 0
+        return false
+
+    return value % divisor == 0
+
+
+# ============================================================
+# Modular normalization
+# ============================================================
+
+proc math_modular_valid(modulus: u64) -> Bool
+    return modulus != 0
+
+proc math_modular_normalize(value: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    return math_modular_success(value % modulus)
+
+proc math_modular_normalize_signed(value: i64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    const magnitude = math_modular_magnitude(value)
+    const remainder = magnitude % modulus
+
+    if value >= 0 or remainder == 0
+        return math_modular_success(remainder)
+
+    return math_modular_success(modulus - remainder)
+
+proc math_modular_congruent(a: u64, b: u64, modulus: u64) -> Bool
+    if modulus == 0
+        return false
+
+    return a % modulus == b % modulus
+
+proc math_modular_congruent_signed(a: i64, b: i64, modulus: u64) -> Bool
+    if modulus == 0
+        return false
+
+    const left = math_modular_normalize_signed(a, modulus)
+    const right = math_modular_normalize_signed(b, modulus)
+
+    return left.value == right.value
+
+proc math_modular_is_zero(value: u64, modulus: u64) -> Bool
+    if modulus == 0
+        return false
+
+    return value % modulus == 0
+
+proc math_modular_is_one(value: u64, modulus: u64) -> Bool
+    if modulus == 0
+        return false
+
+    return value % modulus == 1 % modulus
+
+
+# ============================================================
+# Overflow-safe modular arithmetic
+#
+# Internal reduced operands must be smaller than modulus.
+# ============================================================
+
+proc math_modular_add_reduced(a: u64, b: u64, modulus: u64) -> u64
+    if a >= modulus - b
+        return a - (modulus - b)
+
+    return a + b
+
+proc math_modular_subtract_reduced(a: u64, b: u64, modulus: u64) -> u64
+    if a >= b
+        return a - b
+
+    return modulus - (b - a)
+
+proc math_modular_multiply_reduced(a: u64, b: u64, modulus: u64) -> u64
+    if a == 0 or b == 0
+        return 0
+
+    if a <= MATH_MODULAR_U64_MAX / b
+        return (a * b) % modulus
+
+    mut left = a
+    mut right = b
+    mut result: u64 = 0
+
+    while right != 0
+        if right % 2 != 0
+            result = math_modular_add_reduced(result, left, modulus)
+
+        right /= 2
+
+        if right != 0
+            left = math_modular_add_reduced(left, left, modulus)
+
+    return result
+
+proc math_modular_add(a: u64, b: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    return math_modular_success(
+        math_modular_add_reduced(a % modulus, b % modulus, modulus)
+    )
+
+proc math_modular_subtract(a: u64, b: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    return math_modular_success(
+        math_modular_subtract_reduced(a % modulus, b % modulus, modulus)
+    )
+
+proc math_modular_multiply(a: u64, b: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    return math_modular_success(
+        math_modular_multiply_reduced(a % modulus, b % modulus, modulus)
+    )
+
+proc math_modular_negate(value: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    const remainder = value % modulus
+
+    if remainder == 0
+        return math_modular_success(0)
+
+    return math_modular_success(modulus - remainder)
+
+proc math_modular_increment(value: u64, modulus: u64) -> ModularResult
+    return math_modular_add(value, 1, modulus)
+
+proc math_modular_decrement(value: u64, modulus: u64) -> ModularResult
+    return math_modular_subtract(value, 1, modulus)
+
+proc math_modular_double(value: u64, modulus: u64) -> ModularResult
+    return math_modular_add(value, value, modulus)
+
+proc math_modular_square(value: u64, modulus: u64) -> ModularResult
+    return math_modular_multiply(value, value, modulus)
+
+proc math_modular_cube(value: u64, modulus: u64) -> ModularResult
+    const square = math_modular_square(value, modulus)
+
+    if square.status != MATH_MODULAR_OK
+        return square
+
+    return math_modular_multiply(square.value, value, modulus)
+
+proc math_modular_multiply_add(a: u64, b: u64, c: u64, modulus: u64) -> ModularResult
+    const product = math_modular_multiply(a, b, modulus)
+
+    if product.status != MATH_MODULAR_OK
+        return product
+
+    return math_modular_add(product.value, c, modulus)
+
+
+# ============================================================
+# Modular exponentiation
+# ============================================================
+
+proc math_modular_power(base: u64, exponent: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    mut factor = base % modulus
+    mut remaining = exponent
+    mut result: u64 = 1 % modulus
+
+    while remaining != 0
+        if remaining % 2 != 0
+            result = math_modular_multiply_reduced(
+                result,
+                factor,
+                modulus
+            )
+
+        remaining /= 2
+
+        if remaining != 0
+            factor = math_modular_multiply_reduced(
+                factor,
+                factor,
+                modulus
+            )
+
+    return math_modular_success(result)
+
+proc math_modular_power2(exponent: u64, modulus: u64) -> ModularResult
+    return math_modular_power(2, exponent, modulus)
+
+proc math_modular_power10(exponent: u64, modulus: u64) -> ModularResult
+    return math_modular_power(10, exponent, modulus)
+
+
+# ============================================================
+# Modular multiplicative inverse
+#
+# Extended Euclidean algorithm with coefficients maintained
+# modulo modulus, avoiding signed coefficient overflow.
+# ============================================================
+
+proc math_modular_inverse(value: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if modulus == 1
+        return math_modular_failure(MATH_MODULAR_NO_INVERSE)
+
+    mut old_remainder = modulus
+    mut remainder = value % modulus
+
+    mut old_coefficient: u64 = 0
+    mut coefficient: u64 = 1
+
+    while remainder != 0
+        const quotient = old_remainder / remainder
+        const next_remainder = old_remainder % remainder
+
+        const product = math_modular_multiply_reduced(
+            quotient % modulus,
+            coefficient,
+            modulus
+        )
+
+        const next_coefficient = math_modular_subtract_reduced(
+            old_coefficient,
+            product,
+            modulus
+        )
+
+        old_remainder = remainder
+        remainder = next_remainder
+
+        old_coefficient = coefficient
+        coefficient = next_coefficient
+
+    if old_remainder != 1
+        return math_modular_failure(MATH_MODULAR_NO_INVERSE)
+
+    return math_modular_success(old_coefficient)
+
+proc math_modular_is_invertible(value: u64, modulus: u64) -> Bool
+    if modulus <= 1
+        return false
+
+    return math_modular_gcd(value, modulus) == 1
+
+proc math_modular_divide(numerator: u64, denominator: u64, modulus: u64) -> ModularResult
+    const inverse = math_modular_inverse(denominator, modulus)
+
+    if inverse.status != MATH_MODULAR_OK
+        return inverse
+
+    return math_modular_multiply(
+        numerator,
+        inverse.value,
+        modulus
+    )
+
+proc math_modular_power_signed(base: u64, exponent: i64, modulus: u64) -> ModularResult
+    if exponent >= 0
+        const positive: u64 = (exponent) as u64
+
+        return math_modular_power(base, positive, modulus)
+
+    const inverse = math_modular_inverse(base, modulus)
+
+    if inverse.status != MATH_MODULAR_OK
+        return inverse
+
+    return math_modular_power(
+        inverse.value,
+        math_modular_magnitude(exponent),
+        modulus
+    )
+
+
+# ============================================================
+# Linear congruences
+#
+# a * x = b (mod m)
+# Solutions: x = solution + k * period
+# ============================================================
+
+proc math_modular_solve_linear(a: u64, b: u64, modulus: u64) -> ModularLinearResult
+    if modulus == 0
+        return math_modular_linear_result(
+            0, 0, 0, MATH_MODULAR_ZERO_MODULUS
+        )
+
+    const divisor = math_modular_gcd(a, modulus)
+
+    if b % divisor != 0
+        return math_modular_linear_result(
+            0, 0, 0, MATH_MODULAR_NO_SOLUTION
+        )
+
+    const reduced_modulus = modulus / divisor
+
+    if reduced_modulus == 1
+        return math_modular_linear_result(
+            0, 1, divisor, MATH_MODULAR_OK
+        )
+
+    const inverse = math_modular_inverse(
+        a / divisor,
+        reduced_modulus
+    )
+
+    if inverse.status != MATH_MODULAR_OK
+        return math_modular_linear_result(
+            0, 0, 0, inverse.status
+        )
+
+    const solution = math_modular_multiply(
+        b / divisor,
+        inverse.value,
+        reduced_modulus
+    )
+
+    return math_modular_linear_result(
+        solution.value,
+        reduced_modulus,
+        divisor,
+        solution.status
+    )
+
+proc math_modular_linear_solution_at(result: ModularLinearResult, index: u64) -> ModularResult
+    if result.status != MATH_MODULAR_OK
+        return math_modular_failure(result.status)
+
+    if index >= result.count
+        return math_modular_failure(MATH_MODULAR_INVALID)
+
+    const offset = math_modular_checked_multiply(
+        index,
+        result.period
+    )
+
+    if offset.status != MATH_MODULAR_OK
+        return offset
+
+    return math_modular_checked_add(
+        result.solution,
+        offset.value
+    )
+
+
+# ============================================================
+# Chinese remainder theorem
+#
+# Supports non-coprime compatible moduli.
+# ============================================================
+
+proc math_modular_crt_pair(a: u64, m: u64, b: u64, n: u64) -> ModularCongruenceResult
+    if m == 0 or n == 0
+        return math_modular_congruence_result(
+            0, 0, MATH_MODULAR_ZERO_MODULUS
+        )
+
+    const left = a % m
+    const right = b % n
+
+    const divisor = math_modular_gcd(m, n)
+
+    if left % divisor != right % divisor
+        return math_modular_congruence_result(
+            0, 0, MATH_MODULAR_NO_SOLUTION
+        )
+
+    const combined = math_modular_lcm(m, n)
+
+    if combined.status != MATH_MODULAR_OK
+        return math_modular_congruence_result(
+            0, 0, combined.status
+        )
+
+    const reduced = n / divisor
+
+    if reduced == 1
+        return math_modular_congruence_result(
+            left,
+            combined.value,
+            MATH_MODULAR_OK
+        )
+
+    const difference = math_modular_subtract(
+        right,
+        left,
+        n
+    )
+
+    const inverse = math_modular_inverse(
+        m / divisor,
+        reduced
+    )
+
+    if inverse.status != MATH_MODULAR_OK
+        return math_modular_congruence_result(
+            0, 0, inverse.status
+        )
+
+    const factor = math_modular_multiply(
+        difference.value / divisor,
+        inverse.value,
+        reduced
+    )
+
+    const offset = math_modular_multiply(
+        m,
+        factor.value,
+        combined.value
+    )
+
+    const solution = math_modular_add(
+        left,
+        offset.value,
+        combined.value
+    )
+
+    return math_modular_congruence_result(
+        solution.value,
+        combined.value,
+        MATH_MODULAR_OK
+    )
+
+proc math_modular_crt3(a: u64, m: u64, b: u64, n: u64, c: u64, p: u64) -> ModularCongruenceResult
+    const first = math_modular_crt_pair(a, m, b, n)
+
+    if first.status != MATH_MODULAR_OK
+        return first
+
+    return math_modular_crt_pair(
+        first.residue,
+        first.modulus,
+        c,
+        p
+    )
+
+proc math_modular_crt_array(residues: *const u64, moduli: *const u64, count: u64) -> ModularCongruenceResult
+    if residues == null or moduli == null
+        return math_modular_congruence_result(
+            0, 0, MATH_MODULAR_BUFFER_ERROR
+        )
+
+    if count == 0
+        return math_modular_congruence_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    mut result = math_modular_congruence_result(
+        0, 1, MATH_MODULAR_OK
+    )
+
+    mut index: u64 = 0
+
+    while index < count
+        result = math_modular_crt_pair(
+            result.residue,
+            result.modulus,
+            residues[index],
+            moduli[index]
+        )
+
+        if result.status != MATH_MODULAR_OK
+            return result
+
+        index += 1
+
+    return result
+
+
+# ============================================================
+# Miller-Rabin primality testing
+#
+# Deterministic witness set for unsigned 64-bit integers.
+# ============================================================
+
+proc math_modular_miller_rabin_witness(n: u64, witness: u64, odd_part: u64, powers: u64) -> Bool
+    const base = witness % n
+
+    if base == 0
+        return true
+
+    const initial = math_modular_power(base, odd_part, n)
+
+    mut value = initial.value
+
+    if value == 1 or value == n - 1
+        return true
+
+    mut iteration: u64 = 1
+
+    while iteration < powers
+        value = math_modular_multiply_reduced(value, value, n)
+
+        if value == n - 1
+            return true
+
+        if value == 1
+            return false
+
+        iteration += 1
+
+    return false
+
+proc math_modular_is_prime(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0 or value % 3 == 0
+        return false
+
+    mut odd_part = value - 1
+    mut powers: u64 = 0
+
+    while odd_part % 2 == 0
+        odd_part /= 2
+        powers += 1
+
+    if not math_modular_miller_rabin_witness(value, 2, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 325, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 9375, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 28178, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 450775, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 9780504, odd_part, powers)
+        return false
+
+    if not math_modular_miller_rabin_witness(value, 1795265022, odd_part, powers)
+        return false
+
+    return true
+
+proc math_modular_is_composite(value: u64) -> Bool
+    return value > 1 and not math_modular_is_prime(value)
+
+proc math_modular_next_prime(value: u64) -> ModularResult
+    if value < 2
+        return math_modular_success(2)
+
+    if value >= MATH_MODULAR_U64_MAX - 1
+        return math_modular_failure(MATH_MODULAR_OVERFLOW)
+
+    mut candidate = value + 1
+
+    if candidate % 2 == 0
+        candidate += 1
+
+    while true
+        if math_modular_is_prime(candidate)
+            return math_modular_success(candidate)
+
+        if candidate > MATH_MODULAR_U64_MAX - 2
+            return math_modular_failure(MATH_MODULAR_OVERFLOW)
+
+        candidate += 2
+
+
+proc math_modular_previous_prime(value: u64) -> ModularResult
+    if value <= 2
+        return math_modular_failure(MATH_MODULAR_NO_SOLUTION)
+
+    if value == 3
+        return math_modular_success(2)
+
+    mut candidate = value - 1
+
+    if candidate % 2 == 0
+        candidate -= 1
+
+    while candidate >= 3
+        if math_modular_is_prime(candidate)
+            return math_modular_success(candidate)
+
+        candidate -= 2
+
+    return math_modular_success(2)
+
+
+# ============================================================
+# Prime modulus arithmetic
+# ============================================================
+
+proc math_modular_inverse_prime(value: u64, prime: u64) -> ModularResult
+    if not math_modular_is_prime(prime)
+        return math_modular_failure(MATH_MODULAR_NOT_PRIME)
+
+    if value % prime == 0
+        return math_modular_failure(MATH_MODULAR_NO_INVERSE)
+
+    return math_modular_power(value, prime - 2, prime)
+
+proc math_modular_divide_prime(a: u64, b: u64, prime: u64) -> ModularResult
+    const inverse = math_modular_inverse_prime(b, prime)
+
+    if inverse.status != MATH_MODULAR_OK
+        return inverse
+
+    return math_modular_multiply(a, inverse.value, prime)
+
+proc math_modular_fermat(value: u64, prime: u64) -> Bool
+    if not math_modular_is_prime(prime)
+        return false
+
+    if value % prime == 0
+        return false
+
+    const result = math_modular_power(
+        value,
+        prime - 1,
+        prime
+    )
+
+    return result.value == 1
+
+
+# ============================================================
+# Prime factorization
+# ============================================================
+
+proc math_modular_smallest_factor(value: u64) -> ModularResult
+    if value < 2
+        return math_modular_failure(MATH_MODULAR_INVALID)
+
+    if value % 2 == 0
+        return math_modular_success(2)
+
+    if value % 3 == 0
+        return math_modular_success(3)
+
+    if math_modular_is_prime(value)
+        return math_modular_success(value)
+
+    mut factor: u64 = 5
+    mut step: u64 = 2
+
+    while factor <= value / factor
+        if value % factor == 0
+            return math_modular_success(factor)
+
+        factor += step
+        step = 6 - step
+
+    return math_modular_success(value)
+
+proc math_modular_factorization_result(count: u64, remaining: u64, status: i32) -> ModularFactorizationResult
+    mut result: ModularFactorizationResult
+    result.count = count
+    result.remaining = remaining
+    result.status = status
+    return result
+
+proc math_modular_factorize(value: u64, destination: *u64, capacity: u64) -> ModularFactorizationResult
+    if value == 0
+        return math_modular_factorization_result(
+            0, value, MATH_MODULAR_INVALID
+        )
+
+    if destination == null
+        return math_modular_factorization_result(
+            0, value, MATH_MODULAR_BUFFER_ERROR
+        )
+
+    mut remaining = value
+    mut count: u64 = 0
+
+    while remaining > 1
+        if count >= capacity
+            return math_modular_factorization_result(
+                count,
+                remaining,
+                MATH_MODULAR_BUFFER_ERROR
+            )
+
+        const factor = math_modular_smallest_factor(remaining)
+
+        if factor.status != MATH_MODULAR_OK
+            return math_modular_factorization_result(
+                count,
+                remaining,
+                factor.status
+            )
+
+        destination[count] = factor.value
+        remaining /= factor.value
+        count += 1
+
+    return math_modular_factorization_result(
+        count, 1, MATH_MODULAR_OK
+    )
+
+
+# ============================================================
+# Euler totient function
+# ============================================================
+
+proc math_modular_totient(value: u64) -> ModularResult
+    if value == 0
+        return math_modular_failure(MATH_MODULAR_INVALID)
+
+    mut remaining = value
+    mut result = value
+
+    if remaining % 2 == 0
+        result -= result / 2
+
+        while remaining % 2 == 0
+            remaining /= 2
+
+    mut factor: u64 = 3
+
+    while factor <= remaining / factor
+        if math_modular_is_prime(remaining)
+            result -= result / remaining
+            return math_modular_success(result)
+
+        if remaining % factor == 0
+            result -= result / factor
+
+            while remaining % factor == 0
+                remaining /= factor
+
+        factor += 2
+
+    if remaining > 1
+        result -= result / remaining
+
+    return math_modular_success(result)
+
+proc math_modular_euler(value: u64, modulus: u64) -> Bool
+    if modulus <= 1
+        return false
+
+    if not math_modular_coprime(value, modulus)
+        return false
+
+    const totient = math_modular_totient(modulus)
+
+    if totient.status != MATH_MODULAR_OK
+        return false
+
+    const result = math_modular_power(
+        value,
+        totient.value,
+        modulus
+    )
+
+    return result.value == 1
+
+
+# ============================================================
+# Carmichael function
+# ============================================================
+
+proc math_modular_carmichael(value: u64) -> ModularResult
+    if value == 0
+        return math_modular_failure(MATH_MODULAR_INVALID)
+
+    mut remaining = value
+    mut result: u64 = 1
+
+    while remaining > 1
+        const factor = math_modular_smallest_factor(remaining)
+
+        if factor.status != MATH_MODULAR_OK
+            return factor
+
+        const prime = factor.value
+
+        mut power: u64 = 1
+        mut exponent: u64 = 0
+
+        while remaining % prime == 0
+            remaining /= prime
+            power *= prime
+            exponent += 1
+
+        mut component = power - power / prime
+
+        if prime == 2 and exponent >= 3
+            component /= 2
+
+        const combined = math_modular_lcm(result, component)
+
+        if combined.status != MATH_MODULAR_OK
+            return combined
+
+        result = combined.value
+
+    return math_modular_success(result)
+
+
+# ============================================================
+# Multiplicative order
+# ============================================================
+
+proc math_modular_order(value: u64, modulus: u64) -> ModularResult
+    if modulus <= 1
+        return math_modular_failure(MATH_MODULAR_INVALID)
+
+    if not math_modular_coprime(value, modulus)
+        return math_modular_failure(MATH_MODULAR_NO_INVERSE)
+
+    const totient = math_modular_totient(modulus)
+
+    if totient.status != MATH_MODULAR_OK
+        return totient
+
+    mut order = totient.value
+    mut remaining = order
+
+    while remaining > 1
+        const factor = math_modular_smallest_factor(remaining)
+
+        if factor.status != MATH_MODULAR_OK
+            return factor
+
+        const prime = factor.value
+
+        while remaining % prime == 0
+            remaining /= prime
+
+        mut reducing: Bool = true
+
+        while order % prime == 0 and reducing
+            const candidate = order / prime
+
+            const power = math_modular_power(
+                value,
+                candidate,
+                modulus
+            )
+
+            if power.value == 1
+                order = candidate
+            else
+                reducing = false
+
+    return math_modular_success(order)
+
+
+# ============================================================
+# Legendre and Jacobi symbols
+# ============================================================
+
+proc math_modular_legendre(value: u64, prime: u64) -> ModularIntegerResult
+    mut result: ModularIntegerResult
+
+    result.value = 0
+    result.status = MATH_MODULAR_OK
+
+    if prime == 2 or not math_modular_is_prime(prime)
+        result.status = MATH_MODULAR_NOT_PRIME
+        return result
+
+    const normalized = value % prime
+
+    if normalized == 0
+        return result
+
+    const power = math_modular_power(
+        normalized,
+        (prime - 1) / 2,
+        prime
+    )
+
+    if power.value == 1
+        result.value = 1
+    else
+        result.value = -1
+
+    return result
+
+proc math_modular_jacobi(value: u64, modulus: u64) -> ModularIntegerResult
+    mut result: ModularIntegerResult
+
+    result.value = 0
+    result.status = MATH_MODULAR_OK
+
+    if modulus == 0 or modulus % 2 == 0
+        result.status = MATH_MODULAR_INVALID
+        return result
+
+    mut a = value % modulus
+    mut n = modulus
+    mut sign: i64 = 1
+
+    while a != 0
+        while a % 2 == 0
+            a /= 2
+
+            const remainder = n % 8
+
+            if remainder == 3 or remainder == 5
+                sign = -sign
+
+        const temporary = a
+
+        a = n
+        n = temporary
+
+        if a % 4 == 3 and n % 4 == 3
+            sign = -sign
+
+        a %= n
+
+    if n == 1
+        result.value = sign
+
+    return result
+
+proc math_modular_is_quadratic_residue(value: u64, prime: u64) -> Bool
+    if not math_modular_is_prime(prime)
+        return false
+
+    if prime == 2
+        return true
+
+    if value % prime == 0
+        return true
+
+    const symbol = math_modular_legendre(value, prime)
+
+    return symbol.status == MATH_MODULAR_OK and symbol.value == 1
+
+
+# ============================================================
+# Modular square root
+#
+# Tonelli-Shanks algorithm for prime moduli.
+# ============================================================
+
+proc math_modular_sqrt_prime(value: u64, prime: u64) -> ModularResult
+    if not math_modular_is_prime(prime)
+        return math_modular_failure(MATH_MODULAR_NOT_PRIME)
+
+    const normalized = value % prime
+
+    if normalized == 0 or prime == 2
+        return math_modular_success(normalized)
+
+    const symbol = math_modular_legendre(normalized, prime)
+
+    if symbol.value != 1
+        return math_modular_failure(MATH_MODULAR_NO_SOLUTION)
+
+    if prime % 4 == 3
+        const root = math_modular_power(
+            normalized,
+            prime / 4 + 1,
+            prime
+        )
+
+        return math_modular_success(
+            math_modular_min(root.value, prime - root.value)
+        )
+
+    mut q = prime - 1
+    mut s: u64 = 0
+
+    while q % 2 == 0
+        q /= 2
+        s += 1
+
+    mut z: u64 = 2
+    mut searching: Bool = true
+
+    while searching
+        const candidate = math_modular_legendre(z, prime)
+
+        if candidate.value == -1
+            searching = false
+        else
+            z += 1
+
+    const initial_c = math_modular_power(z, q, prime)
+    const initial_x = math_modular_power(
+        normalized,
+        q / 2 + 1,
+        prime
+    )
+
+    const initial_t = math_modular_power(normalized, q, prime)
+
+    mut c = initial_c.value
+    mut x = initial_x.value
+    mut t = initial_t.value
+    mut m = s
+
+    while t != 1
+        mut i: u64 = 0
+        mut temporary = t
+
+        while temporary != 1 and i < m
+            temporary = math_modular_multiply_reduced(
+                temporary,
+                temporary,
+                prime
+            )
+
+            i += 1
+
+        if i >= m
+            return math_modular_failure(MATH_MODULAR_NO_SOLUTION)
+
+        mut b = c
+        mut count = m - i - 1
+
+        while count > 0
+            b = math_modular_multiply_reduced(b, b, prime)
+            count -= 1
+
+        x = math_modular_multiply_reduced(x, b, prime)
+
+        const square = math_modular_multiply_reduced(
+            b,
+            b,
+            prime
+        )
+
+        t = math_modular_multiply_reduced(t, square, prime)
+        c = square
+        m = i
+
+    return math_modular_success(
+        math_modular_min(x, prime - x)
+    )
+
+
+# ============================================================
+# Primitive roots
+# ============================================================
+
+proc math_modular_is_primitive_root(value: u64, modulus: u64) -> Bool
+    if modulus <= 1
+        return false
+
+    const order = math_modular_order(value, modulus)
+
+    if order.status != MATH_MODULAR_OK
+        return false
+
+    const totient = math_modular_totient(modulus)
+
+    return totient.status == MATH_MODULAR_OK and order.value == totient.value
+
+proc math_modular_primitive_root_prime(prime: u64, limit: u64) -> ModularResult
+    if not math_modular_is_prime(prime)
+        return math_modular_failure(MATH_MODULAR_NOT_PRIME)
+
+    if prime == 2
+        return math_modular_success(1)
+
+    mut candidate: u64 = 2
+    mut attempts: u64 = 0
+
+    while candidate < prime and attempts < limit
+        if math_modular_is_primitive_root(candidate, prime)
+            return math_modular_success(candidate)
+
+        candidate += 1
+        attempts += 1
+
+    return math_modular_failure(MATH_MODULAR_LIMIT_REACHED)
+
+
+# ============================================================
+# Discrete logarithm
+#
+# Bounded exhaustive search.
+# ============================================================
+
+proc math_modular_discrete_log(base: u64, target: u64, modulus: u64, limit: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    const normalized = target % modulus
+    const factor = base % modulus
+
+    mut value: u64 = 1 % modulus
+    mut exponent: u64 = 0
+
+    while true
+        if value == normalized
+            return math_modular_success(exponent)
+
+        if exponent == limit
+            return math_modular_failure(MATH_MODULAR_LIMIT_REACHED)
+
+        value = math_modular_multiply_reduced(
+            value,
+            factor,
+            modulus
+        )
+
+        exponent += 1
+
+
+
+# ============================================================
+# Modular factorial
+# ============================================================
+
+proc math_modular_factorial(value: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if modulus == 1 or value >= modulus
+        return math_modular_success(0)
+
+    mut result: u64 = 1
+    mut index: u64 = 2
+
+    while index <= value
+        result = math_modular_multiply_reduced(
+            result,
+            index % modulus,
+            modulus
+        )
+
+        if result == 0
+            return math_modular_success(0)
+
+        index += 1
+
+    return math_modular_success(result)
+
+proc math_modular_falling_factorial(value: u64, count: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if count > value
+        return math_modular_success(0)
+
+    mut result: u64 = 1 % modulus
+    mut index: u64 = 0
+
+    while index < count
+        result = math_modular_multiply_reduced(
+            result,
+            (value - index) % modulus,
+            modulus
+        )
+
+        if result == 0
+            return math_modular_success(0)
+
+        index += 1
+
+    return math_modular_success(result)
+
+
+# ============================================================
+# Binomial coefficients modulo a prime
+# ============================================================
+
+proc math_modular_binomial_digit(n: u64, k: u64, prime: u64) -> ModularResult
+    if k > n
+        return math_modular_success(0)
+
+    const count = math_modular_min(k, n - k)
+
+    mut numerator: u64 = 1
+    mut denominator: u64 = 1
+    mut index: u64 = 1
+
+    while index <= count
+        numerator = math_modular_multiply_reduced(
+            numerator,
+            (n - count + index) % prime,
+            prime
+        )
+
+        denominator = math_modular_multiply_reduced(
+            denominator,
+            index % prime,
+            prime
+        )
+
+        index += 1
+
+    return math_modular_divide(
+        numerator,
+        denominator,
+        prime
+    )
+
+proc math_modular_binomial_prime(n: u64, k: u64, prime: u64) -> ModularResult
+    if not math_modular_is_prime(prime)
+        return math_modular_failure(MATH_MODULAR_NOT_PRIME)
+
+    if k > n
+        return math_modular_success(0)
+
+    mut left = n
+    mut right = k
+    mut result: u64 = 1
+
+    while left != 0 or right != 0
+        const a = left % prime
+        const b = right % prime
+
+        if b > a
+            return math_modular_success(0)
+
+        const digit = math_modular_binomial_digit(a, b, prime)
+
+        if digit.status != MATH_MODULAR_OK
+            return digit
+
+        result = math_modular_multiply_reduced(
+            result,
+            digit.value,
+            prime
+        )
+
+        left /= prime
+        right /= prime
+
+    return math_modular_success(result)
+
+
+# ============================================================
+# Fibonacci numbers modulo m
+#
+# Fast doubling algorithm.
+# ============================================================
+
+proc math_modular_fibonacci(index: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    mut a: u64 = 0
+    mut b: u64 = 1 % modulus
+
+    mut bit: u64 = 1
+
+    while bit <= index / 2
+        bit *= 2
+
+    while bit != 0
+        const twice = math_modular_add_reduced(b, b, modulus)
+
+        const difference = math_modular_subtract_reduced(
+            twice,
+            a,
+            modulus
+        )
+
+        const c = math_modular_multiply_reduced(
+            a,
+            difference,
+            modulus
+        )
+
+        const aa = math_modular_multiply_reduced(a, a, modulus)
+        const bb = math_modular_multiply_reduced(b, b, modulus)
+
+        const d = math_modular_add_reduced(aa, bb, modulus)
+
+        if (index / bit) % 2 == 0
+            a = c
+            b = d
+        else
+            a = d
+            b = math_modular_add_reduced(c, d, modulus)
+
+        bit /= 2
+
+    return math_modular_success(a)
+
+
+# ============================================================
+# Polynomial evaluation
+#
+# Coefficients ordered from highest degree to constant.
+# ============================================================
+
+proc math_modular_polynomial(coefficients: *const u64, count: u64, value: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if coefficients == null and count != 0
+        return math_modular_failure(MATH_MODULAR_BUFFER_ERROR)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    const normalized = value % modulus
+
+    while index < count
+        result = math_modular_multiply_reduced(
+            result,
+            normalized,
+            modulus
+        )
+
+        result = math_modular_add_reduced(
+            result,
+            coefficients[index] % modulus,
+            modulus
+        )
+
+        index += 1
+
+    return math_modular_success(result)
+
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_modular_array_sum(values: *const u64, count: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if values == null and count != 0
+        return math_modular_failure(MATH_MODULAR_BUFFER_ERROR)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        result = math_modular_add_reduced(
+            result,
+            values[index] % modulus,
+            modulus
+        )
+
+        index += 1
+
+    return math_modular_success(result)
+
+proc math_modular_array_product(values: *const u64, count: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if values == null and count != 0
+        return math_modular_failure(MATH_MODULAR_BUFFER_ERROR)
+
+    mut result: u64 = 1 % modulus
+    mut index: u64 = 0
+
+    while index < count
+        result = math_modular_multiply_reduced(
+            result,
+            values[index] % modulus,
+            modulus
+        )
+
+        index += 1
+
+    return math_modular_success(result)
+
+proc math_modular_array_normalize(values: *u64, count: u64, modulus: u64) -> i32
+    if modulus == 0
+        return MATH_MODULAR_ZERO_MODULUS
+
+    if values == null and count != 0
+        return MATH_MODULAR_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        values[index] %= modulus
+        index += 1
+
+    return MATH_MODULAR_OK
+
+proc math_modular_array_dot(a: *const u64, b: *const u64, count: u64, modulus: u64) -> ModularResult
+    if modulus == 0
+        return math_modular_failure(MATH_MODULAR_ZERO_MODULUS)
+
+    if count != 0 and (a == null or b == null)
+        return math_modular_failure(MATH_MODULAR_BUFFER_ERROR)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_modular_multiply_reduced(
+            a[index] % modulus,
+            b[index] % modulus,
+            modulus
+        )
+
+        result = math_modular_add_reduced(
+            result,
+            product,
+            modulus
+        )
+
+        index += 1
+
+    return math_modular_success(result)
+
+proc math_modular_array_power(values: *u64, count: u64, exponent: u64, modulus: u64) -> i32
+    if modulus == 0
+        return MATH_MODULAR_ZERO_MODULUS
+
+    if values == null and count != 0
+        return MATH_MODULAR_BUFFER_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_modular_power(
+            values[index],
+            exponent,
+            modulus
+        )
+
+        values[index] = result.value
+        index += 1
+
+    return MATH_MODULAR_OK
+
+
+# ============================================================
+# Modular context
+# ============================================================
+
+proc math_modular_context(modulus: u64) -> ModularContext
+    mut context: ModularContext
+
+    context.modulus = modulus
+
+    return context
+
+proc math_modular_context_valid(context: ModularContext) -> Bool
+    return context.modulus != 0
+
+proc math_modular_context_add(context: ModularContext, a: u64, b: u64) -> ModularResult
+    return math_modular_add(a, b, context.modulus)
+
+proc math_modular_context_subtract(context: ModularContext, a: u64, b: u64) -> ModularResult
+    return math_modular_subtract(a, b, context.modulus)
+
+proc math_modular_context_multiply(context: ModularContext, a: u64, b: u64) -> ModularResult
+    return math_modular_multiply(a, b, context.modulus)
+
+proc math_modular_context_divide(context: ModularContext, a: u64, b: u64) -> ModularResult
+    return math_modular_divide(a, b, context.modulus)
+
+proc math_modular_context_power(context: ModularContext, base: u64, exponent: u64) -> ModularResult
+    return math_modular_power(base, exponent, context.modulus)
+
+proc math_modular_context_inverse(context: ModularContext, value: u64) -> ModularResult
+    return math_modular_inverse(value, context.modulus)
+
+proc math_modular_context_normalize(context: ModularContext, value: u64) -> ModularResult
+    return math_modular_normalize(value, context.modulus)
+
+
+# ============================================================
+# Modular values
+# ============================================================
+
+proc math_modular_value_result(value: u64, modulus: u64, status: i32) -> ModularValueResult
+    mut modular: ModularValue
+
+    modular.value = value
+    modular.modulus = modulus
+
+    mut result: ModularValueResult
+
+    result.value = modular
+    result.status = status
+
+    return result
+
+proc math_modular_value_create(value: u64, modulus: u64) -> ModularValueResult
+    if modulus == 0
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_ZERO_MODULUS
+        )
+
+    return math_modular_value_result(
+        value % modulus,
+        modulus,
+        MATH_MODULAR_OK
+    )
+
+proc math_modular_value_valid(value: ModularValue) -> Bool
+    return value.modulus != 0 and value.value < value.modulus
+
+proc math_modular_value_compatible(a: ModularValue, b: ModularValue) -> Bool
+    if not math_modular_value_valid(a)
+        return false
+
+    if not math_modular_value_valid(b)
+        return false
+
+    return a.modulus == b.modulus
+
+proc math_modular_value_equal(a: ModularValue, b: ModularValue) -> Bool
+    return math_modular_value_compatible(a, b) and a.value == b.value
+
+proc math_modular_value_add(a: ModularValue, b: ModularValue) -> ModularValueResult
+    if not math_modular_value_compatible(a, b)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_add(a.value, b.value, a.modulus)
+
+    return math_modular_value_result(
+        result.value,
+        a.modulus,
+        result.status
+    )
+
+proc math_modular_value_subtract(a: ModularValue, b: ModularValue) -> ModularValueResult
+    if not math_modular_value_compatible(a, b)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_subtract(a.value, b.value, a.modulus)
+
+    return math_modular_value_result(
+        result.value,
+        a.modulus,
+        result.status
+    )
+
+proc math_modular_value_multiply(a: ModularValue, b: ModularValue) -> ModularValueResult
+    if not math_modular_value_compatible(a, b)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_multiply(a.value, b.value, a.modulus)
+
+    return math_modular_value_result(
+        result.value,
+        a.modulus,
+        result.status
+    )
+
+proc math_modular_value_divide(a: ModularValue, b: ModularValue) -> ModularValueResult
+    if not math_modular_value_compatible(a, b)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_divide(a.value, b.value, a.modulus)
+
+    return math_modular_value_result(
+        result.value,
+        a.modulus,
+        result.status
+    )
+
+proc math_modular_value_power(value: ModularValue, exponent: u64) -> ModularValueResult
+    if not math_modular_value_valid(value)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_power(
+        value.value,
+        exponent,
+        value.modulus
+    )
+
+    return math_modular_value_result(
+        result.value,
+        value.modulus,
+        result.status
+    )
+
+proc math_modular_value_inverse(value: ModularValue) -> ModularValueResult
+    if not math_modular_value_valid(value)
+        return math_modular_value_result(
+            0, 0, MATH_MODULAR_INVALID
+        )
+
+    const result = math_modular_inverse(
+        value.value,
+        value.modulus
+    )
+
+    return math_modular_value_result(
+        result.value,
+        value.modulus,
+        result.status
+    )
+
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_modular_status_ok(status: i32) -> Bool
+    return status == MATH_MODULAR_OK
+
+proc math_modular_status_name(status: i32) -> String
+    if status == MATH_MODULAR_OK
+        return "success"
+
+    if status == MATH_MODULAR_INVALID
+        return "invalid modular argument"
+
+    if status == MATH_MODULAR_ZERO_MODULUS
+        return "zero modulus"
+
+    if status == MATH_MODULAR_NO_INVERSE
+        return "multiplicative inverse does not exist"
+
+    if status == MATH_MODULAR_NO_SOLUTION
+        return "no modular solution"
+
+    if status == MATH_MODULAR_OVERFLOW
+        return "integer overflow"
+
+    if status == MATH_MODULAR_BUFFER_ERROR
+        return "invalid or insufficient buffer"
+
+    if status == MATH_MODULAR_NOT_PRIME
+        return "modulus is not prime"
+
+    if status == MATH_MODULAR_LIMIT_REACHED
+        return "iteration limit reached"
+
+    return "unknown modular status"
+
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_modular_test_normalize() -> Bool
+    const result = math_modular_normalize(17, 5)
+
+    return result.status == MATH_MODULAR_OK and result.value == 2
+
+proc math_modular_test_signed() -> Bool
+    const result = math_modular_normalize_signed(-17, 5)
+
+    return result.status == MATH_MODULAR_OK and result.value == 3
+
+proc math_modular_test_signed_minimum() -> Bool
+    const result = math_modular_normalize_signed(
+        MATH_MODULAR_I64_MIN,
+        7
+    )
+
+    return result.status == MATH_MODULAR_OK and result.value == 6
+
+proc math_modular_test_zero_modulus() -> Bool
+    const result = math_modular_add(1, 2, 0)
+
+    return result.status == MATH_MODULAR_ZERO_MODULUS
+
+proc math_modular_test_gcd() -> Bool
+    return math_modular_gcd(48, 18) == 6
+
+proc math_modular_test_lcm() -> Bool
+    const result = math_modular_lcm(12, 18)
+
+    return result.status == MATH_MODULAR_OK and result.value == 36
+
+proc math_modular_test_add() -> Bool
+    const result = math_modular_add(17, 19, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_subtract() -> Bool
+    const result = math_modular_subtract(3, 5, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 5
+
+proc math_modular_test_multiply() -> Bool
+    const result = math_modular_multiply(12, 13, 17)
+
+    return result.status == MATH_MODULAR_OK and result.value == 3
+
+proc math_modular_test_large_add() -> Bool
+    const modulus = MATH_MODULAR_U64_MAX
+
+    const result = math_modular_add(
+        modulus - 1,
+        modulus - 1,
+        modulus
+    )
+
+    return result.status == MATH_MODULAR_OK and result.value == modulus - 2
+
+proc math_modular_test_large_multiply() -> Bool
+    const modulus = MATH_MODULAR_U64_MAX
+
+    const result = math_modular_multiply(
+        modulus - 1,
+        modulus - 1,
+        modulus
+    )
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_power() -> Bool
+    const result = math_modular_power(4, 13, 497)
+
+    return result.status == MATH_MODULAR_OK and result.value == 445
+
+proc math_modular_test_power_zero() -> Bool
+    const result = math_modular_power(7, 0, 13)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_modulus_one() -> Bool
+    const result = math_modular_power(7, 0, 1)
+
+    return result.status == MATH_MODULAR_OK and result.value == 0
+
+proc math_modular_test_inverse() -> Bool
+    const result = math_modular_inverse(3, 11)
+
+    return result.status == MATH_MODULAR_OK and result.value == 4
+
+proc math_modular_test_inverse_missing() -> Bool
+    const result = math_modular_inverse(6, 12)
+
+    return result.status == MATH_MODULAR_NO_INVERSE
+
+proc math_modular_test_divide() -> Bool
+    const result = math_modular_divide(10, 3, 13)
+
+    return result.status == MATH_MODULAR_OK and result.value == 12
+
+proc math_modular_test_negative_power() -> Bool
+    const result = math_modular_power_signed(3, -1, 11)
+
+    return result.status == MATH_MODULAR_OK and result.value == 4
+
+proc math_modular_test_linear() -> Bool
+    const result = math_modular_solve_linear(6, 8, 14)
+
+    return result.status == MATH_MODULAR_OK and result.solution == 6 and result.period == 7 and result.count == 2
+
+proc math_modular_test_linear_impossible() -> Bool
+    const result = math_modular_solve_linear(6, 7, 14)
+
+    return result.status == MATH_MODULAR_NO_SOLUTION
+
+proc math_modular_test_crt() -> Bool
+    const result = math_modular_crt3(
+        2, 3,
+        3, 5,
+        2, 7
+    )
+
+    return result.status == MATH_MODULAR_OK and result.residue == 23 and result.modulus == 105
+
+proc math_modular_test_crt_non_coprime() -> Bool
+    const result = math_modular_crt_pair(2, 6, 5, 9)
+
+    return result.status == MATH_MODULAR_OK and result.residue == 14 and result.modulus == 18
+
+proc math_modular_test_crt_impossible() -> Bool
+    const result = math_modular_crt_pair(1, 4, 2, 6)
+
+    return result.status == MATH_MODULAR_NO_SOLUTION
+
+proc math_modular_test_primes() -> Bool
+    return math_modular_is_prime(2) and math_modular_is_prime(97) and math_modular_is_prime(104729)
+
+proc math_modular_test_composites() -> Bool
+    return not math_modular_is_prime(1) and not math_modular_is_prime(561) and not math_modular_is_prime(1105)
+
+proc math_modular_test_large_prime() -> Bool
+    return math_modular_is_prime(18446744073709551557)
+
+proc math_modular_test_next_prime() -> Bool
+    const result = math_modular_next_prime(100)
+
+    return result.status == MATH_MODULAR_OK and result.value == 101
+
+proc math_modular_test_previous_prime() -> Bool
+    const result = math_modular_previous_prime(100)
+
+    return result.status == MATH_MODULAR_OK and result.value == 97
+
+proc math_modular_test_totient() -> Bool
+    const result = math_modular_totient(36)
+
+    return result.status == MATH_MODULAR_OK and result.value == 12
+
+proc math_modular_test_carmichael() -> Bool
+    const result = math_modular_carmichael(561)
+
+    return result.status == MATH_MODULAR_OK and result.value == 80
+
+proc math_modular_test_order() -> Bool
+    const result = math_modular_order(2, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 3
+
+proc math_modular_test_legendre() -> Bool
+    const result = math_modular_legendre(4, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_jacobi() -> Bool
+    const result = math_modular_jacobi(5, 21)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_sqrt() -> Bool
+    const result = math_modular_sqrt_prime(10, 13)
+
+    return result.status == MATH_MODULAR_OK and result.value == 6
+
+proc math_modular_test_sqrt_missing() -> Bool
+    const result = math_modular_sqrt_prime(3, 7)
+
+    return result.status == MATH_MODULAR_NO_SOLUTION
+
+proc math_modular_test_primitive_root() -> Bool
+    return math_modular_is_primitive_root(3, 7)
+
+proc math_modular_test_discrete_log() -> Bool
+    const result = math_modular_discrete_log(2, 8, 13, 100)
+
+    return result.status == MATH_MODULAR_OK and result.value == 3
+
+proc math_modular_test_factorial() -> Bool
+    const result = math_modular_factorial(5, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_binomial() -> Bool
+    const result = math_modular_binomial_prime(10, 3, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_fibonacci() -> Bool
+    const result = math_modular_fibonacci(100, 1000)
+
+    return result.status == MATH_MODULAR_OK and result.value == 75
+
+proc math_modular_test_context() -> Bool
+    const context = math_modular_context(17)
+    const result = math_modular_context_multiply(context, 5, 7)
+
+    return result.status == MATH_MODULAR_OK and result.value == 1
+
+proc math_modular_test_value() -> Bool
+    const a = math_modular_value_create(5, 7)
+    const b = math_modular_value_create(6, 7)
+
+    const result = math_modular_value_add(a.value, b.value)
+
+    return result.status == MATH_MODULAR_OK and result.value.value == 4
+
+
+# ============================================================
+# Self-test suite
+# ============================================================
+
+proc math_modular_self_test_count() -> i32
+    return 42
+
+proc math_modular_self_test() -> Bool
+    if not math_modular_test_normalize()
+        return false
+
+    if not math_modular_test_signed()
+        return false
+
+    if not math_modular_test_signed_minimum()
+        return false
+
+    if not math_modular_test_zero_modulus()
+        return false
+
+    if not math_modular_test_gcd()
+        return false
+
+    if not math_modular_test_lcm()
+        return false
+
+    if not math_modular_test_add()
+        return false
+
+    if not math_modular_test_subtract()
+        return false
+
+    if not math_modular_test_multiply()
+        return false
+
+    if not math_modular_test_large_add()
+        return false
+
+    if not math_modular_test_large_multiply()
+        return false
+
+    if not math_modular_test_power()
+        return false
+
+    if not math_modular_test_power_zero()
+        return false
+
+    if not math_modular_test_modulus_one()
+        return false
+
+    if not math_modular_test_inverse()
+        return false
+
+    if not math_modular_test_inverse_missing()
+        return false
+
+    if not math_modular_test_divide()
+        return false
+
+    if not math_modular_test_negative_power()
+        return false
+
+    if not math_modular_test_linear()
+        return false
+
+    if not math_modular_test_linear_impossible()
+        return false
+
+    if not math_modular_test_crt()
+        return false
+
+    if not math_modular_test_crt_non_coprime()
+        return false
+
+    if not math_modular_test_crt_impossible()
+        return false
+
+    if not math_modular_test_primes()
+        return false
+
+    if not math_modular_test_composites()
+        return false
+
+    if not math_modular_test_large_prime()
+        return false
+
+    if not math_modular_test_next_prime()
+        return false
+
+    if not math_modular_test_previous_prime()
+        return false
+
+    if not math_modular_test_totient()
+        return false
+
+    if not math_modular_test_carmichael()
+        return false
+
+    if not math_modular_test_order()
+        return false
+
+    if not math_modular_test_legendre()
+        return false
+
+    if not math_modular_test_jacobi()
+        return false
+
+    if not math_modular_test_sqrt()
+        return false
+
+    if not math_modular_test_sqrt_missing()
+        return false
+
+    if not math_modular_test_primitive_root()
+        return false
+
+    if not math_modular_test_discrete_log()
+        return false
+
+    if not math_modular_test_factorial()
+        return false
+
+    if not math_modular_test_binomial()
+        return false
+
+    if not math_modular_test_fibonacci()
+        return false
+
+    if not math_modular_test_context()
+        return false
+
+    if not math_modular_test_value()
+        return false
+
+    return true
+
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_modular_version() -> String
+    return "1.0.0"
+
+proc math_modular_module_name() -> String
+    return "math/modular"
+
+proc math_modular_integer_bits() -> i32
+    return 64
+
+proc math_modular_maximum_modulus() -> u64
+    return MATH_MODULAR_U64_MAX
+
+proc math_modular_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_modular_has_native_dependency() -> Bool
+    return false
+
+proc math_modular_is_constant_time() -> Bool
+    return false

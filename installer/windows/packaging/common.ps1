@@ -21,12 +21,12 @@ function Get-VittePackageVersion {
 function Get-VitteCleanSourceRevision {
     param([string]$SourceRoot = $script:VitteRepositoryRoot)
     $git = Get-Command 'git.exe', 'git' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $git) { throw 'Git is required to bind the native payload to an exact source revision and include its corresponding source archive.' }
+    if (-not $git) { throw 'Git is required to bind the native payload to an exact source revision.' }
     $revision = (& $git.Source '-C' $SourceRoot 'rev-parse' 'HEAD' 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[a-fA-F0-9]{40,64}$') { throw "Could not read the Vitte source revision from $SourceRoot." }
     $changes = (& $git.Source '-C' $SourceRoot 'status' '--porcelain' '--untracked-files=no' 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw "Could not check the Vitte source tree state at $SourceRoot." }
-    if ($changes) { throw 'Packaging requires a clean tracked source tree so the shipped source archive matches the native build.' }
+    if ($changes) { throw 'Packaging requires a clean tracked source tree so the payload matches the native build.' }
     return $revision.ToLowerInvariant()
 }
 
@@ -124,9 +124,6 @@ function Assert-VittePackageStage {
         'lib\vitte\runtime\vitte.c',
         'lib\vitte\runtime\vitte_io.c',
         'lib\vitte\runtime\vitte.h',
-        'lib\vitte\package\README.md',
-        'lib\vitte\package\io\README.md',
-        'lib\vitte\package\STDLIB.md',
         'share\vitte\README.md',
         'share\vitte\windows-validation.json',
         'share\vitte\install-manifest.json',
@@ -147,20 +144,15 @@ function Assert-VittePackageStage {
         'share\licenses\runtime-COPYING',
         'share\licenses\QBE-LICENSE'
     )
-    $required += ("share\source\Vitte-{0}-source.zip" -f $packageVersion)
     foreach ($relative in $required) {
         $path = Join-Path $root $relative
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required native Vitte payload file is missing: $relative" }
     }
     $modulesRoot = Join-Path $root 'lib\vitte\package'
-    $modules = @(Get-ChildItem -LiteralPath $modulesRoot -Filter '*.vitl' -File -Recurse)
-    if ($modules.Count -eq 0) { throw 'The payload has no .vitl modules.' }
-    $sourceStd = Join-Path $SourceRoot 'package'
-    if (-not (Test-Path -LiteralPath $sourceStd -PathType Container)) { throw "Source module directory is missing: $sourceStd" }
-    $sourceModules = @(Get-ChildItem -LiteralPath $sourceStd -Filter '*.vitl' -File -Recurse)
-    $expectedModules = @($sourceModules | ForEach-Object { $_.FullName.Substring($sourceStd.Length).TrimStart('\').Replace('\', '/') } | Sort-Object)
-    $actualModules = @($modules | ForEach-Object { $_.FullName.Substring($modulesRoot.Length).TrimStart('\').Replace('\', '/') } | Sort-Object)
-    if (($expectedModules -join "`n") -ne ($actualModules -join "`n")) { throw 'The staged .vitl tree does not exactly match the repository package/ tree.' }
+    if ((Test-Path -LiteralPath $modulesRoot -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $modulesRoot -Filter '*.vitl' -File -Recurse).Count -gt 0) {
+        throw 'The compiler payload must not bundle Vitte package source modules.'
+    }
 
     $compiler = Join-Path $root 'bin\vittec.exe'
     $qbe = Join-Path $root 'bin\qbe.exe'
@@ -175,7 +167,7 @@ function Assert-VittePackageStage {
     }
     if ($validation.version -ne $packageVersion) { throw 'The staged native validation version does not match the repository release version.' }
     if ($validation.source_revision -ne $sourceRevision) { throw 'The staged native validation source revision does not match the clean checked-out source.' }
-    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'module_imports', 'memory_runtime', 'external_calls')) {
+    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
         $property = $validation.checks.PSObject.Properties[$check]
         if (-not $property -or $property.Value -ne $true) { throw "Native end-to-end validation is incomplete: checks.$check must be true." }
     }
@@ -194,7 +186,6 @@ function Assert-VittePackageStage {
         Version = [string]$validation.version
         SourceRevision = $sourceRevision
         Architecture = 'x64'
-        ModuleCount = $modules.Count
         Compiler = $compiler
         Qbe = $qbe
         Validation = $validation

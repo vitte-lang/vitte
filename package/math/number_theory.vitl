@@ -1,0 +1,2741 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/number_theory
+# ============================================================
+
+#import <math/modular>
+
+# ============================================================
+# Constants
+# ============================================================
+
+const MATH_NT_OK: i32 = 0
+const MATH_NT_INVALID: i32 = -1
+const MATH_NT_OVERFLOW: i32 = -2
+const MATH_NT_NO_SOLUTION: i32 = -3
+const MATH_NT_BUFFER_SMALL: i32 = -4
+const MATH_NT_LIMIT_REACHED: i32 = -5
+const MATH_NT_NOT_PRIME: i32 = -6
+
+const MATH_NT_U64_MAX: u64 = 18446744073709551615
+const MATH_NT_I64_MAX: i64 = 9223372036854775807
+const MATH_NT_I64_MIN: i64 = -9223372036854775807 - 1
+
+const MATH_NT_MAX_FACTORS: u32 = 64
+const MATH_NT_DEFAULT_LIMIT: u64 = 1000000
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct NumberTheoryResult
+    value: u64
+    status: i32
+
+struct NumberTheorySignedResult
+    value: i64
+    status: i32
+
+struct NumberTheoryPair
+    first: u64
+    second: u64
+    status: i32
+
+struct NumberTheoryFactorization
+    primes: u64[64]
+    exponents: u32[64]
+    count: u32
+    status: i32
+
+struct NumberTheoryBezout
+    gcd: i64
+    x: i64
+    y: i64
+    status: i32
+
+struct NumberTheoryDiophantine
+    x: i64
+    y: i64
+    step_x: i64
+    step_y: i64
+    status: i32
+
+struct NumberTheorySieve
+    count: u64
+    maximum: u64
+    status: i32
+
+struct NumberTheoryPythagorean
+    a: u64
+    b: u64
+    c: u64
+    status: i32
+
+struct NumberTheoryStatistics
+    count: u64
+    primes: u64
+    composites: u64
+    even: u64
+    odd: u64
+    perfect: u64
+    squares: u64
+    status: i32
+
+# ============================================================
+# Result utilities
+# ============================================================
+
+proc math_nt_result(value: u64, status: i32) -> NumberTheoryResult
+    mut result: NumberTheoryResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_nt_success(value: u64) -> NumberTheoryResult
+    return math_nt_result(value, MATH_NT_OK)
+
+proc math_nt_failure(status: i32) -> NumberTheoryResult
+    return math_nt_result(0, status)
+
+proc math_nt_signed_result(value: i64, status: i32) -> NumberTheorySignedResult
+    mut result: NumberTheorySignedResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_nt_result_ok(result: NumberTheoryResult) -> Bool
+    return result.status == MATH_NT_OK
+
+proc math_nt_result_or(result: NumberTheoryResult, fallback: u64) -> u64
+    if result.status == MATH_NT_OK
+        return result.value
+
+    return fallback
+
+# ============================================================
+# Checked arithmetic
+# ============================================================
+
+proc math_nt_add(a: u64, b: u64) -> NumberTheoryResult
+    if a > MATH_NT_U64_MAX - b
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(a + b)
+
+proc math_nt_subtract(a: u64, b: u64) -> NumberTheoryResult
+    if a < b
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(a - b)
+
+proc math_nt_multiply(a: u64, b: u64) -> NumberTheoryResult
+    if a == 0 or b == 0
+        return math_nt_success(0)
+
+    if a > MATH_NT_U64_MAX / b
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(a * b)
+
+proc math_nt_power(base: u64, exponent: u64) -> NumberTheoryResult
+    mut result: u64 = 1
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining != 0
+        if remaining % 2 != 0
+            const product = math_nt_multiply(result, factor)
+
+            if product.status != MATH_NT_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining != 0
+            const square = math_nt_multiply(factor, factor)
+
+            if square.status != MATH_NT_OK
+                return square
+
+            factor = square.value
+
+    return math_nt_success(result)
+
+proc math_nt_min(a: u64, b: u64) -> u64
+    if a < b
+        return a
+
+    return b
+
+proc math_nt_max(a: u64, b: u64) -> u64
+    if a > b
+        return a
+
+    return b
+
+proc math_nt_magnitude(value: i64) -> u64
+    return math_modular_magnitude(value)
+
+# ============================================================
+# Integer classification
+# ============================================================
+
+proc math_nt_is_zero(value: u64) -> Bool
+    return value == 0
+
+proc math_nt_is_one(value: u64) -> Bool
+    return value == 1
+
+proc math_nt_is_even(value: u64) -> Bool
+    return value % 2 == 0
+
+proc math_nt_is_odd(value: u64) -> Bool
+    return value % 2 != 0
+
+proc math_nt_is_power_of_two(value: u64) -> Bool
+    if value == 0
+        return false
+
+    mut remaining = value
+
+    while remaining % 2 == 0
+        remaining /= 2
+
+    return remaining == 1
+
+proc math_nt_is_power_of_base(value: u64, base: u64) -> Bool
+    if value == 0 or base < 2
+        return false
+
+    mut remaining = value
+
+    while remaining % base == 0
+        remaining /= base
+
+    return remaining == 1
+
+# ============================================================
+# Divisibility
+# ============================================================
+
+proc math_nt_divides(divisor: u64, value: u64) -> Bool
+    if divisor == 0
+        return false
+
+    return value % divisor == 0
+
+proc math_nt_is_multiple(value: u64, base: u64) -> Bool
+    return math_nt_divides(base, value)
+
+proc math_nt_is_divisor(value: u64, target: u64) -> Bool
+    return math_nt_divides(value, target)
+
+proc math_nt_gcd(a: u64, b: u64) -> u64
+    return math_modular_gcd(a, b)
+
+proc math_nt_gcd3(a: u64, b: u64, c: u64) -> u64
+    return math_nt_gcd(math_nt_gcd(a, b), c)
+
+proc math_nt_lcm(a: u64, b: u64) -> NumberTheoryResult
+    if a == 0 or b == 0
+        return math_nt_success(0)
+
+    return math_nt_multiply(a / math_nt_gcd(a, b), b)
+
+proc math_nt_coprime(a: u64, b: u64) -> Bool
+    return math_nt_gcd(a, b) == 1
+
+proc math_nt_gcd_array(values: *const u64, count: u64) -> NumberTheoryResult
+    if values == null or count == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        result = math_nt_gcd(result, values[index])
+
+        if result == 1
+            return math_nt_success(1)
+
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_lcm_array(values: *const u64, count: u64) -> NumberTheoryResult
+    if values == null or count == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count
+        if values[index] == 0
+            return math_nt_success(0)
+
+        index += 1
+
+    mut result: u64 = 1
+    index = 0
+
+    while index < count
+        const next = math_nt_lcm(result, values[index])
+
+        if next.status != MATH_NT_OK
+            return next
+
+        result = next.value
+        index += 1
+
+    return math_nt_success(result)
+
+# ============================================================
+# Integer roots
+# ============================================================
+
+proc math_nt_isqrt(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut lower: u64 = 1
+    mut upper: u64 = 4294967295
+    mut result: u64 = 1
+
+    if value < upper
+        upper = value
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if middle <= value / middle
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return result
+
+proc math_nt_is_square(value: u64) -> Bool
+    const root = math_nt_isqrt(value)
+
+    return root * root == value
+
+proc math_nt_power_compare(base: u64, exponent: u64, target: u64) -> i32
+    const result = math_nt_power(base, exponent)
+
+    if result.status == MATH_NT_OVERFLOW
+        return 1
+
+    if result.value < target
+        return -1
+
+    if result.value > target
+        return 1
+
+    return 0
+
+proc math_nt_nth_root(value: u64, degree: u64) -> NumberTheoryResult
+    if degree == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if degree == 1 or value < 2
+        return math_nt_success(value)
+
+    if degree >= 64
+        return math_nt_success(1)
+
+    mut lower: u64 = 1
+    mut upper = value
+    mut result: u64 = 1
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+        const comparison = math_nt_power_compare(middle, degree, value)
+
+        if comparison == 0
+            return math_nt_success(middle)
+
+        if comparison < 0
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return math_nt_success(result)
+
+proc math_nt_icbrt(value: u64) -> u64
+    const result = math_nt_nth_root(value, 3)
+
+    return result.value
+
+proc math_nt_is_cube(value: u64) -> Bool
+    const root = math_nt_icbrt(value)
+
+    return root * root * root == value
+
+proc math_nt_is_perfect_power(value: u64) -> Bool
+    if value < 4
+        return false
+
+    mut exponent: u64 = 2
+
+    while exponent < 64
+        const root = math_nt_nth_root(value, exponent)
+
+        if root.value < 2
+            return false
+
+        if math_nt_power_compare(root.value, exponent, value) == 0
+            return true
+
+        exponent += 1
+
+    return false
+
+# ============================================================
+# Primality
+# ============================================================
+
+proc math_nt_is_prime(value: u64) -> Bool
+    return math_modular_is_prime(value)
+
+proc math_nt_is_composite(value: u64) -> Bool
+    return value > 1 and not math_nt_is_prime(value)
+
+proc math_nt_is_prime_trial(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0 or value % 3 == 0
+        return false
+
+    mut divisor: u64 = 5
+    mut step: u64 = 2
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            return false
+
+        divisor += step
+        step = 6 - step
+
+    return true
+
+proc math_nt_next_prime(value: u64) -> NumberTheoryResult
+    const result = math_modular_next_prime(value)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(result.value)
+
+proc math_nt_previous_prime(value: u64) -> NumberTheoryResult
+    const result = math_modular_previous_prime(value)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_NO_SOLUTION)
+
+    return math_nt_success(result.value)
+
+proc math_nt_prime_gap(value: u64) -> NumberTheoryResult
+    if not math_nt_is_prime(value)
+        return math_nt_failure(MATH_NT_NOT_PRIME)
+
+    const next = math_nt_next_prime(value)
+
+    if next.status != MATH_NT_OK
+        return next
+
+    return math_nt_success(next.value - value)
+
+proc math_nt_nth_prime(index: u64, limit: u64) -> NumberTheoryResult
+    if index == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut count: u64 = 0
+    mut candidate: u64 = 2
+
+    while candidate <= limit
+        if math_nt_is_prime(candidate)
+            count += 1
+
+            if count == index
+                return math_nt_success(candidate)
+
+        if candidate == MATH_NT_U64_MAX
+            return math_nt_failure(MATH_NT_LIMIT_REACHED)
+
+        candidate += 1
+
+    return math_nt_failure(MATH_NT_LIMIT_REACHED)
+
+proc math_nt_prime_count(maximum: u64) -> u64
+    if maximum < 2
+        return 0
+
+    mut count: u64 = 1
+    mut candidate: u64 = 3
+
+    while candidate <= maximum
+        if math_nt_is_prime(candidate)
+            count += 1
+
+        if candidate > MATH_NT_U64_MAX - 2
+            return count
+
+        candidate += 2
+
+    return count
+
+# ============================================================
+# Prime categories
+# ============================================================
+
+proc math_nt_is_twin_prime(value: u64) -> Bool
+    if not math_nt_is_prime(value)
+        return false
+
+    if value >= 2
+        if math_nt_is_prime(value - 2)
+            return true
+
+    if value <= MATH_NT_U64_MAX - 2
+        return math_nt_is_prime(value + 2)
+
+    return false
+
+proc math_nt_is_cousin_prime(value: u64) -> Bool
+    if not math_nt_is_prime(value)
+        return false
+
+    if value >= 4
+        if math_nt_is_prime(value - 4)
+            return true
+
+    if value <= MATH_NT_U64_MAX - 4
+        return math_nt_is_prime(value + 4)
+
+    return false
+
+proc math_nt_is_sexy_prime(value: u64) -> Bool
+    if not math_nt_is_prime(value)
+        return false
+
+    if value >= 6
+        if math_nt_is_prime(value - 6)
+            return true
+
+    if value <= MATH_NT_U64_MAX - 6
+        return math_nt_is_prime(value + 6)
+
+    return false
+
+proc math_nt_is_sophie_germain_prime(value: u64) -> Bool
+    if not math_nt_is_prime(value)
+        return false
+
+    if value > (MATH_NT_U64_MAX - 1) / 2
+        return false
+
+    return math_nt_is_prime(value * 2 + 1)
+
+proc math_nt_is_safe_prime(value: u64) -> Bool
+    if value < 5
+        return false
+
+    return math_nt_is_prime(value) and math_nt_is_prime((value - 1) / 2)
+
+proc math_nt_is_mersenne_prime(exponent: u64) -> Bool
+    if exponent < 2 or exponent > 64
+        return false
+
+    if not math_nt_is_prime(exponent)
+        return false
+
+    const power = math_nt_power(2, exponent)
+
+    if power.status != MATH_NT_OK
+        return false
+
+    return math_nt_is_prime(power.value - 1)
+
+proc math_nt_is_fermat_prime(index: u64) -> Bool
+    if index > 5
+        return false
+
+    const exponent = math_nt_power(2, index)
+    const power = math_nt_power(2, exponent.value)
+
+    if power.status != MATH_NT_OK
+        return false
+
+    return math_nt_is_prime(power.value + 1)
+
+# ============================================================
+# Sieve of Eratosthenes
+#
+# destination requires maximum + 1 bytes.
+# 0 = non-prime
+# 1 = prime
+# ============================================================
+
+proc math_nt_sieve_result(count: u64, maximum: u64, status: i32) -> NumberTheorySieve
+    mut result: NumberTheorySieve
+    result.count = count
+    result.maximum = maximum
+    result.status = status
+    return result
+
+proc math_nt_sieve(maximum: u64, destination: *u8, capacity: u64) -> NumberTheorySieve
+    if destination == null
+        return math_nt_sieve_result(0, maximum, MATH_NT_INVALID)
+
+    if maximum == MATH_NT_U64_MAX
+        return math_nt_sieve_result(0, maximum, MATH_NT_OVERFLOW)
+
+    if capacity < maximum + 1
+        return math_nt_sieve_result(0, maximum, MATH_NT_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index <= maximum
+        destination[index] = 1
+        index += 1
+
+    destination[0] = 0
+
+    if maximum >= 1
+        destination[1] = 0
+
+    mut prime: u64 = 2
+
+    while prime <= maximum / prime
+        if destination[prime] == 1
+            mut multiple = prime * prime
+
+            while multiple <= maximum
+                destination[multiple] = 0
+
+                if prime > maximum - multiple
+                    multiple = maximum + 1
+                else
+                    multiple += prime
+
+        prime += 1
+
+    mut count: u64 = 0
+    index = 2
+
+    while index <= maximum
+        if destination[index] == 1
+            count += 1
+
+        index += 1
+
+    return math_nt_sieve_result(count, maximum, MATH_NT_OK)
+
+proc math_nt_sieve_extract(sieve: *const u8, maximum: u64, destination: *u64, capacity: u64) -> NumberTheoryResult
+    if sieve == null or destination == null
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if maximum == MATH_NT_U64_MAX
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    mut count: u64 = 0
+    mut index: u64 = 2
+
+    while index <= maximum
+        if sieve[index] == 1
+            if count >= capacity
+                return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+            destination[count] = index
+            count += 1
+
+        index += 1
+
+    return math_nt_success(count)
+
+# ============================================================
+# Prime factorization
+# ============================================================
+
+proc math_nt_smallest_prime_factor(value: u64) -> NumberTheoryResult
+    if value < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const result = math_modular_smallest_factor(value)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_INVALID)
+
+    return math_nt_success(result.value)
+
+proc math_nt_factorize(value: u64) -> NumberTheoryFactorization
+    mut result: NumberTheoryFactorization
+
+    result.count = 0
+    result.status = MATH_NT_OK
+
+    mut index: u32 = 0
+
+    while index < MATH_NT_MAX_FACTORS
+        result.primes[index] = 0
+        result.exponents[index] = 0
+        index += 1
+
+    if value == 0
+        result.status = MATH_NT_INVALID
+        return result
+
+    mut remaining = value
+
+    while remaining > 1
+        if result.count >= MATH_NT_MAX_FACTORS
+            result.status = MATH_NT_BUFFER_SMALL
+            return result
+
+        const factor = math_nt_smallest_prime_factor(remaining)
+
+        if factor.status != MATH_NT_OK
+            result.status = factor.status
+            return result
+
+        mut exponent: u32 = 0
+
+        while remaining % factor.value == 0
+            remaining /= factor.value
+            exponent += 1
+
+        result.primes[result.count] = factor.value
+        result.exponents[result.count] = exponent
+        result.count += 1
+
+    return result
+
+proc math_nt_factorization_value(factors: NumberTheoryFactorization) -> NumberTheoryResult
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    if factors.count > MATH_NT_MAX_FACTORS
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+
+        const power = math_nt_power(
+            factors.primes[index],
+            exponent
+        )
+
+        if power.status != MATH_NT_OK
+            return power
+
+        const product = math_nt_multiply(result, power.value)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_largest_prime_factor(value: u64) -> NumberTheoryResult
+    if value < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    return math_nt_success(factors.primes[factors.count - 1])
+
+proc math_nt_prime_valuation(value: u64, prime: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if not math_nt_is_prime(prime)
+        return math_nt_failure(MATH_NT_NOT_PRIME)
+
+    mut remaining = value
+    mut exponent: u64 = 0
+
+    while remaining % prime == 0
+        remaining /= prime
+        exponent += 1
+
+    return math_nt_success(exponent)
+
+proc math_nt_omega(value: u64) -> NumberTheoryResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    const count: u64 = factors.count
+
+    return math_nt_success(count)
+
+proc math_nt_big_omega(value: u64) -> NumberTheoryResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut count: u64 = 0
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+        count += exponent
+        index += 1
+
+    return math_nt_success(count)
+
+proc math_nt_is_semiprime(value: u64) -> Bool
+    const result = math_nt_big_omega(value)
+
+    return result.status == MATH_NT_OK and result.value == 2
+
+proc math_nt_is_almost_prime(value: u64, order: u64) -> Bool
+    const result = math_nt_big_omega(value)
+
+    return result.status == MATH_NT_OK and result.value == order
+
+proc math_nt_is_prime_power(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const result = math_nt_omega(value)
+
+    return result.status == MATH_NT_OK and result.value == 1
+
+proc math_nt_is_square_free(value: u64) -> Bool
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return false
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] > 1
+            return false
+
+        index += 1
+
+    return true
+
+proc math_nt_is_powerful(value: u64) -> Bool
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return false
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] < 2
+            return false
+
+        index += 1
+
+    return true
+
+# ============================================================
+# Arithmetic functions
+# ============================================================
+
+proc math_nt_divisor_count(value: u64) -> NumberTheoryResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+
+        const product = math_nt_multiply(result, exponent + 1)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_divisor_sum(value: u64) -> NumberTheoryResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.primes[index]
+        const exponent = factors.exponents[index]
+
+        mut term: u64 = 1
+        mut sum: u64 = 1
+        mut power: u32 = 0
+
+        while power < exponent
+            const product = math_nt_multiply(term, prime)
+
+            if product.status != MATH_NT_OK
+                return product
+
+            term = product.value
+
+            const next = math_nt_add(sum, term)
+
+            if next.status != MATH_NT_OK
+                return next
+
+            sum = next.value
+            power += 1
+
+        const combined = math_nt_multiply(result, sum)
+
+        if combined.status != MATH_NT_OK
+            return combined
+
+        result = combined.value
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_proper_divisor_sum(value: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if value == 1
+        return math_nt_success(0)
+
+    mut result: u64 = 1
+    mut divisor: u64 = 2
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            const quotient = value / divisor
+            const first = math_nt_add(result, divisor)
+
+            if first.status != MATH_NT_OK
+                return first
+
+            result = first.value
+
+            if quotient != divisor
+                const second = math_nt_add(result, quotient)
+
+                if second.status != MATH_NT_OK
+                    return second
+
+                result = second.value
+
+        divisor += 1
+
+    return math_nt_success(result)
+
+proc math_nt_sigma(value: u64) -> NumberTheoryResult
+    return math_nt_divisor_sum(value)
+
+proc math_nt_tau(value: u64) -> NumberTheoryResult
+    return math_nt_divisor_count(value)
+
+proc math_nt_sigma_power(value: u64, exponent: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if exponent == 0
+        return math_nt_divisor_count(value)
+
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const base = math_nt_power(factors.primes[index], exponent)
+
+        if base.status != MATH_NT_OK
+            return base
+
+        mut term: u64 = 1
+        mut sum: u64 = 1
+        mut iteration: u32 = 0
+
+        while iteration < factors.exponents[index]
+            const product = math_nt_multiply(term, base.value)
+
+            if product.status != MATH_NT_OK
+                return product
+
+            term = product.value
+
+            const next = math_nt_add(sum, term)
+
+            if next.status != MATH_NT_OK
+                return next
+
+            sum = next.value
+            iteration += 1
+
+        const combined = math_nt_multiply(result, sum)
+
+        if combined.status != MATH_NT_OK
+            return combined
+
+        result = combined.value
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_totient(value: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result = value
+    mut index: u32 = 0
+
+    while index < factors.count
+        result -= result / factors.primes[index]
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_phi(value: u64) -> NumberTheoryResult
+    return math_nt_totient(value)
+
+proc math_nt_mobius(value: u64) -> NumberTheorySignedResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_signed_result(0, factors.status)
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] > 1
+            return math_nt_signed_result(0, MATH_NT_OK)
+
+        index += 1
+
+    if factors.count % 2 == 0
+        return math_nt_signed_result(1, MATH_NT_OK)
+
+    return math_nt_signed_result(-1, MATH_NT_OK)
+
+proc math_nt_liouville(value: u64) -> NumberTheorySignedResult
+    const result = math_nt_big_omega(value)
+
+    if result.status != MATH_NT_OK
+        return math_nt_signed_result(0, result.status)
+
+    if result.value % 2 == 0
+        return math_nt_signed_result(1, MATH_NT_OK)
+
+    return math_nt_signed_result(-1, MATH_NT_OK)
+
+proc math_nt_radical(value: u64) -> NumberTheoryResult
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const product = math_nt_multiply(result, factors.primes[index])
+
+        if product.status != MATH_NT_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_carmichael(value: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const result = math_modular_carmichael(value)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(result.value)
+
+proc math_nt_jordan_totient(value: u64, order: u64) -> NumberTheoryResult
+    if value == 0 or order == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return math_nt_failure(factors.status)
+
+    mut result: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.primes[index]
+        const exponent: u64 = factors.exponents[index]
+
+        const base = math_nt_power(prime, order)
+
+        if base.status != MATH_NT_OK
+            return base
+
+        const degree = math_nt_multiply(exponent - 1, order)
+
+        if degree.status != MATH_NT_OK
+            return degree
+
+        const power = math_nt_power(prime, degree.value)
+
+        if power.status != MATH_NT_OK
+            return power
+
+        const term = math_nt_multiply(power.value, base.value - 1)
+
+        if term.status != MATH_NT_OK
+            return term
+
+        const product = math_nt_multiply(result, term.value)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_nt_success(result)
+
+# ============================================================
+# Special integer categories
+# ============================================================
+
+proc math_nt_is_perfect(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const sum = math_nt_proper_divisor_sum(value)
+
+    return sum.status == MATH_NT_OK and sum.value == value
+
+proc math_nt_is_abundant(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const sum = math_nt_proper_divisor_sum(value)
+
+    if sum.status == MATH_NT_OVERFLOW
+        return true
+
+    return sum.status == MATH_NT_OK and sum.value > value
+
+proc math_nt_is_deficient(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const sum = math_nt_proper_divisor_sum(value)
+
+    return sum.status == MATH_NT_OK and sum.value < value
+
+proc math_nt_is_amicable(a: u64, b: u64) -> Bool
+    if a == b or a == 0 or b == 0
+        return false
+
+    const left = math_nt_proper_divisor_sum(a)
+    const right = math_nt_proper_divisor_sum(b)
+
+    return left.status == MATH_NT_OK and right.status == MATH_NT_OK and left.value == b and right.value == a
+
+proc math_nt_is_carmichael(value: u64) -> Bool
+    if value < 3 or math_nt_is_prime(value)
+        return false
+
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return false
+
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] != 1
+            return false
+
+        if (value - 1) % (factors.primes[index] - 1) != 0
+            return false
+
+        index += 1
+
+    return true
+
+proc math_nt_is_sphenic(value: u64) -> Bool
+    const factors = math_nt_factorize(value)
+
+    if factors.status != MATH_NT_OK
+        return false
+
+    if factors.count != 3
+        return false
+
+    return factors.exponents[0] == 1 and factors.exponents[1] == 1 and factors.exponents[2] == 1
+
+proc math_nt_is_smooth(value: u64, maximum_prime: u64) -> Bool
+    if value == 0
+        return false
+
+    if value == 1
+        return true
+
+    const largest = math_nt_largest_prime_factor(value)
+
+    return largest.status == MATH_NT_OK and largest.value <= maximum_prime
+
+proc math_nt_is_rough(value: u64, minimum_prime: u64) -> Bool
+    if value == 0
+        return false
+
+    if value == 1
+        return true
+
+    const smallest = math_nt_smallest_prime_factor(value)
+
+    return smallest.status == MATH_NT_OK and smallest.value >= minimum_prime
+
+# ============================================================
+# Divisor enumeration
+# ============================================================
+
+proc math_nt_divisors(value: u64, destination: *u64, capacity: u64) -> NumberTheoryResult
+    if value == 0 or destination == null
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const root = math_nt_isqrt(value)
+
+    mut count: u64 = 0
+    mut divisor: u64 = 1
+
+    while divisor <= root
+        if value % divisor == 0
+            if count >= capacity
+                return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+            destination[count] = divisor
+            count += 1
+
+        divisor += 1
+
+    divisor = root
+
+    while divisor > 0
+        if value % divisor == 0
+            const quotient = value / divisor
+
+            if quotient != divisor
+                if count >= capacity
+                    return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+                destination[count] = quotient
+                count += 1
+
+        divisor -= 1
+
+    return math_nt_success(count)
+
+proc math_nt_proper_divisors(value: u64, destination: *u64, capacity: u64) -> NumberTheoryResult
+    if value == 0 or destination == null
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut count: u64 = 0
+    mut divisor: u64 = 1
+    const root = math_nt_isqrt(value)
+
+    while divisor <= root
+        if value % divisor == 0 and divisor != value
+            if count >= capacity
+                return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+            destination[count] = divisor
+            count += 1
+
+        divisor += 1
+
+    divisor = root
+
+    while divisor > 0
+        if value % divisor == 0
+            const quotient = value / divisor
+
+            if quotient != divisor and quotient != value
+                if count >= capacity
+                    return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+                destination[count] = quotient
+                count += 1
+
+        divisor -= 1
+
+    return math_nt_success(count)
+
+# ============================================================
+# Digit operations
+# ============================================================
+
+proc math_nt_digit_count(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut count: u64 = 1
+
+    while remaining >= base
+        remaining /= base
+        count += 1
+
+    return math_nt_success(count)
+
+proc math_nt_digit_sum(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut result: u64 = 0
+
+    while remaining != 0
+        result += remaining % base
+        remaining /= base
+
+    return math_nt_success(result)
+
+proc math_nt_digit_product(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if value == 0
+        return math_nt_success(0)
+
+    mut remaining = value
+    mut result: u64 = 1
+
+    while remaining != 0
+        const product = math_nt_multiply(result, remaining % base)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        result = product.value
+        remaining /= base
+
+    return math_nt_success(result)
+
+proc math_nt_digital_root(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if value == 0
+        return math_nt_success(0)
+
+    return math_nt_success(1 + (value - 1) % (base - 1))
+
+proc math_nt_reverse_digits(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut result: u64 = 0
+
+    while remaining != 0
+        const product = math_nt_multiply(result, base)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        const sum = math_nt_add(product.value, remaining % base)
+
+        if sum.status != MATH_NT_OK
+            return sum
+
+        result = sum.value
+        remaining /= base
+
+    return math_nt_success(result)
+
+proc math_nt_is_palindrome(value: u64, base: u64) -> Bool
+    const reversed = math_nt_reverse_digits(value, base)
+
+    return reversed.status == MATH_NT_OK and reversed.value == value
+
+proc math_nt_is_palindromic_prime(value: u64) -> Bool
+    return math_nt_is_prime(value) and math_nt_is_palindrome(value, 10)
+
+proc math_nt_is_harshad(value: u64, base: u64) -> Bool
+    if value == 0
+        return false
+
+    const sum = math_nt_digit_sum(value, base)
+
+    if sum.status != MATH_NT_OK or sum.value == 0
+        return false
+
+    return value % sum.value == 0
+
+proc math_nt_is_armstrong(value: u64, base: u64) -> Bool
+    const digits = math_nt_digit_count(value, base)
+
+    if digits.status != MATH_NT_OK
+        return false
+
+    mut remaining = value
+    mut sum: u64 = 0
+
+    while remaining != 0
+        const power = math_nt_power(remaining % base, digits.value)
+
+        if power.status != MATH_NT_OK
+            return false
+
+        const next = math_nt_add(sum, power.value)
+
+        if next.status != MATH_NT_OK
+            return false
+
+        sum = next.value
+        remaining /= base
+
+    return sum == value
+
+proc math_nt_digit_square_sum(value: u64) -> u64
+    mut remaining = value
+    mut sum: u64 = 0
+
+    while remaining != 0
+        const digit = remaining % 10
+
+        sum += digit * digit
+        remaining /= 10
+
+    return sum
+
+proc math_nt_is_happy(value: u64) -> Bool
+    if value == 0
+        return false
+
+    mut slow = value
+    mut fast = value
+
+    mut searching: Bool = true
+
+    while searching
+        slow = math_nt_digit_square_sum(slow)
+
+        fast = math_nt_digit_square_sum(
+            math_nt_digit_square_sum(fast)
+        )
+
+        if slow == fast
+            searching = false
+
+    return slow == 1
+
+proc math_nt_additive_persistence(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut count: u64 = 0
+
+    while remaining >= base
+        const sum = math_nt_digit_sum(remaining, base)
+
+        remaining = sum.value
+        count += 1
+
+    return math_nt_success(count)
+
+proc math_nt_multiplicative_persistence(value: u64, base: u64) -> NumberTheoryResult
+    if base < 2
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut count: u64 = 0
+
+    while remaining >= base
+        const product = math_nt_digit_product(remaining, base)
+
+        if product.status != MATH_NT_OK
+            return product
+
+        remaining = product.value
+        count += 1
+
+    return math_nt_success(count)
+
+# ============================================================
+# Polygonal numbers
+# ============================================================
+
+proc math_nt_triangular(index: u64) -> NumberTheoryResult
+    if index % 2 == 0
+        return math_nt_multiply(index / 2, index + 1)
+
+    return math_nt_multiply(index, index / 2 + 1)
+
+proc math_nt_square(index: u64) -> NumberTheoryResult
+    return math_nt_multiply(index, index)
+
+proc math_nt_cube(index: u64) -> NumberTheoryResult
+    return math_nt_power(index, 3)
+
+proc math_nt_polygonal(sides: u64, index: u64) -> NumberTheoryResult
+    if sides < 3
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if index == 0
+        return math_nt_success(0)
+
+    const triangular = math_nt_triangular(index - 1)
+
+    if triangular.status != MATH_NT_OK
+        return triangular
+
+    const product = math_nt_multiply(sides - 2, triangular.value)
+
+    if product.status != MATH_NT_OK
+        return product
+
+    return math_nt_add(product.value, index)
+
+proc math_nt_pentagonal(index: u64) -> NumberTheoryResult
+    return math_nt_polygonal(5, index)
+
+proc math_nt_hexagonal(index: u64) -> NumberTheoryResult
+    return math_nt_polygonal(6, index)
+
+proc math_nt_heptagonal(index: u64) -> NumberTheoryResult
+    return math_nt_polygonal(7, index)
+
+proc math_nt_octagonal(index: u64) -> NumberTheoryResult
+    return math_nt_polygonal(8, index)
+
+proc math_nt_decagonal(index: u64) -> NumberTheoryResult
+    return math_nt_polygonal(10, index)
+
+proc math_nt_is_polygonal(value: u64, sides: u64) -> Bool
+    if sides < 3
+        return false
+
+    if value == 0
+        return true
+
+    mut lower: u64 = 1
+    mut upper = value
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+        const result = math_nt_polygonal(sides, middle)
+
+        if result.status != MATH_NT_OK
+            upper = middle - 1
+        elif result.value == value
+            return true
+        elif result.value < value
+            if middle == MATH_NT_U64_MAX
+                return false
+
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return false
+
+proc math_nt_is_triangular(value: u64) -> Bool
+    return math_nt_is_polygonal(value, 3)
+
+proc math_nt_is_pentagonal(value: u64) -> Bool
+    return math_nt_is_polygonal(value, 5)
+
+proc math_nt_is_hexagonal(value: u64) -> Bool
+    return math_nt_is_polygonal(value, 6)
+
+# ============================================================
+# Integer sequences
+# ============================================================
+
+proc math_nt_fibonacci(index: u64) -> NumberTheoryResult
+    if index > 93
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    if index == 0
+        return math_nt_success(0)
+
+    mut a: u64 = 0
+    mut b: u64 = 1
+    mut iteration: u64 = 1
+
+    while iteration < index
+        const next = math_nt_add(a, b)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        a = b
+        b = next.value
+        iteration += 1
+
+    return math_nt_success(b)
+
+proc math_nt_lucas(index: u64) -> NumberTheoryResult
+    if index == 0
+        return math_nt_success(2)
+
+    mut a: u64 = 2
+    mut b: u64 = 1
+    mut iteration: u64 = 1
+
+    while iteration < index
+        const next = math_nt_add(a, b)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        a = b
+        b = next.value
+        iteration += 1
+
+    return math_nt_success(b)
+
+proc math_nt_pell(index: u64) -> NumberTheoryResult
+    if index == 0
+        return math_nt_success(0)
+
+    mut a: u64 = 0
+    mut b: u64 = 1
+    mut iteration: u64 = 1
+
+    while iteration < index
+        const doubled = math_nt_multiply(b, 2)
+
+        if doubled.status != MATH_NT_OK
+            return doubled
+
+        const next = math_nt_add(doubled.value, a)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        a = b
+        b = next.value
+        iteration += 1
+
+    return math_nt_success(b)
+
+proc math_nt_jacobsthal(index: u64) -> NumberTheoryResult
+    if index == 0
+        return math_nt_success(0)
+
+    mut a: u64 = 0
+    mut b: u64 = 1
+    mut iteration: u64 = 1
+
+    while iteration < index
+        const doubled = math_nt_multiply(a, 2)
+
+        if doubled.status != MATH_NT_OK
+            return doubled
+
+        const next = math_nt_add(b, doubled.value)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        a = b
+        b = next.value
+        iteration += 1
+
+    return math_nt_success(b)
+
+proc math_nt_tribonacci(index: u64) -> NumberTheoryResult
+    if index < 2
+        return math_nt_success(0)
+
+    mut a: u64 = 0
+    mut b: u64 = 0
+    mut c: u64 = 1
+    mut iteration: u64 = 2
+
+    while iteration < index
+        const first = math_nt_add(a, b)
+
+        if first.status != MATH_NT_OK
+            return first
+
+        const next = math_nt_add(first.value, c)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        a = b
+        b = c
+        c = next.value
+        iteration += 1
+
+    return math_nt_success(c)
+
+proc math_nt_factorial(value: u64) -> NumberTheoryResult
+    if value > 20
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    mut result: u64 = 1
+    mut index: u64 = 2
+
+    while index <= value
+        result *= index
+        index += 1
+
+    return math_nt_success(result)
+
+proc math_nt_primorial(maximum: u64) -> NumberTheoryResult
+    mut result: u64 = 1
+    mut candidate: u64 = 2
+
+    while candidate <= maximum
+        if math_nt_is_prime(candidate)
+            const product = math_nt_multiply(result, candidate)
+
+            if product.status != MATH_NT_OK
+                return product
+
+            result = product.value
+
+        if candidate == MATH_NT_U64_MAX
+            return math_nt_success(result)
+
+        candidate += 1
+
+    return math_nt_success(result)
+
+proc math_nt_mersenne(exponent: u64) -> NumberTheoryResult
+    if exponent > 64
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    if exponent == 64
+        return math_nt_success(MATH_NT_U64_MAX)
+
+    const power = math_nt_power(2, exponent)
+
+    return math_nt_success(power.value - 1)
+
+proc math_nt_fermat(index: u64) -> NumberTheoryResult
+    if index > 5
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    const exponent = math_nt_power(2, index)
+    const power = math_nt_power(2, exponent.value)
+
+    return math_nt_add(power.value, 1)
+
+# ============================================================
+# Collatz sequence
+# ============================================================
+
+proc math_nt_collatz_next(value: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    if value % 2 == 0
+        return math_nt_success(value / 2)
+
+    if value > (MATH_NT_U64_MAX - 1) / 3
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    return math_nt_success(value * 3 + 1)
+
+proc math_nt_collatz_steps(value: u64, limit: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut count: u64 = 0
+
+    while remaining != 1
+        if count >= limit
+            return math_nt_result(count, MATH_NT_LIMIT_REACHED)
+
+        const next = math_nt_collatz_next(remaining)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        remaining = next.value
+        count += 1
+
+    return math_nt_success(count)
+
+proc math_nt_collatz_maximum(value: u64, limit: u64) -> NumberTheoryResult
+    if value == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut maximum = value
+    mut count: u64 = 0
+
+    while remaining != 1
+        if count >= limit
+            return math_nt_result(maximum, MATH_NT_LIMIT_REACHED)
+
+        const next = math_nt_collatz_next(remaining)
+
+        if next.status != MATH_NT_OK
+            return next
+
+        remaining = next.value
+
+        if remaining > maximum
+            maximum = remaining
+
+        count += 1
+
+    return math_nt_success(maximum)
+
+proc math_nt_collatz_sequence(value: u64, destination: *u64, capacity: u64) -> NumberTheoryResult
+    if value == 0 or destination == null
+        return math_nt_failure(MATH_NT_INVALID)
+
+    mut remaining = value
+    mut count: u64 = 0
+
+    while true
+        if count >= capacity
+            return math_nt_result(count, MATH_NT_BUFFER_SMALL)
+
+        destination[count] = remaining
+        count += 1
+
+        if remaining == 1
+            return math_nt_success(count)
+
+        const next = math_nt_collatz_next(remaining)
+
+        if next.status != MATH_NT_OK
+            return math_nt_result(count, next.status)
+
+        remaining = next.value
+
+
+# ============================================================
+# Goldbach decomposition
+# ============================================================
+
+proc math_nt_pair(first: u64, second: u64, status: i32) -> NumberTheoryPair
+    mut result: NumberTheoryPair
+    result.first = first
+    result.second = second
+    result.status = status
+    return result
+
+proc math_nt_goldbach(value: u64, limit: u64) -> NumberTheoryPair
+    if value < 4 or value % 2 != 0
+        return math_nt_pair(0, 0, MATH_NT_INVALID)
+
+    if value == 4
+        return math_nt_pair(2, 2, MATH_NT_OK)
+
+    mut candidate: u64 = 3
+    mut count: u64 = 0
+
+    while candidate <= value / 2
+        if count >= limit
+            return math_nt_pair(0, 0, MATH_NT_LIMIT_REACHED)
+
+        if math_nt_is_prime(candidate)
+            const complement = value - candidate
+
+            if math_nt_is_prime(complement)
+                return math_nt_pair(candidate, complement, MATH_NT_OK)
+
+        candidate += 2
+        count += 1
+
+    return math_nt_pair(0, 0, MATH_NT_NO_SOLUTION)
+
+# ============================================================
+# Pythagorean triples
+# ============================================================
+
+proc math_nt_pythagorean_result(a: u64, b: u64, c: u64, status: i32) -> NumberTheoryPythagorean
+    mut result: NumberTheoryPythagorean
+    result.a = a
+    result.b = b
+    result.c = c
+    result.status = status
+    return result
+
+proc math_nt_pythagorean_generate(m: u64, n: u64, scale: u64) -> NumberTheoryPythagorean
+    if m <= n or n == 0 or scale == 0
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_INVALID)
+
+    const mm = math_nt_multiply(m, m)
+    const nn = math_nt_multiply(n, n)
+
+    if mm.status != MATH_NT_OK or nn.status != MATH_NT_OK
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    const sum = math_nt_add(mm.value, nn.value)
+
+    if sum.status != MATH_NT_OK
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    const product = math_nt_multiply(m, n)
+
+    if product.status != MATH_NT_OK
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    const doubled = math_nt_multiply(product.value, 2)
+
+    if doubled.status != MATH_NT_OK
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    const a = math_nt_multiply(mm.value - nn.value, scale)
+    const b = math_nt_multiply(doubled.value, scale)
+    const c = math_nt_multiply(sum.value, scale)
+
+    if a.status != MATH_NT_OK or b.status != MATH_NT_OK or c.status != MATH_NT_OK
+        return math_nt_pythagorean_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    return math_nt_pythagorean_result(
+        math_nt_min(a.value, b.value),
+        math_nt_max(a.value, b.value),
+        c.value,
+        MATH_NT_OK
+    )
+
+proc math_nt_pythagorean_check(a: u64, b: u64, c: u64) -> NumberTheoryResult
+    if a == 0 or b == 0 or c == 0
+        return math_nt_success(0)
+
+    if a >= c or b >= c
+        return math_nt_success(0)
+
+    const divisor = math_nt_gcd3(a, b, c)
+
+    const x = a / divisor
+    const y = b / divisor
+    const z = c / divisor
+
+    const aa = math_nt_multiply(x, x)
+    const bb = math_nt_multiply(y, y)
+    const cc = math_nt_multiply(z, z)
+
+    if aa.status != MATH_NT_OK or bb.status != MATH_NT_OK or cc.status != MATH_NT_OK
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    const sum = math_nt_add(aa.value, bb.value)
+
+    if sum.status != MATH_NT_OK
+        return math_nt_failure(MATH_NT_OVERFLOW)
+
+    if sum.value == cc.value
+        return math_nt_success(1)
+
+    return math_nt_success(0)
+
+proc math_nt_is_pythagorean(a: u64, b: u64, c: u64) -> Bool
+    const result = math_nt_pythagorean_check(a, b, c)
+
+    return result.status == MATH_NT_OK and result.value == 1
+
+proc math_nt_is_primitive_pythagorean(a: u64, b: u64, c: u64) -> Bool
+    return math_nt_is_pythagorean(a, b, c) and math_nt_gcd3(a, b, c) == 1
+
+# ============================================================
+# Signed checked arithmetic
+# ============================================================
+
+proc math_nt_signed_subtract(a: i64, b: i64) -> NumberTheorySignedResult
+    if b > 0
+        if a < MATH_NT_I64_MIN + b
+            return math_nt_signed_result(0, MATH_NT_OVERFLOW)
+
+    if b < 0
+        if a > MATH_NT_I64_MAX + b
+            return math_nt_signed_result(0, MATH_NT_OVERFLOW)
+
+    return math_nt_signed_result(a - b, MATH_NT_OK)
+
+proc math_nt_signed_multiply(a: i64, b: i64) -> NumberTheorySignedResult
+    if a == 0 or b == 0
+        return math_nt_signed_result(0, MATH_NT_OK)
+
+    const left = math_nt_magnitude(a)
+    const right = math_nt_magnitude(b)
+
+    const product = math_nt_multiply(left, right)
+
+    if product.status != MATH_NT_OK
+        return math_nt_signed_result(0, MATH_NT_OVERFLOW)
+
+    const maximum: u64 = 9223372036854775807
+    const negative = (a < 0 and b > 0) or (a > 0 and b < 0)
+
+    if negative
+        if product.value > maximum + 1
+            return math_nt_signed_result(0, MATH_NT_OVERFLOW)
+
+        if product.value == maximum + 1
+            return math_nt_signed_result(MATH_NT_I64_MIN, MATH_NT_OK)
+
+        const magnitude: i64 = (product.value) as i64
+
+        return math_nt_signed_result(-magnitude, MATH_NT_OK)
+
+    if product.value > maximum
+        return math_nt_signed_result(0, MATH_NT_OVERFLOW)
+
+    const result: i64 = (product.value) as i64
+
+    return math_nt_signed_result(result, MATH_NT_OK)
+
+# ============================================================
+# Extended Euclidean algorithm
+# ============================================================
+
+proc math_nt_bezout_result(gcd: i64, x: i64, y: i64, status: i32) -> NumberTheoryBezout
+    mut result: NumberTheoryBezout
+    result.gcd = gcd
+    result.x = x
+    result.y = y
+    result.status = status
+    return result
+
+proc math_nt_extended_gcd(a: i64, b: i64) -> NumberTheoryBezout
+    if a == MATH_NT_I64_MIN or b == MATH_NT_I64_MIN
+        return math_nt_bezout_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+    mut old_r = a
+    mut r = b
+
+    if old_r < 0
+        old_r = -old_r
+
+    if r < 0
+        r = -r
+
+    mut old_s: i64 = 1
+    mut s: i64 = 0
+
+    mut old_t: i64 = 0
+    mut t: i64 = 1
+
+    while r != 0
+        const quotient = old_r / r
+        const next_r = old_r % r
+
+        const qs = math_nt_signed_multiply(quotient, s)
+        const qt = math_nt_signed_multiply(quotient, t)
+
+        if qs.status != MATH_NT_OK or qt.status != MATH_NT_OK
+            return math_nt_bezout_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+        const next_s = math_nt_signed_subtract(old_s, qs.value)
+        const next_t = math_nt_signed_subtract(old_t, qt.value)
+
+        if next_s.status != MATH_NT_OK or next_t.status != MATH_NT_OK
+            return math_nt_bezout_result(0, 0, 0, MATH_NT_OVERFLOW)
+
+        old_r = r
+        r = next_r
+
+        old_s = s
+        s = next_s.value
+
+        old_t = t
+        t = next_t.value
+
+    if a < 0
+        old_s = -old_s
+
+    if b < 0
+        old_t = -old_t
+
+    return math_nt_bezout_result(old_r, old_s, old_t, MATH_NT_OK)
+
+# ============================================================
+# Linear Diophantine equations
+#
+# a*x + b*y = c
+#
+# x = x0 + k*step_x
+# y = y0 + k*step_y
+# ============================================================
+
+proc math_nt_diophantine_result(x: i64, y: i64, step_x: i64, step_y: i64, status: i32) -> NumberTheoryDiophantine
+    mut result: NumberTheoryDiophantine
+
+    result.x = x
+    result.y = y
+    result.step_x = step_x
+    result.step_y = step_y
+    result.status = status
+
+    return result
+
+proc math_nt_diophantine(a: i64, b: i64, c: i64) -> NumberTheoryDiophantine
+    if a == 0 and b == 0
+        if c == 0
+            return math_nt_diophantine_result(0, 0, 0, 0, MATH_NT_INVALID)
+
+        return math_nt_diophantine_result(0, 0, 0, 0, MATH_NT_NO_SOLUTION)
+
+    const bezout = math_nt_extended_gcd(a, b)
+
+    if bezout.status != MATH_NT_OK
+        return math_nt_diophantine_result(0, 0, 0, 0, bezout.status)
+
+    if c % bezout.gcd != 0
+        return math_nt_diophantine_result(0, 0, 0, 0, MATH_NT_NO_SOLUTION)
+
+    const scale = c / bezout.gcd
+
+    const x = math_nt_signed_multiply(bezout.x, scale)
+    const y = math_nt_signed_multiply(bezout.y, scale)
+
+    if x.status != MATH_NT_OK or y.status != MATH_NT_OK
+        return math_nt_diophantine_result(0, 0, 0, 0, MATH_NT_OVERFLOW)
+
+    return math_nt_diophantine_result(
+        x.value,
+        y.value,
+        b / bezout.gcd,
+        -(a / bezout.gcd),
+        MATH_NT_OK
+    )
+
+# ============================================================
+# Modular number theory
+# ============================================================
+
+proc math_nt_modular_inverse(value: u64, modulus: u64) -> NumberTheoryResult
+    if modulus == 0
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const result = math_modular_inverse(value, modulus)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_NO_SOLUTION)
+
+    return math_nt_success(result.value)
+
+proc math_nt_modular_order(value: u64, modulus: u64) -> NumberTheoryResult
+    if modulus <= 1
+        return math_nt_failure(MATH_NT_INVALID)
+
+    const result = math_modular_order(value, modulus)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_failure(MATH_NT_NO_SOLUTION)
+
+    return math_nt_success(result.value)
+
+proc math_nt_legendre(value: u64, prime: u64) -> NumberTheorySignedResult
+    const result = math_modular_legendre(value, prime)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_signed_result(0, MATH_NT_NOT_PRIME)
+
+    return math_nt_signed_result(result.value, MATH_NT_OK)
+
+proc math_nt_jacobi(value: u64, modulus: u64) -> NumberTheorySignedResult
+    const result = math_modular_jacobi(value, modulus)
+
+    if result.status != MATH_MODULAR_OK
+        return math_nt_signed_result(0, MATH_NT_INVALID)
+
+    return math_nt_signed_result(result.value, MATH_NT_OK)
+
+proc math_nt_quadratic_residue(value: u64, prime: u64) -> Bool
+    return math_modular_is_quadratic_residue(value, prime)
+
+proc math_nt_primitive_root(value: u64, modulus: u64) -> Bool
+    return math_modular_is_primitive_root(value, modulus)
+
+# ============================================================
+# Statistical analysis
+# ============================================================
+
+proc math_nt_statistics(values: *const u64, count: u64) -> NumberTheoryStatistics
+    mut result: NumberTheoryStatistics
+
+    result.count = count
+    result.primes = 0
+    result.composites = 0
+    result.even = 0
+    result.odd = 0
+    result.perfect = 0
+    result.squares = 0
+    result.status = MATH_NT_OK
+
+    if values == null and count != 0
+        result.status = MATH_NT_INVALID
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if math_nt_is_prime(value)
+            result.primes += 1
+        elif value > 1
+            result.composites += 1
+
+        if value % 2 == 0
+            result.even += 1
+        else
+            result.odd += 1
+
+        if math_nt_is_perfect(value)
+            result.perfect += 1
+
+        if math_nt_is_square(value)
+            result.squares += 1
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_nt_status_name(status: i32) -> String
+    if status == MATH_NT_OK
+        return "success"
+
+    if status == MATH_NT_INVALID
+        return "invalid number theory argument"
+
+    if status == MATH_NT_OVERFLOW
+        return "integer overflow"
+
+    if status == MATH_NT_NO_SOLUTION
+        return "no solution"
+
+    if status == MATH_NT_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_NT_LIMIT_REACHED
+        return "iteration limit reached"
+
+    if status == MATH_NT_NOT_PRIME
+        return "value is not prime"
+
+    return "unknown number theory status"
+
+# ============================================================
+# Self-tests: arithmetic
+# ============================================================
+
+proc math_nt_test_arithmetic() -> Bool
+    const sum = math_nt_add(12, 30)
+    const product = math_nt_multiply(6, 7)
+    const power = math_nt_power(2, 10)
+
+    return sum.value == 42 and product.value == 42 and power.value == 1024
+
+proc math_nt_test_overflow() -> Bool
+    const sum = math_nt_add(MATH_NT_U64_MAX, 1)
+    const product = math_nt_multiply(MATH_NT_U64_MAX, 2)
+    const power = math_nt_power(2, 64)
+
+    return sum.status == MATH_NT_OVERFLOW and product.status == MATH_NT_OVERFLOW and power.status == MATH_NT_OVERFLOW
+
+proc math_nt_test_gcd() -> Bool
+    return math_nt_gcd(48, 18) == 6 and math_nt_gcd(0, 7) == 7
+
+proc math_nt_test_lcm() -> Bool
+    const result = math_nt_lcm(12, 18)
+
+    return result.status == MATH_NT_OK and result.value == 36
+
+proc math_nt_test_roots() -> Bool
+    return math_nt_isqrt(100) == 10 and math_nt_isqrt(99) == 9 and math_nt_icbrt(125) == 5
+
+proc math_nt_test_square() -> Bool
+    return math_nt_is_square(144) and not math_nt_is_square(145)
+
+proc math_nt_test_cube() -> Bool
+    return math_nt_is_cube(216) and not math_nt_is_cube(217)
+
+proc math_nt_test_perfect_power() -> Bool
+    return math_nt_is_perfect_power(64) and not math_nt_is_perfect_power(65)
+
+# ============================================================
+# Self-tests: primes
+# ============================================================
+
+proc math_nt_test_primes() -> Bool
+    return math_nt_is_prime(2) and math_nt_is_prime(97) and math_nt_is_prime(104729)
+
+proc math_nt_test_composites() -> Bool
+    return math_nt_is_composite(4) and math_nt_is_composite(561) and not math_nt_is_composite(1)
+
+proc math_nt_test_prime_navigation() -> Bool
+    const next = math_nt_next_prime(100)
+    const previous = math_nt_previous_prime(100)
+
+    return next.value == 101 and previous.value == 97
+
+proc math_nt_test_prime_count() -> Bool
+    return math_nt_prime_count(100) == 25
+
+proc math_nt_test_nth_prime() -> Bool
+    const result = math_nt_nth_prime(10, 100)
+
+    return result.status == MATH_NT_OK and result.value == 29
+
+proc math_nt_test_twin_prime() -> Bool
+    return math_nt_is_twin_prime(11) and math_nt_is_twin_prime(13)
+
+proc math_nt_test_safe_prime() -> Bool
+    return math_nt_is_safe_prime(23) and not math_nt_is_safe_prime(13)
+
+proc math_nt_test_mersenne_prime() -> Bool
+    return math_nt_is_mersenne_prime(7) and not math_nt_is_mersenne_prime(11)
+
+proc math_nt_test_fermat_prime() -> Bool
+    return math_nt_is_fermat_prime(4) and not math_nt_is_fermat_prime(5)
+
+# ============================================================
+# Self-tests: factorization
+# ============================================================
+
+proc math_nt_test_factorization() -> Bool
+    const result = math_nt_factorize(360)
+
+    if result.status != MATH_NT_OK or result.count != 3
+        return false
+
+    return result.primes[0] == 2 and result.exponents[0] == 3 and result.primes[1] == 3 and result.exponents[1] == 2 and result.primes[2] == 5 and result.exponents[2] == 1
+
+proc math_nt_test_factorization_roundtrip() -> Bool
+    const factors = math_nt_factorize(123456)
+    const result = math_nt_factorization_value(factors)
+
+    return result.status == MATH_NT_OK and result.value == 123456
+
+proc math_nt_test_omega() -> Bool
+    const small = math_nt_omega(360)
+    const large = math_nt_big_omega(360)
+
+    return small.value == 3 and large.value == 6
+
+proc math_nt_test_square_free() -> Bool
+    return math_nt_is_square_free(30) and not math_nt_is_square_free(12)
+
+proc math_nt_test_semiprime() -> Bool
+    return math_nt_is_semiprime(15) and math_nt_is_semiprime(49) and not math_nt_is_semiprime(30)
+
+# ============================================================
+# Self-tests: arithmetic functions
+# ============================================================
+
+proc math_nt_test_divisor_count() -> Bool
+    const result = math_nt_divisor_count(360)
+
+    return result.status == MATH_NT_OK and result.value == 24
+
+proc math_nt_test_divisor_sum() -> Bool
+    const result = math_nt_divisor_sum(12)
+
+    return result.status == MATH_NT_OK and result.value == 28
+
+proc math_nt_test_sigma_power() -> Bool
+    const result = math_nt_sigma_power(6, 2)
+
+    return result.status == MATH_NT_OK and result.value == 50
+
+proc math_nt_test_totient() -> Bool
+    const result = math_nt_totient(36)
+
+    return result.status == MATH_NT_OK and result.value == 12
+
+proc math_nt_test_mobius() -> Bool
+    const a = math_nt_mobius(30)
+    const b = math_nt_mobius(12)
+    const c = math_nt_mobius(1)
+
+    return a.value == -1 and b.value == 0 and c.value == 1
+
+proc math_nt_test_liouville() -> Bool
+    const result = math_nt_liouville(12)
+
+    return result.status == MATH_NT_OK and result.value == -1
+
+proc math_nt_test_radical() -> Bool
+    const result = math_nt_radical(360)
+
+    return result.status == MATH_NT_OK and result.value == 30
+
+proc math_nt_test_carmichael() -> Bool
+    return math_nt_is_carmichael(561) and math_nt_is_carmichael(1105) and not math_nt_is_carmichael(15)
+
+proc math_nt_test_jordan() -> Bool
+    const result = math_nt_jordan_totient(6, 2)
+
+    return result.status == MATH_NT_OK and result.value == 24
+
+# ============================================================
+# Self-tests: special numbers
+# ============================================================
+
+proc math_nt_test_perfect() -> Bool
+    return math_nt_is_perfect(6) and math_nt_is_perfect(28) and math_nt_is_perfect(496)
+
+proc math_nt_test_abundant() -> Bool
+    return math_nt_is_abundant(12) and not math_nt_is_abundant(28)
+
+proc math_nt_test_deficient() -> Bool
+    return math_nt_is_deficient(8) and not math_nt_is_deficient(12)
+
+proc math_nt_test_amicable() -> Bool
+    return math_nt_is_amicable(220, 284)
+
+proc math_nt_test_sphenic() -> Bool
+    return math_nt_is_sphenic(30) and not math_nt_is_sphenic(60)
+
+proc math_nt_test_smooth() -> Bool
+    return math_nt_is_smooth(360, 5) and not math_nt_is_smooth(77, 5)
+
+# ============================================================
+# Self-tests: digits
+# ============================================================
+
+proc math_nt_test_digit_sum() -> Bool
+    const result = math_nt_digit_sum(12345, 10)
+
+    return result.status == MATH_NT_OK and result.value == 15
+
+proc math_nt_test_digit_product() -> Bool
+    const result = math_nt_digit_product(1234, 10)
+
+    return result.status == MATH_NT_OK and result.value == 24
+
+proc math_nt_test_digital_root() -> Bool
+    const result = math_nt_digital_root(9875, 10)
+
+    return result.status == MATH_NT_OK and result.value == 2
+
+proc math_nt_test_palindrome() -> Bool
+    return math_nt_is_palindrome(12321, 10) and not math_nt_is_palindrome(12345, 10)
+
+proc math_nt_test_armstrong() -> Bool
+    return math_nt_is_armstrong(153, 10) and math_nt_is_armstrong(9474, 10)
+
+proc math_nt_test_happy() -> Bool
+    return math_nt_is_happy(19) and not math_nt_is_happy(20)
+
+proc math_nt_test_harshad() -> Bool
+    return math_nt_is_harshad(18, 10) and not math_nt_is_harshad(19, 10)
+
+# ============================================================
+# Self-tests: sequences
+# ============================================================
+
+proc math_nt_test_polygonal() -> Bool
+    const triangular = math_nt_triangular(10)
+    const pentagonal = math_nt_pentagonal(5)
+    const hexagonal = math_nt_hexagonal(5)
+
+    return triangular.value == 55 and pentagonal.value == 35 and hexagonal.value == 45
+
+proc math_nt_test_fibonacci() -> Bool
+    const result = math_nt_fibonacci(93)
+
+    return result.status == MATH_NT_OK and result.value == 12200160415121876738
+
+proc math_nt_test_lucas() -> Bool
+    const result = math_nt_lucas(10)
+
+    return result.status == MATH_NT_OK and result.value == 123
+
+proc math_nt_test_pell() -> Bool
+    const result = math_nt_pell(10)
+
+    return result.status == MATH_NT_OK and result.value == 2378
+
+proc math_nt_test_factorial() -> Bool
+    const result = math_nt_factorial(20)
+
+    return result.status == MATH_NT_OK and result.value == 2432902008176640000
+
+proc math_nt_test_primorial() -> Bool
+    const result = math_nt_primorial(11)
+
+    return result.status == MATH_NT_OK and result.value == 2310
+
+proc math_nt_test_collatz() -> Bool
+    const result = math_nt_collatz_steps(27, 1000)
+
+    return result.status == MATH_NT_OK and result.value == 111
+
+# ============================================================
+# Self-tests: equations
+# ============================================================
+
+proc math_nt_test_goldbach() -> Bool
+    const result = math_nt_goldbach(100, 100)
+
+    return result.status == MATH_NT_OK and result.first + result.second == 100
+
+proc math_nt_test_pythagorean() -> Bool
+    const result = math_nt_pythagorean_generate(2, 1, 1)
+
+    return result.status == MATH_NT_OK and result.a == 3 and result.b == 4 and result.c == 5
+
+proc math_nt_test_bezout() -> Bool
+    const result = math_nt_extended_gcd(240, 46)
+
+    return result.status == MATH_NT_OK and result.gcd == 2 and 240 * result.x + 46 * result.y == 2
+
+proc math_nt_test_diophantine() -> Bool
+    const result = math_nt_diophantine(15, 21, 6)
+
+    return result.status == MATH_NT_OK and 15 * result.x + 21 * result.y == 6
+
+proc math_nt_test_diophantine_impossible() -> Bool
+    const result = math_nt_diophantine(6, 9, 5)
+
+    return result.status == MATH_NT_NO_SOLUTION
+
+# ============================================================
+# Self-test suite
+# ============================================================
+
+proc math_nt_self_test_count() -> i32
+    return 56
+
+proc math_nt_self_test() -> Bool
+    if not math_nt_test_arithmetic()
+        return false
+
+    if not math_nt_test_overflow()
+        return false
+
+    if not math_nt_test_gcd()
+        return false
+
+    if not math_nt_test_lcm()
+        return false
+
+    if not math_nt_test_roots()
+        return false
+
+    if not math_nt_test_square()
+        return false
+
+    if not math_nt_test_cube()
+        return false
+
+    if not math_nt_test_perfect_power()
+        return false
+
+    if not math_nt_test_primes()
+        return false
+
+    if not math_nt_test_composites()
+        return false
+
+    if not math_nt_test_prime_navigation()
+        return false
+
+    if not math_nt_test_prime_count()
+        return false
+
+    if not math_nt_test_nth_prime()
+        return false
+
+    if not math_nt_test_twin_prime()
+        return false
+
+    if not math_nt_test_safe_prime()
+        return false
+
+    if not math_nt_test_mersenne_prime()
+        return false
+
+    if not math_nt_test_fermat_prime()
+        return false
+
+    if not math_nt_test_factorization()
+        return false
+
+    if not math_nt_test_factorization_roundtrip()
+        return false
+
+    if not math_nt_test_omega()
+        return false
+
+    if not math_nt_test_square_free()
+        return false
+
+    if not math_nt_test_semiprime()
+        return false
+
+    if not math_nt_test_divisor_count()
+        return false
+
+    if not math_nt_test_divisor_sum()
+        return false
+
+    if not math_nt_test_sigma_power()
+        return false
+
+    if not math_nt_test_totient()
+        return false
+
+    if not math_nt_test_mobius()
+        return false
+
+    if not math_nt_test_liouville()
+        return false
+
+    if not math_nt_test_radical()
+        return false
+
+    if not math_nt_test_carmichael()
+        return false
+
+    if not math_nt_test_jordan()
+        return false
+
+    if not math_nt_test_perfect()
+        return false
+
+    if not math_nt_test_abundant()
+        return false
+
+    if not math_nt_test_deficient()
+        return false
+
+    if not math_nt_test_amicable()
+        return false
+
+    if not math_nt_test_sphenic()
+        return false
+
+    if not math_nt_test_smooth()
+        return false
+
+    if not math_nt_test_digit_sum()
+        return false
+
+    if not math_nt_test_digit_product()
+        return false
+
+    if not math_nt_test_digital_root()
+        return false
+
+    if not math_nt_test_palindrome()
+        return false
+
+    if not math_nt_test_armstrong()
+        return false
+
+    if not math_nt_test_happy()
+        return false
+
+    if not math_nt_test_harshad()
+        return false
+
+    if not math_nt_test_polygonal()
+        return false
+
+    if not math_nt_test_fibonacci()
+        return false
+
+    if not math_nt_test_lucas()
+        return false
+
+    if not math_nt_test_pell()
+        return false
+
+    if not math_nt_test_factorial()
+        return false
+
+    if not math_nt_test_primorial()
+        return false
+
+    if not math_nt_test_collatz()
+        return false
+
+    if not math_nt_test_goldbach()
+        return false
+
+    if not math_nt_test_pythagorean()
+        return false
+
+    if not math_nt_test_bezout()
+        return false
+
+    if not math_nt_test_diophantine()
+        return false
+
+    if not math_nt_test_diophantine_impossible()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_nt_version() -> String
+    return "1.0.0"
+
+proc math_nt_module_name() -> String
+    return "math/number_theory"
+
+proc math_nt_integer_bits() -> i32
+    return 64
+
+proc math_nt_maximum_value() -> u64
+    return MATH_NT_U64_MAX
+
+proc math_nt_has_native_dependency() -> Bool
+    return false
+
+proc math_nt_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_nt_has_arbitrary_precision() -> Bool
+    return false

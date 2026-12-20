@@ -1,0 +1,1073 @@
+const MATH_ABS_I32_MIN: i32 = -2147483647 - 1
+const MATH_ABS_I32_MAX: i32 = 2147483647
+
+const MATH_ABS_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_ABS_I64_MAX: i64 = 9223372036854775807
+
+const MATH_ABS_EPSILON_F32: f32 = 0.00000011920928955078125
+const MATH_ABS_EPSILON_F64: f64 = 0.0000000000000002220446049250313
+
+struct MathAbsoluteI32Result
+    value: i32
+    overflow: Bool
+
+struct MathAbsoluteI64Result
+    value: i64
+    overflow: Bool
+
+# Absolute signed integers
+
+proc math_abs_i8(value: i8) -> i8
+    if value == -128
+        return 127
+    if value < 0
+        return -value
+    return value
+
+proc math_abs_i16(value: i16) -> i16
+    if value == -32768
+        return 32767
+    if value < 0
+        return -value
+    return value
+
+proc math_abs_i32(value: i32) -> i32
+    if value == MATH_ABS_I32_MIN
+        return MATH_ABS_I32_MAX
+    if value < 0
+        return -value
+    return value
+
+proc math_abs_i64(value: i64) -> i64
+    if value == MATH_ABS_I64_MIN
+        return MATH_ABS_I64_MAX
+    if value < 0
+        return -value
+    return value
+
+# Absolute unsigned integers
+
+proc math_abs_u8(value: u8) -> u8
+    return value
+
+proc math_abs_u16(value: u16) -> u16
+    return value
+
+proc math_abs_u32(value: u32) -> u32
+    return value
+
+proc math_abs_u64(value: u64) -> u64
+    return value
+
+# Absolute floating-point values
+
+proc math_abs_f32(value: f32) -> f32
+    if value == 0.0
+        return 0.0
+    if value < 0.0
+        return -value
+    return value
+
+proc math_abs_f64(value: f64) -> f64
+    if value == 0.0
+        return 0.0
+    if value < 0.0
+        return -value
+    return value
+
+# Default absolute operation
+
+proc math_abs(value: f64) -> f64
+    return math_abs_f64(value)
+
+# Overflow detection
+
+proc math_abs_overflows_i8(value: i8) -> Bool
+    return value == -128
+
+proc math_abs_overflows_i16(value: i16) -> Bool
+    return value == -32768
+
+proc math_abs_overflows_i32(value: i32) -> Bool
+    return value == MATH_ABS_I32_MIN
+
+proc math_abs_overflows_i64(value: i64) -> Bool
+    return value == MATH_ABS_I64_MIN
+
+# Checked absolute values
+
+proc math_abs_checked_i32(value: i32) -> MathAbsoluteI32Result
+    mut result: MathAbsoluteI32Result
+    result.overflow = math_abs_overflows_i32(value)
+    result.value = math_abs_i32(value)
+    return result
+
+proc math_abs_checked_i64(value: i64) -> MathAbsoluteI64Result
+    mut result: MathAbsoluteI64Result
+    result.overflow = math_abs_overflows_i64(value)
+    result.value = math_abs_i64(value)
+    return result
+
+# Saturating absolute values
+
+proc math_abs_saturating_i8(value: i8) -> i8
+    return math_abs_i8(value)
+
+proc math_abs_saturating_i16(value: i16) -> i16
+    return math_abs_i16(value)
+
+proc math_abs_saturating_i32(value: i32) -> i32
+    return math_abs_i32(value)
+
+proc math_abs_saturating_i64(value: i64) -> i64
+    return math_abs_i64(value)
+
+# Sign operations
+
+proc math_abs_sign_i32(value: i32) -> i32
+    if value < 0
+        return -1
+    if value > 0
+        return 1
+    return 0
+
+proc math_abs_sign_i64(value: i64) -> i32
+    if value < 0
+        return -1
+    if value > 0
+        return 1
+    return 0
+
+proc math_abs_sign_f32(value: f32) -> f32
+    if value != value
+        return value
+    if value < 0.0
+        return -1.0
+    if value > 0.0
+        return 1.0
+    return 0.0
+
+proc math_abs_sign_f64(value: f64) -> f64
+    if value != value
+        return value
+    if value < 0.0
+        return -1.0
+    if value > 0.0
+        return 1.0
+    return 0.0
+
+# Absolute unsigned differences
+
+proc math_abs_diff_u8(left: u8, right: u8) -> u8
+    if left >= right
+        return left - right
+    return right - left
+
+proc math_abs_diff_u16(left: u16, right: u16) -> u16
+    if left >= right
+        return left - right
+    return right - left
+
+proc math_abs_diff_u32(left: u32, right: u32) -> u32
+    if left >= right
+        return left - right
+    return right - left
+
+proc math_abs_diff_u64(left: u64, right: u64) -> u64
+    if left >= right
+        return left - right
+    return right - left
+
+# Saturating signed differences
+
+proc math_abs_diff_i32(left: i32, right: i32) -> i32
+    mut high = left
+    mut low = right
+
+    if right > left
+        high = right
+        low = left
+
+    if low < 0
+        if high > MATH_ABS_I32_MAX + low
+            return MATH_ABS_I32_MAX
+
+    return high - low
+
+proc math_abs_diff_i64(left: i64, right: i64) -> i64
+    mut high = left
+    mut low = right
+
+    if right > left
+        high = right
+        low = left
+
+    if low < 0
+        if high > MATH_ABS_I64_MAX + low
+            return MATH_ABS_I64_MAX
+
+    return high - low
+
+# Difference overflow detection
+
+proc math_abs_diff_overflows_i32(left: i32, right: i32) -> Bool
+    mut high = left
+    mut low = right
+
+    if right > left
+        high = right
+        low = left
+
+    if low < 0
+        return high > MATH_ABS_I32_MAX + low
+
+    return false
+
+proc math_abs_diff_overflows_i64(left: i64, right: i64) -> Bool
+    mut high = left
+    mut low = right
+
+    if right > left
+        high = right
+        low = left
+
+    if low < 0
+        return high > MATH_ABS_I64_MAX + low
+
+    return false
+
+proc math_abs_diff_checked_i32(left: i32, right: i32) -> MathAbsoluteI32Result
+    mut result: MathAbsoluteI32Result
+    result.value = math_abs_diff_i32(left, right)
+    result.overflow = math_abs_diff_overflows_i32(left, right)
+    return result
+
+proc math_abs_diff_checked_i64(left: i64, right: i64) -> MathAbsoluteI64Result
+    mut result: MathAbsoluteI64Result
+    result.value = math_abs_diff_i64(left, right)
+    result.overflow = math_abs_diff_overflows_i64(left, right)
+    return result
+
+# Floating-point differences
+
+proc math_abs_diff_f32(left: f32, right: f32) -> f32
+    if left == right
+        return 0.0
+    return math_abs_f32(left - right)
+
+proc math_abs_diff_f64(left: f64, right: f64) -> f64
+    if left == right
+        return 0.0
+    return math_abs_f64(left - right)
+
+# Numerical distance
+
+proc math_abs_distance_i32(left: i32, right: i32) -> i32
+    return math_abs_diff_i32(left, right)
+
+proc math_abs_distance_i64(left: i64, right: i64) -> i64
+    return math_abs_diff_i64(left, right)
+
+proc math_abs_distance_f32(left: f32, right: f32) -> f32
+    return math_abs_diff_f32(left, right)
+
+proc math_abs_distance_f64(left: f64, right: f64) -> f64
+    return math_abs_diff_f64(left, right)
+
+# Minimum absolute magnitude
+
+proc math_abs_min_i32(left: i32, right: i32) -> i32
+    if math_abs_i32(left) <= math_abs_i32(right)
+        return math_abs_i32(left)
+    return math_abs_i32(right)
+
+proc math_abs_min_i64(left: i64, right: i64) -> i64
+    if math_abs_i64(left) <= math_abs_i64(right)
+        return math_abs_i64(left)
+    return math_abs_i64(right)
+
+proc math_abs_min_f32(left: f32, right: f32) -> f32
+    if left != left
+        return left
+    if right != right
+        return right
+
+    const a = math_abs_f32(left)
+    const b = math_abs_f32(right)
+
+    if a <= b
+        return a
+    return b
+
+proc math_abs_min_f64(left: f64, right: f64) -> f64
+    if left != left
+        return left
+    if right != right
+        return right
+
+    const a = math_abs_f64(left)
+    const b = math_abs_f64(right)
+
+    if a <= b
+        return a
+    return b
+
+# Maximum absolute magnitude
+
+proc math_abs_max_i32(left: i32, right: i32) -> i32
+    const a = math_abs_i32(left)
+    const b = math_abs_i32(right)
+
+    if a >= b
+        return a
+    return b
+
+proc math_abs_max_i64(left: i64, right: i64) -> i64
+    const a = math_abs_i64(left)
+    const b = math_abs_i64(right)
+
+    if a >= b
+        return a
+    return b
+
+proc math_abs_max_f32(left: f32, right: f32) -> f32
+    if left != left
+        return left
+    if right != right
+        return right
+
+    const a = math_abs_f32(left)
+    const b = math_abs_f32(right)
+
+    if a >= b
+        return a
+    return b
+
+proc math_abs_max_f64(left: f64, right: f64) -> f64
+    if left != left
+        return left
+    if right != right
+        return right
+
+    const a = math_abs_f64(left)
+    const b = math_abs_f64(right)
+
+    if a >= b
+        return a
+    return b
+
+# Absolute comparisons
+
+proc math_abs_compare_i32(left: i32, right: i32) -> i32
+    if left == MATH_ABS_I32_MIN
+        if right == MATH_ABS_I32_MIN
+            return 0
+        return 1
+
+    if right == MATH_ABS_I32_MIN
+        return -1
+
+    const a = math_abs_i32(left)
+    const b = math_abs_i32(right)
+
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc math_abs_compare_i64(left: i64, right: i64) -> i32
+    if left == MATH_ABS_I64_MIN
+        if right == MATH_ABS_I64_MIN
+            return 0
+        return 1
+
+    if right == MATH_ABS_I64_MIN
+        return -1
+
+    const a = math_abs_i64(left)
+    const b = math_abs_i64(right)
+
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc math_abs_compare_f32(left: f32, right: f32) -> i32
+    if left != left or right != right
+        return 2
+
+    const a = math_abs_f32(left)
+    const b = math_abs_f32(right)
+
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc math_abs_compare_f64(left: f64, right: f64) -> i32
+    if left != left or right != right
+        return 2
+
+    const a = math_abs_f64(left)
+    const b = math_abs_f64(right)
+
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+# Absolute equality
+
+proc math_abs_equal_i32(left: i32, right: i32) -> Bool
+    return math_abs_compare_i32(left, right) == 0
+
+proc math_abs_equal_i64(left: i64, right: i64) -> Bool
+    return math_abs_compare_i64(left, right) == 0
+
+proc math_abs_equal_f32(left: f32, right: f32) -> Bool
+    return math_abs_compare_f32(left, right) == 0
+
+proc math_abs_equal_f64(left: f64, right: f64) -> Bool
+    return math_abs_compare_f64(left, right) == 0
+
+# Magnitude selection
+
+proc math_abs_select_min_i32(left: i32, right: i32) -> i32
+    if math_abs_compare_i32(left, right) <= 0
+        return left
+    return right
+
+proc math_abs_select_max_i32(left: i32, right: i32) -> i32
+    if math_abs_compare_i32(left, right) >= 0
+        return left
+    return right
+
+proc math_abs_select_min_i64(left: i64, right: i64) -> i64
+    if math_abs_compare_i64(left, right) <= 0
+        return left
+    return right
+
+proc math_abs_select_max_i64(left: i64, right: i64) -> i64
+    if math_abs_compare_i64(left, right) >= 0
+        return left
+    return right
+
+# Floating-point classification
+
+proc math_abs_is_nan_f32(value: f32) -> Bool
+    return value != value
+
+proc math_abs_is_nan_f64(value: f64) -> Bool
+    return value != value
+
+proc math_abs_is_finite_f32(value: f32) -> Bool
+    if value != value
+        return false
+    const difference = value - value
+    return difference == 0.0
+
+proc math_abs_is_finite_f64(value: f64) -> Bool
+    if value != value
+        return false
+    const difference = value - value
+    return difference == 0.0
+
+# Absolute tolerance
+
+proc math_abs_near_f32(left: f32, right: f32, tolerance: f32) -> Bool
+    if tolerance < 0.0 or not math_abs_is_finite_f32(tolerance)
+        return false
+
+    if left == right
+        return true
+
+    if not math_abs_is_finite_f32(left)
+        return false
+
+    if not math_abs_is_finite_f32(right)
+        return false
+
+    return math_abs_diff_f32(left, right) <= tolerance
+
+proc math_abs_near_f64(left: f64, right: f64, tolerance: f64) -> Bool
+    if tolerance < 0.0 or not math_abs_is_finite_f64(tolerance)
+        return false
+
+    if left == right
+        return true
+
+    if not math_abs_is_finite_f64(left)
+        return false
+
+    if not math_abs_is_finite_f64(right)
+        return false
+
+    return math_abs_diff_f64(left, right) <= tolerance
+
+# Relative tolerance
+
+proc math_abs_relative_near_f32(left: f32, right: f32, tolerance: f32) -> Bool
+    if tolerance < 0.0 or not math_abs_is_finite_f32(tolerance)
+        return false
+
+    if left == right
+        return true
+
+    if not math_abs_is_finite_f32(left)
+        return false
+
+    if not math_abs_is_finite_f32(right)
+        return false
+
+    const scale = math_abs_max_f32(left, right)
+
+    if scale == 0.0
+        return true
+
+    const normalized_left = left / scale
+    const normalized_right = right / scale
+
+    return math_abs_diff_f32(normalized_left, normalized_right) <= tolerance
+
+proc math_abs_relative_near_f64(left: f64, right: f64, tolerance: f64) -> Bool
+    if tolerance < 0.0 or not math_abs_is_finite_f64(tolerance)
+        return false
+
+    if left == right
+        return true
+
+    if not math_abs_is_finite_f64(left)
+        return false
+
+    if not math_abs_is_finite_f64(right)
+        return false
+
+    const scale = math_abs_max_f64(left, right)
+
+    if scale == 0.0
+        return true
+
+    const normalized_left = left / scale
+    const normalized_right = right / scale
+
+    return math_abs_diff_f64(normalized_left, normalized_right) <= tolerance
+
+# Combined absolute and relative tolerance
+
+proc math_abs_almost_equal_f32(left: f32, right: f32, absolute_tolerance: f32, relative_tolerance: f32) -> Bool
+    if absolute_tolerance < 0.0 or relative_tolerance < 0.0
+        return false
+
+    if not math_abs_is_finite_f32(absolute_tolerance)
+        return false
+
+    if not math_abs_is_finite_f32(relative_tolerance)
+        return false
+
+    if math_abs_near_f32(left, right, absolute_tolerance)
+        return true
+
+    return math_abs_relative_near_f32(left, right, relative_tolerance)
+
+proc math_abs_almost_equal_f64(left: f64, right: f64, absolute_tolerance: f64, relative_tolerance: f64) -> Bool
+    if absolute_tolerance < 0.0 or relative_tolerance < 0.0
+        return false
+
+    if not math_abs_is_finite_f64(absolute_tolerance)
+        return false
+
+    if not math_abs_is_finite_f64(relative_tolerance)
+        return false
+
+    if math_abs_near_f64(left, right, absolute_tolerance)
+        return true
+
+    return math_abs_relative_near_f64(left, right, relative_tolerance)
+
+# Default approximate equality
+
+proc math_abs_approx_equal_f32(left: f32, right: f32) -> Bool
+    return math_abs_almost_equal_f32(left, right, 0.000001, 0.000001)
+
+proc math_abs_approx_equal_f64(left: f64, right: f64) -> Bool
+    return math_abs_almost_equal_f64(left, right, 0.000000000001, 0.000000000001)
+
+# Near-zero detection
+
+proc math_abs_near_zero_f32(value: f32, tolerance: f32) -> Bool
+    return math_abs_near_f32(value, 0.0, tolerance)
+
+proc math_abs_near_zero_f64(value: f64, tolerance: f64) -> Bool
+    return math_abs_near_f64(value, 0.0, tolerance)
+
+# Dead-zone operations
+
+proc math_abs_deadzone_f32(value: f32, threshold: f32) -> f32
+    if threshold < 0.0
+        return value
+
+    if math_abs_f32(value) <= threshold
+        return 0.0
+
+    return value
+
+proc math_abs_deadzone_f64(value: f64, threshold: f64) -> f64
+    if threshold < 0.0
+        return value
+
+    if math_abs_f64(value) <= threshold
+        return 0.0
+
+    return value
+
+# Soft threshold
+
+proc math_abs_soft_threshold_f32(value: f32, threshold: f32) -> f32
+    if threshold < 0.0
+        return value
+
+    if math_abs_f32(value) <= threshold
+        return 0.0
+
+    if value < 0.0
+        return value + threshold
+
+    return value - threshold
+
+proc math_abs_soft_threshold_f64(value: f64, threshold: f64) -> f64
+    if threshold < 0.0
+        return value
+
+    if math_abs_f64(value) <= threshold
+        return 0.0
+
+    if value < 0.0
+        return value + threshold
+
+    return value - threshold
+
+# Symmetric magnitude clamp
+
+proc math_abs_clamp_i32(value: i32, maximum: i32) -> i32
+    if maximum < 0
+        return value
+
+    if value > maximum
+        return maximum
+
+    if value < -maximum
+        return -maximum
+
+    return value
+
+proc math_abs_clamp_i64(value: i64, maximum: i64) -> i64
+    if maximum < 0
+        return value
+
+    if value > maximum
+        return maximum
+
+    if value < -maximum
+        return -maximum
+
+    return value
+
+proc math_abs_clamp_f32(value: f32, maximum: f32) -> f32
+    if maximum < 0.0
+        return value
+
+    if value > maximum
+        return maximum
+
+    if value < -maximum
+        return -maximum
+
+    return value
+
+proc math_abs_clamp_f64(value: f64, maximum: f64) -> f64
+    if maximum < 0.0
+        return value
+
+    if value > maximum
+        return maximum
+
+    if value < -maximum
+        return -maximum
+
+    return value
+
+# Magnitude range
+
+proc math_abs_in_range_i32(value: i32, minimum: i32, maximum: i32) -> Bool
+    if minimum < 0 or maximum < minimum
+        return false
+
+    if value == MATH_ABS_I32_MIN
+        return false
+
+    const magnitude = math_abs_i32(value)
+
+    return magnitude >= minimum and magnitude <= maximum
+
+proc math_abs_in_range_i64(value: i64, minimum: i64, maximum: i64) -> Bool
+    if minimum < 0 or maximum < minimum
+        return false
+
+    if value == MATH_ABS_I64_MIN
+        return false
+
+    const magnitude = math_abs_i64(value)
+
+    return magnitude >= minimum and magnitude <= maximum
+
+proc math_abs_in_range_f32(value: f32, minimum: f32, maximum: f32) -> Bool
+    if minimum < 0.0 or maximum < minimum
+        return false
+
+    const magnitude = math_abs_f32(value)
+
+    return magnitude >= minimum and magnitude <= maximum
+
+proc math_abs_in_range_f64(value: f64, minimum: f64, maximum: f64) -> Bool
+    if minimum < 0.0 or maximum < minimum
+        return false
+
+    const magnitude = math_abs_f64(value)
+
+    return magnitude >= minimum and magnitude <= maximum
+
+# Absolute numerical error
+
+proc math_abs_error_f32(expected: f32, actual: f32) -> f32
+    return math_abs_diff_f32(expected, actual)
+
+proc math_abs_error_f64(expected: f64, actual: f64) -> f64
+    return math_abs_diff_f64(expected, actual)
+
+# Relative numerical error
+# Zero reference returns the absolute error.
+
+proc math_abs_relative_error_f32(expected: f32, actual: f32) -> f32
+    if expected == actual
+        return 0.0
+
+    if expected == 0.0
+        return math_abs_f32(actual)
+
+    return math_abs_f32(actual / expected - 1.0)
+
+proc math_abs_relative_error_f64(expected: f64, actual: f64) -> f64
+    if expected == actual
+        return 0.0
+
+    if expected == 0.0
+        return math_abs_f64(actual)
+
+    return math_abs_f64(actual / expected - 1.0)
+
+# Manhattan distances
+
+proc math_abs_manhattan_2d_f64(x1: f64, y1: f64, x2: f64, y2: f64) -> f64
+    return math_abs_diff_f64(x1, x2) + math_abs_diff_f64(y1, y2)
+
+proc math_abs_manhattan_3d_f64(x1: f64, y1: f64, z1: f64, x2: f64, y2: f64, z2: f64) -> f64
+    const dx = math_abs_diff_f64(x1, x2)
+    const dy = math_abs_diff_f64(y1, y2)
+    const dz = math_abs_diff_f64(z1, z2)
+
+    return dx + dy + dz
+
+# Chebyshev distances
+
+proc math_abs_chebyshev_2d_f64(x1: f64, y1: f64, x2: f64, y2: f64) -> f64
+    const dx = math_abs_diff_f64(x1, x2)
+    const dy = math_abs_diff_f64(y1, y2)
+
+    return math_abs_max_f64(dx, dy)
+
+proc math_abs_chebyshev_3d_f64(x1: f64, y1: f64, z1: f64, x2: f64, y2: f64, z2: f64) -> f64
+    const dx = math_abs_diff_f64(x1, x2)
+    const dy = math_abs_diff_f64(y1, y2)
+    const dz = math_abs_diff_f64(z1, z2)
+
+    return math_abs_max_f64(math_abs_max_f64(dx, dy), dz)
+
+# L1 norms
+
+proc math_abs_norm_l1_2d_f64(x: f64, y: f64) -> f64
+    return math_abs_f64(x) + math_abs_f64(y)
+
+proc math_abs_norm_l1_3d_f64(x: f64, y: f64, z: f64) -> f64
+    return math_abs_f64(x) + math_abs_f64(y) + math_abs_f64(z)
+
+proc math_abs_norm_l1_4d_f64(x: f64, y: f64, z: f64, w: f64) -> f64
+    return math_abs_f64(x) + math_abs_f64(y) + math_abs_f64(z) + math_abs_f64(w)
+
+# Infinity norms
+
+proc math_abs_norm_inf_2d_f64(x: f64, y: f64) -> f64
+    return math_abs_max_f64(x, y)
+
+proc math_abs_norm_inf_3d_f64(x: f64, y: f64, z: f64) -> f64
+    return math_abs_max_f64(math_abs_max_f64(x, y), z)
+
+proc math_abs_norm_inf_4d_f64(x: f64, y: f64, z: f64, w: f64) -> f64
+    const first = math_abs_max_f64(x, y)
+    const second = math_abs_max_f64(z, w)
+
+    return math_abs_max_f64(first, second)
+
+# Array operations
+
+proc math_abs_sum_f64(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut total: f64 = 0.0
+
+    while index < length
+        total += math_abs_f64(values[index])
+        index += 1
+
+    return total
+
+proc math_abs_array_max_f64(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+    mut maximum: f64 = 0.0
+
+    while index < length
+        maximum = math_abs_max_f64(maximum, values[index])
+        index += 1
+
+    return maximum
+
+proc math_abs_array_min_f64(values: f64[]) -> f64
+    const length = core_slice_length(values)
+
+    if length == 0
+        return 0.0
+
+    mut index: size = 1
+    mut minimum = math_abs_f64(values[0])
+
+    while index < length
+        minimum = math_abs_min_f64(minimum, values[index])
+        index += 1
+
+    return minimum
+
+proc math_abs_array_apply_f64(values: f64[])
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] = math_abs_f64(values[index])
+        index += 1
+
+proc math_abs_array_apply_f32(values: f32[])
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] = math_abs_f32(values[index])
+        index += 1
+
+proc math_abs_array_apply_i32(values: i32[])
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] = math_abs_i32(values[index])
+        index += 1
+
+proc math_abs_array_apply_i64(values: i64[])
+    const length = core_slice_length(values)
+
+    mut index: size = 0
+
+    while index < length
+        values[index] = math_abs_i64(values[index])
+        index += 1
+
+# Self tests
+
+proc math_abs_self_test() -> i32
+    mut failures = 0
+
+    if math_abs_i8(-42) != 42
+        failures += 1
+
+    if math_abs_i16(-1000) != 1000
+        failures += 1
+
+    if math_abs_i32(-42) != 42
+        failures += 1
+
+    if math_abs_i32(42) != 42
+        failures += 1
+
+    if math_abs_i32(0) != 0
+        failures += 1
+
+    if math_abs_i64(-10000000000) != 10000000000
+        failures += 1
+
+    if math_abs_i32(MATH_ABS_I32_MIN) != MATH_ABS_I32_MAX
+        failures += 1
+
+    if math_abs_i64(MATH_ABS_I64_MIN) != MATH_ABS_I64_MAX
+        failures += 1
+
+    if not math_abs_overflows_i32(MATH_ABS_I32_MIN)
+        failures += 1
+
+    if math_abs_overflows_i32(-42)
+        failures += 1
+
+    if math_abs_u32(42) != 42
+        failures += 1
+
+    if math_abs_u64(10000000000) != 10000000000
+        failures += 1
+
+    if math_abs_f32(-3.5) != 3.5
+        failures += 1
+
+    if math_abs_f64(-3.5) != 3.5
+        failures += 1
+
+    if math_abs_f64(-0.0) != 0.0
+        failures += 1
+
+    if math_abs_diff_i32(-10, 10) != 20
+        failures += 1
+
+    if math_abs_diff_i32(10, -10) != 20
+        failures += 1
+
+    if math_abs_diff_i32(42, 42) != 0
+        failures += 1
+
+    if math_abs_diff_i32(MATH_ABS_I32_MIN, MATH_ABS_I32_MAX) != MATH_ABS_I32_MAX
+        failures += 1
+
+    if not math_abs_diff_overflows_i32(MATH_ABS_I32_MIN, MATH_ABS_I32_MAX)
+        failures += 1
+
+    if math_abs_diff_u64(100, 25) != 75
+        failures += 1
+
+    if math_abs_diff_f64(-2.5, 2.5) != 5.0
+        failures += 1
+
+    if math_abs_min_i32(-10, 5) != 5
+        failures += 1
+
+    if math_abs_max_i32(-10, 5) != 10
+        failures += 1
+
+    if math_abs_compare_i32(-10, 5) != 1
+        failures += 1
+
+    if math_abs_compare_i32(-5, 10) != -1
+        failures += 1
+
+    if math_abs_compare_i32(-5, 5) != 0
+        failures += 1
+
+    if math_abs_compare_i32(MATH_ABS_I32_MIN, MATH_ABS_I32_MAX) != 1
+        failures += 1
+
+    if not math_abs_equal_i64(-42, 42)
+        failures += 1
+
+    if math_abs_select_max_i32(-10, 5) != -10
+        failures += 1
+
+    if math_abs_select_min_i32(-10, 5) != 5
+        failures += 1
+
+    if not math_abs_near_f64(1.0, 1.001, 0.01)
+        failures += 1
+
+    if math_abs_near_f64(1.0, 2.0, 0.01)
+        failures += 1
+
+    if not math_abs_relative_near_f64(1000.0, 1001.0, 0.01)
+        failures += 1
+
+    if not math_abs_approx_equal_f64(0.1 + 0.2, 0.3)
+        failures += 1
+
+    if not math_abs_near_zero_f64(0.00001, 0.001)
+        failures += 1
+
+    if math_abs_deadzone_f64(-0.01, 0.1) != 0.0
+        failures += 1
+
+    if math_abs_deadzone_f64(-2.0, 0.1) != -2.0
+        failures += 1
+
+    if math_abs_soft_threshold_f64(-5.0, 2.0) != -3.0
+        failures += 1
+
+    if math_abs_soft_threshold_f64(5.0, 2.0) != 3.0
+        failures += 1
+
+    if math_abs_clamp_i32(-100, 50) != -50
+        failures += 1
+
+    if math_abs_clamp_i32(100, 50) != 50
+        failures += 1
+
+    if math_abs_clamp_i32(25, 50) != 25
+        failures += 1
+
+    if not math_abs_in_range_i32(-5, 1, 10)
+        failures += 1
+
+    if math_abs_in_range_i32(-15, 1, 10)
+        failures += 1
+
+    if math_abs_error_f64(10.0, 8.0) != 2.0
+        failures += 1
+
+    if math_abs_relative_error_f64(10.0, 5.0) != 0.5
+        failures += 1
+
+    if math_abs_manhattan_2d_f64(0.0, 0.0, 3.0, 4.0) != 7.0
+        failures += 1
+
+    if math_abs_chebyshev_2d_f64(0.0, 0.0, 3.0, 4.0) != 4.0
+        failures += 1
+
+    if math_abs_norm_l1_3d_f64(-1.0, 2.0, -3.0) != 6.0
+        failures += 1
+
+    if math_abs_norm_inf_3d_f64(-1.0, 2.0, -3.0) != 3.0
+        failures += 1
+
+    const checked = math_abs_checked_i32(MATH_ABS_I32_MIN)
+
+    if not checked.overflow
+        failures += 1
+
+    if checked.value != MATH_ABS_I32_MAX
+        failures += 1
+
+    return failures
+
+proc math_abs_self_test_count() -> i32
+    return 53
+
+proc math_abs_self_test_passed() -> Bool
+    return math_abs_self_test() == 0

@@ -1,0 +1,1829 @@
+const MATH_TYPE_UNKNOWN: i32 = 0
+const MATH_TYPE_I8: i32 = 1
+const MATH_TYPE_I16: i32 = 2
+const MATH_TYPE_I32: i32 = 3
+const MATH_TYPE_I64: i32 = 4
+const MATH_TYPE_U8: i32 = 5
+const MATH_TYPE_U16: i32 = 6
+const MATH_TYPE_U32: i32 = 7
+const MATH_TYPE_U64: i32 = 8
+const MATH_TYPE_F32: i32 = 9
+const MATH_TYPE_F64: i32 = 10
+const MATH_TYPE_BOOL: i32 = 11
+const MATH_TYPE_COMPLEX: i32 = 12
+const MATH_TYPE_FRACTION: i32 = 13
+const MATH_TYPE_DECIMAL: i32 = 14
+const MATH_TYPE_FIXED_POINT: i32 = 15
+const MATH_TYPE_VECTOR: i32 = 16
+const MATH_TYPE_MATRIX: i32 = 17
+const MATH_TYPE_QUATERNION: i32 = 18
+const MATH_TYPE_POLYNOMIAL: i32 = 19
+const MATH_TYPE_INTERVAL: i32 = 20
+
+const MATH_TYPES_OK: i32 = 0
+const MATH_TYPES_INVALID: i32 = -1
+const MATH_TYPES_OVERFLOW: i32 = -2
+const MATH_TYPES_UNDERFLOW: i32 = -3
+const MATH_TYPES_DOMAIN_ERROR: i32 = -4
+const MATH_TYPES_DIVISION_BY_ZERO: i32 = -5
+const MATH_TYPES_NOT_CONVERGED: i32 = -6
+const MATH_TYPES_NON_FINITE: i32 = -7
+const MATH_TYPES_BUFFER_SMALL: i32 = -8
+const MATH_TYPES_OUT_OF_RANGE: i32 = -9
+const MATH_TYPES_SINGULAR: i32 = -10
+const MATH_TYPES_EMPTY: i32 = -11
+const MATH_TYPES_DIMENSION_MISMATCH: i32 = -12
+const MATH_TYPES_UNSUPPORTED: i32 = -13
+
+const MATH_TYPES_CLASS_UNKNOWN: i32 = 0
+const MATH_TYPES_CLASS_INTEGER: i32 = 1
+const MATH_TYPES_CLASS_FLOATING: i32 = 2
+const MATH_TYPES_CLASS_BOOLEAN: i32 = 3
+const MATH_TYPES_CLASS_COMPOSITE: i32 = 4
+
+const MATH_TYPES_ORDER_LESS: i32 = -1
+const MATH_TYPES_ORDER_EQUAL: i32 = 0
+const MATH_TYPES_ORDER_GREATER: i32 = 1
+const MATH_TYPES_ORDER_UNORDERED: i32 = 2
+
+const MATH_TYPES_PRECISION_SINGLE: u32 = 32
+const MATH_TYPES_PRECISION_DOUBLE: u32 = 64
+
+const MATH_TYPES_ANGLE_RADIANS: i32 = 0
+const MATH_TYPES_ANGLE_DEGREES: i32 = 1
+const MATH_TYPES_ANGLE_GRADIANS: i32 = 2
+const MATH_TYPES_ANGLE_TURNS: i32 = 3
+
+const MATH_TYPES_DEFAULT_TOLERANCE: f64 = 0.000000000001
+const MATH_TYPES_DEFAULT_ITERATIONS: u64 = 128
+
+const MATH_TYPES_F32_MAX: f32 = 3.402823466e38
+const MATH_TYPES_F64_MAX: f64 = 1.7976931348623157e308
+
+const MATH_TYPES_PI: f64 = 3.14159265358979323846
+const MATH_TYPES_TAU: f64 = 6.28318530717958647692
+
+struct MathTypeInfo
+    identifier: i32
+    category: i32
+    name: String
+    bits: u32
+    bytes: u32
+    signed: Bool
+    integer: Bool
+    floating: Bool
+    composite: Bool
+    numeric: Bool
+    valid: Bool
+
+struct MathValue<T>
+    value: T
+
+struct MathResult<T>
+    value: T
+    status: i32
+
+struct MathOptional<T>
+    value: T
+    present: Bool
+
+struct MathPair<T>
+    first: T
+    second: T
+
+struct MathTriple<T>
+    first: T
+    second: T
+    third: T
+
+struct MathQuadruple<T>
+    first: T
+    second: T
+    third: T
+    fourth: T
+
+struct MathBounds<T>
+    lower: T
+    upper: T
+
+struct MathInterval<T>
+    lower: T
+    upper: T
+    lower_included: Bool
+    upper_included: Bool
+
+struct MathPoint2<T>
+    x: T
+    y: T
+
+struct MathPoint3<T>
+    x: T
+    y: T
+    z: T
+
+struct MathVector2<T>
+    x: T
+    y: T
+
+struct MathVector3<T>
+    x: T
+    y: T
+    z: T
+
+struct MathVector4<T>
+    x: T
+    y: T
+    z: T
+    w: T
+
+struct MathMatrix2<T>
+    m00: T
+    m01: T
+    m10: T
+    m11: T
+
+struct MathMatrix3<T>
+    m00: T
+    m01: T
+    m02: T
+    m10: T
+    m11: T
+    m12: T
+    m20: T
+    m21: T
+    m22: T
+
+struct MathMatrix4<T>
+    m00: T
+    m01: T
+    m02: T
+    m03: T
+    m10: T
+    m11: T
+    m12: T
+    m13: T
+    m20: T
+    m21: T
+    m22: T
+    m23: T
+    m30: T
+    m31: T
+    m32: T
+    m33: T
+
+struct MathComplexValue<T>
+    real: T
+    imaginary: T
+
+struct MathQuaternionValue<T>
+    w: T
+    x: T
+    y: T
+    z: T
+
+struct MathPolarValue<T>
+    radius: T
+    angle: T
+
+struct MathCylindricalValue<T>
+    radius: T
+    angle: T
+    height: T
+
+struct MathSphericalValue<T>
+    radius: T
+    inclination: T
+    azimuth: T
+
+struct MathFractionValue
+    numerator: i64
+    denominator: i64
+
+struct MathDecimalValue
+    coefficient: i64
+    scale: u32
+
+struct MathFixedValue
+    raw: i64
+    fractional_bits: u32
+
+struct MathAngle
+    value: f64
+    unit: i32
+
+struct MathI8Result
+    value: i8
+    status: i32
+
+struct MathI16Result
+    value: i16
+    status: i32
+
+struct MathI32Result
+    value: i32
+    status: i32
+
+struct MathI64Result
+    value: i64
+    status: i32
+
+struct MathU8Result
+    value: u8
+    status: i32
+
+struct MathU16Result
+    value: u16
+    status: i32
+
+struct MathU32Result
+    value: u32
+    status: i32
+
+struct MathU64Result
+    value: u64
+    status: i32
+
+struct MathF32Result
+    value: f32
+    status: i32
+
+struct MathF64Result
+    value: f64
+    status: i32
+
+struct MathBoolResult
+    value: Bool
+    status: i32
+
+struct MathDivisionResult
+    quotient: i64
+    remainder: i64
+    status: i32
+
+struct MathUnsignedDivisionResult
+    quotient: u64
+    remainder: u64
+    status: i32
+
+struct MathScalarEstimate
+    value: f64
+    absolute_error: f64
+    relative_error: f64
+    status: i32
+
+struct MathIterationResult
+    value: f64
+    error: f64
+    iterations: u64
+    converged: Bool
+    status: i32
+
+struct MathEvaluationResult
+    value: f64
+    error: f64
+    evaluations: u64
+    iterations: u64
+    status: i32
+
+struct MathTolerance
+    absolute: f64
+    relative: f64
+
+struct MathIterationOptions
+    tolerance: MathTolerance
+    maximum_iterations: u64
+    maximum_evaluations: u64
+
+struct MathPrecisionOptions
+    precision: u32
+    decimal_digits: u32
+    rounding_mode: i32
+
+struct MathComputationOptions
+    tolerance: MathTolerance
+    maximum_iterations: u64
+    maximum_evaluations: u64
+    precision: u32
+    checked: Bool
+
+struct MathStatisticsValue
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    status: i32
+
+struct MathRegressionValue
+    slope: f64
+    intercept: f64
+    correlation: f64
+    determination: f64
+    error: f64
+    status: i32
+
+struct MathShape
+    rows: u64
+    columns: u64
+
+struct MathShape3
+    depth: u64
+    rows: u64
+    columns: u64
+
+struct MathIndex2
+    row: u64
+    column: u64
+
+struct MathIndex3
+    depth: u64
+    row: u64
+    column: u64
+
+struct MathArrayView
+    data: *f64
+    length: u64
+    stride: u64
+
+struct MathMatrixView
+    data: *f64
+    rows: u64
+    columns: u64
+    row_stride: u64
+    capacity: u64
+
+struct MathPolynomialView
+    coefficients: *f64
+    length: u64
+    capacity: u64
+
+struct MathBufferResult
+    processed: u64
+    required: u64
+    status: i32
+
+struct MathIndexResult
+    index: u64
+    found: Bool
+    status: i32
+
+struct MathRangeValue
+    minimum: f64
+    maximum: f64
+    status: i32
+
+struct MathTypesTestResult
+    passed: u32
+    failed: u32
+    total: u32
+
+
+proc math_types_is_valid(identifier: i32) -> Bool
+    return identifier >= MATH_TYPE_I8 and identifier <= MATH_TYPE_INTERVAL
+
+proc math_types_is_signed_integer(identifier: i32) -> Bool
+    return identifier >= MATH_TYPE_I8 and identifier <= MATH_TYPE_I64
+
+proc math_types_is_unsigned_integer(identifier: i32) -> Bool
+    return identifier >= MATH_TYPE_U8 and identifier <= MATH_TYPE_U64
+
+proc math_types_is_integer(identifier: i32) -> Bool
+    return math_types_is_signed_integer(identifier) or math_types_is_unsigned_integer(identifier)
+
+proc math_types_is_floating(identifier: i32) -> Bool
+    return identifier == MATH_TYPE_F32 or identifier == MATH_TYPE_F64
+
+proc math_types_is_boolean(identifier: i32) -> Bool
+    return identifier == MATH_TYPE_BOOL
+
+proc math_types_is_composite(identifier: i32) -> Bool
+    return identifier >= MATH_TYPE_COMPLEX and identifier <= MATH_TYPE_INTERVAL
+
+proc math_types_is_signed(identifier: i32) -> Bool
+    return math_types_is_signed_integer(identifier) or math_types_is_floating(identifier)
+
+proc math_types_is_unsigned(identifier: i32) -> Bool
+    return math_types_is_unsigned_integer(identifier)
+
+proc math_types_is_scalar(identifier: i32) -> Bool
+    return math_types_is_integer(identifier) or math_types_is_floating(identifier)
+
+proc math_types_is_numeric(identifier: i32) -> Bool
+    return math_types_is_scalar(identifier) or math_types_is_composite(identifier)
+
+proc math_types_is_exact(identifier: i32) -> Bool
+    return math_types_is_integer(identifier) or identifier == MATH_TYPE_FRACTION or identifier == MATH_TYPE_FIXED_POINT or identifier == MATH_TYPE_DECIMAL
+
+proc math_types_is_approximate(identifier: i32) -> Bool
+    return math_types_is_floating(identifier)
+
+proc math_types_is_real_scalar(identifier: i32) -> Bool
+    return math_types_is_scalar(identifier) or identifier == MATH_TYPE_FRACTION or identifier == MATH_TYPE_DECIMAL or identifier == MATH_TYPE_FIXED_POINT
+
+proc math_types_category(identifier: i32) -> i32
+    if math_types_is_integer(identifier)
+        return MATH_TYPES_CLASS_INTEGER
+
+    if math_types_is_floating(identifier)
+        return MATH_TYPES_CLASS_FLOATING
+
+    if math_types_is_boolean(identifier)
+        return MATH_TYPES_CLASS_BOOLEAN
+
+    if math_types_is_composite(identifier)
+        return MATH_TYPES_CLASS_COMPOSITE
+
+    return MATH_TYPES_CLASS_UNKNOWN
+
+proc math_types_name(identifier: i32) -> String
+    if identifier == MATH_TYPE_I8
+        return "i8"
+
+    if identifier == MATH_TYPE_I16
+        return "i16"
+
+    if identifier == MATH_TYPE_I32
+        return "i32"
+
+    if identifier == MATH_TYPE_I64
+        return "i64"
+
+    if identifier == MATH_TYPE_U8
+        return "u8"
+
+    if identifier == MATH_TYPE_U16
+        return "u16"
+
+    if identifier == MATH_TYPE_U32
+        return "u32"
+
+    if identifier == MATH_TYPE_U64
+        return "u64"
+
+    if identifier == MATH_TYPE_F32
+        return "f32"
+
+    if identifier == MATH_TYPE_F64
+        return "f64"
+
+    if identifier == MATH_TYPE_BOOL
+        return "Bool"
+
+    if identifier == MATH_TYPE_COMPLEX
+        return "Complex"
+
+    if identifier == MATH_TYPE_FRACTION
+        return "Fraction"
+
+    if identifier == MATH_TYPE_DECIMAL
+        return "Decimal"
+
+    if identifier == MATH_TYPE_FIXED_POINT
+        return "FixedPoint"
+
+    if identifier == MATH_TYPE_VECTOR
+        return "Vector"
+
+    if identifier == MATH_TYPE_MATRIX
+        return "Matrix"
+
+    if identifier == MATH_TYPE_QUATERNION
+        return "Quaternion"
+
+    if identifier == MATH_TYPE_POLYNOMIAL
+        return "Polynomial"
+
+    if identifier == MATH_TYPE_INTERVAL
+        return "Interval"
+
+    return "Unknown"
+
+proc math_types_bits(identifier: i32) -> u32
+    if identifier == MATH_TYPE_I8 or identifier == MATH_TYPE_U8
+        return 8
+
+    if identifier == MATH_TYPE_I16 or identifier == MATH_TYPE_U16
+        return 16
+
+    if identifier == MATH_TYPE_I32 or identifier == MATH_TYPE_U32 or identifier == MATH_TYPE_F32
+        return 32
+
+    if identifier == MATH_TYPE_I64 or identifier == MATH_TYPE_U64 or identifier == MATH_TYPE_F64
+        return 64
+
+    return 0
+
+proc math_types_bytes(identifier: i32) -> u32
+    return math_types_bits(identifier) / 8
+
+proc math_types_value_bits(identifier: i32) -> u32
+    if math_types_is_signed_integer(identifier)
+        return math_types_bits(identifier) - 1
+
+    if math_types_is_unsigned_integer(identifier)
+        return math_types_bits(identifier)
+
+    if identifier == MATH_TYPE_F32
+        return 24
+
+    if identifier == MATH_TYPE_F64
+        return 53
+
+    if identifier == MATH_TYPE_BOOL
+        return 1
+
+    return 0
+
+proc math_types_exponent_bits(identifier: i32) -> u32
+    if identifier == MATH_TYPE_F32
+        return 8
+
+    if identifier == MATH_TYPE_F64
+        return 11
+
+    return 0
+
+proc math_types_fraction_bits(identifier: i32) -> u32
+    if identifier == MATH_TYPE_F32
+        return 23
+
+    if identifier == MATH_TYPE_F64
+        return 52
+
+    return 0
+
+proc math_types_decimal_digits(identifier: i32) -> u32
+    if identifier == MATH_TYPE_I8
+        return 2
+
+    if identifier == MATH_TYPE_U8
+        return 2
+
+    if identifier == MATH_TYPE_I16
+        return 4
+
+    if identifier == MATH_TYPE_U16
+        return 4
+
+    if identifier == MATH_TYPE_I32
+        return 9
+
+    if identifier == MATH_TYPE_U32
+        return 9
+
+    if identifier == MATH_TYPE_I64
+        return 18
+
+    if identifier == MATH_TYPE_U64
+        return 19
+
+    if identifier == MATH_TYPE_F32
+        return 6
+
+    if identifier == MATH_TYPE_F64
+        return 15
+
+    return 0
+
+proc math_types_info(identifier: i32) -> MathTypeInfo
+    mut result: MathTypeInfo
+
+    result.identifier = identifier
+    result.category = math_types_category(identifier)
+    result.name = math_types_name(identifier)
+    result.bits = math_types_bits(identifier)
+    result.bytes = math_types_bytes(identifier)
+    result.signed = math_types_is_signed(identifier)
+    result.integer = math_types_is_integer(identifier)
+    result.floating = math_types_is_floating(identifier)
+    result.composite = math_types_is_composite(identifier)
+    result.numeric = math_types_is_numeric(identifier)
+    result.valid = math_types_is_valid(identifier)
+
+    return result
+
+proc math_types_signed_from_bits(bits: u32) -> i32
+    if bits == 0
+        return MATH_TYPE_UNKNOWN
+
+    if bits <= 8
+        return MATH_TYPE_I8
+
+    if bits <= 16
+        return MATH_TYPE_I16
+
+    if bits <= 32
+        return MATH_TYPE_I32
+
+    if bits <= 64
+        return MATH_TYPE_I64
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_unsigned_from_bits(bits: u32) -> i32
+    if bits == 0
+        return MATH_TYPE_UNKNOWN
+
+    if bits <= 8
+        return MATH_TYPE_U8
+
+    if bits <= 16
+        return MATH_TYPE_U16
+
+    if bits <= 32
+        return MATH_TYPE_U32
+
+    if bits <= 64
+        return MATH_TYPE_U64
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_float_from_bits(bits: u32) -> i32
+    if bits == 0
+        return MATH_TYPE_UNKNOWN
+
+    if bits <= 32
+        return MATH_TYPE_F32
+
+    if bits <= 64
+        return MATH_TYPE_F64
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_signed_equivalent(identifier: i32) -> i32
+    if math_types_is_integer(identifier)
+        return math_types_signed_from_bits(math_types_bits(identifier))
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_unsigned_equivalent(identifier: i32) -> i32
+    if math_types_is_integer(identifier)
+        return math_types_unsigned_from_bits(math_types_bits(identifier))
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_widen(identifier: i32) -> i32
+    if identifier == MATH_TYPE_I8
+        return MATH_TYPE_I16
+
+    if identifier == MATH_TYPE_I16
+        return MATH_TYPE_I32
+
+    if identifier == MATH_TYPE_I32
+        return MATH_TYPE_I64
+
+    if identifier == MATH_TYPE_U8
+        return MATH_TYPE_U16
+
+    if identifier == MATH_TYPE_U16
+        return MATH_TYPE_U32
+
+    if identifier == MATH_TYPE_U32
+        return MATH_TYPE_U64
+
+    if identifier == MATH_TYPE_F32
+        return MATH_TYPE_F64
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_narrow(identifier: i32) -> i32
+    if identifier == MATH_TYPE_I64
+        return MATH_TYPE_I32
+
+    if identifier == MATH_TYPE_I32
+        return MATH_TYPE_I16
+
+    if identifier == MATH_TYPE_I16
+        return MATH_TYPE_I8
+
+    if identifier == MATH_TYPE_U64
+        return MATH_TYPE_U32
+
+    if identifier == MATH_TYPE_U32
+        return MATH_TYPE_U16
+
+    if identifier == MATH_TYPE_U16
+        return MATH_TYPE_U8
+
+    if identifier == MATH_TYPE_F64
+        return MATH_TYPE_F32
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_can_represent(destination: i32, source: i32) -> Bool
+    if not math_types_is_valid(destination) or not math_types_is_valid(source)
+        return false
+
+    if destination == source
+        return true
+
+    if math_types_is_integer(destination) and math_types_is_integer(source)
+        if math_types_is_unsigned_integer(destination) and math_types_is_signed_integer(source)
+            return false
+
+        return math_types_value_bits(destination) >= math_types_value_bits(source)
+
+    if math_types_is_floating(destination) and math_types_is_integer(source)
+        return math_types_value_bits(destination) >= math_types_value_bits(source)
+
+    if destination == MATH_TYPE_F64 and source == MATH_TYPE_F32
+        return true
+
+    return false
+
+proc math_types_can_convert_losslessly(source: i32, destination: i32) -> Bool
+    return math_types_can_represent(destination, source)
+
+proc math_types_common_integer(left: i32, right: i32) -> i32
+    if not math_types_is_integer(left) or not math_types_is_integer(right)
+        return MATH_TYPE_UNKNOWN
+
+    mut bits: u32 = math_types_bits(left)
+
+    if math_types_bits(right) > bits
+        bits = math_types_bits(right)
+
+    if math_types_is_signed_integer(left) and math_types_is_signed_integer(right)
+        return math_types_signed_from_bits(bits)
+
+    if math_types_is_unsigned_integer(left) and math_types_is_unsigned_integer(right)
+        return math_types_unsigned_from_bits(bits)
+
+    mut signed_bits: u32 = 0
+    mut unsigned_bits: u32 = 0
+
+    if math_types_is_signed_integer(left)
+        signed_bits = math_types_bits(left)
+        unsigned_bits = math_types_bits(right)
+    else
+        signed_bits = math_types_bits(right)
+        unsigned_bits = math_types_bits(left)
+
+    if signed_bits > unsigned_bits
+        return math_types_signed_from_bits(signed_bits)
+
+    if unsigned_bits < 64
+        return math_types_signed_from_bits(unsigned_bits + 1)
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_common_numeric(left: i32, right: i32) -> i32
+    if not math_types_is_scalar(left) or not math_types_is_scalar(right)
+        return MATH_TYPE_UNKNOWN
+
+    if left == right
+        return left
+
+    if math_types_is_integer(left) and math_types_is_integer(right)
+        return math_types_common_integer(left, right)
+
+    if math_types_can_represent(MATH_TYPE_F32, left) and math_types_can_represent(MATH_TYPE_F32, right)
+        return MATH_TYPE_F32
+
+    if math_types_can_represent(MATH_TYPE_F64, left) and math_types_can_represent(MATH_TYPE_F64, right)
+        return MATH_TYPE_F64
+
+    return MATH_TYPE_UNKNOWN
+
+proc math_types_status_ok(status: i32) -> Bool
+    return status == MATH_TYPES_OK
+
+proc math_types_status_failed(status: i32) -> Bool
+    return status < 0
+
+proc math_types_status_valid(status: i32) -> Bool
+    return status <= MATH_TYPES_OK and status >= MATH_TYPES_UNSUPPORTED
+
+proc math_types_status_name(status: i32) -> String
+    if status == MATH_TYPES_OK
+        return "success"
+
+    if status == MATH_TYPES_INVALID
+        return "invalid argument"
+
+    if status == MATH_TYPES_OVERFLOW
+        return "overflow"
+
+    if status == MATH_TYPES_UNDERFLOW
+        return "underflow"
+
+    if status == MATH_TYPES_DOMAIN_ERROR
+        return "domain error"
+
+    if status == MATH_TYPES_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_TYPES_NOT_CONVERGED
+        return "not converged"
+
+    if status == MATH_TYPES_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_TYPES_BUFFER_SMALL
+        return "buffer too small"
+
+    if status == MATH_TYPES_OUT_OF_RANGE
+        return "out of range"
+
+    if status == MATH_TYPES_SINGULAR
+        return "singular system"
+
+    if status == MATH_TYPES_EMPTY
+        return "empty input"
+
+    if status == MATH_TYPES_DIMENSION_MISMATCH
+        return "dimension mismatch"
+
+    if status == MATH_TYPES_UNSUPPORTED
+        return "unsupported operation"
+
+    return "unknown status"
+
+proc math_types_status_merge(first: i32, second: i32) -> i32
+    if first != MATH_TYPES_OK
+        return first
+
+    return second
+
+proc math_types_result_i8(value: i8, status: i32) -> MathI8Result
+    mut result: MathI8Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_i16(value: i16, status: i32) -> MathI16Result
+    mut result: MathI16Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_i32(value: i32, status: i32) -> MathI32Result
+    mut result: MathI32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_i64(value: i64, status: i32) -> MathI64Result
+    mut result: MathI64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_u8(value: u8, status: i32) -> MathU8Result
+    mut result: MathU8Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_u16(value: u16, status: i32) -> MathU16Result
+    mut result: MathU16Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_u32(value: u32, status: i32) -> MathU32Result
+    mut result: MathU32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_u64(value: u64, status: i32) -> MathU64Result
+    mut result: MathU64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_f32(value: f32, status: i32) -> MathF32Result
+    mut result: MathF32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_f64(value: f64, status: i32) -> MathF64Result
+    mut result: MathF64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_result_bool(value: Bool, status: i32) -> MathBoolResult
+    mut result: MathBoolResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_types_success_i64(value: i64) -> MathI64Result
+    return math_types_result_i64(value, MATH_TYPES_OK)
+
+proc math_types_success_u64(value: u64) -> MathU64Result
+    return math_types_result_u64(value, MATH_TYPES_OK)
+
+proc math_types_success_f64(value: f64) -> MathF64Result
+    return math_types_result_f64(value, MATH_TYPES_OK)
+
+proc math_types_failure_i64(status: i32) -> MathI64Result
+    return math_types_result_i64(0, status)
+
+proc math_types_failure_u64(status: i32) -> MathU64Result
+    return math_types_result_u64(0, status)
+
+proc math_types_failure_f64(status: i32) -> MathF64Result
+    return math_types_result_f64(0.0, status)
+
+proc math_types_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_types_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_TYPES_F64_MAX and value >= -MATH_TYPES_F64_MAX
+
+proc math_types_is_infinite(value: f64) -> Bool
+    return not math_types_is_nan(value) and not math_types_is_finite(value)
+
+proc math_types_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_types_minimum(left: f64, right: f64) -> f64
+    if left < right
+        return left
+
+    return right
+
+proc math_types_maximum(left: f64, right: f64) -> f64
+    if left > right
+        return left
+
+    return right
+
+proc math_types_compare(left: f64, right: f64) -> i32
+    if math_types_is_nan(left) or math_types_is_nan(right)
+        return MATH_TYPES_ORDER_UNORDERED
+
+    if left < right
+        return MATH_TYPES_ORDER_LESS
+
+    if left > right
+        return MATH_TYPES_ORDER_GREATER
+
+    return MATH_TYPES_ORDER_EQUAL
+
+proc math_types_tolerance(absolute: f64, relative: f64) -> MathTolerance
+    mut result: MathTolerance
+    result.absolute = absolute
+    result.relative = relative
+    return result
+
+proc math_types_tolerance_default() -> MathTolerance
+    return math_types_tolerance(MATH_TYPES_DEFAULT_TOLERANCE, MATH_TYPES_DEFAULT_TOLERANCE)
+
+proc math_types_tolerance_exact() -> MathTolerance
+    return math_types_tolerance(0.0, 0.0)
+
+proc math_types_tolerance_valid(value: MathTolerance) -> Bool
+    return math_types_is_finite(value.absolute) and math_types_is_finite(value.relative) and value.absolute >= 0.0 and value.relative >= 0.0
+
+proc math_types_near(left: f64, right: f64, tolerance: MathTolerance) -> Bool
+    if not math_types_tolerance_valid(tolerance)
+        return false
+
+    if math_types_is_nan(left) or math_types_is_nan(right)
+        return false
+
+    if left == right
+        return true
+
+    if not math_types_is_finite(left) or not math_types_is_finite(right)
+        return false
+
+    const scale = math_types_maximum(math_types_abs(left), math_types_abs(right))
+
+    if scale == 0.0
+        return true
+
+    if math_types_abs(left - right) <= tolerance.absolute
+        return true
+
+    const relative_difference = math_types_abs(left / scale - right / scale)
+
+    return relative_difference <= tolerance.relative
+
+proc math_types_near_default(left: f64, right: f64) -> Bool
+    return math_types_near(left, right, math_types_tolerance_default())
+
+proc math_types_near_zero(value: f64, tolerance: f64) -> Bool
+    if not math_types_is_finite(value) or not math_types_is_finite(tolerance)
+        return false
+
+    return tolerance >= 0.0 and math_types_abs(value) <= tolerance
+
+proc math_types_iteration_options(absolute: f64, relative: f64, iterations: u64, evaluations: u64) -> MathIterationOptions
+    mut result: MathIterationOptions
+    result.tolerance = math_types_tolerance(absolute, relative)
+    result.maximum_iterations = iterations
+    result.maximum_evaluations = evaluations
+    return result
+
+proc math_types_iteration_options_default() -> MathIterationOptions
+    return math_types_iteration_options(MATH_TYPES_DEFAULT_TOLERANCE, MATH_TYPES_DEFAULT_TOLERANCE, MATH_TYPES_DEFAULT_ITERATIONS, 4096)
+
+proc math_types_iteration_options_valid(options: MathIterationOptions) -> Bool
+    return math_types_tolerance_valid(options.tolerance) and options.maximum_iterations > 0 and options.maximum_evaluations > 0
+
+proc math_types_iteration_result(value: f64, error: f64, iterations: u64, converged: Bool, status: i32) -> MathIterationResult
+    mut result: MathIterationResult
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.converged = converged
+    result.status = status
+    return result
+
+proc math_types_iteration_success(value: f64, error: f64, iterations: u64) -> MathIterationResult
+    return math_types_iteration_result(value, error, iterations, true, MATH_TYPES_OK)
+
+proc math_types_iteration_failure(value: f64, error: f64, iterations: u64, status: i32) -> MathIterationResult
+    return math_types_iteration_result(value, error, iterations, false, status)
+
+proc math_types_computation_options_default() -> MathComputationOptions
+    mut result: MathComputationOptions
+
+    result.tolerance = math_types_tolerance_default()
+    result.maximum_iterations = MATH_TYPES_DEFAULT_ITERATIONS
+    result.maximum_evaluations = 4096
+    result.precision = MATH_TYPES_PRECISION_DOUBLE
+    result.checked = true
+
+    return result
+
+proc math_types_computation_options_valid(options: MathComputationOptions) -> Bool
+    if not math_types_tolerance_valid(options.tolerance)
+        return false
+
+    if options.maximum_iterations == 0 or options.maximum_evaluations == 0
+        return false
+
+    return options.precision == MATH_TYPES_PRECISION_SINGLE or options.precision == MATH_TYPES_PRECISION_DOUBLE
+
+proc math_types_shape(rows: u64, columns: u64) -> MathShape
+    mut result: MathShape
+    result.rows = rows
+    result.columns = columns
+    return result
+
+proc math_types_shape3(depth: u64, rows: u64, columns: u64) -> MathShape3
+    mut result: MathShape3
+    result.depth = depth
+    result.rows = rows
+    result.columns = columns
+    return result
+
+proc math_types_shape_equal(left: MathShape, right: MathShape) -> Bool
+    return left.rows == right.rows and left.columns == right.columns
+
+proc math_types_shape_empty(value: MathShape) -> Bool
+    return value.rows == 0 or value.columns == 0
+
+proc math_types_shape_square(value: MathShape) -> Bool
+    return value.rows > 0 and value.rows == value.columns
+
+proc math_types_shape_vector(value: MathShape) -> Bool
+    return not math_types_shape_empty(value) and (value.rows == 1 or value.columns == 1)
+
+proc math_types_shape_row_vector(value: MathShape) -> Bool
+    return value.rows == 1 and value.columns > 0
+
+proc math_types_shape_column_vector(value: MathShape) -> Bool
+    return value.columns == 1 and value.rows > 0
+
+proc math_types_shape_transpose(value: MathShape) -> MathShape
+    return math_types_shape(value.columns, value.rows)
+
+proc math_types_shape_multiply_compatible(left: MathShape, right: MathShape) -> Bool
+    return not math_types_shape_empty(left) and not math_types_shape_empty(right) and left.columns == right.rows
+
+proc math_types_shape_add_compatible(left: MathShape, right: MathShape) -> Bool
+    return math_types_shape_equal(left, right)
+
+proc math_types_checked_multiply(left: u64, right: u64) -> MathU64Result
+    const maximum: u64 = 18446744073709551615
+
+    if left == 0 or right == 0
+        return math_types_success_u64(0)
+
+    if left > maximum / right
+        return math_types_failure_u64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_u64(left * right)
+
+proc math_types_checked_add(left: u64, right: u64) -> MathU64Result
+    const maximum: u64 = 18446744073709551615
+
+    if left > maximum - right
+        return math_types_failure_u64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_u64(left + right)
+
+proc math_types_shape_elements(value: MathShape) -> MathU64Result
+    return math_types_checked_multiply(value.rows, value.columns)
+
+proc math_types_shape3_elements(value: MathShape3) -> MathU64Result
+    const plane = math_types_checked_multiply(value.rows, value.columns)
+
+    if plane.status != MATH_TYPES_OK
+        return plane
+
+    return math_types_checked_multiply(plane.value, value.depth)
+
+proc math_types_shape_bytes(value: MathShape, identifier: i32) -> MathU64Result
+    const bytes: u64 = math_types_bytes(identifier)
+
+    if bytes == 0
+        return math_types_failure_u64(MATH_TYPES_UNSUPPORTED)
+
+    const elements = math_types_shape_elements(value)
+
+    if elements.status != MATH_TYPES_OK
+        return elements
+
+    return math_types_checked_multiply(elements.value, bytes)
+
+proc math_types_shape_contains(value: MathShape, row: u64, column: u64) -> Bool
+    return row < value.rows and column < value.columns
+
+proc math_types_index2(row: u64, column: u64) -> MathIndex2
+    mut result: MathIndex2
+    result.row = row
+    result.column = column
+    return result
+
+proc math_types_index3(depth: u64, row: u64, column: u64) -> MathIndex3
+    mut result: MathIndex3
+    result.depth = depth
+    result.row = row
+    result.column = column
+    return result
+
+proc math_types_index_row_major(shape: MathShape, index: MathIndex2) -> MathU64Result
+    if not math_types_shape_contains(shape, index.row, index.column)
+        return math_types_failure_u64(MATH_TYPES_OUT_OF_RANGE)
+
+    const offset = math_types_checked_multiply(index.row, shape.columns)
+
+    if offset.status != MATH_TYPES_OK
+        return offset
+
+    return math_types_checked_add(offset.value, index.column)
+
+proc math_types_index_column_major(shape: MathShape, index: MathIndex2) -> MathU64Result
+    if not math_types_shape_contains(shape, index.row, index.column)
+        return math_types_failure_u64(MATH_TYPES_OUT_OF_RANGE)
+
+    const offset = math_types_checked_multiply(index.column, shape.rows)
+
+    if offset.status != MATH_TYPES_OK
+        return offset
+
+    return math_types_checked_add(offset.value, index.row)
+
+proc math_types_index3_row_major(shape: MathShape3, index: MathIndex3) -> MathU64Result
+    if index.depth >= shape.depth or index.row >= shape.rows or index.column >= shape.columns
+        return math_types_failure_u64(MATH_TYPES_OUT_OF_RANGE)
+
+    const plane = math_types_checked_multiply(shape.rows, shape.columns)
+
+    if plane.status != MATH_TYPES_OK
+        return plane
+
+    const depth_offset = math_types_checked_multiply(index.depth, plane.value)
+
+    if depth_offset.status != MATH_TYPES_OK
+        return depth_offset
+
+    const row_offset = math_types_checked_multiply(index.row, shape.columns)
+
+    if row_offset.status != MATH_TYPES_OK
+        return row_offset
+
+    const offset = math_types_checked_add(depth_offset.value, row_offset.value)
+
+    if offset.status != MATH_TYPES_OK
+        return offset
+
+    return math_types_checked_add(offset.value, index.column)
+
+proc math_types_array_view(data: *f64, length: u64, stride: u64) -> MathArrayView
+    mut result: MathArrayView
+    result.data = data
+    result.length = length
+    result.stride = stride
+    return result
+
+proc math_types_array_view_valid(view: MathArrayView) -> Bool
+    if view.stride == 0
+        return false
+
+    if view.length == 0
+        return true
+
+    if view.data == null
+        return false
+
+    const offset = math_types_checked_multiply(view.length - 1, view.stride)
+
+    return offset.status == MATH_TYPES_OK
+
+proc math_types_array_view_offset(view: MathArrayView, index: u64) -> MathU64Result
+    if not math_types_array_view_valid(view)
+        return math_types_failure_u64(MATH_TYPES_INVALID)
+
+    if index >= view.length
+        return math_types_failure_u64(MATH_TYPES_OUT_OF_RANGE)
+
+    return math_types_checked_multiply(index, view.stride)
+
+proc math_types_array_view_contiguous(view: MathArrayView) -> Bool
+    return math_types_array_view_valid(view) and view.stride == 1
+
+proc math_types_matrix_view(data: *f64, rows: u64, columns: u64, stride: u64, capacity: u64) -> MathMatrixView
+    mut result: MathMatrixView
+
+    result.data = data
+    result.rows = rows
+    result.columns = columns
+    result.row_stride = stride
+    result.capacity = capacity
+
+    return result
+
+proc math_types_matrix_view_valid(view: MathMatrixView) -> Bool
+    if view.rows == 0 or view.columns == 0
+        return true
+
+    if view.data == null or view.row_stride < view.columns
+        return false
+
+    const offset = math_types_checked_multiply(view.rows - 1, view.row_stride)
+
+    if offset.status != MATH_TYPES_OK
+        return false
+
+    const required = math_types_checked_add(offset.value, view.columns)
+
+    if required.status != MATH_TYPES_OK
+        return false
+
+    return required.value <= view.capacity
+
+proc math_types_matrix_view_shape(view: MathMatrixView) -> MathShape
+    return math_types_shape(view.rows, view.columns)
+
+proc math_types_matrix_view_contiguous(view: MathMatrixView) -> Bool
+    return math_types_matrix_view_valid(view) and view.row_stride == view.columns
+
+proc math_types_matrix_view_offset(view: MathMatrixView, row: u64, column: u64) -> MathU64Result
+    if not math_types_matrix_view_valid(view)
+        return math_types_failure_u64(MATH_TYPES_INVALID)
+
+    if row >= view.rows or column >= view.columns
+        return math_types_failure_u64(MATH_TYPES_OUT_OF_RANGE)
+
+    const offset = math_types_checked_multiply(row, view.row_stride)
+
+    if offset.status != MATH_TYPES_OK
+        return offset
+
+    return math_types_checked_add(offset.value, column)
+
+proc math_types_polynomial_view(coefficients: *f64, length: u64, capacity: u64) -> MathPolynomialView
+    mut result: MathPolynomialView
+    result.coefficients = coefficients
+    result.length = length
+    result.capacity = capacity
+    return result
+
+proc math_types_polynomial_view_valid(view: MathPolynomialView) -> Bool
+    if view.length > view.capacity
+        return false
+
+    if view.length > 0 and view.coefficients == null
+        return false
+
+    return true
+
+proc math_types_polynomial_degree(view: MathPolynomialView) -> MathU64Result
+    if not math_types_polynomial_view_valid(view)
+        return math_types_failure_u64(MATH_TYPES_INVALID)
+
+    if view.length == 0
+        return math_types_failure_u64(MATH_TYPES_EMPTY)
+
+    return math_types_success_u64(view.length - 1)
+
+proc math_types_angle(value: f64, unit: i32) -> MathAngle
+    mut result: MathAngle
+    result.value = value
+    result.unit = unit
+    return result
+
+proc math_types_angle_unit_valid(unit: i32) -> Bool
+    return unit >= MATH_TYPES_ANGLE_RADIANS and unit <= MATH_TYPES_ANGLE_TURNS
+
+proc math_types_angle_valid(value: MathAngle) -> Bool
+    return math_types_is_finite(value.value) and math_types_angle_unit_valid(value.unit)
+
+proc math_types_angle_radians(value: f64) -> MathAngle
+    return math_types_angle(value, MATH_TYPES_ANGLE_RADIANS)
+
+proc math_types_angle_degrees(value: f64) -> MathAngle
+    return math_types_angle(value, MATH_TYPES_ANGLE_DEGREES)
+
+proc math_types_angle_gradians(value: f64) -> MathAngle
+    return math_types_angle(value, MATH_TYPES_ANGLE_GRADIANS)
+
+proc math_types_angle_turns(value: f64) -> MathAngle
+    return math_types_angle(value, MATH_TYPES_ANGLE_TURNS)
+
+proc math_types_angle_to_radians(value: MathAngle) -> MathF64Result
+    if not math_types_angle_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    mut radians: f64 = value.value
+
+    if value.unit == MATH_TYPES_ANGLE_DEGREES
+        radians = value.value * (MATH_TYPES_PI / 180.0)
+
+    elif value.unit == MATH_TYPES_ANGLE_GRADIANS
+        radians = value.value * (MATH_TYPES_PI / 200.0)
+
+    elif value.unit == MATH_TYPES_ANGLE_TURNS
+        radians = value.value * MATH_TYPES_TAU
+
+    if not math_types_is_finite(radians)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(radians)
+
+proc math_types_angle_to_degrees(value: MathAngle) -> MathF64Result
+    if not math_types_angle_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    mut degrees: f64 = value.value
+
+    if value.unit == MATH_TYPES_ANGLE_RADIANS
+        degrees = value.value * (180.0 / MATH_TYPES_PI)
+
+    elif value.unit == MATH_TYPES_ANGLE_GRADIANS
+        degrees = value.value * 0.9
+
+    elif value.unit == MATH_TYPES_ANGLE_TURNS
+        degrees = value.value * 360.0
+
+    if not math_types_is_finite(degrees)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(degrees)
+
+proc math_types_angle_to_gradians(value: MathAngle) -> MathF64Result
+    if not math_types_angle_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    mut gradians: f64 = value.value
+
+    if value.unit == MATH_TYPES_ANGLE_RADIANS
+        gradians = value.value * (200.0 / MATH_TYPES_PI)
+
+    elif value.unit == MATH_TYPES_ANGLE_DEGREES
+        gradians = value.value * (200.0 / 180.0)
+
+    elif value.unit == MATH_TYPES_ANGLE_TURNS
+        gradians = value.value * 400.0
+
+    if not math_types_is_finite(gradians)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(gradians)
+
+proc math_types_angle_to_turns(value: MathAngle) -> MathF64Result
+    if not math_types_angle_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    mut turns: f64 = value.value
+
+    if value.unit == MATH_TYPES_ANGLE_RADIANS
+        turns = value.value / MATH_TYPES_TAU
+
+    elif value.unit == MATH_TYPES_ANGLE_DEGREES
+        turns = value.value / 360.0
+
+    elif value.unit == MATH_TYPES_ANGLE_GRADIANS
+        turns = value.value / 400.0
+
+    return math_types_success_f64(turns)
+
+proc math_types_angle_convert(value: MathAngle, unit: i32) -> MathF64Result
+    if unit == MATH_TYPES_ANGLE_RADIANS
+        return math_types_angle_to_radians(value)
+
+    if unit == MATH_TYPES_ANGLE_DEGREES
+        return math_types_angle_to_degrees(value)
+
+    if unit == MATH_TYPES_ANGLE_GRADIANS
+        return math_types_angle_to_gradians(value)
+
+    if unit == MATH_TYPES_ANGLE_TURNS
+        return math_types_angle_to_turns(value)
+
+    return math_types_failure_f64(MATH_TYPES_INVALID)
+
+proc math_types_fraction(numerator: i64, denominator: i64) -> MathFractionValue
+    mut result: MathFractionValue
+    result.numerator = numerator
+    result.denominator = denominator
+    return result
+
+proc math_types_fraction_valid(value: MathFractionValue) -> Bool
+    return value.denominator != 0
+
+proc math_types_fraction_zero() -> MathFractionValue
+    return math_types_fraction(0, 1)
+
+proc math_types_fraction_one() -> MathFractionValue
+    return math_types_fraction(1, 1)
+
+proc math_types_fraction_is_zero(value: MathFractionValue) -> Bool
+    return math_types_fraction_valid(value) and value.numerator == 0
+
+proc math_types_fraction_is_integer(value: MathFractionValue) -> Bool
+    if not math_types_fraction_valid(value)
+        return false
+
+    if value.denominator == -1
+        return true
+
+    return value.numerator % value.denominator == 0
+
+proc math_types_decimal(coefficient: i64, scale: u32) -> MathDecimalValue
+    mut result: MathDecimalValue
+    result.coefficient = coefficient
+    result.scale = scale
+    return result
+
+proc math_types_decimal_valid(value: MathDecimalValue) -> Bool
+    return value.scale <= 18
+
+proc math_types_decimal_zero() -> MathDecimalValue
+    return math_types_decimal(0, 0)
+
+proc math_types_decimal_one() -> MathDecimalValue
+    return math_types_decimal(1, 0)
+
+proc math_types_decimal_normalize(value: MathDecimalValue) -> MathDecimalValue
+    mut result: MathDecimalValue = value
+
+    if result.coefficient == 0
+        result.scale = 0
+        return result
+
+    while result.scale > 0
+        if result.coefficient % 10 != 0
+            return result
+
+        result.coefficient = result.coefficient / 10
+        result.scale -= 1
+
+    return result
+
+proc math_types_fixed(raw: i64, fractional_bits: u32) -> MathFixedValue
+    mut result: MathFixedValue
+    result.raw = raw
+    result.fractional_bits = fractional_bits
+    return result
+
+proc math_types_fixed_valid(value: MathFixedValue) -> Bool
+    return value.fractional_bits <= 62
+
+proc math_types_fixed_zero(fractional_bits: u32) -> MathFixedValue
+    return math_types_fixed(0, fractional_bits)
+
+proc math_types_fixed_compatible(left: MathFixedValue, right: MathFixedValue) -> Bool
+    return math_types_fixed_valid(left) and math_types_fixed_valid(right) and left.fractional_bits == right.fractional_bits
+
+proc math_types_range(minimum: f64, maximum: f64) -> MathRangeValue
+    mut result: MathRangeValue
+
+    result.minimum = minimum
+    result.maximum = maximum
+    result.status = MATH_TYPES_OK
+
+    if math_types_is_nan(minimum) or math_types_is_nan(maximum)
+        result.status = MATH_TYPES_NON_FINITE
+
+    elif minimum > maximum
+        result.status = MATH_TYPES_INVALID
+
+    return result
+
+proc math_types_range_valid(value: MathRangeValue) -> Bool
+    return value.status == MATH_TYPES_OK and not math_types_is_nan(value.minimum) and not math_types_is_nan(value.maximum) and value.minimum <= value.maximum
+
+proc math_types_range_contains(value: MathRangeValue, number: f64) -> Bool
+    if not math_types_range_valid(value)
+        return false
+
+    return number >= value.minimum and number <= value.maximum
+
+proc math_types_range_width(value: MathRangeValue) -> MathF64Result
+    if not math_types_range_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    if not math_types_is_finite(value.minimum) or not math_types_is_finite(value.maximum)
+        return math_types_failure_f64(MATH_TYPES_NON_FINITE)
+
+    const width = value.maximum - value.minimum
+
+    if not math_types_is_finite(width)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(width)
+
+proc math_types_range_midpoint(value: MathRangeValue) -> MathF64Result
+    if not math_types_range_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    if not math_types_is_finite(value.minimum) or not math_types_is_finite(value.maximum)
+        return math_types_failure_f64(MATH_TYPES_NON_FINITE)
+
+    return math_types_success_f64(value.minimum * 0.5 + value.maximum * 0.5)
+
+proc math_types_range_clamp(value: MathRangeValue, number: f64) -> MathF64Result
+    if not math_types_range_valid(value) or math_types_is_nan(number)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    if number < value.minimum
+        return math_types_success_f64(value.minimum)
+
+    if number > value.maximum
+        return math_types_success_f64(value.maximum)
+
+    return math_types_success_f64(number)
+
+proc math_types_range_overlap(left: MathRangeValue, right: MathRangeValue) -> Bool
+    if not math_types_range_valid(left) or not math_types_range_valid(right)
+        return false
+
+    return left.minimum <= right.maximum and right.minimum <= left.maximum
+
+proc math_types_range_intersection(left: MathRangeValue, right: MathRangeValue) -> MathRangeValue
+    if not math_types_range_overlap(left, right)
+        mut result = math_types_range(0.0, 0.0)
+        result.status = MATH_TYPES_EMPTY
+        return result
+
+    return math_types_range(math_types_maximum(left.minimum, right.minimum), math_types_minimum(left.maximum, right.maximum))
+
+proc math_types_range_hull(left: MathRangeValue, right: MathRangeValue) -> MathRangeValue
+    if not math_types_range_valid(left) or not math_types_range_valid(right)
+        mut result = math_types_range(0.0, 0.0)
+        result.status = MATH_TYPES_INVALID
+        return result
+
+    return math_types_range(math_types_minimum(left.minimum, right.minimum), math_types_maximum(left.maximum, right.maximum))
+
+proc math_types_buffer_result(processed: u64, required: u64, status: i32) -> MathBufferResult
+    mut result: MathBufferResult
+    result.processed = processed
+    result.required = required
+    result.status = status
+    return result
+
+proc math_types_buffer_complete(value: MathBufferResult) -> Bool
+    return value.status == MATH_TYPES_OK and value.processed == value.required
+
+proc math_types_buffer_remaining(value: MathBufferResult) -> u64
+    if value.processed >= value.required
+        return 0
+
+    return value.required - value.processed
+
+proc math_types_index_result(index: u64, found: Bool, status: i32) -> MathIndexResult
+    mut result: MathIndexResult
+    result.index = index
+    result.found = found
+    result.status = status
+    return result
+
+proc math_types_index_found(index: u64) -> MathIndexResult
+    return math_types_index_result(index, true, MATH_TYPES_OK)
+
+proc math_types_index_not_found() -> MathIndexResult
+    return math_types_index_result(0, false, MATH_TYPES_OK)
+
+proc math_types_estimate(value: f64, absolute_error: f64, relative_error: f64, status: i32) -> MathScalarEstimate
+    mut result: MathScalarEstimate
+    result.value = value
+    result.absolute_error = absolute_error
+    result.relative_error = relative_error
+    result.status = status
+    return result
+
+proc math_types_estimate_valid(value: MathScalarEstimate) -> Bool
+    return value.status == MATH_TYPES_OK and math_types_is_finite(value.value) and math_types_is_finite(value.absolute_error) and math_types_is_finite(value.relative_error) and value.absolute_error >= 0.0 and value.relative_error >= 0.0
+
+proc math_types_estimate_lower(value: MathScalarEstimate) -> MathF64Result
+    if not math_types_estimate_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    const lower = value.value - value.absolute_error
+
+    if not math_types_is_finite(lower)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(lower)
+
+proc math_types_estimate_upper(value: MathScalarEstimate) -> MathF64Result
+    if not math_types_estimate_valid(value)
+        return math_types_failure_f64(MATH_TYPES_INVALID)
+
+    const upper = value.value + value.absolute_error
+
+    if not math_types_is_finite(upper)
+        return math_types_failure_f64(MATH_TYPES_OVERFLOW)
+
+    return math_types_success_f64(upper)
+
+proc math_types_estimate_within(value: MathScalarEstimate, tolerance: MathTolerance) -> Bool
+    if not math_types_estimate_valid(value) or not math_types_tolerance_valid(tolerance)
+        return false
+
+    return value.absolute_error <= tolerance.absolute or value.relative_error <= tolerance.relative
+
+proc math_types_test_identifiers() -> Bool
+    return math_types_is_valid(MATH_TYPE_I32) and math_types_is_valid(MATH_TYPE_INTERVAL) and not math_types_is_valid(MATH_TYPE_UNKNOWN)
+
+proc math_types_test_integer() -> Bool
+    return math_types_is_integer(MATH_TYPE_I64) and math_types_is_integer(MATH_TYPE_U64) and not math_types_is_integer(MATH_TYPE_F64)
+
+proc math_types_test_signed() -> Bool
+    return math_types_is_signed(MATH_TYPE_I32) and not math_types_is_signed(MATH_TYPE_U32)
+
+proc math_types_test_floating() -> Bool
+    return math_types_is_floating(MATH_TYPE_F32) and math_types_is_floating(MATH_TYPE_F64)
+
+proc math_types_test_bits() -> Bool
+    return math_types_bits(MATH_TYPE_I8) == 8 and math_types_bits(MATH_TYPE_F64) == 64
+
+proc math_types_test_bytes() -> Bool
+    return math_types_bytes(MATH_TYPE_I32) == 4 and math_types_bytes(MATH_TYPE_U64) == 8
+
+proc math_types_test_precision() -> Bool
+    return math_types_value_bits(MATH_TYPE_F32) == 24 and math_types_value_bits(MATH_TYPE_F64) == 53
+
+proc math_types_test_widen() -> Bool
+    return math_types_widen(MATH_TYPE_I8) == MATH_TYPE_I16 and math_types_widen(MATH_TYPE_F32) == MATH_TYPE_F64
+
+proc math_types_test_narrow() -> Bool
+    return math_types_narrow(MATH_TYPE_I64) == MATH_TYPE_I32 and math_types_narrow(MATH_TYPE_U16) == MATH_TYPE_U8
+
+proc math_types_test_lossless() -> Bool
+    return math_types_can_represent(MATH_TYPE_I64, MATH_TYPE_U32) and not math_types_can_represent(MATH_TYPE_I32, MATH_TYPE_U32)
+
+proc math_types_test_float_lossless() -> Bool
+    return math_types_can_represent(MATH_TYPE_F64, MATH_TYPE_I32) and not math_types_can_represent(MATH_TYPE_F64, MATH_TYPE_I64)
+
+proc math_types_test_common_integer() -> Bool
+    return math_types_common_integer(MATH_TYPE_I32, MATH_TYPE_U32) == MATH_TYPE_I64
+
+proc math_types_test_common_float() -> Bool
+    return math_types_common_numeric(MATH_TYPE_F32, MATH_TYPE_I32) == MATH_TYPE_F64
+
+proc math_types_test_common_invalid() -> Bool
+    return math_types_common_numeric(MATH_TYPE_I64, MATH_TYPE_U64) == MATH_TYPE_UNKNOWN
+
+proc math_types_test_status() -> Bool
+    return math_types_status_ok(MATH_TYPES_OK) and math_types_status_failed(MATH_TYPES_OVERFLOW)
+
+proc math_types_test_result() -> Bool
+    const result = math_types_success_i64(42)
+    return result.value == 42 and result.status == MATH_TYPES_OK
+
+proc math_types_test_tolerance() -> Bool
+    return math_types_tolerance_valid(math_types_tolerance_default())
+
+proc math_types_test_near() -> Bool
+    return math_types_near_default(1.0, 1.0000000000001)
+
+proc math_types_test_shape() -> Bool
+    const shape = math_types_shape(4, 4)
+    return math_types_shape_square(shape)
+
+proc math_types_test_shape_elements() -> Bool
+    const result = math_types_shape_elements(math_types_shape(3, 5))
+    return result.status == MATH_TYPES_OK and result.value == 15
+
+proc math_types_test_shape_bytes() -> Bool
+    const result = math_types_shape_bytes(math_types_shape(4, 4), MATH_TYPE_F64)
+    return result.status == MATH_TYPES_OK and result.value == 128
+
+proc math_types_test_index() -> Bool
+    const shape = math_types_shape(3, 4)
+    const index = math_types_index2(2, 1)
+    const result = math_types_index_row_major(shape, index)
+    return result.status == MATH_TYPES_OK and result.value == 9
+
+proc math_types_test_index3() -> Bool
+    const shape = math_types_shape3(2, 3, 4)
+    const index = math_types_index3(1, 2, 3)
+    const result = math_types_index3_row_major(shape, index)
+    return result.status == MATH_TYPES_OK and result.value == 23
+
+proc math_types_test_angle() -> Bool
+    const result = math_types_angle_to_radians(math_types_angle_degrees(180.0))
+    return result.status == MATH_TYPES_OK and math_types_near_default(result.value, MATH_TYPES_PI)
+
+proc math_types_test_fraction() -> Bool
+    return math_types_fraction_valid(math_types_fraction(1, 2)) and not math_types_fraction_valid(math_types_fraction(1, 0))
+
+proc math_types_test_decimal() -> Bool
+    const result = math_types_decimal_normalize(math_types_decimal(12000, 4))
+    return result.coefficient == 12 and result.scale == 1
+
+proc math_types_test_fixed() -> Bool
+    return math_types_fixed_compatible(math_types_fixed(256, 8), math_types_fixed(512, 8))
+
+proc math_types_test_range() -> Bool
+    const range = math_types_range(0.0, 10.0)
+    return math_types_range_contains(range, 5.0) and not math_types_range_contains(range, 11.0)
+
+proc math_types_test_intersection() -> Bool
+    const left = math_types_range(0.0, 10.0)
+    const right = math_types_range(5.0, 15.0)
+    const result = math_types_range_intersection(left, right)
+    return result.status == MATH_TYPES_OK and result.minimum == 5.0 and result.maximum == 10.0
+
+proc math_types_test_buffer() -> Bool
+    const result = math_types_buffer_result(5, 10, MATH_TYPES_BUFFER_SMALL)
+    return math_types_buffer_remaining(result) == 5
+
+proc math_types_test_overflow() -> Bool
+    const result = math_types_checked_add(18446744073709551615, 1)
+    return result.status == MATH_TYPES_OVERFLOW
+
+proc math_types_test_options() -> Bool
+    return math_types_computation_options_valid(math_types_computation_options_default())
+
+proc math_types_test_record(result: MathTypesTestResult, success: Bool) -> MathTypesTestResult
+    mut updated: MathTypesTestResult = result
+
+    updated.total += 1
+
+    if success
+        updated.passed += 1
+    else
+        updated.failed += 1
+
+    return updated
+
+proc math_types_self_test() -> MathTypesTestResult
+    mut result: MathTypesTestResult
+
+    result.passed = 0
+    result.failed = 0
+    result.total = 0
+
+    result = math_types_test_record(result, math_types_test_identifiers())
+    result = math_types_test_record(result, math_types_test_integer())
+    result = math_types_test_record(result, math_types_test_signed())
+    result = math_types_test_record(result, math_types_test_floating())
+    result = math_types_test_record(result, math_types_test_bits())
+    result = math_types_test_record(result, math_types_test_bytes())
+    result = math_types_test_record(result, math_types_test_precision())
+    result = math_types_test_record(result, math_types_test_widen())
+    result = math_types_test_record(result, math_types_test_narrow())
+    result = math_types_test_record(result, math_types_test_lossless())
+    result = math_types_test_record(result, math_types_test_float_lossless())
+    result = math_types_test_record(result, math_types_test_common_integer())
+    result = math_types_test_record(result, math_types_test_common_float())
+    result = math_types_test_record(result, math_types_test_common_invalid())
+    result = math_types_test_record(result, math_types_test_status())
+    result = math_types_test_record(result, math_types_test_result())
+    result = math_types_test_record(result, math_types_test_tolerance())
+    result = math_types_test_record(result, math_types_test_near())
+    result = math_types_test_record(result, math_types_test_shape())
+    result = math_types_test_record(result, math_types_test_shape_elements())
+    result = math_types_test_record(result, math_types_test_shape_bytes())
+    result = math_types_test_record(result, math_types_test_index())
+    result = math_types_test_record(result, math_types_test_index3())
+    result = math_types_test_record(result, math_types_test_angle())
+    result = math_types_test_record(result, math_types_test_fraction())
+    result = math_types_test_record(result, math_types_test_decimal())
+    result = math_types_test_record(result, math_types_test_fixed())
+    result = math_types_test_record(result, math_types_test_range())
+    result = math_types_test_record(result, math_types_test_intersection())
+    result = math_types_test_record(result, math_types_test_buffer())
+    result = math_types_test_record(result, math_types_test_overflow())
+    result = math_types_test_record(result, math_types_test_options())
+
+    return result

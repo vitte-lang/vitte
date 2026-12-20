@@ -1,0 +1,3221 @@
+#import <math/approximation>
+#import <math/types>
+
+const MATH_VECTOR_OK: i32 = 0
+const MATH_VECTOR_INVALID: i32 = -1
+const MATH_VECTOR_OVERFLOW: i32 = -2
+const MATH_VECTOR_UNDERFLOW: i32 = -3
+const MATH_VECTOR_DIVISION_BY_ZERO: i32 = -4
+const MATH_VECTOR_DIMENSION_MISMATCH: i32 = -5
+const MATH_VECTOR_BUFFER_SMALL: i32 = -6
+const MATH_VECTOR_ZERO_LENGTH: i32 = -7
+const MATH_VECTOR_NON_FINITE: i32 = -8
+const MATH_VECTOR_OUT_OF_RANGE: i32 = -9
+const MATH_VECTOR_EMPTY: i32 = -10
+const MATH_VECTOR_DOMAIN_ERROR: i32 = -11
+
+const MATH_VECTOR_EPSILON: f64 = 1.0e-12
+const MATH_VECTOR_PI: f64 = 3.14159265358979323846
+const MATH_VECTOR_TAU: f64 = 6.28318530717958647692
+const MATH_VECTOR_MAX: f64 = 1.7976931348623157e308
+
+struct Vector2
+    x: f64
+    y: f64
+
+struct Vector3
+    x: f64
+    y: f64
+    z: f64
+
+struct Vector4
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+
+struct Vector2f
+    x: f32
+    y: f32
+
+struct Vector3f
+    x: f32
+    y: f32
+    z: f32
+
+struct Vector4f
+    x: f32
+    y: f32
+    z: f32
+    w: f32
+
+struct Vector2i
+    x: i64
+    y: i64
+
+struct Vector3i
+    x: i64
+    y: i64
+    z: i64
+
+struct Vector4i
+    x: i64
+    y: i64
+    z: i64
+    w: i64
+
+struct Vector
+    data: *f64
+    length: u64
+    capacity: u64
+
+struct VectorView
+    data: *f64
+    length: u64
+    stride: u64
+    capacity: u64
+
+struct VectorResult
+    value: Vector
+    status: i32
+
+struct Vector2Result
+    value: Vector2
+    status: i32
+
+struct Vector3Result
+    value: Vector3
+    status: i32
+
+struct Vector4Result
+    value: Vector4
+    status: i32
+
+struct VectorScalarResult
+    value: f64
+    status: i32
+
+struct VectorIndexResult
+    index: u64
+    status: i32
+
+struct VectorPolar
+    radius: f64
+    angle: f64
+
+struct VectorSpherical
+    radius: f64
+    inclination: f64
+    azimuth: f64
+
+struct VectorCylindrical
+    radius: f64
+    angle: f64
+    height: f64
+
+struct VectorStatistics
+    count: u64
+    minimum: f64
+    maximum: f64
+    sum: f64
+    mean: f64
+    variance: f64
+    standard_deviation: f64
+    norm: f64
+    status: i32
+
+struct VectorTestResult
+    passed: u32
+    failed: u32
+    total: u32
+
+
+proc math_vector_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_vector_min(left: f64, right: f64) -> f64
+    if left < right
+        return left
+
+    return right
+
+proc math_vector_max(left: f64, right: f64) -> f64
+    if left > right
+        return left
+
+    return right
+
+proc math_vector_clamp(value: f64, minimum: f64, maximum: f64) -> f64
+    if value < minimum
+        return minimum
+
+    if value > maximum
+        return maximum
+
+    return value
+
+proc math_vector_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_VECTOR_MAX and value >= -MATH_VECTOR_MAX
+
+proc math_vector_near(left: f64, right: f64, tolerance: f64) -> Bool
+    if not math_vector_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    if not math_vector_is_finite(left) or not math_vector_is_finite(right)
+        return false
+
+    return math_vector_abs(left - right) <= tolerance
+
+proc math_vector_sqrt(value: f64) -> f64
+    return math_approx_sqrt(value).value
+
+proc math_vector_sin(value: f64) -> f64
+    return math_approx_sin(value).value
+
+proc math_vector_cos(value: f64) -> f64
+    return math_approx_cos(value).value
+
+proc math_vector_atan2(y: f64, x: f64) -> f64
+    return math_approx_atan2(y, x).value
+
+proc math_vector_acos(value: f64) -> f64
+    return math_approx_acos(value).value
+
+proc math_vector_scalar_result(value: f64, status: i32) -> VectorScalarResult
+    mut result: VectorScalarResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_vector_scalar_success(value: f64) -> VectorScalarResult
+    return math_vector_scalar_result(value, MATH_VECTOR_OK)
+
+proc math_vector_scalar_failure(status: i32) -> VectorScalarResult
+    return math_vector_scalar_result(0.0, status)
+
+proc math_vector_index_result(index: u64, status: i32) -> VectorIndexResult
+    mut result: VectorIndexResult
+    result.index = index
+    result.status = status
+    return result
+
+
+# ============================================================
+# VECTOR2
+# ============================================================
+
+proc math_vector2(x: f64, y: f64) -> Vector2
+    mut result: Vector2
+    result.x = x
+    result.y = y
+    return result
+
+proc math_vector2_result(value: Vector2, status: i32) -> Vector2Result
+    mut result: Vector2Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_vector2_zero() -> Vector2
+    return math_vector2(0.0, 0.0)
+
+proc math_vector2_one() -> Vector2
+    return math_vector2(1.0, 1.0)
+
+proc math_vector2_fill(value: f64) -> Vector2
+    return math_vector2(value, value)
+
+proc math_vector2_unit_x() -> Vector2
+    return math_vector2(1.0, 0.0)
+
+proc math_vector2_unit_y() -> Vector2
+    return math_vector2(0.0, 1.0)
+
+proc math_vector2_left() -> Vector2
+    return math_vector2(-1.0, 0.0)
+
+proc math_vector2_right() -> Vector2
+    return math_vector2(1.0, 0.0)
+
+proc math_vector2_up() -> Vector2
+    return math_vector2(0.0, 1.0)
+
+proc math_vector2_down() -> Vector2
+    return math_vector2(0.0, -1.0)
+
+proc math_vector2_is_finite(value: Vector2) -> Bool
+    return math_vector_is_finite(value.x) and math_vector_is_finite(value.y)
+
+proc math_vector2_is_zero(value: Vector2) -> Bool
+    return value.x == 0.0 and value.y == 0.0
+
+proc math_vector2_equal(left: Vector2, right: Vector2) -> Bool
+    return left.x == right.x and left.y == right.y
+
+proc math_vector2_near(left: Vector2, right: Vector2, tolerance: f64) -> Bool
+    return math_vector_near(left.x, right.x, tolerance) and math_vector_near(left.y, right.y, tolerance)
+
+proc math_vector2_add(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(left.x + right.x, left.y + right.y)
+
+proc math_vector2_subtract(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(left.x - right.x, left.y - right.y)
+
+proc math_vector2_multiply(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(left.x * right.x, left.y * right.y)
+
+proc math_vector2_divide(left: Vector2, right: Vector2) -> Vector2Result
+    if right.x == 0.0 or right.y == 0.0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector2(left.x / right.x, left.y / right.y)
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_scale(value: Vector2, scalar: f64) -> Vector2
+    return math_vector2(value.x * scalar, value.y * scalar)
+
+proc math_vector2_divide_scalar(value: Vector2, scalar: f64) -> Vector2Result
+    if scalar == 0.0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector2(value.x / scalar, value.y / scalar)
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_negate(value: Vector2) -> Vector2
+    return math_vector2(-value.x, -value.y)
+
+proc math_vector2_abs(value: Vector2) -> Vector2
+    return math_vector2(math_vector_abs(value.x), math_vector_abs(value.y))
+
+proc math_vector2_min(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(math_vector_min(left.x, right.x), math_vector_min(left.y, right.y))
+
+proc math_vector2_max(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(math_vector_max(left.x, right.x), math_vector_max(left.y, right.y))
+
+proc math_vector2_clamp(value: Vector2, minimum: Vector2, maximum: Vector2) -> Vector2
+    return math_vector2(math_vector_clamp(value.x, minimum.x, maximum.x), math_vector_clamp(value.y, minimum.y, maximum.y))
+
+proc math_vector2_dot(left: Vector2, right: Vector2) -> f64
+    return left.x * right.x + left.y * right.y
+
+proc math_vector2_cross(left: Vector2, right: Vector2) -> f64
+    return left.x * right.y - left.y * right.x
+
+proc math_vector2_length_squared(value: Vector2) -> f64
+    return math_vector2_dot(value, value)
+
+proc math_vector2_length(value: Vector2) -> f64
+    const scale = math_vector_max(math_vector_abs(value.x), math_vector_abs(value.y))
+
+    if scale == 0.0
+        return 0.0
+
+    const x = value.x / scale
+    const y = value.y / scale
+
+    return scale * math_vector_sqrt(x * x + y * y)
+
+proc math_vector2_norm(value: Vector2) -> f64
+    return math_vector2_length(value)
+
+proc math_vector2_norm_l1(value: Vector2) -> f64
+    return math_vector_abs(value.x) + math_vector_abs(value.y)
+
+proc math_vector2_norm_infinity(value: Vector2) -> f64
+    return math_vector_max(math_vector_abs(value.x), math_vector_abs(value.y))
+
+proc math_vector2_normalize(value: Vector2) -> Vector2Result
+    if not math_vector2_is_finite(value)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    const scale = math_vector2_norm_infinity(value)
+
+    if scale == 0.0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_ZERO_LENGTH)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const length = math_vector_sqrt(x * x + y * y)
+
+    return math_vector2_result(math_vector2(x / length, y / length), MATH_VECTOR_OK)
+
+proc math_vector2_is_normalized(value: Vector2, tolerance: f64) -> Bool
+    return math_vector_near(math_vector2_length(value), 1.0, tolerance)
+
+proc math_vector2_distance_squared(left: Vector2, right: Vector2) -> f64
+    return math_vector2_length_squared(math_vector2_subtract(left, right))
+
+proc math_vector2_distance(left: Vector2, right: Vector2) -> f64
+    return math_vector2_length(math_vector2_subtract(left, right))
+
+proc math_vector2_distance_manhattan(left: Vector2, right: Vector2) -> f64
+    return math_vector2_norm_l1(math_vector2_subtract(left, right))
+
+proc math_vector2_distance_chebyshev(left: Vector2, right: Vector2) -> f64
+    return math_vector2_norm_infinity(math_vector2_subtract(left, right))
+
+proc math_vector2_perpendicular(value: Vector2) -> Vector2
+    return math_vector2(-value.y, value.x)
+
+proc math_vector2_perpendicular_clockwise(value: Vector2) -> Vector2
+    return math_vector2(value.y, -value.x)
+
+proc math_vector2_midpoint(left: Vector2, right: Vector2) -> Vector2
+    return math_vector2(left.x * 0.5 + right.x * 0.5, left.y * 0.5 + right.y * 0.5)
+
+proc math_vector2_lerp(left: Vector2, right: Vector2, amount: f64) -> Vector2
+    return math_vector2(left.x * (1.0 - amount) + right.x * amount, left.y * (1.0 - amount) + right.y * amount)
+
+proc math_vector2_lerp_clamped(left: Vector2, right: Vector2, amount: f64) -> Vector2
+    return math_vector2_lerp(left, right, math_vector_clamp(amount, 0.0, 1.0))
+
+proc math_vector2_smoothstep(left: Vector2, right: Vector2, amount: f64) -> Vector2
+    const t = math_vector_clamp(amount, 0.0, 1.0)
+    return math_vector2_lerp(left, right, t * t * (3.0 - 2.0 * t))
+
+proc math_vector2_angle(value: Vector2) -> VectorScalarResult
+    if not math_vector2_is_finite(value)
+        return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+    if math_vector2_is_zero(value)
+        return math_vector_scalar_failure(MATH_VECTOR_ZERO_LENGTH)
+
+    const result = math_approx_atan2(value.y, value.x)
+
+    if result.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(result.value)
+
+proc math_vector2_angle_between(left: Vector2, right: Vector2) -> VectorScalarResult
+    const a = math_vector2_normalize(left)
+    const b = math_vector2_normalize(right)
+
+    if a.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(a.status)
+
+    if b.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(b.status)
+
+    const cosine = math_vector_clamp(math_vector2_dot(a.value, b.value), -1.0, 1.0)
+    const angle = math_approx_acos(cosine)
+
+    if angle.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(angle.value)
+
+proc math_vector2_signed_angle(left: Vector2, right: Vector2) -> VectorScalarResult
+    const a = math_vector2_normalize(left)
+    const b = math_vector2_normalize(right)
+
+    if a.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(a.status)
+
+    if b.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(b.status)
+
+    const result = math_approx_atan2(math_vector2_cross(a.value, b.value), math_vector2_dot(a.value, b.value))
+
+    if result.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(result.value)
+
+proc math_vector2_rotate(value: Vector2, angle: f64) -> Vector2Result
+    if not math_vector2_is_finite(value) or not math_vector_is_finite(angle)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const result = math_vector2(value.x * trig.cosine - value.y * trig.sine, value.x * trig.sine + value.y * trig.cosine)
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_rotate_degrees(value: Vector2, degrees: f64) -> Vector2Result
+    return math_vector2_rotate(value, degrees * (MATH_VECTOR_PI / 180.0))
+
+proc math_vector2_rotate_around(value: Vector2, center: Vector2, angle: f64) -> Vector2Result
+    const rotated = math_vector2_rotate(math_vector2_subtract(value, center), angle)
+
+    if rotated.status != MATH_VECTOR_OK
+        return rotated
+
+    const result = math_vector2_add(rotated.value, center)
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_project(value: Vector2, direction: Vector2) -> Vector2Result
+    const unit = math_vector2_normalize(direction)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const result = math_vector2_scale(unit.value, math_vector2_dot(value, unit.value))
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_reject(value: Vector2, direction: Vector2) -> Vector2Result
+    const projected = math_vector2_project(value, direction)
+
+    if projected.status != MATH_VECTOR_OK
+        return projected
+
+    return math_vector2_result(math_vector2_subtract(value, projected.value), MATH_VECTOR_OK)
+
+proc math_vector2_reflect(value: Vector2, normal: Vector2) -> Vector2Result
+    const unit = math_vector2_normalize(normal)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const projection = math_vector2_dot(value, unit.value)
+    const result = math_vector2_subtract(value, math_vector2_scale(unit.value, 2.0 * projection))
+
+    if not math_vector2_is_finite(result)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector2_result(result, MATH_VECTOR_OK)
+
+proc math_vector2_limit_length(value: Vector2, maximum: f64) -> Vector2Result
+    if not math_vector_is_finite(maximum) or maximum < 0.0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_INVALID)
+
+    if not math_vector2_is_finite(value)
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_NON_FINITE)
+
+    const length = math_vector2_length(value)
+
+    if length <= maximum
+        return math_vector2_result(value, MATH_VECTOR_OK)
+
+    const unit = math_vector2_normalize(value)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    return math_vector2_result(math_vector2_scale(unit.value, maximum), MATH_VECTOR_OK)
+
+proc math_vector2_move_toward(value: Vector2, target: Vector2, distance: f64) -> Vector2Result
+    if not math_vector_is_finite(distance) or distance < 0.0
+        return math_vector2_result(value, MATH_VECTOR_INVALID)
+
+    const difference = math_vector2_subtract(target, value)
+    const length = math_vector2_length(difference)
+
+    if length <= distance
+        return math_vector2_result(target, MATH_VECTOR_OK)
+
+    const unit = math_vector2_normalize(difference)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    return math_vector2_result(math_vector2_add(value, math_vector2_scale(unit.value, distance)), MATH_VECTOR_OK)
+
+proc math_vector2_from_angle(angle: f64) -> Vector2Result
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector2_result(math_vector2(trig.cosine, trig.sine), MATH_VECTOR_OK)
+
+proc math_vector2_from_polar(radius: f64, angle: f64) -> Vector2Result
+    if not math_vector_is_finite(radius) or radius < 0.0
+        return math_vector2_result(math_vector2_zero(), MATH_VECTOR_INVALID)
+
+    const direction = math_vector2_from_angle(angle)
+
+    if direction.status != MATH_VECTOR_OK
+        return direction
+
+    return math_vector2_result(math_vector2_scale(direction.value, radius), MATH_VECTOR_OK)
+
+proc math_vector2_to_polar(value: Vector2) -> VectorPolar
+    mut result: VectorPolar
+    result.radius = math_vector2_length(value)
+    result.angle = 0.0
+
+    if not math_vector2_is_zero(value)
+        result.angle = math_vector_atan2(value.y, value.x)
+
+    return result
+
+proc math_vector2_swap(value: Vector2) -> Vector2
+    return math_vector2(value.y, value.x)
+
+proc math_vector2_sum(value: Vector2) -> f64
+    return value.x + value.y
+
+proc math_vector2_product(value: Vector2) -> f64
+    return value.x * value.y
+
+proc math_vector2_min_component(value: Vector2) -> f64
+    return math_vector_min(value.x, value.y)
+
+proc math_vector2_max_component(value: Vector2) -> f64
+    return math_vector_max(value.x, value.y)
+
+proc math_vector2_get(value: Vector2, index: u64) -> VectorScalarResult
+    if index == 0
+        return math_vector_scalar_success(value.x)
+
+    if index == 1
+        return math_vector_scalar_success(value.y)
+
+    return math_vector_scalar_failure(MATH_VECTOR_OUT_OF_RANGE)
+
+
+# ============================================================
+# VECTOR3
+# ============================================================
+
+proc math_vector3(x: f64, y: f64, z: f64) -> Vector3
+    mut result: Vector3
+    result.x = x
+    result.y = y
+    result.z = z
+    return result
+
+proc math_vector3_result(value: Vector3, status: i32) -> Vector3Result
+    mut result: Vector3Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_vector3_zero() -> Vector3
+    return math_vector3(0.0, 0.0, 0.0)
+
+proc math_vector3_one() -> Vector3
+    return math_vector3(1.0, 1.0, 1.0)
+
+proc math_vector3_fill(value: f64) -> Vector3
+    return math_vector3(value, value, value)
+
+proc math_vector3_unit_x() -> Vector3
+    return math_vector3(1.0, 0.0, 0.0)
+
+proc math_vector3_unit_y() -> Vector3
+    return math_vector3(0.0, 1.0, 0.0)
+
+proc math_vector3_unit_z() -> Vector3
+    return math_vector3(0.0, 0.0, 1.0)
+
+proc math_vector3_left() -> Vector3
+    return math_vector3(-1.0, 0.0, 0.0)
+
+proc math_vector3_right() -> Vector3
+    return math_vector3(1.0, 0.0, 0.0)
+
+proc math_vector3_up() -> Vector3
+    return math_vector3(0.0, 1.0, 0.0)
+
+proc math_vector3_down() -> Vector3
+    return math_vector3(0.0, -1.0, 0.0)
+
+proc math_vector3_forward() -> Vector3
+    return math_vector3(0.0, 0.0, -1.0)
+
+proc math_vector3_backward() -> Vector3
+    return math_vector3(0.0, 0.0, 1.0)
+
+proc math_vector3_is_finite(value: Vector3) -> Bool
+    return math_vector_is_finite(value.x) and math_vector_is_finite(value.y) and math_vector_is_finite(value.z)
+
+proc math_vector3_is_zero(value: Vector3) -> Bool
+    return value.x == 0.0 and value.y == 0.0 and value.z == 0.0
+
+proc math_vector3_equal(left: Vector3, right: Vector3) -> Bool
+    return left.x == right.x and left.y == right.y and left.z == right.z
+
+proc math_vector3_near(left: Vector3, right: Vector3, tolerance: f64) -> Bool
+    return math_vector_near(left.x, right.x, tolerance) and math_vector_near(left.y, right.y, tolerance) and math_vector_near(left.z, right.z, tolerance)
+
+proc math_vector3_add(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(left.x + right.x, left.y + right.y, left.z + right.z)
+
+proc math_vector3_subtract(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(left.x - right.x, left.y - right.y, left.z - right.z)
+
+proc math_vector3_multiply(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(left.x * right.x, left.y * right.y, left.z * right.z)
+
+proc math_vector3_divide(left: Vector3, right: Vector3) -> Vector3Result
+    if right.x == 0.0 or right.y == 0.0 or right.z == 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector3(left.x / right.x, left.y / right.y, left.z / right.z)
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_scale(value: Vector3, scalar: f64) -> Vector3
+    return math_vector3(value.x * scalar, value.y * scalar, value.z * scalar)
+
+proc math_vector3_divide_scalar(value: Vector3, scalar: f64) -> Vector3Result
+    if scalar == 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector3(value.x / scalar, value.y / scalar, value.z / scalar)
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_negate(value: Vector3) -> Vector3
+    return math_vector3(-value.x, -value.y, -value.z)
+
+proc math_vector3_abs(value: Vector3) -> Vector3
+    return math_vector3(math_vector_abs(value.x), math_vector_abs(value.y), math_vector_abs(value.z))
+
+proc math_vector3_min(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(math_vector_min(left.x, right.x), math_vector_min(left.y, right.y), math_vector_min(left.z, right.z))
+
+proc math_vector3_max(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(math_vector_max(left.x, right.x), math_vector_max(left.y, right.y), math_vector_max(left.z, right.z))
+
+proc math_vector3_clamp(value: Vector3, minimum: Vector3, maximum: Vector3) -> Vector3
+    return math_vector3(math_vector_clamp(value.x, minimum.x, maximum.x), math_vector_clamp(value.y, minimum.y, maximum.y), math_vector_clamp(value.z, minimum.z, maximum.z))
+
+proc math_vector3_dot(left: Vector3, right: Vector3) -> f64
+    return left.x * right.x + left.y * right.y + left.z * right.z
+
+proc math_vector3_cross(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(left.y * right.z - left.z * right.y, left.z * right.x - left.x * right.z, left.x * right.y - left.y * right.x)
+
+proc math_vector3_scalar_triple(a: Vector3, b: Vector3, c: Vector3) -> f64
+    return math_vector3_dot(a, math_vector3_cross(b, c))
+
+proc math_vector3_vector_triple(a: Vector3, b: Vector3, c: Vector3) -> Vector3
+    return math_vector3_cross(a, math_vector3_cross(b, c))
+
+proc math_vector3_length_squared(value: Vector3) -> f64
+    return math_vector3_dot(value, value)
+
+proc math_vector3_norm_infinity(value: Vector3) -> f64
+    return math_vector_max(math_vector_abs(value.x), math_vector_max(math_vector_abs(value.y), math_vector_abs(value.z)))
+
+proc math_vector3_length(value: Vector3) -> f64
+    const scale = math_vector3_norm_infinity(value)
+
+    if scale == 0.0
+        return 0.0
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+
+    return scale * math_vector_sqrt(x * x + y * y + z * z)
+
+proc math_vector3_norm(value: Vector3) -> f64
+    return math_vector3_length(value)
+
+proc math_vector3_norm_l1(value: Vector3) -> f64
+    return math_vector_abs(value.x) + math_vector_abs(value.y) + math_vector_abs(value.z)
+
+proc math_vector3_normalize(value: Vector3) -> Vector3Result
+    if not math_vector3_is_finite(value)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    const scale = math_vector3_norm_infinity(value)
+
+    if scale == 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_ZERO_LENGTH)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+    const length = math_vector_sqrt(x * x + y * y + z * z)
+
+    return math_vector3_result(math_vector3(x / length, y / length, z / length), MATH_VECTOR_OK)
+
+proc math_vector3_is_normalized(value: Vector3, tolerance: f64) -> Bool
+    return math_vector_near(math_vector3_length(value), 1.0, tolerance)
+
+proc math_vector3_distance(left: Vector3, right: Vector3) -> f64
+    return math_vector3_length(math_vector3_subtract(left, right))
+
+proc math_vector3_distance_squared(left: Vector3, right: Vector3) -> f64
+    return math_vector3_length_squared(math_vector3_subtract(left, right))
+
+proc math_vector3_distance_manhattan(left: Vector3, right: Vector3) -> f64
+    return math_vector3_norm_l1(math_vector3_subtract(left, right))
+
+proc math_vector3_distance_chebyshev(left: Vector3, right: Vector3) -> f64
+    return math_vector3_norm_infinity(math_vector3_subtract(left, right))
+
+proc math_vector3_midpoint(left: Vector3, right: Vector3) -> Vector3
+    return math_vector3(left.x * 0.5 + right.x * 0.5, left.y * 0.5 + right.y * 0.5, left.z * 0.5 + right.z * 0.5)
+
+proc math_vector3_lerp(left: Vector3, right: Vector3, amount: f64) -> Vector3
+    return math_vector3(left.x * (1.0 - amount) + right.x * amount, left.y * (1.0 - amount) + right.y * amount, left.z * (1.0 - amount) + right.z * amount)
+
+proc math_vector3_lerp_clamped(left: Vector3, right: Vector3, amount: f64) -> Vector3
+    return math_vector3_lerp(left, right, math_vector_clamp(amount, 0.0, 1.0))
+
+proc math_vector3_smoothstep(left: Vector3, right: Vector3, amount: f64) -> Vector3
+    const t = math_vector_clamp(amount, 0.0, 1.0)
+    return math_vector3_lerp(left, right, t * t * (3.0 - 2.0 * t))
+
+proc math_vector3_angle_between(left: Vector3, right: Vector3) -> VectorScalarResult
+    const a = math_vector3_normalize(left)
+    const b = math_vector3_normalize(right)
+
+    if a.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(a.status)
+
+    if b.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(b.status)
+
+    const cosine = math_vector_clamp(math_vector3_dot(a.value, b.value), -1.0, 1.0)
+    const result = math_approx_acos(cosine)
+
+    if result.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(result.value)
+
+proc math_vector3_is_orthogonal(left: Vector3, right: Vector3, tolerance: f64) -> Bool
+    const a = math_vector3_normalize(left)
+    const b = math_vector3_normalize(right)
+
+    if a.status != MATH_VECTOR_OK or b.status != MATH_VECTOR_OK
+        return false
+
+    return math_vector_near(math_vector3_dot(a.value, b.value), 0.0, tolerance)
+
+proc math_vector3_is_parallel(left: Vector3, right: Vector3, tolerance: f64) -> Bool
+    const a = math_vector3_normalize(left)
+    const b = math_vector3_normalize(right)
+
+    if a.status != MATH_VECTOR_OK or b.status != MATH_VECTOR_OK
+        return false
+
+    return math_vector_near(math_vector3_length(math_vector3_cross(a.value, b.value)), 0.0, tolerance)
+
+proc math_vector3_project(value: Vector3, direction: Vector3) -> Vector3Result
+    const unit = math_vector3_normalize(direction)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const result = math_vector3_scale(unit.value, math_vector3_dot(value, unit.value))
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_reject(value: Vector3, direction: Vector3) -> Vector3Result
+    const projection = math_vector3_project(value, direction)
+
+    if projection.status != MATH_VECTOR_OK
+        return projection
+
+    return math_vector3_result(math_vector3_subtract(value, projection.value), MATH_VECTOR_OK)
+
+proc math_vector3_project_plane(value: Vector3, normal: Vector3) -> Vector3Result
+    return math_vector3_reject(value, normal)
+
+proc math_vector3_reflect(value: Vector3, normal: Vector3) -> Vector3Result
+    const unit = math_vector3_normalize(normal)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const result = math_vector3_subtract(value, math_vector3_scale(unit.value, 2.0 * math_vector3_dot(value, unit.value)))
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_refract(incident: Vector3, normal: Vector3, ratio: f64) -> Vector3Result
+    if not math_vector_is_finite(ratio) or ratio <= 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_INVALID)
+
+    const i = math_vector3_normalize(incident)
+    const n = math_vector3_normalize(normal)
+
+    if i.status != MATH_VECTOR_OK
+        return i
+
+    if n.status != MATH_VECTOR_OK
+        return n
+
+    const cosine = math_vector_clamp(math_vector3_dot(n.value, i.value), -1.0, 1.0)
+
+    if cosine > 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_INVALID)
+
+    const discriminant = 1.0 - ratio * ratio * (1.0 - cosine * cosine)
+
+    if discriminant < 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const first = math_vector3_scale(i.value, ratio)
+    const second = math_vector3_scale(n.value, ratio * cosine + math_vector_sqrt(discriminant))
+
+    return math_vector3_result(math_vector3_subtract(first, second), MATH_VECTOR_OK)
+
+proc math_vector3_rotate_x(value: Vector3, angle: f64) -> Vector3Result
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const result = math_vector3(value.x, value.y * trig.cosine - value.z * trig.sine, value.y * trig.sine + value.z * trig.cosine)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_rotate_y(value: Vector3, angle: f64) -> Vector3Result
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const result = math_vector3(value.x * trig.cosine + value.z * trig.sine, value.y, -value.x * trig.sine + value.z * trig.cosine)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_rotate_z(value: Vector3, angle: f64) -> Vector3Result
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const result = math_vector3(value.x * trig.cosine - value.y * trig.sine, value.x * trig.sine + value.y * trig.cosine, value.z)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_rotate_axis(value: Vector3, axis: Vector3, angle: f64) -> Vector3Result
+    const unit = math_vector3_normalize(axis)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const trig = math_approx_sincos(angle)
+
+    if trig.status != 0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const first = math_vector3_scale(value, trig.cosine)
+    const second = math_vector3_scale(math_vector3_cross(unit.value, value), trig.sine)
+    const third = math_vector3_scale(unit.value, math_vector3_dot(unit.value, value) * (1.0 - trig.cosine))
+
+    const result = math_vector3_add(math_vector3_add(first, second), third)
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector3_perpendicular(value: Vector3) -> Vector3Result
+    const absolute = math_vector3_abs(value)
+
+    mut axis = math_vector3_unit_x()
+
+    if absolute.y <= absolute.x and absolute.y <= absolute.z
+        axis = math_vector3_unit_y()
+
+    elif absolute.z <= absolute.x and absolute.z <= absolute.y
+        axis = math_vector3_unit_z()
+
+    return math_vector3_normalize(math_vector3_cross(value, axis))
+
+proc math_vector3_slerp(left: Vector3, right: Vector3, amount: f64) -> Vector3Result
+    if not math_vector_is_finite(amount)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_INVALID)
+
+    const a = math_vector3_normalize(left)
+    const b = math_vector3_normalize(right)
+
+    if a.status != MATH_VECTOR_OK
+        return a
+
+    if b.status != MATH_VECTOR_OK
+        return b
+
+    const cosine = math_vector_clamp(math_vector3_dot(a.value, b.value), -1.0, 1.0)
+
+    if cosine > 0.999999
+        return math_vector3_normalize(math_vector3_lerp(a.value, b.value, amount))
+
+    if cosine < -0.999999
+        const axis = math_vector3_perpendicular(a.value)
+
+        if axis.status != MATH_VECTOR_OK
+            return axis
+
+        return math_vector3_rotate_axis(a.value, axis.value, MATH_VECTOR_PI * amount)
+
+    const angle = math_vector_acos(cosine)
+    const sine = math_vector_sin(angle)
+
+    if sine == 0.0
+        return math_vector3_result(a.value, MATH_VECTOR_OK)
+
+    const weight_a = math_vector_sin((1.0 - amount) * angle) / sine
+    const weight_b = math_vector_sin(amount * angle) / sine
+
+    return math_vector3_normalize(math_vector3_add(math_vector3_scale(a.value, weight_a), math_vector3_scale(b.value, weight_b)))
+
+proc math_vector3_limit_length(value: Vector3, maximum: f64) -> Vector3Result
+    if not math_vector_is_finite(maximum) or maximum < 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_INVALID)
+
+    if not math_vector3_is_finite(value)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    if math_vector3_length(value) <= maximum
+        return math_vector3_result(value, MATH_VECTOR_OK)
+
+    const unit = math_vector3_normalize(value)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    return math_vector3_result(math_vector3_scale(unit.value, maximum), MATH_VECTOR_OK)
+
+proc math_vector3_move_toward(value: Vector3, target: Vector3, distance: f64) -> Vector3Result
+    if not math_vector_is_finite(distance) or distance < 0.0
+        return math_vector3_result(value, MATH_VECTOR_INVALID)
+
+    const difference = math_vector3_subtract(target, value)
+
+    if math_vector3_length(difference) <= distance
+        return math_vector3_result(target, MATH_VECTOR_OK)
+
+    const unit = math_vector3_normalize(difference)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    return math_vector3_result(math_vector3_add(value, math_vector3_scale(unit.value, distance)), MATH_VECTOR_OK)
+
+proc math_vector3_triangle_normal(a: Vector3, b: Vector3, c: Vector3) -> Vector3Result
+    const ab = math_vector3_subtract(b, a)
+    const ac = math_vector3_subtract(c, a)
+
+    return math_vector3_normalize(math_vector3_cross(ab, ac))
+
+proc math_vector3_triangle_area(a: Vector3, b: Vector3, c: Vector3) -> f64
+    const ab = math_vector3_subtract(b, a)
+    const ac = math_vector3_subtract(c, a)
+
+    return 0.5 * math_vector3_length(math_vector3_cross(ab, ac))
+
+proc math_vector3_triangle_centroid(a: Vector3, b: Vector3, c: Vector3) -> Vector3
+    return math_vector3(a.x / 3.0 + b.x / 3.0 + c.x / 3.0, a.y / 3.0 + b.y / 3.0 + c.y / 3.0, a.z / 3.0 + b.z / 3.0 + c.z / 3.0)
+
+proc math_vector3_barycentric(a: Vector3, b: Vector3, c: Vector3, u: f64, v: f64) -> Vector3
+    const first = math_vector3_scale(a, 1.0 - u - v)
+    const second = math_vector3_scale(b, u)
+    const third = math_vector3_scale(c, v)
+
+    return math_vector3_add(math_vector3_add(first, second), third)
+
+proc math_vector3_closest_segment(point: Vector3, start: Vector3, end: Vector3) -> Vector3
+    const direction = math_vector3_subtract(end, start)
+    const denominator = math_vector3_length_squared(direction)
+
+    if denominator == 0.0
+        return start
+
+    const t = math_vector3_dot(math_vector3_subtract(point, start), direction) / denominator
+
+    return math_vector3_lerp_clamped(start, end, t)
+
+proc math_vector3_distance_segment(point: Vector3, start: Vector3, end: Vector3) -> f64
+    return math_vector3_distance(point, math_vector3_closest_segment(point, start, end))
+
+proc math_vector3_from_spherical(radius: f64, inclination: f64, azimuth: f64) -> Vector3Result
+    if radius < 0.0 or not math_vector_is_finite(radius)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_INVALID)
+
+    const a = math_approx_sincos(inclination)
+    const b = math_approx_sincos(azimuth)
+
+    if a.status != 0 or b.status != 0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DOMAIN_ERROR)
+
+    const x = radius * a.sine * b.cosine
+    const y = radius * a.sine * b.sine
+    const z = radius * a.cosine
+
+    return math_vector3_result(math_vector3(x, y, z), MATH_VECTOR_OK)
+
+proc math_vector3_to_spherical(value: Vector3) -> VectorSpherical
+    mut result: VectorSpherical
+
+    result.radius = math_vector3_length(value)
+    result.inclination = 0.0
+    result.azimuth = 0.0
+
+    if result.radius > 0.0
+        result.inclination = math_vector_acos(math_vector_clamp(value.z / result.radius, -1.0, 1.0))
+
+        if value.x != 0.0 or value.y != 0.0
+            result.azimuth = math_vector_atan2(value.y, value.x)
+
+    return result
+
+proc math_vector3_from_cylindrical(radius: f64, angle: f64, height: f64) -> Vector3Result
+    const polar = math_vector2_from_polar(radius, angle)
+
+    if polar.status != MATH_VECTOR_OK
+        return math_vector3_result(math_vector3_zero(), polar.status)
+
+    if not math_vector_is_finite(height)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector3_result(math_vector3(polar.value.x, polar.value.y, height), MATH_VECTOR_OK)
+
+proc math_vector3_to_cylindrical(value: Vector3) -> VectorCylindrical
+    const polar = math_vector2_to_polar(math_vector2(value.x, value.y))
+
+    mut result: VectorCylindrical
+    result.radius = polar.radius
+    result.angle = polar.angle
+    result.height = value.z
+
+    return result
+
+proc math_vector3_xy(value: Vector3) -> Vector2
+    return math_vector2(value.x, value.y)
+
+proc math_vector3_xz(value: Vector3) -> Vector2
+    return math_vector2(value.x, value.z)
+
+proc math_vector3_yz(value: Vector3) -> Vector2
+    return math_vector2(value.y, value.z)
+
+proc math_vector3_from_vector2(value: Vector2, z: f64) -> Vector3
+    return math_vector3(value.x, value.y, z)
+
+proc math_vector3_sum(value: Vector3) -> f64
+    return value.x + value.y + value.z
+
+proc math_vector3_product(value: Vector3) -> f64
+    return value.x * value.y * value.z
+
+proc math_vector3_min_component(value: Vector3) -> f64
+    return math_vector_min(value.x, math_vector_min(value.y, value.z))
+
+proc math_vector3_max_component(value: Vector3) -> f64
+    return math_vector_max(value.x, math_vector_max(value.y, value.z))
+
+proc math_vector3_get(value: Vector3, index: u64) -> VectorScalarResult
+    if index == 0
+        return math_vector_scalar_success(value.x)
+
+    if index == 1
+        return math_vector_scalar_success(value.y)
+
+    if index == 2
+        return math_vector_scalar_success(value.z)
+
+    return math_vector_scalar_failure(MATH_VECTOR_OUT_OF_RANGE)
+
+
+# ============================================================
+# VECTOR4
+# ============================================================
+
+proc math_vector4(x: f64, y: f64, z: f64, w: f64) -> Vector4
+    mut result: Vector4
+    result.x = x
+    result.y = y
+    result.z = z
+    result.w = w
+    return result
+
+proc math_vector4_result(value: Vector4, status: i32) -> Vector4Result
+    mut result: Vector4Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_vector4_zero() -> Vector4
+    return math_vector4(0.0, 0.0, 0.0, 0.0)
+
+proc math_vector4_one() -> Vector4
+    return math_vector4(1.0, 1.0, 1.0, 1.0)
+
+proc math_vector4_fill(value: f64) -> Vector4
+    return math_vector4(value, value, value, value)
+
+proc math_vector4_unit_x() -> Vector4
+    return math_vector4(1.0, 0.0, 0.0, 0.0)
+
+proc math_vector4_unit_y() -> Vector4
+    return math_vector4(0.0, 1.0, 0.0, 0.0)
+
+proc math_vector4_unit_z() -> Vector4
+    return math_vector4(0.0, 0.0, 1.0, 0.0)
+
+proc math_vector4_unit_w() -> Vector4
+    return math_vector4(0.0, 0.0, 0.0, 1.0)
+
+proc math_vector4_is_finite(value: Vector4) -> Bool
+    return math_vector_is_finite(value.x) and math_vector_is_finite(value.y) and math_vector_is_finite(value.z) and math_vector_is_finite(value.w)
+
+proc math_vector4_is_zero(value: Vector4) -> Bool
+    return value.x == 0.0 and value.y == 0.0 and value.z == 0.0 and value.w == 0.0
+
+proc math_vector4_equal(left: Vector4, right: Vector4) -> Bool
+    return left.x == right.x and left.y == right.y and left.z == right.z and left.w == right.w
+
+proc math_vector4_near(left: Vector4, right: Vector4, tolerance: f64) -> Bool
+    return math_vector_near(left.x, right.x, tolerance) and math_vector_near(left.y, right.y, tolerance) and math_vector_near(left.z, right.z, tolerance) and math_vector_near(left.w, right.w, tolerance)
+
+proc math_vector4_add(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4(left.x + right.x, left.y + right.y, left.z + right.z, left.w + right.w)
+
+proc math_vector4_subtract(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4(left.x - right.x, left.y - right.y, left.z - right.z, left.w - right.w)
+
+proc math_vector4_multiply(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4(left.x * right.x, left.y * right.y, left.z * right.z, left.w * right.w)
+
+proc math_vector4_divide(left: Vector4, right: Vector4) -> Vector4Result
+    if right.x == 0.0 or right.y == 0.0 or right.z == 0.0 or right.w == 0.0
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector4(left.x / right.x, left.y / right.y, left.z / right.z, left.w / right.w)
+
+    if not math_vector4_is_finite(result)
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector4_result(result, MATH_VECTOR_OK)
+
+proc math_vector4_scale(value: Vector4, scalar: f64) -> Vector4
+    return math_vector4(value.x * scalar, value.y * scalar, value.z * scalar, value.w * scalar)
+
+proc math_vector4_divide_scalar(value: Vector4, scalar: f64) -> Vector4Result
+    if scalar == 0.0
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector4(value.x / scalar, value.y / scalar, value.z / scalar, value.w / scalar)
+
+    if not math_vector4_is_finite(result)
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector4_result(result, MATH_VECTOR_OK)
+
+proc math_vector4_negate(value: Vector4) -> Vector4
+    return math_vector4(-value.x, -value.y, -value.z, -value.w)
+
+proc math_vector4_abs(value: Vector4) -> Vector4
+    return math_vector4(math_vector_abs(value.x), math_vector_abs(value.y), math_vector_abs(value.z), math_vector_abs(value.w))
+
+proc math_vector4_min(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4(math_vector_min(left.x, right.x), math_vector_min(left.y, right.y), math_vector_min(left.z, right.z), math_vector_min(left.w, right.w))
+
+proc math_vector4_max(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4(math_vector_max(left.x, right.x), math_vector_max(left.y, right.y), math_vector_max(left.z, right.z), math_vector_max(left.w, right.w))
+
+proc math_vector4_clamp(value: Vector4, minimum: Vector4, maximum: Vector4) -> Vector4
+    return math_vector4(math_vector_clamp(value.x, minimum.x, maximum.x), math_vector_clamp(value.y, minimum.y, maximum.y), math_vector_clamp(value.z, minimum.z, maximum.z), math_vector_clamp(value.w, minimum.w, maximum.w))
+
+proc math_vector4_dot(left: Vector4, right: Vector4) -> f64
+    return left.x * right.x + left.y * right.y + left.z * right.z + left.w * right.w
+
+proc math_vector4_length_squared(value: Vector4) -> f64
+    return math_vector4_dot(value, value)
+
+proc math_vector4_norm_infinity(value: Vector4) -> f64
+    return math_vector_max(math_vector_max(math_vector_abs(value.x), math_vector_abs(value.y)), math_vector_max(math_vector_abs(value.z), math_vector_abs(value.w)))
+
+proc math_vector4_length(value: Vector4) -> f64
+    const scale = math_vector4_norm_infinity(value)
+
+    if scale == 0.0
+        return 0.0
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+    const w = value.w / scale
+
+    return scale * math_vector_sqrt(x * x + y * y + z * z + w * w)
+
+proc math_vector4_norm_l1(value: Vector4) -> f64
+    return math_vector_abs(value.x) + math_vector_abs(value.y) + math_vector_abs(value.z) + math_vector_abs(value.w)
+
+proc math_vector4_normalize(value: Vector4) -> Vector4Result
+    if not math_vector4_is_finite(value)
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_NON_FINITE)
+
+    const scale = math_vector4_norm_infinity(value)
+
+    if scale == 0.0
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_ZERO_LENGTH)
+
+    const x = value.x / scale
+    const y = value.y / scale
+    const z = value.z / scale
+    const w = value.w / scale
+
+    const length = math_vector_sqrt(x * x + y * y + z * z + w * w)
+
+    return math_vector4_result(math_vector4(x / length, y / length, z / length, w / length), MATH_VECTOR_OK)
+
+proc math_vector4_is_normalized(value: Vector4, tolerance: f64) -> Bool
+    return math_vector_near(math_vector4_length(value), 1.0, tolerance)
+
+proc math_vector4_distance(left: Vector4, right: Vector4) -> f64
+    return math_vector4_length(math_vector4_subtract(left, right))
+
+proc math_vector4_distance_squared(left: Vector4, right: Vector4) -> f64
+    return math_vector4_length_squared(math_vector4_subtract(left, right))
+
+proc math_vector4_distance_manhattan(left: Vector4, right: Vector4) -> f64
+    return math_vector4_norm_l1(math_vector4_subtract(left, right))
+
+proc math_vector4_distance_chebyshev(left: Vector4, right: Vector4) -> f64
+    return math_vector4_norm_infinity(math_vector4_subtract(left, right))
+
+proc math_vector4_lerp(left: Vector4, right: Vector4, amount: f64) -> Vector4
+    return math_vector4(left.x * (1.0 - amount) + right.x * amount, left.y * (1.0 - amount) + right.y * amount, left.z * (1.0 - amount) + right.z * amount, left.w * (1.0 - amount) + right.w * amount)
+
+proc math_vector4_lerp_clamped(left: Vector4, right: Vector4, amount: f64) -> Vector4
+    return math_vector4_lerp(left, right, math_vector_clamp(amount, 0.0, 1.0))
+
+proc math_vector4_midpoint(left: Vector4, right: Vector4) -> Vector4
+    return math_vector4_lerp(left, right, 0.5)
+
+proc math_vector4_project(value: Vector4, direction: Vector4) -> Vector4Result
+    const unit = math_vector4_normalize(direction)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const result = math_vector4_scale(unit.value, math_vector4_dot(value, unit.value))
+
+    if not math_vector4_is_finite(result)
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector4_result(result, MATH_VECTOR_OK)
+
+proc math_vector4_reject(value: Vector4, direction: Vector4) -> Vector4Result
+    const projected = math_vector4_project(value, direction)
+
+    if projected.status != MATH_VECTOR_OK
+        return projected
+
+    return math_vector4_result(math_vector4_subtract(value, projected.value), MATH_VECTOR_OK)
+
+proc math_vector4_reflect(value: Vector4, normal: Vector4) -> Vector4Result
+    const unit = math_vector4_normalize(normal)
+
+    if unit.status != MATH_VECTOR_OK
+        return unit
+
+    const result = math_vector4_subtract(value, math_vector4_scale(unit.value, 2.0 * math_vector4_dot(value, unit.value)))
+
+    if not math_vector4_is_finite(result)
+        return math_vector4_result(math_vector4_zero(), MATH_VECTOR_OVERFLOW)
+
+    return math_vector4_result(result, MATH_VECTOR_OK)
+
+proc math_vector4_angle_between(left: Vector4, right: Vector4) -> VectorScalarResult
+    const a = math_vector4_normalize(left)
+    const b = math_vector4_normalize(right)
+
+    if a.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(a.status)
+
+    if b.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(b.status)
+
+    const cosine = math_vector_clamp(math_vector4_dot(a.value, b.value), -1.0, 1.0)
+    const result = math_approx_acos(cosine)
+
+    if result.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(result.value)
+
+proc math_vector4_from_vector3(value: Vector3, w: f64) -> Vector4
+    return math_vector4(value.x, value.y, value.z, w)
+
+proc math_vector4_from_point(value: Vector3) -> Vector4
+    return math_vector4_from_vector3(value, 1.0)
+
+proc math_vector4_from_direction(value: Vector3) -> Vector4
+    return math_vector4_from_vector3(value, 0.0)
+
+proc math_vector4_xyz(value: Vector4) -> Vector3
+    return math_vector3(value.x, value.y, value.z)
+
+proc math_vector4_xy(value: Vector4) -> Vector2
+    return math_vector2(value.x, value.y)
+
+proc math_vector4_perspective_divide(value: Vector4) -> Vector3Result
+    if value.w == 0.0
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = math_vector3(value.x / value.w, value.y / value.w, value.z / value.w)
+
+    if not math_vector3_is_finite(result)
+        return math_vector3_result(math_vector3_zero(), MATH_VECTOR_NON_FINITE)
+
+    return math_vector3_result(result, MATH_VECTOR_OK)
+
+proc math_vector4_sum(value: Vector4) -> f64
+    return value.x + value.y + value.z + value.w
+
+proc math_vector4_product(value: Vector4) -> f64
+    return value.x * value.y * value.z * value.w
+
+proc math_vector4_get(value: Vector4, index: u64) -> VectorScalarResult
+    if index == 0
+        return math_vector_scalar_success(value.x)
+
+    if index == 1
+        return math_vector_scalar_success(value.y)
+
+    if index == 2
+        return math_vector_scalar_success(value.z)
+
+    if index == 3
+        return math_vector_scalar_success(value.w)
+
+    return math_vector_scalar_failure(MATH_VECTOR_OUT_OF_RANGE)
+
+
+# ============================================================
+# SINGLE PRECISION
+# ============================================================
+
+proc math_vector2f(x: f32, y: f32) -> Vector2f
+    mut result: Vector2f
+    result.x = x
+    result.y = y
+    return result
+
+proc math_vector3f(x: f32, y: f32, z: f32) -> Vector3f
+    mut result: Vector3f
+    result.x = x
+    result.y = y
+    result.z = z
+    return result
+
+proc math_vector4f(x: f32, y: f32, z: f32, w: f32) -> Vector4f
+    mut result: Vector4f
+    result.x = x
+    result.y = y
+    result.z = z
+    result.w = w
+    return result
+
+proc math_vector2f_zero() -> Vector2f
+    return math_vector2f(0.0, 0.0)
+
+proc math_vector3f_zero() -> Vector3f
+    return math_vector3f(0.0, 0.0, 0.0)
+
+proc math_vector4f_zero() -> Vector4f
+    return math_vector4f(0.0, 0.0, 0.0, 0.0)
+
+proc math_vector2f_add(left: Vector2f, right: Vector2f) -> Vector2f
+    return math_vector2f(left.x + right.x, left.y + right.y)
+
+proc math_vector3f_add(left: Vector3f, right: Vector3f) -> Vector3f
+    return math_vector3f(left.x + right.x, left.y + right.y, left.z + right.z)
+
+proc math_vector4f_add(left: Vector4f, right: Vector4f) -> Vector4f
+    return math_vector4f(left.x + right.x, left.y + right.y, left.z + right.z, left.w + right.w)
+
+proc math_vector2f_subtract(left: Vector2f, right: Vector2f) -> Vector2f
+    return math_vector2f(left.x - right.x, left.y - right.y)
+
+proc math_vector3f_subtract(left: Vector3f, right: Vector3f) -> Vector3f
+    return math_vector3f(left.x - right.x, left.y - right.y, left.z - right.z)
+
+proc math_vector4f_subtract(left: Vector4f, right: Vector4f) -> Vector4f
+    return math_vector4f(left.x - right.x, left.y - right.y, left.z - right.z, left.w - right.w)
+
+proc math_vector2f_scale(value: Vector2f, scalar: f32) -> Vector2f
+    return math_vector2f(value.x * scalar, value.y * scalar)
+
+proc math_vector3f_scale(value: Vector3f, scalar: f32) -> Vector3f
+    return math_vector3f(value.x * scalar, value.y * scalar, value.z * scalar)
+
+proc math_vector4f_scale(value: Vector4f, scalar: f32) -> Vector4f
+    return math_vector4f(value.x * scalar, value.y * scalar, value.z * scalar, value.w * scalar)
+
+proc math_vector2f_dot(left: Vector2f, right: Vector2f) -> f32
+    return left.x * right.x + left.y * right.y
+
+proc math_vector3f_dot(left: Vector3f, right: Vector3f) -> f32
+    return left.x * right.x + left.y * right.y + left.z * right.z
+
+proc math_vector4f_dot(left: Vector4f, right: Vector4f) -> f32
+    return left.x * right.x + left.y * right.y + left.z * right.z + left.w * right.w
+
+proc math_vector3f_cross(left: Vector3f, right: Vector3f) -> Vector3f
+    return math_vector3f(left.y * right.z - left.z * right.y, left.z * right.x - left.x * right.z, left.x * right.y - left.y * right.x)
+
+
+# ============================================================
+# INTEGER VECTORS
+# ============================================================
+
+proc math_vector2i(x: i64, y: i64) -> Vector2i
+    mut result: Vector2i
+    result.x = x
+    result.y = y
+    return result
+
+proc math_vector3i(x: i64, y: i64, z: i64) -> Vector3i
+    mut result: Vector3i
+    result.x = x
+    result.y = y
+    result.z = z
+    return result
+
+proc math_vector4i(x: i64, y: i64, z: i64, w: i64) -> Vector4i
+    mut result: Vector4i
+    result.x = x
+    result.y = y
+    result.z = z
+    result.w = w
+    return result
+
+proc math_vector2i_zero() -> Vector2i
+    return math_vector2i(0, 0)
+
+proc math_vector3i_zero() -> Vector3i
+    return math_vector3i(0, 0, 0)
+
+proc math_vector4i_zero() -> Vector4i
+    return math_vector4i(0, 0, 0, 0)
+
+proc math_vector2i_equal(left: Vector2i, right: Vector2i) -> Bool
+    return left.x == right.x and left.y == right.y
+
+proc math_vector3i_equal(left: Vector3i, right: Vector3i) -> Bool
+    return left.x == right.x and left.y == right.y and left.z == right.z
+
+proc math_vector4i_equal(left: Vector4i, right: Vector4i) -> Bool
+    return left.x == right.x and left.y == right.y and left.z == right.z and left.w == right.w
+
+proc math_vector2i_add(left: Vector2i, right: Vector2i) -> Vector2i
+    return math_vector2i(left.x + right.x, left.y + right.y)
+
+proc math_vector3i_add(left: Vector3i, right: Vector3i) -> Vector3i
+    return math_vector3i(left.x + right.x, left.y + right.y, left.z + right.z)
+
+proc math_vector4i_add(left: Vector4i, right: Vector4i) -> Vector4i
+    return math_vector4i(left.x + right.x, left.y + right.y, left.z + right.z, left.w + right.w)
+
+proc math_vector2i_subtract(left: Vector2i, right: Vector2i) -> Vector2i
+    return math_vector2i(left.x - right.x, left.y - right.y)
+
+proc math_vector3i_subtract(left: Vector3i, right: Vector3i) -> Vector3i
+    return math_vector3i(left.x - right.x, left.y - right.y, left.z - right.z)
+
+proc math_vector4i_subtract(left: Vector4i, right: Vector4i) -> Vector4i
+    return math_vector4i(left.x - right.x, left.y - right.y, left.z - right.z, left.w - right.w)
+
+proc math_vector2i_scale(value: Vector2i, scalar: i64) -> Vector2i
+    return math_vector2i(value.x * scalar, value.y * scalar)
+
+proc math_vector3i_scale(value: Vector3i, scalar: i64) -> Vector3i
+    return math_vector3i(value.x * scalar, value.y * scalar, value.z * scalar)
+
+proc math_vector4i_scale(value: Vector4i, scalar: i64) -> Vector4i
+    return math_vector4i(value.x * scalar, value.y * scalar, value.z * scalar, value.w * scalar)
+
+
+# ============================================================
+# DYNAMIC VECTOR
+# ============================================================
+
+proc math_vector_create(data: *f64, length: u64, capacity: u64) -> VectorResult
+    mut result: VectorResult
+
+    result.value.data = data
+    result.value.length = length
+    result.value.capacity = capacity
+    result.status = MATH_VECTOR_OK
+
+    if length > capacity
+        result.status = MATH_VECTOR_BUFFER_SMALL
+
+    elif capacity > 0 and data == null
+        result.status = MATH_VECTOR_INVALID
+
+    return result
+
+proc math_vector_valid(value: Vector) -> Bool
+    if value.length > value.capacity
+        return false
+
+    if value.capacity > 0 and value.data == null
+        return false
+
+    return true
+
+proc math_vector_empty(value: Vector) -> Bool
+    return value.length == 0
+
+proc math_vector_size(value: Vector) -> u64
+    return value.length
+
+proc math_vector_capacity(value: Vector) -> u64
+    return value.capacity
+
+proc math_vector_compatible(left: Vector, right: Vector) -> Bool
+    return math_vector_valid(left) and math_vector_valid(right) and left.length == right.length
+
+proc math_vector_get(value: Vector, index: u64) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if index >= value.length
+        return math_vector_scalar_failure(MATH_VECTOR_OUT_OF_RANGE)
+
+    return math_vector_scalar_success(value.data[index])
+
+proc math_vector_set(value: Vector, index: u64, component: f64) -> i32
+    if not math_vector_valid(value)
+        return MATH_VECTOR_INVALID
+
+    if index >= value.length
+        return MATH_VECTOR_OUT_OF_RANGE
+
+    value.data[index] = component
+
+    return MATH_VECTOR_OK
+
+proc math_vector_fill(value: Vector, component: f64) -> i32
+    if not math_vector_valid(value)
+        return MATH_VECTOR_INVALID
+
+    mut index: u64 = 0
+
+    while index < value.length
+        value.data[index] = component
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_clear(value: Vector) -> i32
+    return math_vector_fill(value, 0.0)
+
+proc math_vector_copy(source: Vector, destination: Vector) -> i32
+    if not math_vector_valid(source) or not math_vector_valid(destination)
+        return MATH_VECTOR_INVALID
+
+    if destination.length != source.length
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_resize(value: Vector, length: u64, fill: f64) -> VectorResult
+    mut result: VectorResult
+
+    result.value = value
+    result.status = MATH_VECTOR_OK
+
+    if not math_vector_valid(value)
+        result.status = MATH_VECTOR_INVALID
+        return result
+
+    if length > value.capacity
+        result.status = MATH_VECTOR_BUFFER_SMALL
+        return result
+
+    mut index: u64 = value.length
+
+    while index < length
+        value.data[index] = fill
+        index += 1
+
+    result.value.length = length
+
+    return result
+
+proc math_vector_push(value: Vector, component: f64) -> VectorResult
+    mut result: VectorResult
+    result.value = value
+    result.status = MATH_VECTOR_OK
+
+    if not math_vector_valid(value)
+        result.status = MATH_VECTOR_INVALID
+        return result
+
+    if value.length >= value.capacity
+        result.status = MATH_VECTOR_BUFFER_SMALL
+        return result
+
+    value.data[value.length] = component
+    result.value.length += 1
+
+    return result
+
+proc math_vector_pop(value: Vector) -> VectorResult
+    mut result: VectorResult
+    result.value = value
+    result.status = MATH_VECTOR_OK
+
+    if not math_vector_valid(value)
+        result.status = MATH_VECTOR_INVALID
+        return result
+
+    if value.length == 0
+        result.status = MATH_VECTOR_EMPTY
+        return result
+
+    result.value.length -= 1
+
+    return result
+
+proc math_vector_all_finite(value: Vector) -> Bool
+    if not math_vector_valid(value)
+        return false
+
+    mut index: u64 = 0
+
+    while index < value.length
+        if not math_vector_is_finite(value.data[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_vector_is_zero(value: Vector) -> Bool
+    if not math_vector_valid(value)
+        return false
+
+    mut index: u64 = 0
+
+    while index < value.length
+        if value.data[index] != 0.0
+            return false
+
+        index += 1
+
+    return true
+
+proc math_vector_equal(left: Vector, right: Vector) -> Bool
+    if not math_vector_compatible(left, right)
+        return false
+
+    mut index: u64 = 0
+
+    while index < left.length
+        if left.data[index] != right.data[index]
+            return false
+
+        index += 1
+
+    return true
+
+proc math_vector_almost_equal(left: Vector, right: Vector, tolerance: f64) -> Bool
+    if not math_vector_compatible(left, right)
+        return false
+
+    if tolerance < 0.0 or not math_vector_is_finite(tolerance)
+        return false
+
+    mut index: u64 = 0
+
+    while index < left.length
+        if not math_vector_near(left.data[index], right.data[index], tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_vector_binary_valid(left: Vector, right: Vector, destination: Vector) -> Bool
+    return math_vector_compatible(left, right) and math_vector_compatible(left, destination)
+
+proc math_vector_add(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = left.data[index] + right.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_subtract(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = left.data[index] - right.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_multiply(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = left.data[index] * right.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_divide(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < right.length
+        if right.data[index] == 0.0
+            return MATH_VECTOR_DIVISION_BY_ZERO
+
+        index += 1
+
+    index = 0
+
+    while index < left.length
+        destination.data[index] = left.data[index] / right.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_scale(source: Vector, scalar: f64, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    if not math_vector_is_finite(scalar)
+        return MATH_VECTOR_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index] * scalar
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_divide_scalar(source: Vector, scalar: f64, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    if scalar == 0.0
+        return MATH_VECTOR_DIVISION_BY_ZERO
+
+    if not math_vector_is_finite(scalar)
+        return MATH_VECTOR_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index] / scalar
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_negate(source: Vector, destination: Vector) -> i32
+    return math_vector_scale(source, -1.0, destination)
+
+proc math_vector_absolute(source: Vector, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = math_vector_abs(source.data[index])
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_minimum(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = math_vector_min(left.data[index], right.data[index])
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_maximum(left: Vector, right: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = math_vector_max(left.data[index], right.data[index])
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_clamp_all(source: Vector, minimum: f64, maximum: f64, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    if minimum > maximum
+        return MATH_VECTOR_INVALID
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = math_vector_clamp(source.data[index], minimum, maximum)
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_axpy(alpha: f64, x: Vector, y: Vector) -> i32
+    if not math_vector_compatible(x, y)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    if not math_vector_is_finite(alpha)
+        return MATH_VECTOR_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < x.length
+        y.data[index] = alpha * x.data[index] + y.data[index]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_dot(left: Vector, right: Vector) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const product = left.data[index] * right.data[index]
+
+        if not math_vector_is_finite(product)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        const adjusted = product - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    if not math_vector_is_finite(sum)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(sum)
+
+proc math_vector_length_squared(value: Vector) -> VectorScalarResult
+    return math_vector_dot(value, value)
+
+proc math_vector_norm_infinity(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        const component = value.data[index]
+
+        if not math_vector_is_finite(component)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        const absolute = math_vector_abs(component)
+
+        if absolute > maximum
+            maximum = absolute
+
+        index += 1
+
+    return math_vector_scalar_success(maximum)
+
+proc math_vector_norm_l1(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        if not math_vector_is_finite(value.data[index])
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        sum += math_vector_abs(value.data[index])
+        index += 1
+
+    if not math_vector_is_finite(sum)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(sum)
+
+proc math_vector_length(value: Vector) -> VectorScalarResult
+    const maximum = math_vector_norm_infinity(value)
+
+    if maximum.status != MATH_VECTOR_OK
+        return maximum
+
+    if maximum.value == 0.0
+        return math_vector_scalar_success(0.0)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        const component = value.data[index] / maximum.value
+
+        sum += component * component
+        index += 1
+
+    const result = maximum.value * math_vector_sqrt(sum)
+
+    if not math_vector_is_finite(result)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(result)
+
+proc math_vector_norm(value: Vector) -> VectorScalarResult
+    return math_vector_length(value)
+
+proc math_vector_normalize(source: Vector, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const maximum = math_vector_norm_infinity(source)
+
+    if maximum.status != MATH_VECTOR_OK
+        return maximum.status
+
+    if maximum.value == 0.0
+        return MATH_VECTOR_ZERO_LENGTH
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < source.length
+        const component = source.data[index] / maximum.value
+        sum += component * component
+        index += 1
+
+    const length = math_vector_sqrt(sum)
+
+    index = 0
+
+    while index < source.length
+        destination.data[index] = (source.data[index] / maximum.value) / length
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_normalize_in_place(value: Vector) -> i32
+    return math_vector_normalize(value, value)
+
+proc math_vector_distance(left: Vector, right: Vector) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    mut scale: f64 = 0.0
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const difference = math_vector_abs(left.data[index] - right.data[index])
+
+        if not math_vector_is_finite(difference)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        if difference > 0.0
+            if difference > scale
+                const ratio = scale / difference
+                sum = 1.0 + sum * ratio * ratio
+                scale = difference
+
+            else
+                const ratio = difference / scale
+                sum += ratio * ratio
+
+        index += 1
+
+    const result = scale * math_vector_sqrt(sum)
+
+    if not math_vector_is_finite(result)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(result)
+
+proc math_vector_distance_manhattan(left: Vector, right: Vector) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        sum += math_vector_abs(left.data[index] - right.data[index])
+        index += 1
+
+    if not math_vector_is_finite(sum)
+        return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+    return math_vector_scalar_success(sum)
+
+proc math_vector_distance_chebyshev(left: Vector, right: Vector) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    mut maximum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const difference = math_vector_abs(left.data[index] - right.data[index])
+
+        if not math_vector_is_finite(difference)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        if difference > maximum
+            maximum = difference
+
+        index += 1
+
+    return math_vector_scalar_success(maximum)
+
+proc math_vector_cosine_similarity(left: Vector, right: Vector) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    const scale_a = math_vector_norm_infinity(left)
+    const scale_b = math_vector_norm_infinity(right)
+
+    if scale_a.status != MATH_VECTOR_OK
+        return scale_a
+
+    if scale_b.status != MATH_VECTOR_OK
+        return scale_b
+
+    if scale_a.value == 0.0 or scale_b.value == 0.0
+        return math_vector_scalar_failure(MATH_VECTOR_ZERO_LENGTH)
+
+    mut dot: f64 = 0.0
+    mut norm_a: f64 = 0.0
+    mut norm_b: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const a = left.data[index] / scale_a.value
+        const b = right.data[index] / scale_b.value
+
+        dot += a * b
+        norm_a += a * a
+        norm_b += b * b
+
+        index += 1
+
+    const cosine = dot / (math_vector_sqrt(norm_a) * math_vector_sqrt(norm_b))
+
+    return math_vector_scalar_success(math_vector_clamp(cosine, -1.0, 1.0))
+
+proc math_vector_cosine_distance(left: Vector, right: Vector) -> VectorScalarResult
+    const similarity = math_vector_cosine_similarity(left, right)
+
+    if similarity.status != MATH_VECTOR_OK
+        return similarity
+
+    return math_vector_scalar_success(1.0 - similarity.value)
+
+proc math_vector_angle_between(left: Vector, right: Vector) -> VectorScalarResult
+    const similarity = math_vector_cosine_similarity(left, right)
+
+    if similarity.status != MATH_VECTOR_OK
+        return similarity
+
+    const result = math_approx_acos(similarity.value)
+
+    if result.status != 0
+        return math_vector_scalar_failure(MATH_VECTOR_DOMAIN_ERROR)
+
+    return math_vector_scalar_success(result.value)
+
+proc math_vector_lerp(left: Vector, right: Vector, amount: f64, destination: Vector) -> i32
+    if not math_vector_binary_valid(left, right, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    if not math_vector_is_finite(amount)
+        return MATH_VECTOR_NON_FINITE
+
+    mut index: u64 = 0
+
+    while index < left.length
+        destination.data[index] = left.data[index] * (1.0 - amount) + right.data[index] * amount
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_lerp_clamped(left: Vector, right: Vector, amount: f64, destination: Vector) -> i32
+    return math_vector_lerp(left, right, math_vector_clamp(amount, 0.0, 1.0), destination)
+
+proc math_vector_project(source: Vector, direction: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(source, direction, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const denominator = math_vector_dot(direction, direction)
+
+    if denominator.status != MATH_VECTOR_OK
+        return denominator.status
+
+    if denominator.value == 0.0
+        return MATH_VECTOR_ZERO_LENGTH
+
+    const numerator = math_vector_dot(source, direction)
+
+    if numerator.status != MATH_VECTOR_OK
+        return numerator.status
+
+    return math_vector_scale(direction, numerator.value / denominator.value, destination)
+
+proc math_vector_reject(source: Vector, direction: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(source, direction, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const denominator = math_vector_dot(direction, direction)
+    const numerator = math_vector_dot(source, direction)
+
+    if denominator.status != MATH_VECTOR_OK
+        return denominator.status
+
+    if numerator.status != MATH_VECTOR_OK
+        return numerator.status
+
+    if denominator.value == 0.0
+        return MATH_VECTOR_ZERO_LENGTH
+
+    const factor = numerator.value / denominator.value
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index] - direction.data[index] * factor
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_reflect(source: Vector, normal: Vector, destination: Vector) -> i32
+    if not math_vector_binary_valid(source, normal, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const denominator = math_vector_dot(normal, normal)
+    const numerator = math_vector_dot(source, normal)
+
+    if denominator.status != MATH_VECTOR_OK
+        return denominator.status
+
+    if numerator.status != MATH_VECTOR_OK
+        return numerator.status
+
+    if denominator.value == 0.0
+        return MATH_VECTOR_ZERO_LENGTH
+
+    const factor = 2.0 * (numerator.value / denominator.value)
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index] - normal.data[index] * factor
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_reverse(value: Vector) -> i32
+    if not math_vector_valid(value)
+        return MATH_VECTOR_INVALID
+
+    if value.length < 2
+        return MATH_VECTOR_OK
+
+    mut left: u64 = 0
+    mut right: u64 = value.length - 1
+
+    while left < right
+        const temporary = value.data[left]
+
+        value.data[left] = value.data[right]
+        value.data[right] = temporary
+
+        left += 1
+        right -= 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_swap(value: Vector, first: u64, second: u64) -> i32
+    if not math_vector_valid(value)
+        return MATH_VECTOR_INVALID
+
+    if first >= value.length or second >= value.length
+        return MATH_VECTOR_OUT_OF_RANGE
+
+    const temporary = value.data[first]
+
+    value.data[first] = value.data[second]
+    value.data[second] = temporary
+
+    return MATH_VECTOR_OK
+
+proc math_vector_basis(destination: Vector, axis: u64) -> i32
+    if not math_vector_valid(destination)
+        return MATH_VECTOR_INVALID
+
+    if axis >= destination.length
+        return MATH_VECTOR_OUT_OF_RANGE
+
+    const status = math_vector_clear(destination)
+
+    if status != MATH_VECTOR_OK
+        return status
+
+    destination.data[axis] = 1.0
+
+    return MATH_VECTOR_OK
+
+proc math_vector_linspace(destination: Vector, start: f64, end: f64) -> i32
+    if not math_vector_valid(destination)
+        return MATH_VECTOR_INVALID
+
+    if not math_vector_is_finite(start) or not math_vector_is_finite(end)
+        return MATH_VECTOR_NON_FINITE
+
+    if destination.length == 0
+        return MATH_VECTOR_OK
+
+    destination.data[0] = start
+
+    if destination.length == 1
+        return MATH_VECTOR_OK
+
+    const denominator: f64 = ((destination.length - 1)) as f64
+
+    mut index: u64 = 1
+
+    while index < destination.length - 1
+        const position: f64 = (index) as f64
+        const t = position / denominator
+
+        destination.data[index] = start * (1.0 - t) + end * t
+
+        index += 1
+
+    destination.data[destination.length - 1] = end
+
+    return MATH_VECTOR_OK
+
+
+# ============================================================
+# REDUCTIONS AND STATISTICS
+# ============================================================
+
+proc math_vector_sum(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        const component = value.data[index]
+
+        if not math_vector_is_finite(component)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        const adjusted = component - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    if not math_vector_is_finite(sum)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(sum)
+
+proc math_vector_product(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut product: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < value.length
+        if not math_vector_is_finite(value.data[index])
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        product *= value.data[index]
+
+        if not math_vector_is_finite(product)
+            return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+        index += 1
+
+    return math_vector_scalar_success(product)
+
+proc math_vector_mean(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if value.length == 0
+        return math_vector_scalar_failure(MATH_VECTOR_EMPTY)
+
+    const count: f64 = (value.length) as f64
+
+    mut mean: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        if not math_vector_is_finite(value.data[index])
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        mean += value.data[index] / count
+        index += 1
+
+    if not math_vector_is_finite(mean)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(mean)
+
+proc math_vector_argmin(value: Vector) -> VectorIndexResult
+    if not math_vector_valid(value)
+        return math_vector_index_result(0, MATH_VECTOR_INVALID)
+
+    if value.length == 0
+        return math_vector_index_result(0, MATH_VECTOR_EMPTY)
+
+    if not math_vector_all_finite(value)
+        return math_vector_index_result(0, MATH_VECTOR_NON_FINITE)
+
+    mut minimum: u64 = 0
+    mut index: u64 = 1
+
+    while index < value.length
+        if value.data[index] < value.data[minimum]
+            minimum = index
+
+        index += 1
+
+    return math_vector_index_result(minimum, MATH_VECTOR_OK)
+
+proc math_vector_argmax(value: Vector) -> VectorIndexResult
+    if not math_vector_valid(value)
+        return math_vector_index_result(0, MATH_VECTOR_INVALID)
+
+    if value.length == 0
+        return math_vector_index_result(0, MATH_VECTOR_EMPTY)
+
+    if not math_vector_all_finite(value)
+        return math_vector_index_result(0, MATH_VECTOR_NON_FINITE)
+
+    mut maximum: u64 = 0
+    mut index: u64 = 1
+
+    while index < value.length
+        if value.data[index] > value.data[maximum]
+            maximum = index
+
+        index += 1
+
+    return math_vector_index_result(maximum, MATH_VECTOR_OK)
+
+proc math_vector_min_component(value: Vector) -> VectorScalarResult
+    const index = math_vector_argmin(value)
+
+    if index.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(index.status)
+
+    return math_vector_scalar_success(value.data[index.index])
+
+proc math_vector_max_component(value: Vector) -> VectorScalarResult
+    const index = math_vector_argmax(value)
+
+    if index.status != MATH_VECTOR_OK
+        return math_vector_scalar_failure(index.status)
+
+    return math_vector_scalar_success(value.data[index.index])
+
+proc math_vector_variance(value: Vector, sample: Bool) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if value.length == 0
+        return math_vector_scalar_failure(MATH_VECTOR_EMPTY)
+
+    if sample and value.length < 2
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut mean: f64 = 0.0
+    mut m2: f64 = 0.0
+    mut count: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        const component = value.data[index]
+
+        if not math_vector_is_finite(component)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        count += 1.0
+
+        const delta = component - mean
+
+        mean += delta / count
+
+        const delta2 = component - mean
+
+        m2 += delta * delta2
+
+        index += 1
+
+    if not math_vector_is_finite(m2)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    mut denominator = count
+
+    if sample
+        denominator -= 1.0
+
+    return math_vector_scalar_success(math_vector_max(0.0, m2 / denominator))
+
+proc math_vector_standard_deviation(value: Vector, sample: Bool) -> VectorScalarResult
+    const variance = math_vector_variance(value, sample)
+
+    if variance.status != MATH_VECTOR_OK
+        return variance
+
+    return math_vector_scalar_success(math_vector_sqrt(variance.value))
+
+proc math_vector_rms(value: Vector) -> VectorScalarResult
+    if not math_vector_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if value.length == 0
+        return math_vector_scalar_failure(MATH_VECTOR_EMPTY)
+
+    const scale = math_vector_norm_infinity(value)
+
+    if scale.status != MATH_VECTOR_OK
+        return scale
+
+    if scale.value == 0.0
+        return math_vector_scalar_success(0.0)
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < value.length
+        const component = value.data[index] / scale.value
+        sum += component * component
+        index += 1
+
+    const count: f64 = (value.length) as f64
+
+    return math_vector_scalar_success(scale.value * math_vector_sqrt(sum / count))
+
+proc math_vector_covariance(left: Vector, right: Vector, sample: Bool) -> VectorScalarResult
+    if not math_vector_compatible(left, right)
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    if left.length == 0
+        return math_vector_scalar_failure(MATH_VECTOR_EMPTY)
+
+    if sample and left.length < 2
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    mut mean_x: f64 = 0.0
+    mut mean_y: f64 = 0.0
+    mut covariance: f64 = 0.0
+    mut count: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const x = left.data[index]
+        const y = right.data[index]
+
+        if not math_vector_is_finite(x) or not math_vector_is_finite(y)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        count += 1.0
+
+        const delta_x = x - mean_x
+
+        mean_x += delta_x / count
+        mean_y += (y - mean_y) / count
+
+        covariance += delta_x * (y - mean_y)
+
+        index += 1
+
+    if not math_vector_is_finite(covariance)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    if sample
+        return math_vector_scalar_success(covariance / (count - 1.0))
+
+    return math_vector_scalar_success(covariance / count)
+
+proc math_vector_correlation(left: Vector, right: Vector) -> VectorScalarResult
+    const covariance = math_vector_covariance(left, right, false)
+    const deviation_a = math_vector_standard_deviation(left, false)
+    const deviation_b = math_vector_standard_deviation(right, false)
+
+    if covariance.status != MATH_VECTOR_OK
+        return covariance
+
+    if deviation_a.status != MATH_VECTOR_OK
+        return deviation_a
+
+    if deviation_b.status != MATH_VECTOR_OK
+        return deviation_b
+
+    if deviation_a.value == 0.0 or deviation_b.value == 0.0
+        return math_vector_scalar_failure(MATH_VECTOR_DIVISION_BY_ZERO)
+
+    const result = (covariance.value / deviation_a.value) / deviation_b.value
+
+    return math_vector_scalar_success(math_vector_clamp(result, -1.0, 1.0))
+
+proc math_vector_center(source: Vector, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const mean = math_vector_mean(source)
+
+    if mean.status != MATH_VECTOR_OK
+        return mean.status
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = source.data[index] - mean.value
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_standardize(source: Vector, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const mean = math_vector_mean(source)
+    const deviation = math_vector_standard_deviation(source, false)
+
+    if mean.status != MATH_VECTOR_OK
+        return mean.status
+
+    if deviation.status != MATH_VECTOR_OK
+        return deviation.status
+
+    if deviation.value == 0.0
+        return MATH_VECTOR_ZERO_LENGTH
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index] = (source.data[index] - mean.value) / deviation.value
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_softmax(source: Vector, destination: Vector) -> i32
+    if not math_vector_compatible(source, destination)
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    const maximum = math_vector_max_component(source)
+
+    if maximum.status != MATH_VECTOR_OK
+        return maximum.status
+
+    mut sum: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < source.length
+        const shifted = source.data[index] - maximum.value
+
+        if shifted < -745.0
+            destination.data[index] = 0.0
+
+        else
+            const exponential = math_approx_exp(shifted)
+
+            if exponential.status != 0
+                return MATH_VECTOR_DOMAIN_ERROR
+
+            destination.data[index] = exponential.value
+
+        sum += destination.data[index]
+        index += 1
+
+    if sum == 0.0 or not math_vector_is_finite(sum)
+        return MATH_VECTOR_DOMAIN_ERROR
+
+    index = 0
+
+    while index < destination.length
+        destination.data[index] = destination.data[index] / sum
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_statistics(value: Vector) -> VectorStatistics
+    mut result: VectorStatistics
+
+    result.count = 0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.variance = 0.0
+    result.standard_deviation = 0.0
+    result.norm = 0.0
+    result.status = MATH_VECTOR_OK
+
+    if not math_vector_valid(value)
+        result.status = MATH_VECTOR_INVALID
+        return result
+
+    if value.length == 0
+        result.status = MATH_VECTOR_EMPTY
+        return result
+
+    const minimum = math_vector_min_component(value)
+    const maximum = math_vector_max_component(value)
+    const sum = math_vector_sum(value)
+    const mean = math_vector_mean(value)
+    const variance = math_vector_variance(value, false)
+    const norm = math_vector_length(value)
+
+    if minimum.status != MATH_VECTOR_OK
+        result.status = minimum.status
+        return result
+
+    if maximum.status != MATH_VECTOR_OK
+        result.status = maximum.status
+        return result
+
+    if sum.status != MATH_VECTOR_OK
+        result.status = sum.status
+        return result
+
+    if mean.status != MATH_VECTOR_OK
+        result.status = mean.status
+        return result
+
+    if variance.status != MATH_VECTOR_OK
+        result.status = variance.status
+        return result
+
+    if norm.status != MATH_VECTOR_OK
+        result.status = norm.status
+        return result
+
+    result.count = value.length
+    result.minimum = minimum.value
+    result.maximum = maximum.value
+    result.sum = sum.value
+    result.mean = mean.value
+    result.variance = variance.value
+    result.standard_deviation = math_vector_sqrt(variance.value)
+    result.norm = norm.value
+
+    return result
+
+
+# ============================================================
+# STRIDED VECTOR VIEWS
+# ============================================================
+
+proc math_vector_view(data: *f64, length: u64, stride: u64, capacity: u64) -> VectorView
+    mut result: VectorView
+
+    result.data = data
+    result.length = length
+    result.stride = stride
+    result.capacity = capacity
+
+    return result
+
+proc math_vector_view_valid(value: VectorView) -> Bool
+    if value.stride == 0
+        return false
+
+    if value.length == 0
+        return true
+
+    if value.data == null or value.capacity == 0
+        return false
+
+    const maximum: u64 = 18446744073709551615
+
+    if value.length - 1 > maximum / value.stride
+        return false
+
+    const offset = (value.length - 1) * value.stride
+
+    return offset < value.capacity
+
+proc math_vector_view_get(value: VectorView, index: u64) -> VectorScalarResult
+    if not math_vector_view_valid(value)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if index >= value.length
+        return math_vector_scalar_failure(MATH_VECTOR_OUT_OF_RANGE)
+
+    return math_vector_scalar_success(value.data[index * value.stride])
+
+proc math_vector_view_set(value: VectorView, index: u64, component: f64) -> i32
+    if not math_vector_view_valid(value)
+        return MATH_VECTOR_INVALID
+
+    if index >= value.length
+        return MATH_VECTOR_OUT_OF_RANGE
+
+    value.data[index * value.stride] = component
+
+    return MATH_VECTOR_OK
+
+proc math_vector_view_fill(value: VectorView, component: f64) -> i32
+    if not math_vector_view_valid(value)
+        return MATH_VECTOR_INVALID
+
+    mut index: u64 = 0
+
+    while index < value.length
+        value.data[index * value.stride] = component
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_view_dot(left: VectorView, right: VectorView) -> VectorScalarResult
+    if not math_vector_view_valid(left) or not math_vector_view_valid(right)
+        return math_vector_scalar_failure(MATH_VECTOR_INVALID)
+
+    if left.length != right.length
+        return math_vector_scalar_failure(MATH_VECTOR_DIMENSION_MISMATCH)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < left.length
+        const product = left.data[index * left.stride] * right.data[index * right.stride]
+
+        if not math_vector_is_finite(product)
+            return math_vector_scalar_failure(MATH_VECTOR_NON_FINITE)
+
+        const adjusted = product - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        index += 1
+
+    if not math_vector_is_finite(sum)
+        return math_vector_scalar_failure(MATH_VECTOR_OVERFLOW)
+
+    return math_vector_scalar_success(sum)
+
+proc math_vector_view_copy(source: VectorView, destination: VectorView) -> i32
+    if not math_vector_view_valid(source) or not math_vector_view_valid(destination)
+        return MATH_VECTOR_INVALID
+
+    if source.length != destination.length
+        return MATH_VECTOR_DIMENSION_MISMATCH
+
+    mut index: u64 = 0
+
+    while index < source.length
+        destination.data[index * destination.stride] = source.data[index * source.stride]
+        index += 1
+
+    return MATH_VECTOR_OK
+
+proc math_vector_view_contiguous(value: VectorView) -> Bool
+    return math_vector_view_valid(value) and value.stride == 1
+
+proc math_vector_as_view(value: Vector) -> VectorView
+    return math_vector_view(value.data, value.length, 1, value.capacity)
+
+
+# ============================================================
+# CURVES
+# ============================================================
+
+proc math_vector2_bezier_quadratic(a: Vector2, b: Vector2, c: Vector2, t: f64) -> Vector2
+    const first = math_vector2_lerp(a, b, t)
+    const second = math_vector2_lerp(b, c, t)
+
+    return math_vector2_lerp(first, second, t)
+
+proc math_vector2_bezier_cubic(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: f64) -> Vector2
+    const first = math_vector2_bezier_quadratic(a, b, c, t)
+    const second = math_vector2_bezier_quadratic(b, c, d, t)
+
+    return math_vector2_lerp(first, second, t)
+
+proc math_vector3_bezier_quadratic(a: Vector3, b: Vector3, c: Vector3, t: f64) -> Vector3
+    const first = math_vector3_lerp(a, b, t)
+    const second = math_vector3_lerp(b, c, t)
+
+    return math_vector3_lerp(first, second, t)
+
+proc math_vector3_bezier_cubic(a: Vector3, b: Vector3, c: Vector3, d: Vector3, t: f64) -> Vector3
+    const first = math_vector3_bezier_quadratic(a, b, c, t)
+    const second = math_vector3_bezier_quadratic(b, c, d, t)
+
+    return math_vector3_lerp(first, second, t)
+
+proc math_vector3_hermite(start: Vector3, end: Vector3, tangent_start: Vector3, tangent_end: Vector3, t: f64) -> Vector3
+    const t2 = t * t
+    const t3 = t2 * t
+
+    const h00 = 2.0 * t3 - 3.0 * t2 + 1.0
+    const h10 = t3 - 2.0 * t2 + t
+    const h01 = -2.0 * t3 + 3.0 * t2
+    const h11 = t3 - t2
+
+    const first = math_vector3_scale(start, h00)
+    const second = math_vector3_scale(tangent_start, h10)
+    const third = math_vector3_scale(end, h01)
+    const fourth = math_vector3_scale(tangent_end, h11)
+
+    return math_vector3_add(math_vector3_add(first, second), math_vector3_add(third, fourth))
+
+proc math_vector3_catmull_rom(a: Vector3, b: Vector3, c: Vector3, d: Vector3, t: f64) -> Vector3
+    const tangent_b = math_vector3_scale(math_vector3_subtract(c, a), 0.5)
+    const tangent_c = math_vector3_scale(math_vector3_subtract(d, b), 0.5)
+
+    return math_vector3_hermite(b, c, tangent_b, tangent_c, t)
+
+
+# ============================================================
+# SELF TESTS
+# ============================================================
+
+proc math_vector_test_2d_add() -> Bool
+    const a = math_vector2(1.0, 2.0)
+    const b = math_vector2(3.0, 4.0)
+
+    return math_vector2_equal(math_vector2_add(a, b), math_vector2(4.0, 6.0))
+
+proc math_vector_test_2d_subtract() -> Bool
+    const a = math_vector2(5.0, 7.0)
+    const b = math_vector2(2.0, 3.0)
+
+    return math_vector2_equal(math_vector2_subtract(a, b), math_vector2(3.0, 4.0))
+
+proc math_vector_test_2d_dot() -> Bool
+    return math_vector2_dot(math_vector2(1.0, 2.0), math_vector2(3.0, 4.0)) == 11.0
+
+proc math_vector_test_2d_cross() -> Bool
+    return math_vector2_cross(math_vector2_unit_x(), math_vector2_unit_y()) == 1.0
+
+proc math_vector_test_2d_length() -> Bool
+    return math_vector_near(math_vector2_length(math_vector2(3.0, 4.0)), 5.0, MATH_VECTOR_EPSILON)
+
+proc math_vector_test_2d_normalize() -> Bool
+    const result = math_vector2_normalize(math_vector2(3.0, 4.0))
+
+    return result.status == MATH_VECTOR_OK and math_vector2_near(result.value, math_vector2(0.6, 0.8), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_2d_zero_normalize() -> Bool
+    return math_vector2_normalize(math_vector2_zero()).status == MATH_VECTOR_ZERO_LENGTH
+
+proc math_vector_test_2d_distance() -> Bool
+    return math_vector_near(math_vector2_distance(math_vector2_zero(), math_vector2(3.0, 4.0)), 5.0, MATH_VECTOR_EPSILON)
+
+proc math_vector_test_2d_perpendicular() -> Bool
+    const a = math_vector2(2.0, 3.0)
+
+    return math_vector2_dot(a, math_vector2_perpendicular(a)) == 0.0
+
+proc math_vector_test_2d_rotation() -> Bool
+    const result = math_vector2_rotate(math_vector2_unit_x(), MATH_VECTOR_PI / 2.0)
+
+    return result.status == MATH_VECTOR_OK and math_vector2_near(result.value, math_vector2_unit_y(), 1.0e-9)
+
+proc math_vector_test_2d_projection() -> Bool
+    const result = math_vector2_project(math_vector2(3.0, 4.0), math_vector2_unit_x())
+
+    return result.status == MATH_VECTOR_OK and math_vector2_near(result.value, math_vector2(3.0, 0.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_2d_reflection() -> Bool
+    const result = math_vector2_reflect(math_vector2(1.0, -1.0), math_vector2_unit_y())
+
+    return result.status == MATH_VECTOR_OK and math_vector2_near(result.value, math_vector2(1.0, 1.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_2d_lerp() -> Bool
+    const result = math_vector2_lerp(math_vector2_zero(), math_vector2(10.0, 20.0), 0.5)
+
+    return math_vector2_equal(result, math_vector2(5.0, 10.0))
+
+proc math_vector_test_3d_add() -> Bool
+    const a = math_vector3(1.0, 2.0, 3.0)
+    const b = math_vector3(4.0, 5.0, 6.0)
+
+    return math_vector3_equal(math_vector3_add(a, b), math_vector3(5.0, 7.0, 9.0))
+
+proc math_vector_test_3d_dot() -> Bool
+    return math_vector3_dot(math_vector3(1.0, 2.0, 3.0), math_vector3(4.0, 5.0, 6.0)) == 32.0
+
+proc math_vector_test_3d_cross() -> Bool
+    return math_vector3_equal(math_vector3_cross(math_vector3_unit_x(), math_vector3_unit_y()), math_vector3_unit_z())
+
+proc math_vector_test_3d_length() -> Bool
+    return math_vector_near(math_vector3_length(math_vector3(2.0, 3.0, 6.0)), 7.0, MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_normalize() -> Bool
+    const result = math_vector3_normalize(math_vector3(0.0, 0.0, 8.0))
+
+    return result.status == MATH_VECTOR_OK and math_vector3_near(result.value, math_vector3_unit_z(), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_orthogonal() -> Bool
+    return math_vector3_is_orthogonal(math_vector3_unit_x(), math_vector3_unit_y(), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_parallel() -> Bool
+    return math_vector3_is_parallel(math_vector3(1.0, 2.0, 3.0), math_vector3(2.0, 4.0, 6.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_triple() -> Bool
+    return math_vector3_scalar_triple(math_vector3_unit_x(), math_vector3_unit_y(), math_vector3_unit_z()) == 1.0
+
+proc math_vector_test_3d_rotation() -> Bool
+    const result = math_vector3_rotate_axis(math_vector3_unit_x(), math_vector3_unit_z(), MATH_VECTOR_PI / 2.0)
+
+    return result.status == MATH_VECTOR_OK and math_vector3_near(result.value, math_vector3_unit_y(), 1.0e-9)
+
+proc math_vector_test_3d_projection() -> Bool
+    const result = math_vector3_project(math_vector3(2.0, 3.0, 4.0), math_vector3_unit_z())
+
+    return result.status == MATH_VECTOR_OK and math_vector3_near(result.value, math_vector3(0.0, 0.0, 4.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_plane() -> Bool
+    const result = math_vector3_project_plane(math_vector3(2.0, 3.0, 4.0), math_vector3_unit_z())
+
+    return result.status == MATH_VECTOR_OK and math_vector3_near(result.value, math_vector3(2.0, 3.0, 0.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_triangle_area() -> Bool
+    const area = math_vector3_triangle_area(math_vector3_zero(), math_vector3_unit_x(), math_vector3_unit_y())
+
+    return math_vector_near(area, 0.5, MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_triangle_normal() -> Bool
+    const result = math_vector3_triangle_normal(math_vector3_zero(), math_vector3_unit_x(), math_vector3_unit_y())
+
+    return result.status == MATH_VECTOR_OK and math_vector3_near(result.value, math_vector3_unit_z(), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_segment() -> Bool
+    const point = math_vector3(1.0, 2.0, 0.0)
+    const start = math_vector3_zero()
+    const end = math_vector3(4.0, 0.0, 0.0)
+
+    const result = math_vector3_closest_segment(point, start, end)
+
+    return math_vector3_near(result, math_vector3(1.0, 0.0, 0.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_3d_slerp() -> Bool
+    const result = math_vector3_slerp(math_vector3_unit_x(), math_vector3_unit_y(), 0.5)
+
+    return result.status == MATH_VECTOR_OK and math_vector3_is_normalized(result.value, 1.0e-9) and math_vector_near(result.value.x, result.value.y, 1.0e-9)
+
+proc math_vector_test_4d_dot() -> Bool
+    return math_vector4_dot(math_vector4(1.0, 2.0, 3.0, 4.0), math_vector4_one()) == 10.0
+
+proc math_vector_test_4d_length() -> Bool
+    return math_vector_near(math_vector4_length(math_vector4_one()), 2.0, MATH_VECTOR_EPSILON)
+
+proc math_vector_test_4d_normalize() -> Bool
+    const result = math_vector4_normalize(math_vector4_one())
+
+    return result.status == MATH_VECTOR_OK and math_vector4_near(result.value, math_vector4_fill(0.5), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_4d_homogeneous() -> Bool
+    const result = math_vector4_perspective_divide(math_vector4(2.0, 4.0, 6.0, 2.0))
+
+    return result.status == MATH_VECTOR_OK and math_vector3_equal(result.value, math_vector3(1.0, 2.0, 3.0))
+
+proc math_vector_test_4d_invalid_homogeneous() -> Bool
+    const result = math_vector4_perspective_divide(math_vector4(1.0, 2.0, 3.0, 0.0))
+
+    return result.status == MATH_VECTOR_DIVISION_BY_ZERO
+
+proc math_vector_test_integer() -> Bool
+    const result = math_vector3i_add(math_vector3i(1, 2, 3), math_vector3i(4, 5, 6))
+
+    return math_vector3i_equal(result, math_vector3i(5, 7, 9))
+
+proc math_vector_test_float32() -> Bool
+    const result = math_vector3f_dot(math_vector3f(1.0, 2.0, 3.0), math_vector3f(4.0, 5.0, 6.0))
+
+    return result == 32.0
+
+proc math_vector_test_bezier() -> Bool
+    const result = math_vector2_bezier_quadratic(math_vector2_zero(), math_vector2(1.0, 2.0), math_vector2(2.0, 0.0), 0.5)
+
+    return math_vector2_near(result, math_vector2(1.0, 1.0), MATH_VECTOR_EPSILON)
+
+proc math_vector_test_hermite() -> Bool
+    const a = math_vector3_zero()
+    const b = math_vector3_one()
+    const tangent = math_vector3_zero()
+
+    const first = math_vector3_hermite(a, b, tangent, tangent, 0.0)
+    const last = math_vector3_hermite(a, b, tangent, tangent, 1.0)
+
+    return math_vector3_equal(first, a) and math_vector3_equal(last, b)
+
+proc math_vector_test_empty() -> Bool
+    const result = math_vector_create(null, 0, 0)
+
+    return result.status == MATH_VECTOR_OK and math_vector_empty(result.value)
+
+proc math_vector_test_invalid_capacity() -> Bool
+    const result = math_vector_create(null, 10, 5)
+
+    return result.status == MATH_VECTOR_BUFFER_SMALL
+
+proc math_vector_test_invalid_pointer() -> Bool
+    const result = math_vector_create(null, 1, 1)
+
+    return result.status == MATH_VECTOR_INVALID
+
+proc math_vector_test_invalid_view() -> Bool
+    const result = math_vector_view(null, 5, 0, 5)
+
+    return not math_vector_view_valid(result)
+
+proc math_vector_test_empty_sum() -> Bool
+    const vector = math_vector_create(null, 0, 0)
+    const result = math_vector_sum(vector.value)
+
+    return result.status == MATH_VECTOR_OK and result.value == 0.0
+
+proc math_vector_test_empty_mean() -> Bool
+    const vector = math_vector_create(null, 0, 0)
+    const result = math_vector_mean(vector.value)
+
+    return result.status == MATH_VECTOR_EMPTY
+
+proc math_vector_test_record(result: VectorTestResult, success: Bool) -> VectorTestResult
+    mut updated: VectorTestResult = result
+
+    updated.total += 1
+
+    if success
+        updated.passed += 1
+
+    else
+        updated.failed += 1
+
+    return updated
+
+proc math_vector_self_test() -> VectorTestResult
+    mut result: VectorTestResult
+
+    result.passed = 0
+    result.failed = 0
+    result.total = 0
+
+    result = math_vector_test_record(result, math_vector_test_2d_add())
+    result = math_vector_test_record(result, math_vector_test_2d_subtract())
+    result = math_vector_test_record(result, math_vector_test_2d_dot())
+    result = math_vector_test_record(result, math_vector_test_2d_cross())
+    result = math_vector_test_record(result, math_vector_test_2d_length())
+    result = math_vector_test_record(result, math_vector_test_2d_normalize())
+    result = math_vector_test_record(result, math_vector_test_2d_zero_normalize())
+    result = math_vector_test_record(result, math_vector_test_2d_distance())
+    result = math_vector_test_record(result, math_vector_test_2d_perpendicular())
+    result = math_vector_test_record(result, math_vector_test_2d_rotation())
+    result = math_vector_test_record(result, math_vector_test_2d_projection())
+    result = math_vector_test_record(result, math_vector_test_2d_reflection())
+    result = math_vector_test_record(result, math_vector_test_2d_lerp())
+
+    result = math_vector_test_record(result, math_vector_test_3d_add())
+    result = math_vector_test_record(result, math_vector_test_3d_dot())
+    result = math_vector_test_record(result, math_vector_test_3d_cross())
+    result = math_vector_test_record(result, math_vector_test_3d_length())
+    result = math_vector_test_record(result, math_vector_test_3d_normalize())
+    result = math_vector_test_record(result, math_vector_test_3d_orthogonal())
+    result = math_vector_test_record(result, math_vector_test_3d_parallel())
+    result = math_vector_test_record(result, math_vector_test_3d_triple())
+    result = math_vector_test_record(result, math_vector_test_3d_rotation())
+    result = math_vector_test_record(result, math_vector_test_3d_projection())
+    result = math_vector_test_record(result, math_vector_test_3d_plane())
+    result = math_vector_test_record(result, math_vector_test_3d_triangle_area())
+    result = math_vector_test_record(result, math_vector_test_3d_triangle_normal())
+    result = math_vector_test_record(result, math_vector_test_3d_segment())
+    result = math_vector_test_record(result, math_vector_test_3d_slerp())
+
+    result = math_vector_test_record(result, math_vector_test_4d_dot())
+    result = math_vector_test_record(result, math_vector_test_4d_length())
+    result = math_vector_test_record(result, math_vector_test_4d_normalize())
+    result = math_vector_test_record(result, math_vector_test_4d_homogeneous())
+    result = math_vector_test_record(result, math_vector_test_4d_invalid_homogeneous())
+
+    result = math_vector_test_record(result, math_vector_test_integer())
+    result = math_vector_test_record(result, math_vector_test_float32())
+    result = math_vector_test_record(result, math_vector_test_bezier())
+    result = math_vector_test_record(result, math_vector_test_hermite())
+    result = math_vector_test_record(result, math_vector_test_empty())
+    result = math_vector_test_record(result, math_vector_test_invalid_capacity())
+    result = math_vector_test_record(result, math_vector_test_invalid_pointer())
+    result = math_vector_test_record(result, math_vector_test_invalid_view())
+    result = math_vector_test_record(result, math_vector_test_empty_sum())
+    result = math_vector_test_record(result, math_vector_test_empty_mean())
+
+    return result

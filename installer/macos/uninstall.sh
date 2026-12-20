@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
-case $(uname -s) in Darwin) ;; *) printf 'Vitte macOS uninstaller must run on macOS\n' >&2; exit 2 ;; esac
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+case ${1:-} in
+	--help|-h) printf 'Usage: uninstall.sh [--prefix DIR | --user | --system] [--yes] [--complete]\n'; exit 0 ;;
+	--version) exec "$(CDPATH= cd -- "$(dirname -- "$0")/../common" && pwd -P)/uninstall.sh" --version ;;
+esac
+case $(uname -s) in Darwin) ;; *) printf 'Vitte macOS uninstaller must run on macOS\n' >&2; exit 2 ;; esac
 if [[ ${1:-} == --gui ]]; then
 	app=/Applications/Uninstall\ Vitte.app
 	[[ -d $app ]] || app=/usr/local/share/vitte/Uninstall\ Vitte.app
 	[[ -d $app ]] || { printf 'Uninstall Vitte.app is not installed.\n' >&2; exit 2; }
 	exec open "$app"
 fi
-case ${1:-} in
-	--help|-h) printf 'Usage: uninstall.sh [--prefix DIR | --user | --system] [--yes] [--complete]\n'; exit 0 ;;
-	--version) exec "$(CDPATH= cd -- "$(dirname -- "$0")/../common" && pwd -P)/uninstall.sh" --version ;;
-esac
 args=("$@")
 prefix=/usr/local
 index=0

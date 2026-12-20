@@ -1,0 +1,2595 @@
+#import <math/approximation>
+
+# ============================================================
+# Vitte Standard Library
+# Module: math/root
+# ============================================================
+
+const MATH_ROOT_OK: i32 = 0
+const MATH_ROOT_INVALID: i32 = -1
+const MATH_ROOT_DOMAIN: i32 = -2
+const MATH_ROOT_OVERFLOW: i32 = -3
+const MATH_ROOT_UNDERFLOW: i32 = -4
+const MATH_ROOT_DIVISION_BY_ZERO: i32 = -5
+const MATH_ROOT_NOT_CONVERGED: i32 = -6
+const MATH_ROOT_NON_FINITE: i32 = -7
+const MATH_ROOT_NOT_EXACT: i32 = -8
+const MATH_ROOT_BUFFER_SMALL: i32 = -9
+
+const MATH_ROOT_EPSILON: f64 = 2.2204460492503131e-16
+const MATH_ROOT_TOLERANCE: f64 = 1.0e-14
+const MATH_ROOT_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_ROOT_U64_MAX: u64 = 18446744073709551615
+const MATH_ROOT_I64_MAX: i64 = 9223372036854775807
+const MATH_ROOT_I64_MIN: i64 = -9223372036854775807 - 1
+
+const MATH_ROOT_DEFAULT_ITERATIONS: i32 = 256
+const MATH_ROOT_MAX_ITERATIONS: i32 = 4096
+
+const MATH_ROOT_SQRT2: f64 = 1.4142135623730950488
+const MATH_ROOT_SQRT3: f64 = 1.7320508075688772935
+const MATH_ROOT_SQRT5: f64 = 2.2360679774997896964
+const MATH_ROOT_SQRT10: f64 = 3.1622776601683793320
+const MATH_ROOT_CBRT2: f64 = 1.2599210498948731648
+const MATH_ROOT_CBRT3: f64 = 1.4422495703074083823
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathRootResult
+    value: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathRootF32Result
+    value: f32
+    status: i32
+
+struct MathRootIntegerResult
+    value: u64
+    remainder: u64
+    exact: Bool
+    status: i32
+
+struct MathRootSignedResult
+    value: i64
+    exact: Bool
+    status: i32
+
+struct MathRootOptions
+    tolerance: f64
+    maximum_iterations: i32
+
+struct MathRootInterval
+    lower: f64
+    upper: f64
+    status: i32
+
+struct MathRootComplex
+    real: f64
+    imaginary: f64
+    status: i32
+
+struct MathRootArrayResult
+    processed: u64
+    failed_index: u64
+    status: i32
+
+struct MathRootStatistics
+    minimum: f64
+    maximum: f64
+    mean: f64
+    count: u64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_root_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_root_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_root_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_root_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_root_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_ROOT_F64_MAX and value >= -MATH_ROOT_F64_MAX
+
+proc math_root_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_root_is_finite(a) or not math_root_is_finite(b)
+        return false
+
+    if not math_root_is_finite(tolerance) or tolerance < 0.0
+        return false
+
+    const scale = math_root_max(
+        math_root_abs(a),
+        math_root_abs(b)
+    )
+
+    if scale == 0.0
+        return true
+
+    return math_root_abs(a / scale - b / scale) <= tolerance
+
+proc math_root_magnitude(value: i64) -> u64
+    if value >= 0
+        const result: u64 = (value) as u64
+        return result
+
+    const magnitude: u64 = (-(value + 1)) as u64
+
+    return magnitude + 1
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_root_result(value: f64, error: f64, iterations: i32, status: i32) -> MathRootResult
+    mut result: MathRootResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_root_success(value: f64) -> MathRootResult
+    return math_root_result(
+        value,
+        0.0,
+        0,
+        MATH_ROOT_OK
+    )
+
+proc math_root_failure(status: i32) -> MathRootResult
+    return math_root_result(
+        0.0,
+        0.0,
+        0,
+        status
+    )
+
+proc math_root_integer_result(value: u64, remainder: u64, exact: Bool, status: i32) -> MathRootIntegerResult
+    mut result: MathRootIntegerResult
+
+    result.value = value
+    result.remainder = remainder
+    result.exact = exact
+    result.status = status
+
+    return result
+
+proc math_root_integer_failure(status: i32) -> MathRootIntegerResult
+    return math_root_integer_result(
+        0,
+        0,
+        false,
+        status
+    )
+
+proc math_root_signed_result(value: i64, exact: Bool, status: i32) -> MathRootSignedResult
+    mut result: MathRootSignedResult
+
+    result.value = value
+    result.exact = exact
+    result.status = status
+
+    return result
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_root_options_default() -> MathRootOptions
+    mut result: MathRootOptions
+
+    result.tolerance = MATH_ROOT_TOLERANCE
+    result.maximum_iterations = MATH_ROOT_DEFAULT_ITERATIONS
+
+    return result
+
+proc math_root_options_create(tolerance: f64, maximum_iterations: i32) -> MathRootOptions
+    mut result: MathRootOptions
+
+    result.tolerance = tolerance
+    result.maximum_iterations = maximum_iterations
+
+    return result
+
+proc math_root_options_valid(options: MathRootOptions) -> Bool
+    if not math_root_is_finite(options.tolerance)
+        return false
+
+    if options.tolerance <= 0.0 or options.tolerance >= 1.0
+        return false
+
+    if options.maximum_iterations <= 0
+        return false
+
+    return options.maximum_iterations <= MATH_ROOT_MAX_ITERATIONS
+
+# ============================================================
+# Integer exponentiation
+# ============================================================
+
+proc math_root_power_unsigned(base: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut factor = base
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 == 1
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+    return result
+
+# Compare base^degree with limit without integer overflow.
+#
+# -1: smaller
+#  0: equal
+#  1: greater
+
+proc math_root_integer_power_compare(base: u64, degree: u64, limit: u64) -> i32
+    if degree == 0
+        if limit == 1
+            return 0
+
+        if limit < 1
+            return 1
+
+        return -1
+
+    if base == 0
+        if limit == 0
+            return 0
+
+        return -1
+
+    if base == 1
+        if limit == 1
+            return 0
+
+        if limit == 0
+            return 1
+
+        return -1
+
+    if degree >= 64
+        return 1
+
+    mut result: u64 = 1
+    mut index: u64 = 0
+
+    while index < degree
+        if result > limit / base
+            return 1
+
+        result *= base
+        index += 1
+
+    if result == limit
+        return 0
+
+    return -1
+
+proc math_root_integer_power(base: u64, degree: u64) -> MathRootIntegerResult
+    mut result: u64 = 1
+    mut factor = base
+    mut remaining = degree
+
+    while remaining > 0
+        if remaining % 2 == 1
+            if factor != 0
+                if result > MATH_ROOT_U64_MAX / factor
+                    return math_root_integer_failure(
+                        MATH_ROOT_OVERFLOW
+                    )
+
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            if factor != 0
+                if factor > MATH_ROOT_U64_MAX / factor
+                    return math_root_integer_failure(
+                        MATH_ROOT_OVERFLOW
+                    )
+
+            factor *= factor
+
+    return math_root_integer_result(
+        result,
+        0,
+        true,
+        MATH_ROOT_OK
+    )
+
+# ============================================================
+# Integer square root
+# Restoring binary algorithm.
+# ============================================================
+
+proc math_root_integer_sqrt(value: u64) -> MathRootIntegerResult
+    mut remainder = value
+    mut result: u64 = 0
+    mut bit: u64 = 4611686018427387904
+
+    while bit > remainder
+        bit /= 4
+
+    while bit != 0
+        if remainder >= result + bit
+            remainder -= result + bit
+            result = result / 2 + bit
+
+        else
+            result /= 2
+
+        bit /= 4
+
+    return math_root_integer_result(
+        result,
+        remainder,
+        remainder == 0,
+        MATH_ROOT_OK
+    )
+
+proc math_root_integer_sqrt_floor(value: u64) -> u64
+    const result = math_root_integer_sqrt(value)
+
+    return result.value
+
+proc math_root_integer_sqrt_ceil(value: u64) -> u64
+    const result = math_root_integer_sqrt(value)
+
+    if result.exact
+        return result.value
+
+    return result.value + 1
+
+proc math_root_integer_sqrt_exact(value: u64) -> MathRootIntegerResult
+    mut result = math_root_integer_sqrt(value)
+
+    if not result.exact
+        result.status = MATH_ROOT_NOT_EXACT
+
+    return result
+
+proc math_root_is_perfect_square(value: u64) -> Bool
+    const result = math_root_integer_sqrt(value)
+
+    return result.exact
+
+# ============================================================
+# General integer root
+# Binary search with checked exponentiation.
+# ============================================================
+
+proc math_root_integer_nth(value: u64, degree: u64) -> MathRootIntegerResult
+    if degree == 0
+        return math_root_integer_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if degree == 1 or value <= 1
+        return math_root_integer_result(
+            value,
+            0,
+            true,
+            MATH_ROOT_OK
+        )
+
+    if degree == 2
+        return math_root_integer_sqrt(value)
+
+    if degree >= 64
+        return math_root_integer_result(
+            1,
+            value - 1,
+            false,
+            MATH_ROOT_OK
+        )
+
+    mut lower: u64 = 1
+    mut upper = value
+    mut best: u64 = 1
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        const comparison = math_root_integer_power_compare(
+            middle,
+            degree,
+            value
+        )
+
+        if comparison == 0
+            return math_root_integer_result(
+                middle,
+                0,
+                true,
+                MATH_ROOT_OK
+            )
+
+        if comparison < 0
+            best = middle
+            lower = middle + 1
+
+        else
+            upper = middle - 1
+
+    const power = math_root_integer_power(
+        best,
+        degree
+    )
+
+    if power.status != MATH_ROOT_OK
+        return power
+
+    return math_root_integer_result(
+        best,
+        value - power.value,
+        false,
+        MATH_ROOT_OK
+    )
+
+proc math_root_integer_nth_floor(value: u64, degree: u64) -> MathRootIntegerResult
+    return math_root_integer_nth(value, degree)
+
+proc math_root_integer_nth_ceil(value: u64, degree: u64) -> MathRootIntegerResult
+    mut result = math_root_integer_nth(value, degree)
+
+    if result.status != MATH_ROOT_OK
+        return result
+
+    if not result.exact
+        result.value += 1
+
+        # Remainder belongs to the floor root.
+        # It is not defined for the ceiling result.
+        result.remainder = 0
+
+    return result
+
+proc math_root_integer_nth_exact(value: u64, degree: u64) -> MathRootIntegerResult
+    mut result = math_root_integer_nth(value, degree)
+
+    if result.status == MATH_ROOT_OK and not result.exact
+        result.status = MATH_ROOT_NOT_EXACT
+
+    return result
+
+proc math_root_integer_cbrt(value: u64) -> MathRootIntegerResult
+    return math_root_integer_nth(value, 3)
+
+proc math_root_integer_fourth(value: u64) -> MathRootIntegerResult
+    return math_root_integer_nth(value, 4)
+
+proc math_root_integer_fifth(value: u64) -> MathRootIntegerResult
+    return math_root_integer_nth(value, 5)
+
+proc math_root_integer_sixth(value: u64) -> MathRootIntegerResult
+    return math_root_integer_nth(value, 6)
+
+proc math_root_is_perfect_cube(value: u64) -> Bool
+    const result = math_root_integer_cbrt(value)
+
+    return result.exact
+
+proc math_root_is_perfect_nth(value: u64, degree: u64) -> Bool
+    const result = math_root_integer_nth(value, degree)
+
+    return result.status == MATH_ROOT_OK and result.exact
+
+proc math_root_is_perfect_power(value: u64) -> Bool
+    if value <= 1
+        return true
+
+    mut degree: u64 = 2
+
+    while degree < 64
+        if math_root_is_perfect_nth(value, degree)
+            return true
+
+        degree += 1
+
+    return false
+
+# ============================================================
+# Signed integer roots
+# Rounded toward zero.
+# ============================================================
+
+proc math_root_integer_signed(value: i64, degree: u64) -> MathRootSignedResult
+    if degree == 0
+        return math_root_signed_result(
+            0,
+            false,
+            MATH_ROOT_DOMAIN
+        )
+
+    if degree == 1
+        return math_root_signed_result(
+            value,
+            true,
+            MATH_ROOT_OK
+        )
+
+    if value < 0 and degree % 2 == 0
+        return math_root_signed_result(
+            0,
+            false,
+            MATH_ROOT_DOMAIN
+        )
+
+    const magnitude = math_root_magnitude(value)
+
+    const result = math_root_integer_nth(
+        magnitude,
+        degree
+    )
+
+    if result.status != MATH_ROOT_OK
+        return math_root_signed_result(
+            0,
+            false,
+            result.status
+        )
+
+    mut converted: i64 = (result.value) as i64
+
+    if value < 0
+        converted = -converted
+
+    return math_root_signed_result(
+        converted,
+        result.exact,
+        MATH_ROOT_OK
+    )
+
+proc math_root_integer_signed_exact(value: i64, degree: u64) -> MathRootSignedResult
+    mut result = math_root_integer_signed(
+        value,
+        degree
+    )
+
+    if result.status == MATH_ROOT_OK and not result.exact
+        result.status = MATH_ROOT_NOT_EXACT
+
+    return result
+
+# ============================================================
+# Floating-point square root
+# Scaled Newton-Raphson method.
+# ============================================================
+
+proc math_root_sqrt_newton(value: f64, options: MathRootOptions) -> MathRootResult
+    if not math_root_options_valid(options)
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if value < 0.0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if value == 0.0 or value == 1.0
+        return math_root_success(value)
+
+    mut normalized = value
+    mut scale: f64 = 1.0
+
+    while normalized >= 4.0
+        normalized /= 4.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 4.0
+        scale /= 2.0
+
+    mut estimate = (normalized + 1.0) / 2.0
+    mut iteration: i32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const next = 0.5 * (
+            estimate + normalized / estimate
+        )
+
+        error = math_root_abs(next - estimate)
+
+        estimate = next
+        iteration += 1
+
+        if error <= options.tolerance * estimate
+            return math_root_result(
+                estimate * scale,
+                error * scale,
+                iteration,
+                MATH_ROOT_OK
+            )
+
+    return math_root_result(
+        estimate * scale,
+        error * scale,
+        iteration,
+        MATH_ROOT_NOT_CONVERGED
+    )
+
+proc math_root_sqrt(value: f64) -> MathRootResult
+    return math_root_sqrt_newton(
+        value,
+        math_root_options_default()
+    )
+
+# ============================================================
+# Square root using bisection
+# ============================================================
+
+proc math_root_sqrt_bisection(value: f64, options: MathRootOptions) -> MathRootResult
+    if not math_root_options_valid(options)
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if value < 0.0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if value == 0.0 or value == 1.0
+        return math_root_success(value)
+
+    mut normalized = value
+    mut scale: f64 = 1.0
+
+    while normalized >= 4.0
+        normalized /= 4.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 4.0
+        scale /= 2.0
+
+    mut lower: f64 = 1.0
+    mut upper: f64 = 2.0
+    mut middle: f64 = 1.5
+    mut iteration: i32 = 0
+
+    while iteration < options.maximum_iterations
+        middle = lower + (upper - lower) / 2.0
+
+        if middle > normalized / middle
+            upper = middle
+
+        else
+            lower = middle
+
+        iteration += 1
+
+        if upper - lower <= options.tolerance * middle
+            return math_root_result(
+                (lower + (upper - lower) / 2.0) * scale,
+                (upper - lower) * scale / 2.0,
+                iteration,
+                MATH_ROOT_OK
+            )
+
+    return math_root_result(
+        (lower + (upper - lower) / 2.0) * scale,
+        (upper - lower) * scale / 2.0,
+        iteration,
+        MATH_ROOT_NOT_CONVERGED
+    )
+
+# ============================================================
+# Square root using Halley's method
+# ============================================================
+
+proc math_root_sqrt_halley(value: f64, options: MathRootOptions) -> MathRootResult
+    if not math_root_options_valid(options)
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if value < 0.0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if value == 0.0 or value == 1.0
+        return math_root_success(value)
+
+    mut normalized = value
+    mut scale: f64 = 1.0
+
+    while normalized >= 4.0
+        normalized /= 4.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 4.0
+        scale /= 2.0
+
+    mut estimate = (normalized + 1.0) / 2.0
+    mut iteration: i32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const square = estimate * estimate
+
+        const next = estimate * (
+            square + 3.0 * normalized
+        ) / (
+            3.0 * square + normalized
+        )
+
+        error = math_root_abs(next - estimate)
+
+        estimate = next
+        iteration += 1
+
+        if error <= options.tolerance * estimate
+            return math_root_result(
+                estimate * scale,
+                error * scale,
+                iteration,
+                MATH_ROOT_OK
+            )
+
+    return math_root_result(
+        estimate * scale,
+        error * scale,
+        iteration,
+        MATH_ROOT_NOT_CONVERGED
+    )
+
+# ============================================================
+# Cube root
+# Scaled Newton-Raphson method.
+# ============================================================
+
+proc math_root_cbrt_newton(value: f64, options: MathRootOptions) -> MathRootResult
+    if not math_root_options_valid(options)
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if value == 0.0 or value == 1.0 or value == -1.0
+        return math_root_success(value)
+
+    mut normalized = math_root_abs(value)
+    mut scale: f64 = 1.0
+
+    while normalized >= 8.0
+        normalized /= 8.0
+        scale *= 2.0
+
+    while normalized < 1.0
+        normalized *= 8.0
+        scale /= 2.0
+
+    mut estimate: f64 = 1.5
+    mut iteration: i32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const quotient = normalized / estimate / estimate
+
+        const next = (
+            2.0 * estimate + quotient
+        ) / 3.0
+
+        error = math_root_abs(next - estimate)
+
+        estimate = next
+        iteration += 1
+
+        if error <= options.tolerance * estimate
+            mut result = estimate * scale
+
+            if value < 0.0
+                result = -result
+
+            return math_root_result(
+                result,
+                error * scale,
+                iteration,
+                MATH_ROOT_OK
+            )
+
+    mut result = estimate * scale
+
+    if value < 0.0
+        result = -result
+
+    return math_root_result(
+        result,
+        error * scale,
+        iteration,
+        MATH_ROOT_NOT_CONVERGED
+    )
+
+proc math_root_cbrt(value: f64) -> MathRootResult
+    return math_root_cbrt_newton(
+        value,
+        math_root_options_default()
+    )
+
+# ============================================================
+# General floating-point root
+# Logarithmic initialization and Newton refinement.
+# ============================================================
+
+proc math_root_nth_with_options(value: f64, degree: i32, options: MathRootOptions) -> MathRootResult
+    if not math_root_options_valid(options)
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if degree <= 0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if value < 0.0 and degree % 2 == 0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if degree == 1 or value == 0.0
+        return math_root_success(value)
+
+    if value == 1.0 or value == -1.0
+        return math_root_success(value)
+
+    if degree == 2
+        return math_root_sqrt_newton(value, options)
+
+    if degree == 3
+        return math_root_cbrt_newton(value, options)
+
+    const magnitude = math_root_abs(value)
+    const n: f64 = (degree) as f64
+
+    const logarithm = math_approx_ln(magnitude)
+
+    if logarithm.status != 0
+        return math_root_failure(
+            MATH_ROOT_NOT_CONVERGED
+        )
+
+    const exponential = math_approx_exp(
+        logarithm.value / n
+    )
+
+    if exponential.status != 0
+        return math_root_failure(
+            MATH_ROOT_NOT_CONVERGED
+        )
+
+    mut estimate = exponential.value
+
+    if estimate <= 0.0 or not math_root_is_finite(estimate)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    mut iteration: i32 = 0
+    mut error: f64 = 0.0
+
+    while iteration < options.maximum_iterations
+        const current_log = math_approx_ln(estimate)
+
+        if current_log.status != 0
+            return math_root_failure(
+                MATH_ROOT_NOT_CONVERGED
+            )
+
+        const correction = math_approx_exp(
+            logarithm.value - n * current_log.value
+        )
+
+        if correction.status != 0
+            return math_root_failure(
+                MATH_ROOT_NOT_CONVERGED
+            )
+
+        const next = estimate * (
+            1.0 + (correction.value - 1.0) / n
+        )
+
+        if not math_root_is_finite(next)
+            return math_root_failure(
+                MATH_ROOT_OVERFLOW
+            )
+
+        if next <= 0.0
+            return math_root_failure(
+                MATH_ROOT_UNDERFLOW
+            )
+
+        error = math_root_abs(next - estimate)
+
+        estimate = next
+        iteration += 1
+
+        if error <= options.tolerance * estimate
+            if value < 0.0
+                estimate = -estimate
+
+            return math_root_result(
+                estimate,
+                error,
+                iteration,
+                MATH_ROOT_OK
+            )
+
+    if value < 0.0
+        estimate = -estimate
+
+    return math_root_result(
+        estimate,
+        error,
+        iteration,
+        MATH_ROOT_NOT_CONVERGED
+    )
+
+proc math_root_nth(value: f64, degree: i32) -> MathRootResult
+    return math_root_nth_with_options(
+        value,
+        degree,
+        math_root_options_default()
+    )
+
+# ============================================================
+# Specialized roots
+# ============================================================
+
+proc math_root_fourth(value: f64) -> MathRootResult
+    const first = math_root_sqrt(value)
+
+    if first.status != MATH_ROOT_OK
+        return first
+
+    return math_root_sqrt(first.value)
+
+proc math_root_fifth(value: f64) -> MathRootResult
+    return math_root_nth(value, 5)
+
+proc math_root_sixth(value: f64) -> MathRootResult
+    return math_root_nth(value, 6)
+
+proc math_root_seventh(value: f64) -> MathRootResult
+    return math_root_nth(value, 7)
+
+proc math_root_eighth(value: f64) -> MathRootResult
+    return math_root_nth(value, 8)
+
+proc math_root_ninth(value: f64) -> MathRootResult
+    return math_root_nth(value, 9)
+
+proc math_root_tenth(value: f64) -> MathRootResult
+    return math_root_nth(value, 10)
+
+proc math_root_sixteenth(value: f64) -> MathRootResult
+    return math_root_nth(value, 16)
+
+proc math_root_thirty_second(value: f64) -> MathRootResult
+    return math_root_nth(value, 32)
+
+proc math_root_sixty_fourth(value: f64) -> MathRootResult
+    return math_root_nth(value, 64)
+
+# ============================================================
+# Reciprocal roots
+# ============================================================
+
+proc math_root_inverse_nth(value: f64, degree: i32) -> MathRootResult
+    const root = math_root_nth(value, degree)
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    if root.value == 0.0
+        return math_root_failure(
+            MATH_ROOT_DIVISION_BY_ZERO
+        )
+
+    const result = 1.0 / root.value
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_result(
+        result,
+        math_root_abs(result / root.value) * root.error,
+        root.iterations,
+        MATH_ROOT_OK
+    )
+
+proc math_root_inverse_sqrt(value: f64) -> MathRootResult
+    return math_root_inverse_nth(value, 2)
+
+proc math_root_inverse_cbrt(value: f64) -> MathRootResult
+    return math_root_inverse_nth(value, 3)
+
+proc math_root_inverse_fourth(value: f64) -> MathRootResult
+    return math_root_inverse_nth(value, 4)
+
+proc math_root_inverse_fifth(value: f64) -> MathRootResult
+    return math_root_inverse_nth(value, 5)
+
+# ============================================================
+# Rational roots
+# ============================================================
+
+proc math_root_rational(numerator: f64, denominator: f64, degree: i32) -> MathRootResult
+    if not math_root_is_finite(numerator)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if not math_root_is_finite(denominator)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if denominator == 0.0
+        return math_root_failure(
+            MATH_ROOT_DIVISION_BY_ZERO
+        )
+
+    if degree <= 0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    mut negative = false
+
+    if numerator < 0.0 and denominator > 0.0
+        negative = true
+
+    if numerator > 0.0 and denominator < 0.0
+        negative = true
+
+    if negative and degree % 2 == 0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    const a = math_root_nth(
+        math_root_abs(numerator),
+        degree
+    )
+
+    if a.status != MATH_ROOT_OK
+        return a
+
+    const b = math_root_nth(
+        math_root_abs(denominator),
+        degree
+    )
+
+    if b.status != MATH_ROOT_OK
+        return b
+
+    if b.value == 0.0
+        return math_root_failure(
+            MATH_ROOT_DIVISION_BY_ZERO
+        )
+
+    mut result = a.value / b.value
+
+    if negative
+        result = -result
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    if result == 0.0 and numerator != 0.0
+        return math_root_failure(
+            MATH_ROOT_UNDERFLOW
+        )
+
+    const error = a.error / b.value + math_root_abs(result) * (b.error / b.value)
+
+    return math_root_result(
+        result,
+        error,
+        a.iterations + b.iterations,
+        MATH_ROOT_OK
+    )
+
+# ============================================================
+# Floating-point single precision
+# ============================================================
+
+proc math_root_sqrt_f32(value: f32) -> MathRootF32Result
+    mut result: MathRootF32Result
+
+    const converted: f64 = value
+
+    const root = math_root_sqrt(converted)
+
+    result.value = (root.value) as f32
+    result.status = root.status
+
+    return result
+
+proc math_root_cbrt_f32(value: f32) -> MathRootF32Result
+    mut result: MathRootF32Result
+
+    const converted: f64 = value
+
+    const root = math_root_cbrt(converted)
+
+    result.value = (root.value) as f32
+    result.status = root.status
+
+    return result
+
+proc math_root_nth_f32(value: f32, degree: i32) -> MathRootF32Result
+    mut result: MathRootF32Result
+
+    const converted: f64 = value
+
+    const root = math_root_nth(
+        converted,
+        degree
+    )
+
+    result.value = (root.value) as f32
+    result.status = root.status
+
+    return result
+
+# ============================================================
+# Hypotenuse
+# Scaled to avoid intermediate overflow.
+# ============================================================
+
+proc math_root_hypot(x: f64, y: f64) -> MathRootResult
+    if not math_root_is_finite(x) or not math_root_is_finite(y)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    const a = math_root_abs(x)
+    const b = math_root_abs(y)
+
+    const scale = math_root_max(a, b)
+
+    if scale == 0.0
+        return math_root_success(0.0)
+
+    const sx = a / scale
+    const sy = b / scale
+
+    mut root = math_root_sqrt(
+        sx * sx + sy * sy
+    )
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    root.value *= scale
+    root.error *= scale
+
+    if not math_root_is_finite(root.value)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return root
+
+proc math_root_hypot3(x: f64, y: f64, z: f64) -> MathRootResult
+    if not math_root_is_finite(x) or not math_root_is_finite(y) or not math_root_is_finite(z)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    const scale = math_root_max(
+        math_root_abs(x),
+        math_root_max(
+            math_root_abs(y),
+            math_root_abs(z)
+        )
+    )
+
+    if scale == 0.0
+        return math_root_success(0.0)
+
+    const sx = x / scale
+    const sy = y / scale
+    const sz = z / scale
+
+    mut root = math_root_sqrt(
+        sx * sx + sy * sy + sz * sz
+    )
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    root.value *= scale
+    root.error *= scale
+
+    if not math_root_is_finite(root.value)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return root
+
+proc math_root_distance2(x1: f64, y1: f64, x2: f64, y2: f64) -> MathRootResult
+    return math_root_hypot(
+        x2 - x1,
+        y2 - y1
+    )
+
+proc math_root_distance3(x1: f64, y1: f64, z1: f64, x2: f64, y2: f64, z2: f64) -> MathRootResult
+    return math_root_hypot3(
+        x2 - x1,
+        y2 - y1,
+        z2 - z1
+    )
+
+# ============================================================
+# Complex square roots
+# Principal square root.
+# ============================================================
+
+proc math_root_complex_result(real: f64, imaginary: f64, status: i32) -> MathRootComplex
+    mut result: MathRootComplex
+
+    result.real = real
+    result.imaginary = imaginary
+    result.status = status
+
+    return result
+
+proc math_root_complex_sqrt(real: f64, imaginary: f64) -> MathRootComplex
+    if not math_root_is_finite(real) or not math_root_is_finite(imaginary)
+        return math_root_complex_result(
+            0.0,
+            0.0,
+            MATH_ROOT_NON_FINITE
+        )
+
+    if imaginary == 0.0
+        if real >= 0.0
+            const root = math_root_sqrt(real)
+
+            return math_root_complex_result(
+                root.value,
+                0.0,
+                root.status
+            )
+
+        const root = math_root_sqrt(-real)
+
+        return math_root_complex_result(
+            0.0,
+            root.value,
+            root.status
+        )
+
+    const scale = math_root_max(
+        math_root_abs(real),
+        math_root_abs(imaginary)
+    )
+
+    const a = real / scale
+    const b = imaginary / scale
+
+    const magnitude = math_root_hypot(a, b)
+    const factor = math_root_sqrt(scale)
+
+    if magnitude.status != MATH_ROOT_OK
+        return math_root_complex_result(
+            0.0,
+            0.0,
+            magnitude.status
+        )
+
+    if factor.status != MATH_ROOT_OK
+        return math_root_complex_result(
+            0.0,
+            0.0,
+            factor.status
+        )
+
+    if real >= 0.0
+        const root = math_root_sqrt(
+            (magnitude.value + a) / 2.0
+        )
+
+        if root.status != MATH_ROOT_OK
+            return math_root_complex_result(
+                0.0,
+                0.0,
+                root.status
+            )
+
+        const u = root.value * factor.value
+        const v = (imaginary / u) / 2.0
+
+        return math_root_complex_result(
+            u,
+            v,
+            MATH_ROOT_OK
+        )
+
+    const root = math_root_sqrt(
+        (magnitude.value - a) / 2.0
+    )
+
+    if root.status != MATH_ROOT_OK
+        return math_root_complex_result(
+            0.0,
+            0.0,
+            root.status
+        )
+
+    mut v = root.value * factor.value
+
+    if imaginary < 0.0
+        v = -v
+
+    const u = (imaginary / v) / 2.0
+
+    return math_root_complex_result(
+        u,
+        v,
+        MATH_ROOT_OK
+    )
+
+proc math_root_complex_negative(root: MathRootComplex) -> MathRootComplex
+    return math_root_complex_result(
+        -root.real,
+        -root.imaginary,
+        root.status
+    )
+
+# ============================================================
+# Root intervals
+# ============================================================
+
+proc math_root_interval_result(lower: f64, upper: f64, status: i32) -> MathRootInterval
+    mut result: MathRootInterval
+
+    result.lower = lower
+    result.upper = upper
+    result.status = status
+
+    return result
+
+proc math_root_interval_nth(lower: f64, upper: f64, degree: i32) -> MathRootInterval
+    if not math_root_is_finite(lower) or not math_root_is_finite(upper)
+        return math_root_interval_result(
+            0.0,
+            0.0,
+            MATH_ROOT_NON_FINITE
+        )
+
+    if lower > upper or degree <= 0
+        return math_root_interval_result(
+            0.0,
+            0.0,
+            MATH_ROOT_INVALID
+        )
+
+    if degree % 2 == 0 and lower < 0.0
+        return math_root_interval_result(
+            0.0,
+            0.0,
+            MATH_ROOT_DOMAIN
+        )
+
+    const a = math_root_nth(lower, degree)
+    const b = math_root_nth(upper, degree)
+
+    if a.status != MATH_ROOT_OK
+        return math_root_interval_result(
+            0.0,
+            0.0,
+            a.status
+        )
+
+    if b.status != MATH_ROOT_OK
+        return math_root_interval_result(
+            0.0,
+            0.0,
+            b.status
+        )
+
+    return math_root_interval_result(
+        a.value,
+        b.value,
+        MATH_ROOT_OK
+    )
+
+proc math_root_interval_sqrt(lower: f64, upper: f64) -> MathRootInterval
+    return math_root_interval_nth(
+        lower,
+        upper,
+        2
+    )
+
+proc math_root_interval_cbrt(lower: f64, upper: f64) -> MathRootInterval
+    return math_root_interval_nth(
+        lower,
+        upper,
+        3
+    )
+
+# ============================================================
+# Derivatives
+# ============================================================
+
+proc math_root_derivative(value: f64, degree: i32) -> MathRootResult
+    if degree <= 0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    if not math_root_is_finite(value)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if degree == 1
+        return math_root_success(1.0)
+
+    if value == 0.0
+        return math_root_failure(
+            MATH_ROOT_DIVISION_BY_ZERO
+        )
+
+    const root = math_root_nth(
+        value,
+        degree
+    )
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    const n: f64 = (degree) as f64
+
+    const result = (root.value / value) / n
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_success(result)
+
+proc math_root_second_derivative(value: f64, degree: i32) -> MathRootResult
+    const first = math_root_derivative(
+        value,
+        degree
+    )
+
+    if first.status != MATH_ROOT_OK
+        return first
+
+    if degree == 1
+        return math_root_success(0.0)
+
+    const n: f64 = (degree) as f64
+
+    const result = (first.value / value) * (
+        1.0 / n - 1.0
+    )
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_success(result)
+
+proc math_root_sqrt_derivative(value: f64) -> MathRootResult
+    return math_root_derivative(value, 2)
+
+proc math_root_cbrt_derivative(value: f64) -> MathRootResult
+    return math_root_derivative(value, 3)
+
+# ============================================================
+# Antiderivatives
+# ============================================================
+
+proc math_root_antiderivative(value: f64, degree: i32) -> MathRootResult
+    const root = math_root_nth(
+        value,
+        degree
+    )
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    const n: f64 = (degree) as f64
+
+    const result = (n / (n + 1.0)) * root.value * value
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_success(result)
+
+proc math_root_integral(lower: f64, upper: f64, degree: i32) -> MathRootResult
+    const a = math_root_antiderivative(
+        lower,
+        degree
+    )
+
+    if a.status != MATH_ROOT_OK
+        return a
+
+    const b = math_root_antiderivative(
+        upper,
+        degree
+    )
+
+    if b.status != MATH_ROOT_OK
+        return b
+
+    const result = b.value - a.value
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_success(result)
+
+# ============================================================
+# Geometric mean
+# ============================================================
+
+proc math_root_geometric_mean(a: f64, b: f64) -> MathRootResult
+    if not math_root_is_finite(a) or not math_root_is_finite(b)
+        return math_root_failure(
+            MATH_ROOT_NON_FINITE
+        )
+
+    if a < 0.0 or b < 0.0
+        return math_root_failure(
+            MATH_ROOT_DOMAIN
+        )
+
+    const ra = math_root_sqrt(a)
+    const rb = math_root_sqrt(b)
+
+    if ra.status != MATH_ROOT_OK
+        return ra
+
+    if rb.status != MATH_ROOT_OK
+        return rb
+
+    const result = ra.value * rb.value
+
+    if not math_root_is_finite(result)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return math_root_success(result)
+
+proc math_root_geometric_mean_array(source: *const f64, count: u64) -> MathRootResult
+    if source == null or count == 0
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    mut has_zero = false
+    mut index: u64 = 0
+
+    while index < count
+        if not math_root_is_finite(source[index])
+            return math_root_failure(
+                MATH_ROOT_NON_FINITE
+            )
+
+        if source[index] < 0.0
+            return math_root_failure(
+                MATH_ROOT_DOMAIN
+            )
+
+        if source[index] == 0.0
+            has_zero = true
+
+        index += 1
+
+    if has_zero
+        return math_root_success(0.0)
+
+    mut mean: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const logarithm = math_approx_ln(
+            source[index]
+        )
+
+        if logarithm.status != 0
+            return math_root_failure(
+                MATH_ROOT_NOT_CONVERGED
+            )
+
+        const n: f64 = (index + 1) as f64
+
+        mean += (logarithm.value - mean) / n
+
+        index += 1
+
+    const result = math_approx_exp(mean)
+
+    if result.status != 0
+        return math_root_failure(
+            MATH_ROOT_NOT_CONVERGED
+        )
+
+    return math_root_success(result.value)
+
+# ============================================================
+# Quadratic mean / RMS
+# ============================================================
+
+proc math_root_rms(source: *const f64, count: u64) -> MathRootResult
+    if source == null or count == 0
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    mut scale: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if not math_root_is_finite(value)
+            return math_root_failure(
+                MATH_ROOT_NON_FINITE
+            )
+
+        scale = math_root_max(
+            scale,
+            math_root_abs(value)
+        )
+
+        index += 1
+
+    if scale == 0.0
+        return math_root_success(0.0)
+
+    mut mean: f64 = 0.0
+
+    index = 0
+
+    while index < count
+        const normalized = source[index] / scale
+        const squared = normalized * normalized
+        const n: f64 = (index + 1) as f64
+
+        mean += (squared - mean) / n
+
+        index += 1
+
+    mut root = math_root_sqrt(mean)
+
+    if root.status != MATH_ROOT_OK
+        return root
+
+    root.value *= scale
+    root.error *= scale
+
+    return root
+
+# ============================================================
+# Vector Euclidean norm
+# ============================================================
+
+proc math_root_norm(source: *const f64, count: u64) -> MathRootResult
+    if count == 0
+        return math_root_success(0.0)
+
+    if source == null
+        return math_root_failure(
+            MATH_ROOT_INVALID
+        )
+
+    mut scale: f64 = 0.0
+    mut sum: f64 = 1.0
+    mut index: u64 = 0
+
+    while index < count
+        const value = math_root_abs(source[index])
+
+        if not math_root_is_finite(value)
+            return math_root_failure(
+                MATH_ROOT_NON_FINITE
+            )
+
+        if value > 0.0
+            if scale < value
+                const ratio = scale / value
+
+                sum = 1.0 + sum * ratio * ratio
+                scale = value
+
+            else
+                const ratio = value / scale
+
+                sum += ratio * ratio
+
+        index += 1
+
+    if scale == 0.0
+        return math_root_success(0.0)
+
+    mut result = math_root_sqrt(sum)
+
+    if result.status != MATH_ROOT_OK
+        return result
+
+    result.value *= scale
+    result.error *= scale
+
+    if not math_root_is_finite(result.value)
+        return math_root_failure(
+            MATH_ROOT_OVERFLOW
+        )
+
+    return result
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_root_array_result(processed: u64, failed_index: u64, status: i32) -> MathRootArrayResult
+    mut result: MathRootArrayResult
+
+    result.processed = processed
+    result.failed_index = failed_index
+    result.status = status
+
+    return result
+
+proc math_root_array_nth(source: *const f64, destination: *f64, count: u64, capacity: u64, degree: i32) -> MathRootArrayResult
+    if degree <= 0
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_DOMAIN
+        )
+
+    if count == 0
+        return math_root_array_result(
+            0,
+            MATH_ROOT_U64_MAX,
+            MATH_ROOT_OK
+        )
+
+    if source == null or destination == null
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_INVALID
+        )
+
+    if capacity < count
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_BUFFER_SMALL
+        )
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_root_nth(
+            source[index],
+            degree
+        )
+
+        if result.status != MATH_ROOT_OK
+            return math_root_array_result(
+                index,
+                index,
+                result.status
+            )
+
+        destination[index] = result.value
+
+        index += 1
+
+    return math_root_array_result(
+        count,
+        MATH_ROOT_U64_MAX,
+        MATH_ROOT_OK
+    )
+
+proc math_root_array_sqrt(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRootArrayResult
+    return math_root_array_nth(
+        source,
+        destination,
+        count,
+        capacity,
+        2
+    )
+
+proc math_root_array_cbrt(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRootArrayResult
+    return math_root_array_nth(
+        source,
+        destination,
+        count,
+        capacity,
+        3
+    )
+
+proc math_root_array_inverse_sqrt(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRootArrayResult
+    if count == 0
+        return math_root_array_result(
+            0,
+            MATH_ROOT_U64_MAX,
+            MATH_ROOT_OK
+        )
+
+    if source == null or destination == null
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_INVALID
+        )
+
+    if capacity < count
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_BUFFER_SMALL
+        )
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_root_inverse_sqrt(
+            source[index]
+        )
+
+        if result.status != MATH_ROOT_OK
+            return math_root_array_result(
+                index,
+                index,
+                result.status
+            )
+
+        destination[index] = result.value
+
+        index += 1
+
+    return math_root_array_result(
+        count,
+        MATH_ROOT_U64_MAX,
+        MATH_ROOT_OK
+    )
+
+proc math_root_array_integer_sqrt(source: *const u64, destination: *u64, count: u64, capacity: u64) -> MathRootArrayResult
+    if count == 0
+        return math_root_array_result(
+            0,
+            MATH_ROOT_U64_MAX,
+            MATH_ROOT_OK
+        )
+
+    if source == null or destination == null
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_INVALID
+        )
+
+    if capacity < count
+        return math_root_array_result(
+            0,
+            0,
+            MATH_ROOT_BUFFER_SMALL
+        )
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = math_root_integer_sqrt_floor(
+            source[index]
+        )
+
+        index += 1
+
+    return math_root_array_result(
+        count,
+        MATH_ROOT_U64_MAX,
+        MATH_ROOT_OK
+    )
+
+# ============================================================
+# Root statistics
+# ============================================================
+
+proc math_root_statistics(source: *const f64, count: u64, degree: i32) -> MathRootStatistics
+    mut result: MathRootStatistics
+
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.mean = 0.0
+    result.count = 0
+    result.status = MATH_ROOT_OK
+
+    if source == null or count == 0
+        result.status = MATH_ROOT_INVALID
+        return result
+
+    mut index: u64 = 0
+
+    while index < count
+        const root = math_root_nth(
+            source[index],
+            degree
+        )
+
+        if root.status != MATH_ROOT_OK
+            result.status = root.status
+            return result
+
+        if index == 0
+            result.minimum = root.value
+            result.maximum = root.value
+
+        else
+            result.minimum = math_root_min(
+                result.minimum,
+                root.value
+            )
+
+            result.maximum = math_root_max(
+                result.maximum,
+                root.value
+            )
+
+        result.count += 1
+
+        const n: f64 = (result.count) as f64
+
+        result.mean += (root.value - result.mean) / n
+
+        index += 1
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_root_status_ok(status: i32) -> Bool
+    return status == MATH_ROOT_OK
+
+proc math_root_status_name(status: i32) -> String
+    if status == MATH_ROOT_OK
+        return "success"
+
+    if status == MATH_ROOT_INVALID
+        return "invalid argument"
+
+    if status == MATH_ROOT_DOMAIN
+        return "root domain error"
+
+    if status == MATH_ROOT_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_ROOT_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_ROOT_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_ROOT_NOT_CONVERGED
+        return "root did not converge"
+
+    if status == MATH_ROOT_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_ROOT_NOT_EXACT
+        return "root is not exact"
+
+    if status == MATH_ROOT_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    return "unknown root status"
+
+# ============================================================
+# Self-tests: integer roots
+# ============================================================
+
+proc math_root_test_integer_zero() -> Bool
+    const result = math_root_integer_sqrt(0)
+
+    return result.value == 0 and result.exact
+
+proc math_root_test_integer_one() -> Bool
+    const result = math_root_integer_sqrt(1)
+
+    return result.value == 1 and result.exact
+
+proc math_root_test_integer_square() -> Bool
+    const result = math_root_integer_sqrt(144)
+
+    return result.value == 12 and result.remainder == 0 and result.exact
+
+proc math_root_test_integer_remainder() -> Bool
+    const result = math_root_integer_sqrt(150)
+
+    return result.value == 12 and result.remainder == 6 and not result.exact
+
+proc math_root_test_integer_maximum() -> Bool
+    const result = math_root_integer_sqrt(
+        MATH_ROOT_U64_MAX
+    )
+
+    return result.value == 4294967295 and result.remainder == 8589934590
+
+proc math_root_test_integer_ceiling() -> Bool
+    return math_root_integer_sqrt_ceil(150) == 13
+
+proc math_root_test_integer_exact() -> Bool
+    const result = math_root_integer_sqrt_exact(150)
+
+    return result.status == MATH_ROOT_NOT_EXACT
+
+proc math_root_test_integer_cube() -> Bool
+    const result = math_root_integer_cbrt(1728)
+
+    return result.value == 12 and result.exact
+
+proc math_root_test_integer_fourth() -> Bool
+    const result = math_root_integer_fourth(625)
+
+    return result.value == 5 and result.exact
+
+proc math_root_test_integer_fifth() -> Bool
+    const result = math_root_integer_fifth(3125)
+
+    return result.value == 5 and result.exact
+
+proc math_root_test_integer_nth() -> Bool
+    const result = math_root_integer_nth(1024, 10)
+
+    return result.value == 2 and result.exact
+
+proc math_root_test_integer_large_degree() -> Bool
+    const result = math_root_integer_nth(
+        MATH_ROOT_U64_MAX,
+        64
+    )
+
+    return result.value == 1 and not result.exact
+
+proc math_root_test_integer_invalid_degree() -> Bool
+    const result = math_root_integer_nth(100, 0)
+
+    return result.status == MATH_ROOT_DOMAIN
+
+proc math_root_test_signed_cube() -> Bool
+    const result = math_root_integer_signed(-125, 3)
+
+    return result.value == -5 and result.exact
+
+proc math_root_test_signed_minimum() -> Bool
+    const result = math_root_integer_signed(
+        MATH_ROOT_I64_MIN,
+        3
+    )
+
+    return result.value == -2097152 and result.exact
+
+proc math_root_test_signed_domain() -> Bool
+    const result = math_root_integer_signed(-16, 2)
+
+    return result.status == MATH_ROOT_DOMAIN
+
+proc math_root_test_perfect_square() -> Bool
+    return math_root_is_perfect_square(4096) and not math_root_is_perfect_square(4097)
+
+proc math_root_test_perfect_cube() -> Bool
+    return math_root_is_perfect_cube(729) and not math_root_is_perfect_cube(730)
+
+proc math_root_test_perfect_power() -> Bool
+    return math_root_is_perfect_power(81) and not math_root_is_perfect_power(17)
+
+proc math_root_test_integer_power_overflow() -> Bool
+    const result = math_root_integer_power(2, 64)
+
+    return result.status == MATH_ROOT_OVERFLOW
+
+# ============================================================
+# Self-tests: floating-point roots
+# ============================================================
+
+proc math_root_test_sqrt() -> Bool
+    const result = math_root_sqrt(81.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 9.0, 0.000000001)
+
+proc math_root_test_sqrt_two() -> Bool
+    const result = math_root_sqrt(2.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, MATH_ROOT_SQRT2, 0.000000001)
+
+proc math_root_test_sqrt_zero() -> Bool
+    const result = math_root_sqrt(0.0)
+
+    return result.status == MATH_ROOT_OK and result.value == 0.0
+
+proc math_root_test_sqrt_negative() -> Bool
+    const result = math_root_sqrt(-4.0)
+
+    return result.status == MATH_ROOT_DOMAIN
+
+proc math_root_test_sqrt_small() -> Bool
+    const result = math_root_sqrt(1.0e-300)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 1.0e-150, 0.000000001)
+
+proc math_root_test_sqrt_large() -> Bool
+    const result = math_root_sqrt(1.0e300)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 1.0e150, 0.000000001)
+
+proc math_root_test_bisection() -> Bool
+    const result = math_root_sqrt_bisection(
+        25.0,
+        math_root_options_default()
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 5.0, 0.000000001)
+
+proc math_root_test_halley() -> Bool
+    const result = math_root_sqrt_halley(
+        49.0,
+        math_root_options_default()
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 7.0, 0.000000001)
+
+proc math_root_test_cbrt() -> Bool
+    const result = math_root_cbrt(27.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 3.0, 0.000000001)
+
+proc math_root_test_cbrt_negative() -> Bool
+    const result = math_root_cbrt(-64.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, -4.0, 0.000000001)
+
+proc math_root_test_fourth() -> Bool
+    const result = math_root_fourth(256.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 4.0, 0.000000001)
+
+proc math_root_test_fifth() -> Bool
+    const result = math_root_fifth(3125.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 5.0, 0.000000001)
+
+proc math_root_test_nth_negative() -> Bool
+    const result = math_root_nth(-32.0, 5)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, -2.0, 0.000000001)
+
+proc math_root_test_inverse_sqrt() -> Bool
+    const result = math_root_inverse_sqrt(16.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 0.25, 0.000000001)
+
+proc math_root_test_inverse_cbrt() -> Bool
+    const result = math_root_inverse_cbrt(-8.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, -0.5, 0.000000001)
+
+proc math_root_test_inverse_zero() -> Bool
+    const result = math_root_inverse_sqrt(0.0)
+
+    return result.status == MATH_ROOT_DIVISION_BY_ZERO
+
+proc math_root_test_rational() -> Bool
+    const result = math_root_rational(
+        9.0,
+        16.0,
+        2
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 0.75, 0.000000001)
+
+# ============================================================
+# Self-tests: advanced operations
+# ============================================================
+
+proc math_root_test_hypot() -> Bool
+    const result = math_root_hypot(3.0, 4.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 5.0, 0.000000001)
+
+proc math_root_test_hypot3() -> Bool
+    const result = math_root_hypot3(
+        2.0,
+        3.0,
+        6.0
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 7.0, 0.000000001)
+
+proc math_root_test_complex_real() -> Bool
+    const result = math_root_complex_sqrt(
+        25.0,
+        0.0
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.real, 5.0, 0.000000001) and result.imaginary == 0.0
+
+proc math_root_test_complex_negative() -> Bool
+    const result = math_root_complex_sqrt(
+        -25.0,
+        0.0
+    )
+
+    return result.status == MATH_ROOT_OK and result.real == 0.0 and math_root_near(result.imaginary, 5.0, 0.000000001)
+
+proc math_root_test_complex_general() -> Bool
+    const result = math_root_complex_sqrt(
+        3.0,
+        4.0
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.real, 2.0, 0.000000001) and math_root_near(result.imaginary, 1.0, 0.000000001)
+
+proc math_root_test_interval() -> Bool
+    const result = math_root_interval_sqrt(
+        4.0,
+        25.0
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.lower, 2.0, 0.000000001) and math_root_near(result.upper, 5.0, 0.000000001)
+
+proc math_root_test_derivative() -> Bool
+    const result = math_root_sqrt_derivative(4.0)
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 0.25, 0.000000001)
+
+proc math_root_test_integral() -> Bool
+    const result = math_root_integral(
+        0.0,
+        9.0,
+        2
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 18.0, 0.000000001)
+
+proc math_root_test_geometric_mean() -> Bool
+    const result = math_root_geometric_mean(
+        4.0,
+        9.0
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 6.0, 0.000000001)
+
+proc math_root_test_norm() -> Bool
+    mut values: f64[3] = [2.0, 3.0, 6.0]
+
+    const result = math_root_norm(
+        &mut values[0],
+        3
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 7.0, 0.000000001)
+
+proc math_root_test_rms() -> Bool
+    mut values: f64[4] = [2.0, -2.0, 2.0, -2.0]
+
+    const result = math_root_rms(
+        &mut values[0],
+        4
+    )
+
+    return result.status == MATH_ROOT_OK and math_root_near(result.value, 2.0, 0.000000001)
+
+proc math_root_test_array() -> Bool
+    mut source: f64[4] = [1.0, 4.0, 9.0, 16.0]
+    mut destination: f64[4]
+
+    const result = math_root_array_sqrt(
+        &mut source[0],
+        &mut destination[0],
+        4,
+        4
+    )
+
+    return result.status == MATH_ROOT_OK and result.processed == 4 and math_root_near(destination[3], 4.0, 0.000000001)
+
+proc math_root_test_array_capacity() -> Bool
+    mut source: f64[2] = [4.0, 9.0]
+    mut destination: f64[1]
+
+    const result = math_root_array_sqrt(
+        &mut source[0],
+        &mut destination[0],
+        2,
+        1
+    )
+
+    return result.status == MATH_ROOT_BUFFER_SMALL
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_root_self_test() -> Bool
+    if not math_root_test_integer_zero()
+        return false
+
+    if not math_root_test_integer_one()
+        return false
+
+    if not math_root_test_integer_square()
+        return false
+
+    if not math_root_test_integer_remainder()
+        return false
+
+    if not math_root_test_integer_maximum()
+        return false
+
+    if not math_root_test_integer_ceiling()
+        return false
+
+    if not math_root_test_integer_exact()
+        return false
+
+    if not math_root_test_integer_cube()
+        return false
+
+    if not math_root_test_integer_fourth()
+        return false
+
+    if not math_root_test_integer_fifth()
+        return false
+
+    if not math_root_test_integer_nth()
+        return false
+
+    if not math_root_test_integer_large_degree()
+        return false
+
+    if not math_root_test_integer_invalid_degree()
+        return false
+
+    if not math_root_test_signed_cube()
+        return false
+
+    if not math_root_test_signed_minimum()
+        return false
+
+    if not math_root_test_signed_domain()
+        return false
+
+    if not math_root_test_perfect_square()
+        return false
+
+    if not math_root_test_perfect_cube()
+        return false
+
+    if not math_root_test_perfect_power()
+        return false
+
+    if not math_root_test_integer_power_overflow()
+        return false
+
+    if not math_root_test_sqrt()
+        return false
+
+    if not math_root_test_sqrt_two()
+        return false
+
+    if not math_root_test_sqrt_zero()
+        return false
+
+    if not math_root_test_sqrt_negative()
+        return false
+
+    if not math_root_test_sqrt_small()
+        return false
+
+    if not math_root_test_sqrt_large()
+        return false
+
+    if not math_root_test_bisection()
+        return false
+
+    if not math_root_test_halley()
+        return false
+
+    if not math_root_test_cbrt()
+        return false
+
+    if not math_root_test_cbrt_negative()
+        return false
+
+    if not math_root_test_fourth()
+        return false
+
+    if not math_root_test_fifth()
+        return false
+
+    if not math_root_test_nth_negative()
+        return false
+
+    if not math_root_test_inverse_sqrt()
+        return false
+
+    if not math_root_test_inverse_cbrt()
+        return false
+
+    if not math_root_test_inverse_zero()
+        return false
+
+    if not math_root_test_rational()
+        return false
+
+    if not math_root_test_hypot()
+        return false
+
+    if not math_root_test_hypot3()
+        return false
+
+    if not math_root_test_complex_real()
+        return false
+
+    if not math_root_test_complex_negative()
+        return false
+
+    if not math_root_test_complex_general()
+        return false
+
+    if not math_root_test_interval()
+        return false
+
+    if not math_root_test_derivative()
+        return false
+
+    if not math_root_test_integral()
+        return false
+
+    if not math_root_test_geometric_mean()
+        return false
+
+    if not math_root_test_norm()
+        return false
+
+    if not math_root_test_rms()
+        return false
+
+    if not math_root_test_array()
+        return false
+
+    if not math_root_test_array_capacity()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_root_version() -> String
+    return "1.0.0"
+
+proc math_root_module_name() -> String
+    return "math/root"
+
+proc math_root_self_test_count() -> i32
+    return 50
+
+proc math_root_has_integer_roots() -> Bool
+    return true
+
+proc math_root_has_signed_roots() -> Bool
+    return true
+
+proc math_root_has_exact_roots() -> Bool
+    return true
+
+proc math_root_has_newton() -> Bool
+    return true
+
+proc math_root_has_halley() -> Bool
+    return true
+
+proc math_root_has_bisection() -> Bool
+    return true
+
+proc math_root_has_complex() -> Bool
+    return true
+
+proc math_root_has_inverse() -> Bool
+    return true
+
+proc math_root_has_rational() -> Bool
+    return true
+
+proc math_root_has_intervals() -> Bool
+    return true
+
+proc math_root_has_vector_operations() -> Bool
+    return true
+
+proc math_root_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_root_has_native_dependency() -> Bool
+    return false

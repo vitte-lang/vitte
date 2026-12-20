@@ -1,0 +1,2189 @@
+# ============================================================================
+# Vitte Standard Library
+# Package: math
+# Module: fixed_point
+# ============================================================================
+
+const MATH_FIXED_SCALE: i64 = 1000000
+const MATH_FIXED_PRECISION: i32 = 6
+
+const MATH_FIXED_ZERO: i64 = 0
+const MATH_FIXED_ONE: i64 = 1000000
+const MATH_FIXED_TWO: i64 = 2000000
+const MATH_FIXED_HALF: i64 = 500000
+const MATH_FIXED_QUARTER: i64 = 250000
+const MATH_FIXED_TENTH: i64 = 100000
+const MATH_FIXED_EPSILON: i64 = 1
+
+const MATH_FIXED_PI: i64 = 3141593
+const MATH_FIXED_TAU: i64 = 6283185
+const MATH_FIXED_E: i64 = 2718282
+const MATH_FIXED_SQRT2: i64 = 1414214
+const MATH_FIXED_LN2: i64 = 693147
+const MATH_FIXED_LN10: i64 = 2302585
+
+const MATH_FIXED_MAX: i64 = 9223372036854775807
+const MATH_FIXED_MIN: i64 = -9223372036854775807 - 1
+
+const MATH_FIXED_OK: i32 = 0
+const MATH_FIXED_INVALID: i32 = -1
+const MATH_FIXED_OVERFLOW: i32 = -2
+const MATH_FIXED_DIVISION_BY_ZERO: i32 = -3
+const MATH_FIXED_DOMAIN_ERROR: i32 = -4
+const MATH_FIXED_NOT_CONVERGED: i32 = -5
+
+const MATH_FIXED_ROUND_ZERO: i32 = 0
+const MATH_FIXED_ROUND_FLOOR: i32 = 1
+const MATH_FIXED_ROUND_CEIL: i32 = 2
+const MATH_FIXED_ROUND_NEAREST: i32 = 3
+const MATH_FIXED_ROUND_EVEN: i32 = 4
+const MATH_FIXED_ROUND_AWAY: i32 = 5
+
+# ============================================================================
+# Structures
+# ============================================================================
+
+struct FixedPoint
+    raw: i64
+
+struct FixedPointResult
+    value: FixedPoint
+    status: i32
+
+struct FixedPointParts
+    integer: i64
+    fraction: i64
+    negative: Bool
+
+struct FixedPointInterval
+    lower: FixedPoint
+    upper: FixedPoint
+
+struct FixedPointPair
+    first: FixedPoint
+    second: FixedPoint
+
+struct FixedPointStatistics
+    count: u64
+    minimum: FixedPoint
+    maximum: FixedPoint
+    sum: FixedPoint
+    mean: FixedPoint
+    status: i32
+
+struct FixedPointUnsignedResult
+    value: u64
+    status: i32
+
+struct FixedPointIntegerResult
+    value: i64
+    status: i32
+
+# ============================================================================
+# Constructors
+# ============================================================================
+
+proc math_fixed_from_raw(raw: i64) -> FixedPoint
+    mut result: FixedPoint
+
+    result.raw = raw
+
+    return result
+
+proc math_fixed_result(raw: i64, status: i32) -> FixedPointResult
+    mut result: FixedPointResult
+
+    result.value = math_fixed_from_raw(raw)
+    result.status = status
+
+    return result
+
+proc math_fixed_success(raw: i64) -> FixedPointResult
+    return math_fixed_result(raw, MATH_FIXED_OK)
+
+proc math_fixed_failure(status: i32) -> FixedPointResult
+    return math_fixed_result(0, status)
+
+proc math_fixed_unsigned_result(value: u64, status: i32) -> FixedPointUnsignedResult
+    mut result: FixedPointUnsignedResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_fixed_integer_result(value: i64, status: i32) -> FixedPointIntegerResult
+    mut result: FixedPointIntegerResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_fixed_zero() -> FixedPoint
+    return math_fixed_from_raw(0)
+
+proc math_fixed_one() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_ONE)
+
+proc math_fixed_half() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_HALF)
+
+proc math_fixed_negative_one() -> FixedPoint
+    return math_fixed_from_raw(-MATH_FIXED_ONE)
+
+proc math_fixed_epsilon() -> FixedPoint
+    return math_fixed_from_raw(1)
+
+proc math_fixed_maximum() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_MAX)
+
+proc math_fixed_minimum() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_MIN)
+
+proc math_fixed_pi() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_PI)
+
+proc math_fixed_tau() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_TAU)
+
+proc math_fixed_e() -> FixedPoint
+    return math_fixed_from_raw(MATH_FIXED_E)
+
+# ============================================================================
+# Result utilities
+# ============================================================================
+
+proc math_fixed_result_ok(result: FixedPointResult) -> Bool
+    return result.status == MATH_FIXED_OK
+
+proc math_fixed_result_error(result: FixedPointResult) -> Bool
+    return result.status != MATH_FIXED_OK
+
+proc math_fixed_result_or(result: FixedPointResult, fallback: FixedPoint) -> FixedPoint
+    if result.status != MATH_FIXED_OK
+        return fallback
+
+    return result.value
+
+proc math_fixed_raw(value: FixedPoint) -> i64
+    return value.raw
+
+# ============================================================================
+# Integer conversions
+# ============================================================================
+
+proc math_fixed_from_i64(value: i64) -> FixedPointResult
+    if value > MATH_FIXED_MAX / MATH_FIXED_SCALE
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    if value < MATH_FIXED_MIN / MATH_FIXED_SCALE
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_success(value * MATH_FIXED_SCALE)
+
+proc math_fixed_from_i32(value: i32) -> FixedPoint
+    const converted: i64 = value
+
+    return math_fixed_from_raw(converted * MATH_FIXED_SCALE)
+
+proc math_fixed_from_i16(value: i16) -> FixedPoint
+    const converted: i64 = value
+
+    return math_fixed_from_raw(converted * MATH_FIXED_SCALE)
+
+proc math_fixed_from_i8(value: i8) -> FixedPoint
+    const converted: i64 = value
+
+    return math_fixed_from_raw(converted * MATH_FIXED_SCALE)
+
+proc math_fixed_from_u64(value: u64) -> FixedPointResult
+    if value > 9223372036854
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    const converted: i64 = (value) as i64
+
+    return math_fixed_from_i64(converted)
+
+proc math_fixed_from_u32(value: u32) -> FixedPoint
+    const converted: i64 = (value) as i64
+
+    return math_fixed_from_raw(converted * MATH_FIXED_SCALE)
+
+proc math_fixed_to_i64(value: FixedPoint) -> i64
+    return value.raw / MATH_FIXED_SCALE
+
+proc math_fixed_to_i32(value: FixedPoint) -> FixedPointIntegerResult
+    const integer = math_fixed_to_i64(value)
+
+    if integer > 2147483647 or integer < -2147483648
+        return math_fixed_integer_result(0, MATH_FIXED_OVERFLOW)
+
+    return math_fixed_integer_result(integer, MATH_FIXED_OK)
+
+proc math_fixed_to_u64(value: FixedPoint) -> FixedPointUnsignedResult
+    if value.raw < 0
+        return math_fixed_unsigned_result(0, MATH_FIXED_DOMAIN_ERROR)
+
+    const converted: u64 = (value.raw / MATH_FIXED_SCALE) as u64
+
+    return math_fixed_unsigned_result(converted, MATH_FIXED_OK)
+
+# ============================================================================
+# Floating-point conversions
+# ============================================================================
+
+proc math_fixed_from_f64(value: f64) -> FixedPointResult
+    if value != value
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    if value >= 9223372036854.775808
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    if value < -9223372036854.775808
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    const scaled = value * 1000000.0
+
+    if scaled >= 9223372036854775808.0
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    if scaled < -9223372036854775808.0
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    const converted: i64 = (scaled) as i64
+
+    return math_fixed_success(converted)
+
+proc math_fixed_from_f32(value: f32) -> FixedPointResult
+    const converted: f64 = value
+
+    return math_fixed_from_f64(converted)
+
+proc math_fixed_to_f64(value: FixedPoint) -> f64
+    const converted: f64 = (value.raw) as f64
+
+    return converted / 1000000.0
+
+proc math_fixed_to_f32(value: FixedPoint) -> f32
+    const converted: f32 = (math_fixed_to_f64(value)) as f32
+
+    return converted
+
+# ============================================================================
+# Unsigned magnitude
+# ============================================================================
+
+proc math_fixed_magnitude_raw(value: i64) -> u64
+    if value >= 0
+        const converted: u64 = (value) as u64
+
+        return converted
+
+    const converted: u64 = (-(value + 1)) as u64
+
+    return converted + 1
+
+proc math_fixed_from_magnitude(value: u64, negative: Bool) -> FixedPointResult
+    if negative
+        if value > 9223372036854775808
+            return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+        if value == 9223372036854775808
+            return math_fixed_success(MATH_FIXED_MIN)
+
+        const converted: i64 = (value) as i64
+
+        return math_fixed_success(-converted)
+
+    if value > 9223372036854775807
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    const converted: i64 = (value) as i64
+
+    return math_fixed_success(converted)
+
+# ============================================================================
+# Classification
+# ============================================================================
+
+proc math_fixed_is_zero(value: FixedPoint) -> Bool
+    return value.raw == 0
+
+proc math_fixed_is_one(value: FixedPoint) -> Bool
+    return value.raw == MATH_FIXED_ONE
+
+proc math_fixed_is_positive(value: FixedPoint) -> Bool
+    return value.raw > 0
+
+proc math_fixed_is_negative(value: FixedPoint) -> Bool
+    return value.raw < 0
+
+proc math_fixed_is_nonnegative(value: FixedPoint) -> Bool
+    return value.raw >= 0
+
+proc math_fixed_is_nonpositive(value: FixedPoint) -> Bool
+    return value.raw <= 0
+
+proc math_fixed_is_integer(value: FixedPoint) -> Bool
+    return value.raw % MATH_FIXED_SCALE == 0
+
+proc math_fixed_has_fraction(value: FixedPoint) -> Bool
+    return value.raw % MATH_FIXED_SCALE != 0
+
+proc math_fixed_sign(value: FixedPoint) -> i32
+    if value.raw < 0
+        return -1
+
+    if value.raw > 0
+        return 1
+
+    return 0
+
+proc math_fixed_same_sign(first: FixedPoint, second: FixedPoint) -> Bool
+    return math_fixed_sign(first) == math_fixed_sign(second)
+
+# ============================================================================
+# Comparisons
+# ============================================================================
+
+proc math_fixed_equal(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw == second.raw
+
+proc math_fixed_not_equal(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw != second.raw
+
+proc math_fixed_less(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw < second.raw
+
+proc math_fixed_less_equal(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw <= second.raw
+
+proc math_fixed_greater(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw > second.raw
+
+proc math_fixed_greater_equal(first: FixedPoint, second: FixedPoint) -> Bool
+    return first.raw >= second.raw
+
+proc math_fixed_compare(first: FixedPoint, second: FixedPoint) -> i32
+    if first.raw < second.raw
+        return -1
+
+    if first.raw > second.raw
+        return 1
+
+    return 0
+
+proc math_fixed_min(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    if first.raw <= second.raw
+        return first
+
+    return second
+
+proc math_fixed_max(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    if first.raw >= second.raw
+        return first
+
+    return second
+
+proc math_fixed_min3(first: FixedPoint, second: FixedPoint, third: FixedPoint) -> FixedPoint
+    return math_fixed_min(math_fixed_min(first, second), third)
+
+proc math_fixed_max3(first: FixedPoint, second: FixedPoint, third: FixedPoint) -> FixedPoint
+    return math_fixed_max(math_fixed_max(first, second), third)
+
+# ============================================================================
+# Checked addition
+# ============================================================================
+
+proc math_fixed_add(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    if second.raw > 0
+        if first.raw > MATH_FIXED_MAX - second.raw
+            return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    if second.raw < 0
+        if first.raw < MATH_FIXED_MIN - second.raw
+            return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_success(first.raw + second.raw)
+
+# ============================================================================
+# Checked subtraction
+# ============================================================================
+
+proc math_fixed_subtract(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    if second.raw > 0
+        if first.raw < MATH_FIXED_MIN + second.raw
+            return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    if second.raw < 0
+        if first.raw > MATH_FIXED_MAX + second.raw
+            return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_success(first.raw - second.raw)
+
+# ============================================================================
+# Negation and absolute value
+# ============================================================================
+
+proc math_fixed_negate(value: FixedPoint) -> FixedPointResult
+    if value.raw == MATH_FIXED_MIN
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_success(-value.raw)
+
+proc math_fixed_abs(value: FixedPoint) -> FixedPointResult
+    if value.raw >= 0
+        return math_fixed_success(value.raw)
+
+    return math_fixed_negate(value)
+
+proc math_fixed_copy_sign(value: FixedPoint, sign: FixedPoint) -> FixedPointResult
+    const magnitude = math_fixed_magnitude_raw(value.raw)
+
+    return math_fixed_from_magnitude(magnitude, sign.raw < 0)
+
+# ============================================================================
+# Unsigned checked arithmetic
+# ============================================================================
+
+proc math_fixed_unsigned_add(first: u64, second: u64, limit: u64) -> FixedPointUnsignedResult
+    if first > limit
+        return math_fixed_unsigned_result(0, MATH_FIXED_OVERFLOW)
+
+    if second > limit - first
+        return math_fixed_unsigned_result(0, MATH_FIXED_OVERFLOW)
+
+    return math_fixed_unsigned_result(first + second, MATH_FIXED_OK)
+
+proc math_fixed_unsigned_multiply(first: u64, second: u64, limit: u64) -> FixedPointUnsignedResult
+    if first == 0 or second == 0
+        return math_fixed_unsigned_result(0, MATH_FIXED_OK)
+
+    if first > limit / second
+        return math_fixed_unsigned_result(0, MATH_FIXED_OVERFLOW)
+
+    return math_fixed_unsigned_result(first * second, MATH_FIXED_OK)
+
+# ============================================================================
+# Checked fixed-point multiplication
+#
+# a = qa * scale + ra
+# b = qb * scale + rb
+#
+# a*b/scale =
+# qa*b + ra*qb + ra*rb/scale
+#
+# Avoids requiring a native 128-bit integer.
+# ============================================================================
+
+proc math_fixed_multiply(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    const negative = (first.raw < 0) != (second.raw < 0)
+
+    const a = math_fixed_magnitude_raw(first.raw)
+    const b = math_fixed_magnitude_raw(second.raw)
+
+    const scale: u64 = 1000000
+
+    mut limit: u64 = 9223372036854775807
+
+    if negative
+        limit = 9223372036854775808
+
+    const qa = a / scale
+    const ra = a % scale
+    const qb = b / scale
+    const rb = b % scale
+
+    const first_term = math_fixed_unsigned_multiply(qa, b, limit)
+
+    if first_term.status != MATH_FIXED_OK
+        return math_fixed_failure(first_term.status)
+
+    const second_term = math_fixed_unsigned_multiply(ra, qb, limit)
+
+    if second_term.status != MATH_FIXED_OK
+        return math_fixed_failure(second_term.status)
+
+    const third_term = (ra * rb) / scale
+
+    const partial = math_fixed_unsigned_add(first_term.value, second_term.value, limit)
+
+    if partial.status != MATH_FIXED_OK
+        return math_fixed_failure(partial.status)
+
+    const result = math_fixed_unsigned_add(partial.value, third_term, limit)
+
+    if result.status != MATH_FIXED_OK
+        return math_fixed_failure(result.status)
+
+    return math_fixed_from_magnitude(result.value, negative)
+
+# ============================================================================
+# Checked fixed-point division
+#
+# Decimal long division avoids overflowing remainder * 1000000.
+# ============================================================================
+
+proc math_fixed_divide(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    if second.raw == 0
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    const negative = (first.raw < 0) != (second.raw < 0)
+
+    const a = math_fixed_magnitude_raw(first.raw)
+    const b = math_fixed_magnitude_raw(second.raw)
+
+    mut limit: u64 = 9223372036854775807
+
+    if negative
+        limit = 9223372036854775808
+
+    const integer = a / b
+
+    mut remainder = a % b
+
+    if integer > limit / 1000000
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    mut fraction: u64 = 0
+    mut position: i32 = 0
+
+    while position < 6
+        mut digit: u64 = 0
+        mut accumulated: u64 = 0
+        mut index: i32 = 0
+
+        while index < 10
+            if accumulated >= b - remainder
+                accumulated -= b - remainder
+                digit += 1
+            else
+                accumulated += remainder
+
+            index += 1
+
+        remainder = accumulated
+        fraction = fraction * 10 + digit
+        position += 1
+
+    const whole = integer * 1000000
+
+    if fraction > limit - whole
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_from_magnitude(whole + fraction, negative)
+
+# ============================================================================
+# Integer multiplication and division
+# ============================================================================
+
+proc math_fixed_multiply_integer(value: FixedPoint, factor: i64) -> FixedPointResult
+    const negative = (value.raw < 0) != (factor < 0)
+
+    const a = math_fixed_magnitude_raw(value.raw)
+    const b = math_fixed_magnitude_raw(factor)
+
+    mut limit: u64 = 9223372036854775807
+
+    if negative
+        limit = 9223372036854775808
+
+    const result = math_fixed_unsigned_multiply(a, b, limit)
+
+    if result.status != MATH_FIXED_OK
+        return math_fixed_failure(result.status)
+
+    return math_fixed_from_magnitude(result.value, negative)
+
+proc math_fixed_divide_integer(value: FixedPoint, divisor: i64) -> FixedPointResult
+    if divisor == 0
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    if value.raw == MATH_FIXED_MIN and divisor == -1
+        return math_fixed_failure(MATH_FIXED_OVERFLOW)
+
+    return math_fixed_success(value.raw / divisor)
+
+proc math_fixed_add_integer(value: FixedPoint, integer: i64) -> FixedPointResult
+    const converted = math_fixed_from_i64(integer)
+
+    if converted.status != MATH_FIXED_OK
+        return converted
+
+    return math_fixed_add(value, converted.value)
+
+proc math_fixed_subtract_integer(value: FixedPoint, integer: i64) -> FixedPointResult
+    const converted = math_fixed_from_i64(integer)
+
+    if converted.status != MATH_FIXED_OK
+        return converted
+
+    return math_fixed_subtract(value, converted.value)
+
+# ============================================================================
+# Remainder and modulo
+# ============================================================================
+
+proc math_fixed_remainder(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    if second.raw == 0
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    if first.raw == MATH_FIXED_MIN and second.raw == -1
+        return math_fixed_success(0)
+
+    return math_fixed_success(first.raw % second.raw)
+
+proc math_fixed_modulo(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    if second.raw <= 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    mut remainder = first.raw % second.raw
+
+    if remainder < 0
+        remainder += second.raw
+
+    return math_fixed_success(remainder)
+
+# ============================================================================
+# Saturating arithmetic
+# ============================================================================
+
+proc math_fixed_saturating_add(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    const result = math_fixed_add(first, second)
+
+    if result.status == MATH_FIXED_OK
+        return result.value
+
+    if second.raw < 0
+        return math_fixed_minimum()
+
+    return math_fixed_maximum()
+
+proc math_fixed_saturating_subtract(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    const result = math_fixed_subtract(first, second)
+
+    if result.status == MATH_FIXED_OK
+        return result.value
+
+    if second.raw > 0
+        return math_fixed_minimum()
+
+    return math_fixed_maximum()
+
+proc math_fixed_saturating_multiply(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    const result = math_fixed_multiply(first, second)
+
+    if result.status == MATH_FIXED_OK
+        return result.value
+
+    if (first.raw < 0) != (second.raw < 0)
+        return math_fixed_minimum()
+
+    return math_fixed_maximum()
+
+proc math_fixed_saturating_abs(value: FixedPoint) -> FixedPoint
+    if value.raw == MATH_FIXED_MIN
+        return math_fixed_maximum()
+
+    const result = math_fixed_abs(value)
+
+    return result.value
+
+# ============================================================================
+# Increment and decrement
+# ============================================================================
+
+proc math_fixed_increment(value: FixedPoint) -> FixedPointResult
+    return math_fixed_add(value, math_fixed_one())
+
+proc math_fixed_decrement(value: FixedPoint) -> FixedPointResult
+    return math_fixed_subtract(value, math_fixed_one())
+
+proc math_fixed_next(value: FixedPoint) -> FixedPointResult
+    return math_fixed_add(value, math_fixed_epsilon())
+
+proc math_fixed_previous(value: FixedPoint) -> FixedPointResult
+    return math_fixed_subtract(value, math_fixed_epsilon())
+
+proc math_fixed_double(value: FixedPoint) -> FixedPointResult
+    return math_fixed_multiply_integer(value, 2)
+
+proc math_fixed_half_value(value: FixedPoint) -> FixedPoint
+    return math_fixed_from_raw(value.raw / 2)
+
+# ============================================================================
+# Fractional and integer parts
+# ============================================================================
+
+proc math_fixed_integer_part(value: FixedPoint) -> i64
+    return value.raw / MATH_FIXED_SCALE
+
+proc math_fixed_fraction_raw(value: FixedPoint) -> i64
+    return value.raw % MATH_FIXED_SCALE
+
+proc math_fixed_fraction(value: FixedPoint) -> FixedPoint
+    return math_fixed_from_raw(value.raw % MATH_FIXED_SCALE)
+
+proc math_fixed_parts(value: FixedPoint) -> FixedPointParts
+    mut result: FixedPointParts
+
+    result.integer = value.raw / MATH_FIXED_SCALE
+    result.fraction = value.raw % MATH_FIXED_SCALE
+    result.negative = value.raw < 0
+
+    if result.fraction < 0
+        result.fraction = -result.fraction
+
+    return result
+
+proc math_fixed_from_parts(integer: i64, fraction: i64, negative: Bool) -> FixedPointResult
+    if integer < 0
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    if fraction < 0 or fraction >= MATH_FIXED_SCALE
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    const whole: u64 = (integer) as u64
+    const fractional: u64 = (fraction) as u64
+
+    mut limit: u64 = 9223372036854775807
+
+    if negative
+        limit = 9223372036854775808
+
+    const product = math_fixed_unsigned_multiply(whole, 1000000, limit)
+
+    if product.status != MATH_FIXED_OK
+        return math_fixed_failure(product.status)
+
+    const result = math_fixed_unsigned_add(product.value, fractional, limit)
+
+    if result.status != MATH_FIXED_OK
+        return math_fixed_failure(result.status)
+
+    return math_fixed_from_magnitude(result.value, negative)
+
+# ============================================================================
+# Rounding
+# ============================================================================
+
+proc math_fixed_truncate(value: FixedPoint) -> FixedPoint
+    return math_fixed_from_raw(value.raw - value.raw % MATH_FIXED_SCALE)
+
+proc math_fixed_floor(value: FixedPoint) -> FixedPointResult
+    const remainder = value.raw % MATH_FIXED_SCALE
+    const truncated = math_fixed_truncate(value)
+
+    if remainder < 0
+        return math_fixed_subtract(truncated, math_fixed_one())
+
+    return math_fixed_success(truncated.raw)
+
+proc math_fixed_ceil(value: FixedPoint) -> FixedPointResult
+    const remainder = value.raw % MATH_FIXED_SCALE
+    const truncated = math_fixed_truncate(value)
+
+    if remainder > 0
+        return math_fixed_add(truncated, math_fixed_one())
+
+    return math_fixed_success(truncated.raw)
+
+proc math_fixed_round(value: FixedPoint) -> FixedPointResult
+    const remainder = value.raw % MATH_FIXED_SCALE
+    const truncated = math_fixed_truncate(value)
+
+    if remainder >= MATH_FIXED_HALF
+        return math_fixed_add(truncated, math_fixed_one())
+
+    if remainder <= -MATH_FIXED_HALF
+        return math_fixed_subtract(truncated, math_fixed_one())
+
+    return math_fixed_success(truncated.raw)
+
+proc math_fixed_round_even(value: FixedPoint) -> FixedPointResult
+    const remainder = value.raw % MATH_FIXED_SCALE
+    const truncated = math_fixed_truncate(value)
+
+    if remainder > MATH_FIXED_HALF
+        return math_fixed_add(truncated, math_fixed_one())
+
+    if remainder < -MATH_FIXED_HALF
+        return math_fixed_subtract(truncated, math_fixed_one())
+
+    if remainder == MATH_FIXED_HALF or remainder == -MATH_FIXED_HALF
+        const integer = truncated.raw / MATH_FIXED_SCALE
+
+        if integer % 2 != 0
+            if remainder > 0
+                return math_fixed_add(truncated, math_fixed_one())
+
+            return math_fixed_subtract(truncated, math_fixed_one())
+
+    return math_fixed_success(truncated.raw)
+
+proc math_fixed_round_away(value: FixedPoint) -> FixedPointResult
+    if value.raw < 0
+        return math_fixed_floor(value)
+
+    return math_fixed_ceil(value)
+
+proc math_fixed_round_mode(value: FixedPoint, mode: i32) -> FixedPointResult
+    if mode == MATH_FIXED_ROUND_ZERO
+        const result = math_fixed_truncate(value)
+
+        return math_fixed_success(result.raw)
+
+    if mode == MATH_FIXED_ROUND_FLOOR
+        return math_fixed_floor(value)
+
+    if mode == MATH_FIXED_ROUND_CEIL
+        return math_fixed_ceil(value)
+
+    if mode == MATH_FIXED_ROUND_NEAREST
+        return math_fixed_round(value)
+
+    if mode == MATH_FIXED_ROUND_EVEN
+        return math_fixed_round_even(value)
+
+    if mode == MATH_FIXED_ROUND_AWAY
+        return math_fixed_round_away(value)
+
+    return math_fixed_failure(MATH_FIXED_INVALID)
+
+# ============================================================================
+# Decimal quantization
+# ============================================================================
+
+proc math_fixed_decimal_step(precision: i32) -> i64
+    if precision < 0 or precision > MATH_FIXED_PRECISION
+        return 0
+
+    mut step: i64 = 1
+    mut index = precision
+
+    while index < MATH_FIXED_PRECISION
+        step *= 10
+        index += 1
+
+    return step
+
+proc math_fixed_quantize(value: FixedPoint, precision: i32, mode: i32) -> FixedPointResult
+    const step = math_fixed_decimal_step(precision)
+
+    if step == 0
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    if mode < MATH_FIXED_ROUND_ZERO or mode > MATH_FIXED_ROUND_AWAY
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    if step == 1
+        return math_fixed_success(value.raw)
+
+    const remainder = value.raw % step
+    const base = value.raw - remainder
+
+    if remainder == 0
+        return math_fixed_success(base)
+
+    const truncated = math_fixed_from_raw(base)
+    const increment = math_fixed_from_raw(step)
+
+    if mode == MATH_FIXED_ROUND_ZERO
+        return math_fixed_success(base)
+
+    if mode == MATH_FIXED_ROUND_FLOOR
+        if remainder < 0
+            return math_fixed_subtract(truncated, increment)
+
+        return math_fixed_success(base)
+
+    if mode == MATH_FIXED_ROUND_CEIL
+        if remainder > 0
+            return math_fixed_add(truncated, increment)
+
+        return math_fixed_success(base)
+
+    if mode == MATH_FIXED_ROUND_AWAY
+        if remainder < 0
+            return math_fixed_subtract(truncated, increment)
+
+        return math_fixed_add(truncated, increment)
+
+    mut magnitude = remainder
+
+    if magnitude < 0
+        magnitude = -magnitude
+
+    if magnitude * 2 < step
+        return math_fixed_success(base)
+
+    if magnitude * 2 == step and mode == MATH_FIXED_ROUND_EVEN
+        if (base / step) % 2 == 0
+            return math_fixed_success(base)
+
+    if remainder < 0
+        return math_fixed_subtract(truncated, increment)
+
+    return math_fixed_add(truncated, increment)
+
+proc math_fixed_round_decimals(value: FixedPoint, precision: i32) -> FixedPointResult
+    return math_fixed_quantize(value, precision, MATH_FIXED_ROUND_NEAREST)
+
+proc math_fixed_truncate_decimals(value: FixedPoint, precision: i32) -> FixedPointResult
+    return math_fixed_quantize(value, precision, MATH_FIXED_ROUND_ZERO)
+
+# ============================================================================
+# Powers
+# ============================================================================
+
+proc math_fixed_square(value: FixedPoint) -> FixedPointResult
+    return math_fixed_multiply(value, value)
+
+proc math_fixed_cube(value: FixedPoint) -> FixedPointResult
+    const square = math_fixed_square(value)
+
+    if square.status != MATH_FIXED_OK
+        return square
+
+    return math_fixed_multiply(square.value, value)
+
+proc math_fixed_reciprocal(value: FixedPoint) -> FixedPointResult
+    return math_fixed_divide(math_fixed_one(), value)
+
+proc math_fixed_power_unsigned(value: FixedPoint, exponent: u64) -> FixedPointResult
+    mut base = value
+    mut remaining = exponent
+    mut result = math_fixed_one()
+
+    while remaining > 0
+        if remaining % 2 == 1
+            const product = math_fixed_multiply(result, base)
+
+            if product.status != MATH_FIXED_OK
+                return product
+
+            result = product.value
+
+        remaining /= 2
+
+        if remaining > 0
+            const square = math_fixed_square(base)
+
+            if square.status != MATH_FIXED_OK
+                return square
+
+            base = square.value
+
+    return math_fixed_success(result.raw)
+
+proc math_fixed_power(value: FixedPoint, exponent: i64) -> FixedPointResult
+    if exponent >= 0
+        const converted: u64 = (exponent) as u64
+
+        return math_fixed_power_unsigned(value, converted)
+
+    const reciprocal = math_fixed_reciprocal(value)
+
+    if reciprocal.status != MATH_FIXED_OK
+        return reciprocal
+
+    const magnitude = math_fixed_magnitude_raw(exponent)
+
+    return math_fixed_power_unsigned(reciprocal.value, magnitude)
+
+# ============================================================================
+# Square root
+#
+# Binary search with exact quotient/remainder comparison.
+# ============================================================================
+
+proc math_fixed_sqrt_candidate(candidate: u64, target: u64) -> Bool
+    const scale: u64 = 1000000
+
+    const whole = candidate / scale
+    const remainder = candidate % scale
+
+    const first = math_fixed_unsigned_multiply(whole, candidate, target)
+
+    if first.status != MATH_FIXED_OK
+        return false
+
+    const second = math_fixed_unsigned_multiply(remainder, whole, target)
+
+    if second.status != MATH_FIXED_OK
+        return false
+
+    const partial = math_fixed_unsigned_add(first.value, second.value, target)
+
+    if partial.status != MATH_FIXED_OK
+        return false
+
+    const fraction = remainder * remainder
+    const quotient = fraction / scale
+
+    if quotient > target - partial.value
+        return false
+
+    const total = partial.value + quotient
+
+    if total < target
+        return true
+
+    return fraction % scale == 0
+
+proc math_fixed_sqrt(value: FixedPoint) -> FixedPointResult
+    if value.raw < 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    if value.raw == 0
+        return math_fixed_success(0)
+
+    const target: u64 = (value.raw) as u64
+
+    mut lower: u64 = 0
+    mut upper: u64 = 3037000500000
+    mut result: u64 = 0
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if math_fixed_sqrt_candidate(middle, target)
+            result = middle
+            lower = middle + 1
+        else
+            if middle == 0
+                return math_fixed_success(0)
+
+            upper = middle - 1
+
+    return math_fixed_from_magnitude(result, false)
+
+proc math_fixed_inverse_sqrt(value: FixedPoint) -> FixedPointResult
+    if value.raw <= 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    const root = math_fixed_sqrt(value)
+
+    if root.status != MATH_FIXED_OK
+        return root
+
+    return math_fixed_reciprocal(root.value)
+
+# ============================================================================
+# Distances and approximate comparisons
+# ============================================================================
+
+proc math_fixed_distance_raw(first: FixedPoint, second: FixedPoint) -> u64
+    if (first.raw < 0) != (second.raw < 0)
+        const a = math_fixed_magnitude_raw(first.raw)
+        const b = math_fixed_magnitude_raw(second.raw)
+
+        return a + b
+
+    if first.raw >= second.raw
+        const distance: u64 = (first.raw - second.raw) as u64
+
+        return distance
+
+    const distance: u64 = (second.raw - first.raw) as u64
+
+    return distance
+
+proc math_fixed_distance(first: FixedPoint, second: FixedPoint) -> FixedPointResult
+    const distance = math_fixed_distance_raw(first, second)
+
+    return math_fixed_from_magnitude(distance, false)
+
+proc math_fixed_near(first: FixedPoint, second: FixedPoint, tolerance: FixedPoint) -> Bool
+    if tolerance.raw < 0
+        return false
+
+    const limit: u64 = (tolerance.raw) as u64
+
+    return math_fixed_distance_raw(first, second) <= limit
+
+proc math_fixed_near_zero(value: FixedPoint, tolerance: FixedPoint) -> Bool
+    return math_fixed_near(value, math_fixed_zero(), tolerance)
+
+# ============================================================================
+# Intervals
+# ============================================================================
+
+proc math_fixed_interval(lower: FixedPoint, upper: FixedPoint) -> FixedPointInterval
+    mut result: FixedPointInterval
+
+    result.lower = lower
+    result.upper = upper
+
+    return result
+
+proc math_fixed_interval_valid(interval: FixedPointInterval) -> Bool
+    return interval.lower.raw <= interval.upper.raw
+
+proc math_fixed_interval_contains(interval: FixedPointInterval, value: FixedPoint) -> Bool
+    if not math_fixed_interval_valid(interval)
+        return false
+
+    return value.raw >= interval.lower.raw and value.raw <= interval.upper.raw
+
+proc math_fixed_interval_contains_open(interval: FixedPointInterval, value: FixedPoint) -> Bool
+    if not math_fixed_interval_valid(interval)
+        return false
+
+    return value.raw > interval.lower.raw and value.raw < interval.upper.raw
+
+proc math_fixed_interval_width(interval: FixedPointInterval) -> FixedPointResult
+    if not math_fixed_interval_valid(interval)
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    return math_fixed_subtract(interval.upper, interval.lower)
+
+proc math_fixed_interval_overlap(first: FixedPointInterval, second: FixedPointInterval) -> Bool
+    if not math_fixed_interval_valid(first)
+        return false
+
+    if not math_fixed_interval_valid(second)
+        return false
+
+    return first.lower.raw <= second.upper.raw and second.lower.raw <= first.upper.raw
+
+# ============================================================================
+# Clamping
+# ============================================================================
+
+proc math_fixed_clamp(value: FixedPoint, lower: FixedPoint, upper: FixedPoint) -> FixedPointResult
+    if lower.raw > upper.raw
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    if value.raw < lower.raw
+        return math_fixed_success(lower.raw)
+
+    if value.raw > upper.raw
+        return math_fixed_success(upper.raw)
+
+    return math_fixed_success(value.raw)
+
+proc math_fixed_saturate(value: FixedPoint) -> FixedPoint
+    if value.raw < 0
+        return math_fixed_zero()
+
+    if value.raw > MATH_FIXED_ONE
+        return math_fixed_one()
+
+    return value
+
+proc math_fixed_interval_clamp(interval: FixedPointInterval, value: FixedPoint) -> FixedPointResult
+    return math_fixed_clamp(value, interval.lower, interval.upper)
+
+# ============================================================================
+# Midpoint
+# ============================================================================
+
+proc math_fixed_midpoint(first: FixedPoint, second: FixedPoint) -> FixedPoint
+    if (first.raw < 0) != (second.raw < 0)
+        return math_fixed_from_raw((first.raw + second.raw) / 2)
+
+    const halves = first.raw / 2 + second.raw / 2
+    const remainder = (first.raw % 2 + second.raw % 2) / 2
+
+    return math_fixed_from_raw(halves + remainder)
+
+proc math_fixed_interval_midpoint(interval: FixedPointInterval) -> FixedPointResult
+    if not math_fixed_interval_valid(interval)
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    const midpoint = math_fixed_midpoint(interval.lower, interval.upper)
+
+    return math_fixed_success(midpoint.raw)
+
+# ============================================================================
+# Interpolation
+# ============================================================================
+
+proc math_fixed_lerp(first: FixedPoint, second: FixedPoint, factor: FixedPoint) -> FixedPointResult
+    if factor.raw == 0
+        return math_fixed_success(first.raw)
+
+    if factor.raw == MATH_FIXED_ONE
+        return math_fixed_success(second.raw)
+
+    const difference = math_fixed_subtract(second, first)
+
+    if difference.status != MATH_FIXED_OK
+        return difference
+
+    const product = math_fixed_multiply(difference.value, factor)
+
+    if product.status != MATH_FIXED_OK
+        return product
+
+    return math_fixed_add(first, product.value)
+
+proc math_fixed_lerp_clamped(first: FixedPoint, second: FixedPoint, factor: FixedPoint) -> FixedPointResult
+    return math_fixed_lerp(first, second, math_fixed_saturate(factor))
+
+proc math_fixed_inverse_lerp(first: FixedPoint, second: FixedPoint, value: FixedPoint) -> FixedPointResult
+    if first.raw == second.raw
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    const numerator = math_fixed_subtract(value, first)
+    const denominator = math_fixed_subtract(second, first)
+
+    if numerator.status != MATH_FIXED_OK
+        return numerator
+
+    if denominator.status != MATH_FIXED_OK
+        return denominator
+
+    return math_fixed_divide(numerator.value, denominator.value)
+
+proc math_fixed_normalize(value: FixedPoint, interval: FixedPointInterval) -> FixedPointResult
+    if not math_fixed_interval_valid(interval)
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    return math_fixed_inverse_lerp(interval.lower, interval.upper, value)
+
+proc math_fixed_denormalize(value: FixedPoint, interval: FixedPointInterval) -> FixedPointResult
+    if not math_fixed_interval_valid(interval)
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    return math_fixed_lerp(interval.lower, interval.upper, value)
+
+proc math_fixed_remap(value: FixedPoint, source: FixedPointInterval, destination: FixedPointInterval) -> FixedPointResult
+    const normalized = math_fixed_normalize(value, source)
+
+    if normalized.status != MATH_FIXED_OK
+        return normalized
+
+    return math_fixed_denormalize(normalized.value, destination)
+
+# ============================================================================
+# Smooth interpolation
+# ============================================================================
+
+proc math_fixed_smoothstep(value: FixedPoint) -> FixedPoint
+    const t = math_fixed_saturate(value)
+
+    const square = math_fixed_square(t)
+
+    const coefficient = math_fixed_from_raw(3000000 - 2 * t.raw)
+
+    const result = math_fixed_multiply(square.value, coefficient)
+
+    return result.value
+
+proc math_fixed_smootherstep(value: FixedPoint) -> FixedPoint
+    const t = math_fixed_saturate(value)
+
+    const square = math_fixed_square(t)
+    const cube = math_fixed_multiply(square.value, t)
+
+    const six_square = math_fixed_multiply_integer(square.value, 6)
+    const fifteen_t = math_fixed_multiply_integer(t, 15)
+
+    const coefficient = math_fixed_from_raw(six_square.value.raw - fifteen_t.value.raw + 10000000)
+
+    const result = math_fixed_multiply(cube.value, coefficient)
+
+    return math_fixed_saturate(result.value)
+
+# ============================================================================
+# Percentage and ratio
+# ============================================================================
+
+proc math_fixed_percent(value: FixedPoint) -> FixedPoint
+    return math_fixed_from_raw(value.raw / 100)
+
+proc math_fixed_to_percent(value: FixedPoint) -> FixedPointResult
+    return math_fixed_multiply_integer(value, 100)
+
+proc math_fixed_percentage_of(value: FixedPoint, percentage: FixedPoint) -> FixedPointResult
+    const fraction = math_fixed_percent(percentage)
+
+    return math_fixed_multiply(value, fraction)
+
+proc math_fixed_percentage_change(previous: FixedPoint, current: FixedPoint) -> FixedPointResult
+    if previous.raw == 0
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    const difference = math_fixed_subtract(current, previous)
+
+    if difference.status != MATH_FIXED_OK
+        return difference
+
+    const ratio = math_fixed_divide(difference.value, previous)
+
+    if ratio.status != MATH_FIXED_OK
+        return ratio
+
+    return math_fixed_to_percent(ratio.value)
+
+proc math_fixed_ratio(numerator: i64, denominator: i64) -> FixedPointResult
+    if denominator == 0
+        return math_fixed_failure(MATH_FIXED_DIVISION_BY_ZERO)
+
+    const first = math_fixed_from_raw(numerator)
+    const second = math_fixed_from_raw(denominator)
+
+    return math_fixed_divide(first, second)
+
+# ============================================================================
+# Basis points
+# ============================================================================
+
+proc math_fixed_from_basis_points(value: i64) -> FixedPointResult
+    return math_fixed_multiply_integer(math_fixed_from_raw(100), value)
+
+proc math_fixed_to_basis_points(value: FixedPoint) -> i64
+    return value.raw / 100
+
+# ============================================================================
+# Financial calculations
+# ============================================================================
+
+proc math_fixed_discount(value: FixedPoint, rate: FixedPoint) -> FixedPointResult
+    if rate.raw < 0 or rate.raw > MATH_FIXED_ONE
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    const multiplier = math_fixed_from_raw(MATH_FIXED_ONE - rate.raw)
+
+    return math_fixed_multiply(value, multiplier)
+
+proc math_fixed_markup(value: FixedPoint, rate: FixedPoint) -> FixedPointResult
+    if rate.raw < 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    const multiplier = math_fixed_add(math_fixed_one(), rate)
+
+    if multiplier.status != MATH_FIXED_OK
+        return multiplier
+
+    return math_fixed_multiply(value, multiplier.value)
+
+proc math_fixed_tax(value: FixedPoint, rate: FixedPoint) -> FixedPointResult
+    if rate.raw < 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    return math_fixed_multiply(value, rate)
+
+proc math_fixed_tax_included(value: FixedPoint, rate: FixedPoint) -> FixedPointResult
+    return math_fixed_markup(value, rate)
+
+proc math_fixed_tax_excluded(value: FixedPoint, rate: FixedPoint) -> FixedPointResult
+    if rate.raw < 0
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    const multiplier = math_fixed_add(math_fixed_one(), rate)
+
+    if multiplier.status != MATH_FIXED_OK
+        return multiplier
+
+    return math_fixed_divide(value, multiplier.value)
+
+proc math_fixed_simple_interest(principal: FixedPoint, rate: FixedPoint, periods: i64) -> FixedPointResult
+    if periods < 0
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    const interest = math_fixed_multiply(principal, rate)
+
+    if interest.status != MATH_FIXED_OK
+        return interest
+
+    return math_fixed_multiply_integer(interest.value, periods)
+
+proc math_fixed_simple_amount(principal: FixedPoint, rate: FixedPoint, periods: i64) -> FixedPointResult
+    const interest = math_fixed_simple_interest(principal, rate, periods)
+
+    if interest.status != MATH_FIXED_OK
+        return interest
+
+    return math_fixed_add(principal, interest.value)
+
+proc math_fixed_compound_amount(principal: FixedPoint, rate: FixedPoint, periods: u64) -> FixedPointResult
+    if rate.raw < -MATH_FIXED_ONE
+        return math_fixed_failure(MATH_FIXED_DOMAIN_ERROR)
+
+    const base = math_fixed_add(math_fixed_one(), rate)
+
+    if base.status != MATH_FIXED_OK
+        return base
+
+    const power = math_fixed_power_unsigned(base.value, periods)
+
+    if power.status != MATH_FIXED_OK
+        return power
+
+    return math_fixed_multiply(principal, power.value)
+
+proc math_fixed_compound_interest(principal: FixedPoint, rate: FixedPoint, periods: u64) -> FixedPointResult
+    const amount = math_fixed_compound_amount(principal, rate, periods)
+
+    if amount.status != MATH_FIXED_OK
+        return amount
+
+    return math_fixed_subtract(amount.value, principal)
+
+# ============================================================================
+# Angle conversions
+# ============================================================================
+
+proc math_fixed_degrees_to_radians(value: FixedPoint) -> FixedPointResult
+    const product = math_fixed_multiply(value, math_fixed_pi())
+
+    if product.status != MATH_FIXED_OK
+        return product
+
+    return math_fixed_divide_integer(product.value, 180)
+
+proc math_fixed_radians_to_degrees(value: FixedPoint) -> FixedPointResult
+    const product = math_fixed_multiply_integer(value, 180)
+
+    if product.status != MATH_FIXED_OK
+        return product
+
+    return math_fixed_divide(product.value, math_fixed_pi())
+
+proc math_fixed_normalize_degrees(value: FixedPoint) -> FixedPointResult
+    return math_fixed_modulo(value, math_fixed_from_i32(360))
+
+proc math_fixed_normalize_radians(value: FixedPoint) -> FixedPointResult
+    return math_fixed_modulo(value, math_fixed_tau())
+
+# ============================================================================
+# Array operations
+# ============================================================================
+
+proc math_fixed_array_sum(values: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0
+        return math_fixed_success(0)
+
+    if values == null
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    mut result = math_fixed_zero()
+    mut index: u64 = 0
+
+    while index < count
+        const sum = math_fixed_add(result, values[index])
+
+        if sum.status != MATH_FIXED_OK
+            return sum
+
+        result = sum.value
+        index += 1
+
+    return math_fixed_success(result.raw)
+
+proc math_fixed_array_product(values: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0
+        return math_fixed_success(MATH_FIXED_ONE)
+
+    if values == null
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    mut result = math_fixed_one()
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_fixed_multiply(result, values[index])
+
+        if product.status != MATH_FIXED_OK
+            return product
+
+        result = product.value
+        index += 1
+
+    return math_fixed_success(result.raw)
+
+proc math_fixed_array_minimum(values: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0 or values == null
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 1
+
+    while index < count
+        if values[index].raw < result.raw
+            result = values[index]
+
+        index += 1
+
+    return math_fixed_success(result.raw)
+
+proc math_fixed_array_maximum(values: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0 or values == null
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 1
+
+    while index < count
+        if values[index].raw > result.raw
+            result = values[index]
+
+        index += 1
+
+    return math_fixed_success(result.raw)
+
+proc math_fixed_array_mean(values: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0 or count > 9223372036854775807
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    const sum = math_fixed_array_sum(values, count)
+
+    if sum.status != MATH_FIXED_OK
+        return sum
+
+    const divisor: i64 = (count) as i64
+
+    return math_fixed_divide_integer(sum.value, divisor)
+
+proc math_fixed_array_equal(first: *const FixedPoint, second: *const FixedPoint, count: u64) -> Bool
+    if count == 0
+        return true
+
+    if first == null or second == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if first[index].raw != second[index].raw
+            return false
+
+        index += 1
+
+    return true
+
+proc math_fixed_array_near(first: *const FixedPoint, second: *const FixedPoint, count: u64, tolerance: FixedPoint) -> Bool
+    if tolerance.raw < 0
+        return false
+
+    if count == 0
+        return true
+
+    if first == null or second == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_fixed_near(first[index], second[index], tolerance)
+            return false
+
+        index += 1
+
+    return true
+
+proc math_fixed_array_fill(destination: *FixedPoint, count: u64, value: FixedPoint) -> i32
+    if count == 0
+        return MATH_FIXED_OK
+
+    if destination == null
+        return MATH_FIXED_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        destination[index] = value
+        index += 1
+
+    return MATH_FIXED_OK
+
+proc math_fixed_array_scale(values: *FixedPoint, count: u64, factor: FixedPoint) -> i32
+    if count == 0
+        return MATH_FIXED_OK
+
+    if values == null
+        return MATH_FIXED_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_fixed_multiply(values[index], factor)
+
+        if result.status != MATH_FIXED_OK
+            return result.status
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const result = math_fixed_multiply(values[index], factor)
+
+        values[index] = result.value
+        index += 1
+
+    return MATH_FIXED_OK
+
+proc math_fixed_array_dot(first: *const FixedPoint, second: *const FixedPoint, count: u64) -> FixedPointResult
+    if count == 0
+        return math_fixed_success(0)
+
+    if first == null or second == null
+        return math_fixed_failure(MATH_FIXED_INVALID)
+
+    mut result = math_fixed_zero()
+    mut index: u64 = 0
+
+    while index < count
+        const product = math_fixed_multiply(first[index], second[index])
+
+        if product.status != MATH_FIXED_OK
+            return product
+
+        const sum = math_fixed_add(result, product.value)
+
+        if sum.status != MATH_FIXED_OK
+            return sum
+
+        result = sum.value
+        index += 1
+
+    return math_fixed_success(result.raw)
+
+# ============================================================================
+# Statistics
+# ============================================================================
+
+proc math_fixed_statistics(values: *const FixedPoint, count: u64) -> FixedPointStatistics
+    mut result: FixedPointStatistics
+
+    result.count = count
+    result.minimum = math_fixed_zero()
+    result.maximum = math_fixed_zero()
+    result.sum = math_fixed_zero()
+    result.mean = math_fixed_zero()
+    result.status = MATH_FIXED_OK
+
+    if count == 0 or values == null
+        result.status = MATH_FIXED_INVALID
+
+        return result
+
+    if count > 9223372036854775807
+        result.status = MATH_FIXED_INVALID
+
+        return result
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if value.raw < result.minimum.raw
+            result.minimum = value
+
+        if value.raw > result.maximum.raw
+            result.maximum = value
+
+        const sum = math_fixed_add(result.sum, value)
+
+        if sum.status != MATH_FIXED_OK
+            result.status = sum.status
+
+            return result
+
+        result.sum = sum.value
+        index += 1
+
+    const divisor: i64 = (count) as i64
+
+    const mean = math_fixed_divide_integer(result.sum, divisor)
+
+    result.mean = mean.value
+    result.status = mean.status
+
+    return result
+
+# ============================================================================
+# Binary fixed-point conversions
+# Q8.8, Q16.16 and Q32.32
+# ============================================================================
+
+proc math_fixed_from_q8_8(value: i16) -> FixedPointResult
+    const converted: i64 = value
+
+    return math_fixed_ratio(converted, 256)
+
+proc math_fixed_from_q16_16(value: i32) -> FixedPointResult
+    const converted: i64 = value
+
+    return math_fixed_ratio(converted, 65536)
+
+proc math_fixed_from_q32_32(value: i64) -> FixedPointResult
+    return math_fixed_ratio(value, 4294967296)
+
+proc math_fixed_to_binary(value: FixedPoint, scale: u64) -> FixedPointIntegerResult
+    const magnitude = math_fixed_magnitude_raw(value.raw)
+
+    const whole = magnitude / 1000000
+    const remainder = magnitude % 1000000
+
+    mut limit: u64 = 9223372036854775807
+
+    if value.raw < 0
+        limit = 9223372036854775808
+
+    const integer = math_fixed_unsigned_multiply(whole, scale, limit)
+
+    if integer.status != MATH_FIXED_OK
+        return math_fixed_integer_result(0, integer.status)
+
+    const scale_whole = scale / 1000000
+    const scale_remainder = scale % 1000000
+
+    const fractional_whole = math_fixed_unsigned_multiply(remainder, scale_whole, limit)
+
+    if fractional_whole.status != MATH_FIXED_OK
+        return math_fixed_integer_result(0, fractional_whole.status)
+
+    const fractional_remainder = remainder * scale_remainder / 1000000
+
+    const fraction = math_fixed_unsigned_add(fractional_whole.value, fractional_remainder, limit)
+
+    if fraction.status != MATH_FIXED_OK
+        return math_fixed_integer_result(0, fraction.status)
+
+    const combined = math_fixed_unsigned_add(integer.value, fraction.value, limit)
+
+    if combined.status != MATH_FIXED_OK
+        return math_fixed_integer_result(0, combined.status)
+
+    const signed_result = math_fixed_from_magnitude(combined.value, value.raw < 0)
+
+    return math_fixed_integer_result(signed_result.value.raw, signed_result.status)
+
+proc math_fixed_to_q8_8(value: FixedPoint) -> FixedPointIntegerResult
+    const result = math_fixed_to_binary(value, 256)
+
+    if result.status != MATH_FIXED_OK
+        return result
+
+    if result.value < -32768 or result.value > 32767
+        return math_fixed_integer_result(0, MATH_FIXED_OVERFLOW)
+
+    return result
+
+proc math_fixed_to_q16_16(value: FixedPoint) -> FixedPointIntegerResult
+    const result = math_fixed_to_binary(value, 65536)
+
+    if result.status != MATH_FIXED_OK
+        return result
+
+    if result.value < -2147483648 or result.value > 2147483647
+        return math_fixed_integer_result(0, MATH_FIXED_OVERFLOW)
+
+    return result
+
+proc math_fixed_to_q32_32(value: FixedPoint) -> FixedPointIntegerResult
+    return math_fixed_to_binary(value, 4294967296)
+
+# ============================================================================
+# Metadata
+# ============================================================================
+
+proc math_fixed_precision() -> i32
+    return MATH_FIXED_PRECISION
+
+proc math_fixed_scale() -> i64
+    return MATH_FIXED_SCALE
+
+proc math_fixed_resolution() -> f64
+    return 0.000001
+
+proc math_fixed_storage_bits() -> i32
+    return 64
+
+proc math_fixed_status_name(status: i32) -> String
+    if status == MATH_FIXED_OK
+        return "success"
+
+    if status == MATH_FIXED_INVALID
+        return "invalid argument"
+
+    if status == MATH_FIXED_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_FIXED_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_FIXED_DOMAIN_ERROR
+        return "domain error"
+
+    if status == MATH_FIXED_NOT_CONVERGED
+        return "not converged"
+
+    return "unknown fixed-point error"
+
+# ============================================================================
+# Self-tests
+# ============================================================================
+
+proc math_fixed_test_constructor() -> Bool
+    const value = math_fixed_from_i32(42)
+
+    return value.raw == 42000000
+
+proc math_fixed_test_parts() -> Bool
+    const result = math_fixed_from_parts(12, 345678, false)
+
+    return result.status == 0 and result.value.raw == 12345678
+
+proc math_fixed_test_negative_parts() -> Bool
+    const result = math_fixed_from_parts(0, 500000, true)
+
+    return result.status == 0 and result.value.raw == -500000
+
+proc math_fixed_test_add() -> Bool
+    const first = math_fixed_from_raw(1250000)
+    const second = math_fixed_from_raw(2750000)
+
+    const result = math_fixed_add(first, second)
+
+    return result.status == 0 and result.value.raw == 4000000
+
+proc math_fixed_test_subtract() -> Bool
+    const first = math_fixed_from_raw(5000000)
+    const second = math_fixed_from_raw(1250000)
+
+    const result = math_fixed_subtract(first, second)
+
+    return result.status == 0 and result.value.raw == 3750000
+
+proc math_fixed_test_multiply() -> Bool
+    const first = math_fixed_from_raw(1500000)
+    const second = math_fixed_from_raw(2500000)
+
+    const result = math_fixed_multiply(first, second)
+
+    return result.status == 0 and result.value.raw == 3750000
+
+proc math_fixed_test_multiply_negative() -> Bool
+    const first = math_fixed_from_raw(-1500000)
+    const second = math_fixed_from_raw(2500000)
+
+    const result = math_fixed_multiply(first, second)
+
+    return result.status == 0 and result.value.raw == -3750000
+
+proc math_fixed_test_divide() -> Bool
+    const first = math_fixed_from_i32(7)
+    const second = math_fixed_from_i32(2)
+
+    const result = math_fixed_divide(first, second)
+
+    return result.status == 0 and result.value.raw == 3500000
+
+proc math_fixed_test_divide_fraction() -> Bool
+    const result = math_fixed_ratio(1, 3)
+
+    return result.status == 0 and result.value.raw == 333333
+
+proc math_fixed_test_divide_zero() -> Bool
+    const result = math_fixed_divide(math_fixed_one(), math_fixed_zero())
+
+    return result.status == MATH_FIXED_DIVISION_BY_ZERO
+
+proc math_fixed_test_add_overflow() -> Bool
+    const result = math_fixed_add(math_fixed_maximum(), math_fixed_epsilon())
+
+    return result.status == MATH_FIXED_OVERFLOW
+
+proc math_fixed_test_subtract_overflow() -> Bool
+    const result = math_fixed_subtract(math_fixed_minimum(), math_fixed_epsilon())
+
+    return result.status == MATH_FIXED_OVERFLOW
+
+proc math_fixed_test_multiply_overflow() -> Bool
+    const result = math_fixed_multiply(math_fixed_maximum(), math_fixed_from_i32(2))
+
+    return result.status == MATH_FIXED_OVERFLOW
+
+proc math_fixed_test_negate_overflow() -> Bool
+    const result = math_fixed_negate(math_fixed_minimum())
+
+    return result.status == MATH_FIXED_OVERFLOW
+
+proc math_fixed_test_floor() -> Bool
+    const result = math_fixed_floor(math_fixed_from_raw(-1250000))
+
+    return result.status == 0 and result.value.raw == -2000000
+
+proc math_fixed_test_ceil() -> Bool
+    const result = math_fixed_ceil(math_fixed_from_raw(-1250000))
+
+    return result.status == 0 and result.value.raw == -1000000
+
+proc math_fixed_test_round() -> Bool
+    const first = math_fixed_round(math_fixed_from_raw(1500000))
+    const second = math_fixed_round(math_fixed_from_raw(-1500000))
+
+    return first.value.raw == 2000000 and second.value.raw == -2000000
+
+proc math_fixed_test_round_even() -> Bool
+    const first = math_fixed_round_even(math_fixed_from_raw(2500000))
+    const second = math_fixed_round_even(math_fixed_from_raw(3500000))
+
+    return first.value.raw == 2000000 and second.value.raw == 4000000
+
+proc math_fixed_test_quantize() -> Bool
+    const result = math_fixed_round_decimals(math_fixed_from_raw(1234567), 2)
+
+    return result.status == 0 and result.value.raw == 1230000
+
+proc math_fixed_test_power() -> Bool
+    const result = math_fixed_power(math_fixed_from_i32(2), 10)
+
+    return result.status == 0 and result.value.raw == 1024000000
+
+proc math_fixed_test_negative_power() -> Bool
+    const result = math_fixed_power(math_fixed_from_i32(2), -3)
+
+    return result.status == 0 and result.value.raw == 125000
+
+proc math_fixed_test_sqrt() -> Bool
+    const first = math_fixed_sqrt(math_fixed_from_i32(4))
+    const second = math_fixed_sqrt(math_fixed_from_i32(2))
+
+    return first.value.raw == 2000000 and second.value.raw == 1414213
+
+proc math_fixed_test_sqrt_domain() -> Bool
+    const result = math_fixed_sqrt(math_fixed_negative_one())
+
+    return result.status == MATH_FIXED_DOMAIN_ERROR
+
+proc math_fixed_test_modulo() -> Bool
+    const first = math_fixed_from_i32(-7)
+    const second = math_fixed_from_i32(3)
+
+    const result = math_fixed_modulo(first, second)
+
+    return result.status == 0 and result.value.raw == 2000000
+
+proc math_fixed_test_distance() -> Bool
+    const first = math_fixed_from_i32(-3)
+    const second = math_fixed_from_i32(5)
+
+    const result = math_fixed_distance(first, second)
+
+    return result.status == 0 and result.value.raw == 8000000
+
+proc math_fixed_test_midpoint() -> Bool
+    const result = math_fixed_midpoint(math_fixed_from_i32(2), math_fixed_from_i32(8))
+
+    return result.raw == 5000000
+
+proc math_fixed_test_lerp() -> Bool
+    const first = math_fixed_from_i32(10)
+    const second = math_fixed_from_i32(20)
+
+    const result = math_fixed_lerp(first, second, math_fixed_half())
+
+    return result.status == 0 and result.value.raw == 15000000
+
+proc math_fixed_test_clamp() -> Bool
+    const value = math_fixed_from_i32(15)
+    const lower = math_fixed_zero()
+    const upper = math_fixed_from_i32(10)
+
+    const result = math_fixed_clamp(value, lower, upper)
+
+    return result.status == 0 and result.value.raw == 10000000
+
+proc math_fixed_test_saturation() -> Bool
+    const result = math_fixed_saturating_add(math_fixed_maximum(), math_fixed_one())
+
+    return result.raw == MATH_FIXED_MAX
+
+proc math_fixed_test_percentage() -> Bool
+    const result = math_fixed_percentage_of(math_fixed_from_i32(200), math_fixed_from_i32(15))
+
+    return result.status == 0 and result.value.raw == 30000000
+
+proc math_fixed_test_discount() -> Bool
+    const result = math_fixed_discount(math_fixed_from_i32(100), math_fixed_from_raw(200000))
+
+    return result.status == 0 and result.value.raw == 80000000
+
+proc math_fixed_test_compound() -> Bool
+    const principal = math_fixed_from_i32(100)
+    const rate = math_fixed_from_raw(100000)
+
+    const result = math_fixed_compound_amount(principal, rate, 2)
+
+    return result.status == 0 and result.value.raw == 121000000
+
+proc math_fixed_test_q8_8() -> Bool
+    const result = math_fixed_from_q8_8(384)
+
+    return result.status == 0 and result.value.raw == 1500000
+
+proc math_fixed_test_q16_16() -> Bool
+    const result = math_fixed_to_q16_16(math_fixed_from_raw(1500000))
+
+    return result.status == 0 and result.value == 98304
+
+proc math_fixed_test_q32_32() -> Bool
+    const result = math_fixed_from_q32_32(6442450944)
+
+    return result.status == 0 and result.value.raw == 1500000
+
+proc math_fixed_test_extreme_magnitude() -> Bool
+    const result = math_fixed_magnitude_raw(MATH_FIXED_MIN)
+
+    return result == 9223372036854775808
+
+proc math_fixed_test_extreme_distance() -> Bool
+    const result = math_fixed_distance_raw(math_fixed_minimum(), math_fixed_maximum())
+
+    return result == 18446744073709551615
+
+proc math_fixed_test_extreme_division() -> Bool
+    const result = math_fixed_divide(math_fixed_minimum(), math_fixed_one())
+
+    return result.status == 0 and result.value.raw == MATH_FIXED_MIN
+
+proc math_fixed_test_extreme_multiplication() -> Bool
+    const result = math_fixed_multiply(math_fixed_minimum(), math_fixed_one())
+
+    return result.status == 0 and result.value.raw == MATH_FIXED_MIN
+
+proc math_fixed_test_smoothstep() -> Bool
+    const result = math_fixed_smoothstep(math_fixed_half())
+
+    return result.raw == 500000
+
+proc math_fixed_self_test_count() -> i32
+    return 40
+
+proc math_fixed_self_test() -> Bool
+    if not math_fixed_test_constructor()
+        return false
+
+    if not math_fixed_test_parts()
+        return false
+
+    if not math_fixed_test_negative_parts()
+        return false
+
+    if not math_fixed_test_add()
+        return false
+
+    if not math_fixed_test_subtract()
+        return false
+
+    if not math_fixed_test_multiply()
+        return false
+
+    if not math_fixed_test_multiply_negative()
+        return false
+
+    if not math_fixed_test_divide()
+        return false
+
+    if not math_fixed_test_divide_fraction()
+        return false
+
+    if not math_fixed_test_divide_zero()
+        return false
+
+    if not math_fixed_test_add_overflow()
+        return false
+
+    if not math_fixed_test_subtract_overflow()
+        return false
+
+    if not math_fixed_test_multiply_overflow()
+        return false
+
+    if not math_fixed_test_negate_overflow()
+        return false
+
+    if not math_fixed_test_floor()
+        return false
+
+    if not math_fixed_test_ceil()
+        return false
+
+    if not math_fixed_test_round()
+        return false
+
+    if not math_fixed_test_round_even()
+        return false
+
+    if not math_fixed_test_quantize()
+        return false
+
+    if not math_fixed_test_power()
+        return false
+
+    if not math_fixed_test_negative_power()
+        return false
+
+    if not math_fixed_test_sqrt()
+        return false
+
+    if not math_fixed_test_sqrt_domain()
+        return false
+
+    if not math_fixed_test_modulo()
+        return false
+
+    if not math_fixed_test_distance()
+        return false
+
+    if not math_fixed_test_midpoint()
+        return false
+
+    if not math_fixed_test_lerp()
+        return false
+
+    if not math_fixed_test_clamp()
+        return false
+
+    if not math_fixed_test_saturation()
+        return false
+
+    if not math_fixed_test_percentage()
+        return false
+
+    if not math_fixed_test_discount()
+        return false
+
+    if not math_fixed_test_compound()
+        return false
+
+    if not math_fixed_test_q8_8()
+        return false
+
+    if not math_fixed_test_q16_16()
+        return false
+
+    if not math_fixed_test_q32_32()
+        return false
+
+    if not math_fixed_test_extreme_magnitude()
+        return false
+
+    if not math_fixed_test_extreme_distance()
+        return false
+
+    if not math_fixed_test_extreme_division()
+        return false
+
+    if not math_fixed_test_extreme_multiplication()
+        return false
+
+    if not math_fixed_test_smoothstep()
+        return false
+
+    return true
+
+proc math_fixed_version() -> String
+    return "1.0.0"

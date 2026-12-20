@@ -397,9 +397,38 @@ parse_postfix_expression(struct lexer *lexer)
 			expr = index;
 			continue;
 		}
+		if (tok.token == T_DOT) {
+			struct token field;
+			if (lex(lexer, &field) != T_NAME) {
+				synerr(&field, T_NAME, T_EOF);
+			}
+			struct ast_expression *access = mkexpr(expr->loc);
+			access->type = EXPR_ACCESS;
+			access->access.type = ACCESS_FIELD;
+			access->access._struct = expr;
+			access->access.field = intern_name(lexer->itbl, field.name);
+			expr = access;
+			continue;
+		}
 		unlex(lexer, &tok);
 		return expr;
 	}
+}
+
+static struct ast_expression *
+parse_cast_expression(struct lexer *lexer)
+{
+	struct ast_expression *expr = parse_postfix_expression(lexer);
+	struct token tok;
+	while (lex(lexer, &tok) == T_AS) {
+		struct ast_expression *cast = mkexpr(expr->loc);
+		cast->type = EXPR_CAST;
+		cast->cast.value = expr;
+		cast->cast.target = parse_value_type(lexer);
+		expr = cast;
+	}
+	unlex(lexer, &tok);
+	return expr;
 }
 
 static struct ast_expression *
@@ -429,7 +458,7 @@ parse_unary_expression(struct lexer *lexer)
 		return expr;
 	}
 	unlex(lexer, &tok);
-	return parse_postfix_expression(lexer);
+	return parse_cast_expression(lexer);
 }
 
 static struct ast_expression *

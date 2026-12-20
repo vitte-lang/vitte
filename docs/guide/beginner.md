@@ -49,7 +49,15 @@ proc main()
     println(answer)
 ```
 
-Value-returning procedures declare their result type with `->`. Vitte does not infer a procedure's return type. Conversion syntax is not part of the current language; do not write an assumed cast such as `i32(value)` unless a real procedure with that name is in scope.
+Value-returning procedures declare their result type with `->`. Vitte does not infer a procedure's return type. Explicit numeric conversions use `value as Type`; a cast does not check range or preserve a value that the destination cannot represent.
+
+```vit
+proc main()
+    const count: i64 = 42 as i64
+    const narrowed: u8 = 258 as u8
+    println(count)
+    println(narrowed)
+```
 
 ## Branches and loops
 

@@ -1,0 +1,2828 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/range
+# ============================================================
+
+const MATH_RANGE_OK: i32 = 0
+const MATH_RANGE_INVALID: i32 = -1
+const MATH_RANGE_EMPTY: i32 = -2
+const MATH_RANGE_OVERFLOW: i32 = -3
+const MATH_RANGE_OUT_OF_BOUNDS: i32 = -4
+const MATH_RANGE_BUFFER_SMALL: i32 = -5
+const MATH_RANGE_NON_FINITE: i32 = -6
+const MATH_RANGE_DISJOINT: i32 = -7
+const MATH_RANGE_ZERO_WIDTH: i32 = -8
+const MATH_RANGE_ZERO_STEP: i32 = -9
+
+const MATH_RANGE_OPEN: i32 = 0
+const MATH_RANGE_CLOSED: i32 = 1
+const MATH_RANGE_LEFT_OPEN: i32 = 2
+const MATH_RANGE_RIGHT_OPEN: i32 = 3
+
+const MATH_RANGE_I64_MAX: i64 = 9223372036854775807
+const MATH_RANGE_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_RANGE_U64_MAX: u64 = 18446744073709551615
+const MATH_RANGE_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_RANGE_EPSILON: f64 = 0.000000000001
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct RangeI64
+    minimum: i64
+    maximum: i64
+
+struct RangeU64
+    minimum: u64
+    maximum: u64
+
+struct RangeF64
+    minimum: f64
+    maximum: f64
+
+struct RangeInterval
+    minimum: f64
+    maximum: f64
+    include_minimum: Bool
+    include_maximum: Bool
+
+struct RangeResultI64
+    value: i64
+    status: i32
+
+struct RangeResultU64
+    value: u64
+    status: i32
+
+struct RangeResultF64
+    value: f64
+    status: i32
+
+struct RangeI64Result
+    value: RangeI64
+    status: i32
+
+struct RangeU64Result
+    value: RangeU64
+    status: i32
+
+struct RangeF64Result
+    value: RangeF64
+    status: i32
+
+struct RangeIntervalResult
+    value: RangeInterval
+    status: i32
+
+struct RangeIntervalPair
+    first: RangeInterval
+    second: RangeInterval
+    count: u32
+    status: i32
+
+struct RangeIteratorI64
+    current: i64
+    maximum: i64
+    step: i64
+    finished: Bool
+
+struct RangeIteratorU64
+    current: u64
+    maximum: u64
+    step: u64
+    finished: Bool
+
+struct RangeIteratorResultI64
+    value: i64
+    available: Bool
+    status: i32
+
+struct RangeIteratorResultU64
+    value: u64
+    available: Bool
+    status: i32
+
+struct RangeProgressionI64
+    start: i64
+    stop: i64
+    step: i64
+
+struct RangeProgressionF64
+    start: f64
+    stop: f64
+    step: f64
+
+struct RangeStatistics
+    minimum: f64
+    maximum: f64
+    width: f64
+    midpoint: f64
+    radius: f64
+    status: i32
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_range_min_i64(a: i64, b: i64) -> i64
+    if a < b
+        return a
+
+    return b
+
+proc math_range_max_i64(a: i64, b: i64) -> i64
+    if a > b
+        return a
+
+    return b
+
+proc math_range_min_u64(a: u64, b: u64) -> u64
+    if a < b
+        return a
+
+    return b
+
+proc math_range_max_u64(a: u64, b: u64) -> u64
+    if a > b
+        return a
+
+    return b
+
+proc math_range_min_f64(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_range_max_f64(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_range_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_range_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_RANGE_F64_MAX and value >= -MATH_RANGE_F64_MAX
+
+proc math_range_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if not math_range_is_finite(a)
+        return false
+
+    if not math_range_is_finite(b)
+        return false
+
+    if not math_range_is_finite(tolerance)
+        return false
+
+    if tolerance < 0.0
+        return false
+
+    return math_range_abs(a - b) <= tolerance
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_range_result_i64(value: i64, status: i32) -> RangeResultI64
+    mut result: RangeResultI64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_result_u64(value: u64, status: i32) -> RangeResultU64
+    mut result: RangeResultU64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_result_f64(value: f64, status: i32) -> RangeResultF64
+    mut result: RangeResultF64
+
+    result.value = value
+    result.status = status
+
+    return result
+
+# ============================================================
+# Range constructors
+# ============================================================
+
+proc math_range_i64(minimum: i64, maximum: i64) -> RangeI64
+    mut result: RangeI64
+
+    result.minimum = minimum
+    result.maximum = maximum
+
+    return result
+
+proc math_range_u64(minimum: u64, maximum: u64) -> RangeU64
+    mut result: RangeU64
+
+    result.minimum = minimum
+    result.maximum = maximum
+
+    return result
+
+proc math_range_f64(minimum: f64, maximum: f64) -> RangeF64
+    mut result: RangeF64
+
+    result.minimum = minimum
+    result.maximum = maximum
+
+    return result
+
+proc math_range_i64_result(value: RangeI64, status: i32) -> RangeI64Result
+    mut result: RangeI64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_u64_result(value: RangeU64, status: i32) -> RangeU64Result
+    mut result: RangeU64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_f64_result(value: RangeF64, status: i32) -> RangeF64Result
+    mut result: RangeF64Result
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_ordered_i64(a: i64, b: i64) -> RangeI64
+    return math_range_i64(
+        math_range_min_i64(a, b),
+        math_range_max_i64(a, b)
+    )
+
+proc math_range_ordered_u64(a: u64, b: u64) -> RangeU64
+    return math_range_u64(
+        math_range_min_u64(a, b),
+        math_range_max_u64(a, b)
+    )
+
+proc math_range_ordered_f64(a: f64, b: f64) -> RangeF64
+    return math_range_f64(
+        math_range_min_f64(a, b),
+        math_range_max_f64(a, b)
+    )
+
+proc math_range_empty_i64() -> RangeI64
+    return math_range_i64(1, 0)
+
+proc math_range_empty_u64() -> RangeU64
+    return math_range_u64(1, 0)
+
+proc math_range_empty_f64() -> RangeF64
+    return math_range_f64(1.0, 0.0)
+
+proc math_range_full_i64() -> RangeI64
+    return math_range_i64(
+        MATH_RANGE_I64_MIN,
+        MATH_RANGE_I64_MAX
+    )
+
+proc math_range_full_u64() -> RangeU64
+    return math_range_u64(0, MATH_RANGE_U64_MAX)
+
+proc math_range_unit() -> RangeF64
+    return math_range_f64(0.0, 1.0)
+
+proc math_range_signed_unit() -> RangeF64
+    return math_range_f64(-1.0, 1.0)
+
+# ============================================================
+# Validation
+# ============================================================
+
+proc math_range_valid_i64(value: RangeI64) -> Bool
+    return value.minimum <= value.maximum
+
+proc math_range_valid_u64(value: RangeU64) -> Bool
+    return value.minimum <= value.maximum
+
+proc math_range_valid_f64(value: RangeF64) -> Bool
+    if not math_range_is_finite(value.minimum)
+        return false
+
+    if not math_range_is_finite(value.maximum)
+        return false
+
+    return value.minimum <= value.maximum
+
+proc math_range_is_empty_i64(value: RangeI64) -> Bool
+    return value.minimum > value.maximum
+
+proc math_range_is_empty_u64(value: RangeU64) -> Bool
+    return value.minimum > value.maximum
+
+proc math_range_is_empty_f64(value: RangeF64) -> Bool
+    return math_range_valid_f64(value) == false
+
+proc math_range_is_singleton_i64(value: RangeI64) -> Bool
+    return value.minimum == value.maximum
+
+proc math_range_is_singleton_u64(value: RangeU64) -> Bool
+    return value.minimum == value.maximum
+
+proc math_range_is_singleton_f64(value: RangeF64) -> Bool
+    return math_range_valid_f64(value) and value.minimum == value.maximum
+
+# ============================================================
+# Membership
+# ============================================================
+
+proc math_range_contains_i64(range: RangeI64, value: i64) -> Bool
+    return value >= range.minimum and value <= range.maximum
+
+proc math_range_contains_u64(range: RangeU64, value: u64) -> Bool
+    return value >= range.minimum and value <= range.maximum
+
+proc math_range_contains_f64(range: RangeF64, value: f64) -> Bool
+    if not math_range_valid_f64(range)
+        return false
+
+    if not math_range_is_finite(value)
+        return false
+
+    return value >= range.minimum and value <= range.maximum
+
+proc math_range_contains_strict_i64(range: RangeI64, value: i64) -> Bool
+    return value > range.minimum and value < range.maximum
+
+proc math_range_contains_strict_f64(range: RangeF64, value: f64) -> Bool
+    return math_range_valid_f64(range) and value > range.minimum and value < range.maximum
+
+proc math_range_contains_zero_i64(range: RangeI64) -> Bool
+    return math_range_contains_i64(range, 0)
+
+proc math_range_contains_zero_f64(range: RangeF64) -> Bool
+    return math_range_contains_f64(range, 0.0)
+
+proc math_range_contains_range_i64(outer: RangeI64, inner: RangeI64) -> Bool
+    if not math_range_valid_i64(outer)
+        return false
+
+    if not math_range_valid_i64(inner)
+        return false
+
+    return inner.minimum >= outer.minimum and inner.maximum <= outer.maximum
+
+proc math_range_contains_range_u64(outer: RangeU64, inner: RangeU64) -> Bool
+    if not math_range_valid_u64(outer)
+        return false
+
+    if not math_range_valid_u64(inner)
+        return false
+
+    return inner.minimum >= outer.minimum and inner.maximum <= outer.maximum
+
+proc math_range_contains_range_f64(outer: RangeF64, inner: RangeF64) -> Bool
+    if not math_range_valid_f64(outer)
+        return false
+
+    if not math_range_valid_f64(inner)
+        return false
+
+    return inner.minimum >= outer.minimum and inner.maximum <= outer.maximum
+
+# ============================================================
+# Equality
+# ============================================================
+
+proc math_range_equal_i64(a: RangeI64, b: RangeI64) -> Bool
+    return a.minimum == b.minimum and a.maximum == b.maximum
+
+proc math_range_equal_u64(a: RangeU64, b: RangeU64) -> Bool
+    return a.minimum == b.minimum and a.maximum == b.maximum
+
+proc math_range_equal_f64(a: RangeF64, b: RangeF64) -> Bool
+    return a.minimum == b.minimum and a.maximum == b.maximum
+
+proc math_range_almost_equal(a: RangeF64, b: RangeF64, tolerance: f64) -> Bool
+    return math_range_near(a.minimum, b.minimum, tolerance) and math_range_near(a.maximum, b.maximum, tolerance)
+
+# ============================================================
+# Overflow-safe signed encoding
+# ============================================================
+
+proc math_range_encode_i64(value: i64) -> u64
+    if value < 0
+        const result: u64 = (value - MATH_RANGE_I64_MIN) as u64
+        return result
+
+    const positive: u64 = (value) as u64
+
+    return 9223372036854775808 + positive
+
+proc math_range_decode_i64(value: u64) -> i64
+    if value < 9223372036854775808
+        const offset: i64 = (value) as i64
+        return MATH_RANGE_I64_MIN + offset
+
+    const result: i64 = (value - 9223372036854775808) as i64
+
+    return result
+
+# ============================================================
+# Width and cardinality
+# ============================================================
+
+proc math_range_width_i64(range: RangeI64) -> RangeResultU64
+    if not math_range_valid_i64(range)
+        return math_range_result_u64(0, MATH_RANGE_EMPTY)
+
+    const lower = math_range_encode_i64(range.minimum)
+    const upper = math_range_encode_i64(range.maximum)
+
+    return math_range_result_u64(upper - lower, MATH_RANGE_OK)
+
+proc math_range_width_u64(range: RangeU64) -> RangeResultU64
+    if not math_range_valid_u64(range)
+        return math_range_result_u64(0, MATH_RANGE_EMPTY)
+
+    return math_range_result_u64(
+        range.maximum - range.minimum,
+        MATH_RANGE_OK
+    )
+
+proc math_range_width_f64(range: RangeF64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    const width = range.maximum - range.minimum
+
+    if not math_range_is_finite(width)
+        return math_range_result_f64(0.0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_f64(width, MATH_RANGE_OK)
+
+proc math_range_count_i64(range: RangeI64) -> RangeResultU64
+    const width = math_range_width_i64(range)
+
+    if width.status != MATH_RANGE_OK
+        return width
+
+    if width.value == MATH_RANGE_U64_MAX
+        return math_range_result_u64(0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_u64(width.value + 1, MATH_RANGE_OK)
+
+proc math_range_count_u64(range: RangeU64) -> RangeResultU64
+    const width = math_range_width_u64(range)
+
+    if width.status != MATH_RANGE_OK
+        return width
+
+    if width.value == MATH_RANGE_U64_MAX
+        return math_range_result_u64(0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_u64(width.value + 1, MATH_RANGE_OK)
+
+# ============================================================
+# Midpoint and radius
+# ============================================================
+
+proc math_range_midpoint_i64(range: RangeI64) -> RangeResultI64
+    if not math_range_valid_i64(range)
+        return math_range_result_i64(0, MATH_RANGE_EMPTY)
+
+    const lower = math_range_encode_i64(range.minimum)
+    const upper = math_range_encode_i64(range.maximum)
+
+    const midpoint = lower + (upper - lower) / 2
+
+    return math_range_result_i64(
+        math_range_decode_i64(midpoint),
+        MATH_RANGE_OK
+    )
+
+proc math_range_midpoint_u64(range: RangeU64) -> RangeResultU64
+    if not math_range_valid_u64(range)
+        return math_range_result_u64(0, MATH_RANGE_EMPTY)
+
+    return math_range_result_u64(
+        range.minimum + (range.maximum - range.minimum) / 2,
+        MATH_RANGE_OK
+    )
+
+proc math_range_midpoint_f64(range: RangeF64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    const value = range.minimum / 2.0 + range.maximum / 2.0
+
+    return math_range_result_f64(value, MATH_RANGE_OK)
+
+proc math_range_radius(range: RangeF64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    const radius = range.maximum / 2.0 - range.minimum / 2.0
+
+    return math_range_result_f64(radius, MATH_RANGE_OK)
+
+# ============================================================
+# Clamping
+# ============================================================
+
+proc math_range_clamp_i64(range: RangeI64, value: i64) -> RangeResultI64
+    if not math_range_valid_i64(range)
+        return math_range_result_i64(0, MATH_RANGE_INVALID)
+
+    if value < range.minimum
+        return math_range_result_i64(range.minimum, MATH_RANGE_OK)
+
+    if value > range.maximum
+        return math_range_result_i64(range.maximum, MATH_RANGE_OK)
+
+    return math_range_result_i64(value, MATH_RANGE_OK)
+
+proc math_range_clamp_u64(range: RangeU64, value: u64) -> RangeResultU64
+    if not math_range_valid_u64(range)
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    if value < range.minimum
+        return math_range_result_u64(range.minimum, MATH_RANGE_OK)
+
+    if value > range.maximum
+        return math_range_result_u64(range.maximum, MATH_RANGE_OK)
+
+    return math_range_result_u64(value, MATH_RANGE_OK)
+
+proc math_range_clamp_f64(range: RangeF64, value: f64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    if not math_range_is_finite(value)
+        return math_range_result_f64(0.0, MATH_RANGE_NON_FINITE)
+
+    if value < range.minimum
+        return math_range_result_f64(range.minimum, MATH_RANGE_OK)
+
+    if value > range.maximum
+        return math_range_result_f64(range.maximum, MATH_RANGE_OK)
+
+    return math_range_result_f64(value, MATH_RANGE_OK)
+
+proc math_range_saturate(value: f64) -> RangeResultF64
+    return math_range_clamp_f64(math_range_unit(), value)
+
+# ============================================================
+# Overlap
+# ============================================================
+
+proc math_range_overlaps_i64(a: RangeI64, b: RangeI64) -> Bool
+    if not math_range_valid_i64(a) or not math_range_valid_i64(b)
+        return false
+
+    return a.minimum <= b.maximum and b.minimum <= a.maximum
+
+proc math_range_overlaps_u64(a: RangeU64, b: RangeU64) -> Bool
+    if not math_range_valid_u64(a) or not math_range_valid_u64(b)
+        return false
+
+    return a.minimum <= b.maximum and b.minimum <= a.maximum
+
+proc math_range_overlaps_f64(a: RangeF64, b: RangeF64) -> Bool
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return false
+
+    return a.minimum <= b.maximum and b.minimum <= a.maximum
+
+proc math_range_adjacent_i64(a: RangeI64, b: RangeI64) -> Bool
+    if not math_range_valid_i64(a) or not math_range_valid_i64(b)
+        return false
+
+    if a.maximum < b.minimum
+        return a.maximum + 1 == b.minimum
+
+    if b.maximum < a.minimum
+        return b.maximum + 1 == a.minimum
+
+    return false
+
+proc math_range_adjacent_u64(a: RangeU64, b: RangeU64) -> Bool
+    if not math_range_valid_u64(a) or not math_range_valid_u64(b)
+        return false
+
+    if a.maximum < b.minimum
+        return a.maximum + 1 == b.minimum
+
+    if b.maximum < a.minimum
+        return b.maximum + 1 == a.minimum
+
+    return false
+
+proc math_range_touches_f64(a: RangeF64, b: RangeF64) -> Bool
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return false
+
+    return a.maximum == b.minimum or b.maximum == a.minimum
+
+# ============================================================
+# Intersection
+# ============================================================
+
+proc math_range_intersection_i64(a: RangeI64, b: RangeI64) -> RangeI64Result
+    if not math_range_overlaps_i64(a, b)
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_EMPTY
+        )
+
+    const result = math_range_i64(
+        math_range_max_i64(a.minimum, b.minimum),
+        math_range_min_i64(a.maximum, b.maximum)
+    )
+
+    return math_range_i64_result(result, MATH_RANGE_OK)
+
+proc math_range_intersection_u64(a: RangeU64, b: RangeU64) -> RangeU64Result
+    if not math_range_overlaps_u64(a, b)
+        return math_range_u64_result(
+            math_range_empty_u64(),
+            MATH_RANGE_EMPTY
+        )
+
+    const result = math_range_u64(
+        math_range_max_u64(a.minimum, b.minimum),
+        math_range_min_u64(a.maximum, b.maximum)
+    )
+
+    return math_range_u64_result(result, MATH_RANGE_OK)
+
+proc math_range_intersection_f64(a: RangeF64, b: RangeF64) -> RangeF64Result
+    if not math_range_overlaps_f64(a, b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_EMPTY
+        )
+
+    const result = math_range_f64(
+        math_range_max_f64(a.minimum, b.minimum),
+        math_range_min_f64(a.maximum, b.maximum)
+    )
+
+    return math_range_f64_result(result, MATH_RANGE_OK)
+
+# ============================================================
+# Convex hull
+# ============================================================
+
+proc math_range_hull_i64(a: RangeI64, b: RangeI64) -> RangeI64
+    if not math_range_valid_i64(a)
+        return b
+
+    if not math_range_valid_i64(b)
+        return a
+
+    return math_range_i64(
+        math_range_min_i64(a.minimum, b.minimum),
+        math_range_max_i64(a.maximum, b.maximum)
+    )
+
+proc math_range_hull_u64(a: RangeU64, b: RangeU64) -> RangeU64
+    if not math_range_valid_u64(a)
+        return b
+
+    if not math_range_valid_u64(b)
+        return a
+
+    return math_range_u64(
+        math_range_min_u64(a.minimum, b.minimum),
+        math_range_max_u64(a.maximum, b.maximum)
+    )
+
+proc math_range_hull_f64(a: RangeF64, b: RangeF64) -> RangeF64
+    if not math_range_valid_f64(a)
+        return b
+
+    if not math_range_valid_f64(b)
+        return a
+
+    return math_range_f64(
+        math_range_min_f64(a.minimum, b.minimum),
+        math_range_max_f64(a.maximum, b.maximum)
+    )
+
+# ============================================================
+# Union
+# ============================================================
+
+proc math_range_union_i64(a: RangeI64, b: RangeI64) -> RangeI64Result
+    if not math_range_valid_i64(a) or not math_range_valid_i64(b)
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_overlaps_i64(a, b) and not math_range_adjacent_i64(a, b)
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_DISJOINT
+        )
+
+    return math_range_i64_result(
+        math_range_hull_i64(a, b),
+        MATH_RANGE_OK
+    )
+
+proc math_range_union_u64(a: RangeU64, b: RangeU64) -> RangeU64Result
+    if not math_range_valid_u64(a) or not math_range_valid_u64(b)
+        return math_range_u64_result(
+            math_range_empty_u64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_overlaps_u64(a, b) and not math_range_adjacent_u64(a, b)
+        return math_range_u64_result(
+            math_range_empty_u64(),
+            MATH_RANGE_DISJOINT
+        )
+
+    return math_range_u64_result(
+        math_range_hull_u64(a, b),
+        MATH_RANGE_OK
+    )
+
+proc math_range_union_f64(a: RangeF64, b: RangeF64) -> RangeF64Result
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_overlaps_f64(a, b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_DISJOINT
+        )
+
+    return math_range_f64_result(
+        math_range_hull_f64(a, b),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Checked integer arithmetic
+# ============================================================
+
+proc math_range_checked_add(a: i64, b: i64) -> RangeResultI64
+    if b > 0
+        if a > MATH_RANGE_I64_MAX - b
+            return math_range_result_i64(0, MATH_RANGE_OVERFLOW)
+
+    if b < 0
+        if a < MATH_RANGE_I64_MIN - b
+            return math_range_result_i64(0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_i64(a + b, MATH_RANGE_OK)
+
+proc math_range_checked_subtract(a: i64, b: i64) -> RangeResultI64
+    if b > 0
+        if a < MATH_RANGE_I64_MIN + b
+            return math_range_result_i64(0, MATH_RANGE_OVERFLOW)
+
+    if b < 0
+        if a > MATH_RANGE_I64_MAX + b
+            return math_range_result_i64(0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_i64(a - b, MATH_RANGE_OK)
+
+# ============================================================
+# Translation
+# ============================================================
+
+proc math_range_translate_i64(range: RangeI64, offset: i64) -> RangeI64Result
+    if not math_range_valid_i64(range)
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = math_range_checked_add(range.minimum, offset)
+    const upper = math_range_checked_add(range.maximum, offset)
+
+    if lower.status != MATH_RANGE_OK or upper.status != MATH_RANGE_OK
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_i64_result(
+        math_range_i64(lower.value, upper.value),
+        MATH_RANGE_OK
+    )
+
+proc math_range_translate_f64(range: RangeF64, offset: f64) -> RangeF64Result
+    if not math_range_valid_f64(range) or not math_range_is_finite(offset)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = range.minimum + offset
+    const upper = range.maximum + offset
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Scaling
+# ============================================================
+
+proc math_range_scale(range: RangeF64, factor: f64) -> RangeF64Result
+    if not math_range_valid_f64(range) or not math_range_is_finite(factor)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const a = range.minimum * factor
+    const b = range.maximum * factor
+
+    if not math_range_is_finite(a) or not math_range_is_finite(b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_ordered_f64(a, b),
+        MATH_RANGE_OK
+    )
+
+proc math_range_negate(range: RangeF64) -> RangeF64
+    return math_range_f64(-range.maximum, -range.minimum)
+
+proc math_range_absolute(range: RangeF64) -> RangeF64Result
+    if not math_range_valid_f64(range)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if range.minimum >= 0.0
+        return math_range_f64_result(range, MATH_RANGE_OK)
+
+    if range.maximum <= 0.0
+        return math_range_f64_result(
+            math_range_negate(range),
+            MATH_RANGE_OK
+        )
+
+    const upper = math_range_max_f64(
+        -range.minimum,
+        range.maximum
+    )
+
+    return math_range_f64_result(
+        math_range_f64(0.0, upper),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Expansion and contraction
+# ============================================================
+
+proc math_range_expand_i64(range: RangeI64, amount: i64) -> RangeI64Result
+    if not math_range_valid_i64(range) or amount < 0
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = math_range_checked_subtract(range.minimum, amount)
+    const upper = math_range_checked_add(range.maximum, amount)
+
+    if lower.status != MATH_RANGE_OK or upper.status != MATH_RANGE_OK
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_i64_result(
+        math_range_i64(lower.value, upper.value),
+        MATH_RANGE_OK
+    )
+
+proc math_range_expand_f64(range: RangeF64, amount: f64) -> RangeF64Result
+    if not math_range_valid_f64(range)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_is_finite(amount) or amount < 0.0
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = range.minimum - amount
+    const upper = range.maximum + amount
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+proc math_range_contract_f64(range: RangeF64, amount: f64) -> RangeF64Result
+    if not math_range_valid_f64(range)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_is_finite(amount) or amount < 0.0
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = range.minimum + amount
+    const upper = range.maximum - amount
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    if lower > upper
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_EMPTY
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Distance
+# ============================================================
+
+proc math_range_distance_i64(range: RangeI64, value: i64) -> RangeResultU64
+    if not math_range_valid_i64(range)
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    const encoded = math_range_encode_i64(value)
+
+    if value < range.minimum
+        const lower = math_range_encode_i64(range.minimum)
+
+        return math_range_result_u64(
+            lower - encoded,
+            MATH_RANGE_OK
+        )
+
+    if value > range.maximum
+        const upper = math_range_encode_i64(range.maximum)
+
+        return math_range_result_u64(
+            encoded - upper,
+            MATH_RANGE_OK
+        )
+
+    return math_range_result_u64(0, MATH_RANGE_OK)
+
+proc math_range_distance_f64(range: RangeF64, value: f64) -> RangeResultF64
+    if not math_range_valid_f64(range) or not math_range_is_finite(value)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    mut distance: f64 = 0.0
+
+    if value < range.minimum
+        distance = range.minimum - value
+
+    elif value > range.maximum
+        distance = value - range.maximum
+
+    if not math_range_is_finite(distance)
+        return math_range_result_f64(0.0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_f64(distance, MATH_RANGE_OK)
+
+proc math_range_gap_f64(a: RangeF64, b: RangeF64) -> RangeResultF64
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    if math_range_overlaps_f64(a, b)
+        return math_range_result_f64(0.0, MATH_RANGE_OK)
+
+    if a.maximum < b.minimum
+        return math_range_distance_f64(a, b.minimum)
+
+    return math_range_distance_f64(b, a.minimum)
+
+# ============================================================
+# Normalization and interpolation
+# ============================================================
+
+proc math_range_normalize(range: RangeF64, value: f64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    if not math_range_is_finite(value)
+        return math_range_result_f64(0.0, MATH_RANGE_NON_FINITE)
+
+    if range.minimum == range.maximum
+        return math_range_result_f64(0.0, MATH_RANGE_ZERO_WIDTH)
+
+    const width = range.maximum - range.minimum
+
+    mut result: f64 = 0.0
+
+    if math_range_is_finite(width)
+        const offset = value - range.minimum
+
+        if math_range_is_finite(offset)
+            result = offset / width
+
+        else
+            result = (value / 2.0 - range.minimum / 2.0) / (width / 2.0)
+
+    else
+        const lower = range.minimum / 2.0
+        const upper = range.maximum / 2.0
+
+        result = (value / 2.0 - lower) / (upper - lower)
+
+    if not math_range_is_finite(result)
+        return math_range_result_f64(0.0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_f64(result, MATH_RANGE_OK)
+
+proc math_range_normalize_clamped(range: RangeF64, value: f64) -> RangeResultF64
+    const clamped = math_range_clamp_f64(range, value)
+
+    if clamped.status != MATH_RANGE_OK
+        return clamped
+
+    return math_range_normalize(range, clamped.value)
+
+proc math_range_lerp(range: RangeF64, parameter: f64) -> RangeResultF64
+    if not math_range_valid_f64(range)
+        return math_range_result_f64(0.0, MATH_RANGE_INVALID)
+
+    if not math_range_is_finite(parameter)
+        return math_range_result_f64(0.0, MATH_RANGE_NON_FINITE)
+
+    if parameter == 0.0
+        return math_range_result_f64(range.minimum, MATH_RANGE_OK)
+
+    if parameter == 1.0
+        return math_range_result_f64(range.maximum, MATH_RANGE_OK)
+
+    const value = (1.0 - parameter) * range.minimum + parameter * range.maximum
+
+    if not math_range_is_finite(value)
+        return math_range_result_f64(0.0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_f64(value, MATH_RANGE_OK)
+
+proc math_range_lerp_clamped(range: RangeF64, parameter: f64) -> RangeResultF64
+    const clamped = math_range_saturate(parameter)
+
+    if clamped.status != MATH_RANGE_OK
+        return clamped
+
+    return math_range_lerp(range, clamped.value)
+
+proc math_range_remap(source: RangeF64, destination: RangeF64, value: f64) -> RangeResultF64
+    const parameter = math_range_normalize(source, value)
+
+    if parameter.status != MATH_RANGE_OK
+        return parameter
+
+    return math_range_lerp(destination, parameter.value)
+
+proc math_range_remap_clamped(source: RangeF64, destination: RangeF64, value: f64) -> RangeResultF64
+    const parameter = math_range_normalize_clamped(source, value)
+
+    if parameter.status != MATH_RANGE_OK
+        return parameter
+
+    return math_range_lerp(destination, parameter.value)
+
+proc math_range_percentage(range: RangeF64, value: f64) -> RangeResultF64
+    const normalized = math_range_normalize(range, value)
+
+    if normalized.status != MATH_RANGE_OK
+        return normalized
+
+    const percentage = normalized.value * 100.0
+
+    if not math_range_is_finite(percentage)
+        return math_range_result_f64(0.0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_f64(percentage, MATH_RANGE_OK)
+
+proc math_range_from_percentage(range: RangeF64, percentage: f64) -> RangeResultF64
+    return math_range_lerp(range, percentage / 100.0)
+
+# ============================================================
+# Interval constructors
+# ============================================================
+
+proc math_range_interval(minimum: f64, maximum: f64, include_minimum: Bool, include_maximum: Bool) -> RangeInterval
+    mut result: RangeInterval
+
+    result.minimum = minimum
+    result.maximum = maximum
+    result.include_minimum = include_minimum
+    result.include_maximum = include_maximum
+
+    return result
+
+proc math_range_interval_result(value: RangeInterval, status: i32) -> RangeIntervalResult
+    mut result: RangeIntervalResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_range_interval_empty() -> RangeInterval
+    return math_range_interval(0.0, 0.0, false, false)
+
+proc math_range_interval_open(minimum: f64, maximum: f64) -> RangeInterval
+    return math_range_interval(minimum, maximum, false, false)
+
+proc math_range_interval_closed(minimum: f64, maximum: f64) -> RangeInterval
+    return math_range_interval(minimum, maximum, true, true)
+
+proc math_range_interval_left_open(minimum: f64, maximum: f64) -> RangeInterval
+    return math_range_interval(minimum, maximum, false, true)
+
+proc math_range_interval_right_open(minimum: f64, maximum: f64) -> RangeInterval
+    return math_range_interval(minimum, maximum, true, false)
+
+proc math_range_interval_singleton(value: f64) -> RangeInterval
+    return math_range_interval(value, value, true, true)
+
+proc math_range_interval_valid(value: RangeInterval) -> Bool
+    if not math_range_is_finite(value.minimum)
+        return false
+
+    if not math_range_is_finite(value.maximum)
+        return false
+
+    return value.minimum <= value.maximum
+
+proc math_range_interval_is_empty(value: RangeInterval) -> Bool
+    if not math_range_interval_valid(value)
+        return true
+
+    if value.minimum == value.maximum
+        return not value.include_minimum or not value.include_maximum
+
+    return false
+
+proc math_range_interval_is_singleton(value: RangeInterval) -> Bool
+    return math_range_interval_valid(value) and value.minimum == value.maximum and value.include_minimum and value.include_maximum
+
+proc math_range_interval_is_open(value: RangeInterval) -> Bool
+    return not value.include_minimum and not value.include_maximum
+
+proc math_range_interval_is_closed(value: RangeInterval) -> Bool
+    return value.include_minimum and value.include_maximum
+
+proc math_range_interval_kind(value: RangeInterval) -> i32
+    if value.include_minimum and value.include_maximum
+        return MATH_RANGE_CLOSED
+
+    if not value.include_minimum and not value.include_maximum
+        return MATH_RANGE_OPEN
+
+    if not value.include_minimum
+        return MATH_RANGE_LEFT_OPEN
+
+    return MATH_RANGE_RIGHT_OPEN
+
+# ============================================================
+# Interval membership
+# ============================================================
+
+proc math_range_interval_contains(interval: RangeInterval, value: f64) -> Bool
+    if math_range_interval_is_empty(interval)
+        return false
+
+    if not math_range_is_finite(value)
+        return false
+
+    if value < interval.minimum or value > interval.maximum
+        return false
+
+    if value == interval.minimum and not interval.include_minimum
+        return false
+
+    if value == interval.maximum and not interval.include_maximum
+        return false
+
+    return true
+
+proc math_range_interval_contains_interval(outer: RangeInterval, inner: RangeInterval) -> Bool
+    if not math_range_interval_valid(outer)
+        return false
+
+    if not math_range_interval_valid(inner)
+        return false
+
+    if math_range_interval_is_empty(inner)
+        return true
+
+    if math_range_interval_is_empty(outer)
+        return false
+
+    if inner.minimum < outer.minimum or inner.maximum > outer.maximum
+        return false
+
+    if inner.minimum == outer.minimum
+        if inner.include_minimum and not outer.include_minimum
+            return false
+
+    if inner.maximum == outer.maximum
+        if inner.include_maximum and not outer.include_maximum
+            return false
+
+    return true
+
+# ============================================================
+# Interval topology
+# ============================================================
+
+proc math_range_interval_closure(value: RangeInterval) -> RangeInterval
+    if math_range_interval_is_empty(value)
+        return math_range_interval_empty()
+
+    return math_range_interval_closed(
+        value.minimum,
+        value.maximum
+    )
+
+proc math_range_interval_interior(value: RangeInterval) -> RangeInterval
+    if math_range_interval_is_empty(value)
+        return math_range_interval_empty()
+
+    return math_range_interval_open(
+        value.minimum,
+        value.maximum
+    )
+
+proc math_range_interval_equal(a: RangeInterval, b: RangeInterval) -> Bool
+    if not math_range_interval_valid(a) or not math_range_interval_valid(b)
+        return false
+
+    if math_range_interval_is_empty(a) and math_range_interval_is_empty(b)
+        return true
+
+    return a.minimum == b.minimum and a.maximum == b.maximum and a.include_minimum == b.include_minimum and a.include_maximum == b.include_maximum
+
+# ============================================================
+# Interval intersection
+# ============================================================
+
+proc math_range_interval_intersection(a: RangeInterval, b: RangeInterval) -> RangeIntervalResult
+    if not math_range_interval_valid(a) or not math_range_interval_valid(b)
+        return math_range_interval_result(
+            math_range_interval_empty(),
+            MATH_RANGE_INVALID
+        )
+
+    if math_range_interval_is_empty(a) or math_range_interval_is_empty(b)
+        return math_range_interval_result(
+            math_range_interval_empty(),
+            MATH_RANGE_EMPTY
+        )
+
+    mut result: RangeInterval
+
+    result.minimum = math_range_max_f64(a.minimum, b.minimum)
+    result.maximum = math_range_min_f64(a.maximum, b.maximum)
+
+    if a.minimum > b.minimum
+        result.include_minimum = a.include_minimum
+
+    elif b.minimum > a.minimum
+        result.include_minimum = b.include_minimum
+
+    else
+        result.include_minimum = a.include_minimum and b.include_minimum
+
+    if a.maximum < b.maximum
+        result.include_maximum = a.include_maximum
+
+    elif b.maximum < a.maximum
+        result.include_maximum = b.include_maximum
+
+    else
+        result.include_maximum = a.include_maximum and b.include_maximum
+
+    if math_range_interval_is_empty(result)
+        return math_range_interval_result(
+            math_range_interval_empty(),
+            MATH_RANGE_EMPTY
+        )
+
+    return math_range_interval_result(result, MATH_RANGE_OK)
+
+proc math_range_interval_overlaps(a: RangeInterval, b: RangeInterval) -> Bool
+    const result = math_range_interval_intersection(a, b)
+
+    return result.status == MATH_RANGE_OK
+
+# ============================================================
+# Interval hull
+# ============================================================
+
+proc math_range_interval_hull(a: RangeInterval, b: RangeInterval) -> RangeInterval
+    if math_range_interval_is_empty(a)
+        return b
+
+    if math_range_interval_is_empty(b)
+        return a
+
+    mut result: RangeInterval
+
+    result.minimum = math_range_min_f64(a.minimum, b.minimum)
+    result.maximum = math_range_max_f64(a.maximum, b.maximum)
+
+    if a.minimum < b.minimum
+        result.include_minimum = a.include_minimum
+
+    elif b.minimum < a.minimum
+        result.include_minimum = b.include_minimum
+
+    else
+        result.include_minimum = a.include_minimum or b.include_minimum
+
+    if a.maximum > b.maximum
+        result.include_maximum = a.include_maximum
+
+    elif b.maximum > a.maximum
+        result.include_maximum = b.include_maximum
+
+    else
+        result.include_maximum = a.include_maximum or b.include_maximum
+
+    return result
+
+# ============================================================
+# Interval union
+# ============================================================
+
+proc math_range_interval_union(a: RangeInterval, b: RangeInterval) -> RangeIntervalPair
+    mut result: RangeIntervalPair
+
+    result.first = math_range_interval_empty()
+    result.second = math_range_interval_empty()
+    result.count = 0
+    result.status = MATH_RANGE_OK
+
+    if not math_range_interval_valid(a) or not math_range_interval_valid(b)
+        result.status = MATH_RANGE_INVALID
+        return result
+
+    if math_range_interval_is_empty(a)
+        if not math_range_interval_is_empty(b)
+            result.first = b
+            result.count = 1
+
+        return result
+
+    if math_range_interval_is_empty(b)
+        result.first = a
+        result.count = 1
+
+        return result
+
+    mut merge = math_range_interval_overlaps(a, b)
+
+    if a.maximum == b.minimum
+        if a.include_maximum or b.include_minimum
+            merge = true
+
+    if b.maximum == a.minimum
+        if b.include_maximum or a.include_minimum
+            merge = true
+
+    if merge
+        result.first = math_range_interval_hull(a, b)
+        result.count = 1
+
+        return result
+
+    if a.minimum <= b.minimum
+        result.first = a
+        result.second = b
+
+    else
+        result.first = b
+        result.second = a
+
+    result.count = 2
+
+    return result
+
+# ============================================================
+# Interval difference
+# ============================================================
+
+proc math_range_interval_difference(a: RangeInterval, b: RangeInterval) -> RangeIntervalPair
+    mut result: RangeIntervalPair
+
+    result.first = math_range_interval_empty()
+    result.second = math_range_interval_empty()
+    result.count = 0
+    result.status = MATH_RANGE_OK
+
+    if not math_range_interval_valid(a) or not math_range_interval_valid(b)
+        result.status = MATH_RANGE_INVALID
+        return result
+
+    if math_range_interval_is_empty(a)
+        return result
+
+    const overlap = math_range_interval_intersection(a, b)
+
+    if overlap.status == MATH_RANGE_EMPTY
+        result.first = a
+        result.count = 1
+
+        return result
+
+    if overlap.status != MATH_RANGE_OK
+        result.status = overlap.status
+        return result
+
+    const left = math_range_interval(
+        a.minimum,
+        overlap.value.minimum,
+        a.include_minimum,
+        not overlap.value.include_minimum
+    )
+
+    const right = math_range_interval(
+        overlap.value.maximum,
+        a.maximum,
+        not overlap.value.include_maximum,
+        a.include_maximum
+    )
+
+    if not math_range_interval_is_empty(left)
+        if math_range_interval_contains_interval(a, left)
+            result.first = left
+            result.count = 1
+
+    if not math_range_interval_is_empty(right)
+        if math_range_interval_contains_interval(a, right)
+            if result.count == 0
+                result.first = right
+
+            else
+                result.second = right
+
+            result.count += 1
+
+    return result
+
+# ============================================================
+# Interval arithmetic
+#
+# Floating-point bounds use ordinary rounding.
+# ============================================================
+
+proc math_range_add(a: RangeF64, b: RangeF64) -> RangeF64Result
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = a.minimum + b.minimum
+    const upper = a.maximum + b.maximum
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+proc math_range_subtract(a: RangeF64, b: RangeF64) -> RangeF64Result
+    return math_range_add(a, math_range_negate(b))
+
+proc math_range_multiply(a: RangeF64, b: RangeF64) -> RangeF64Result
+    if not math_range_valid_f64(a) or not math_range_valid_f64(b)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const p0 = a.minimum * b.minimum
+    const p1 = a.minimum * b.maximum
+    const p2 = a.maximum * b.minimum
+    const p3 = a.maximum * b.maximum
+
+    if not math_range_is_finite(p0) or not math_range_is_finite(p1)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    if not math_range_is_finite(p2) or not math_range_is_finite(p3)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    const lower = math_range_min_f64(
+        math_range_min_f64(p0, p1),
+        math_range_min_f64(p2, p3)
+    )
+
+    const upper = math_range_max_f64(
+        math_range_max_f64(p0, p1),
+        math_range_max_f64(p2, p3)
+    )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+proc math_range_reciprocal(range: RangeF64) -> RangeF64Result
+    if not math_range_valid_f64(range)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if math_range_contains_zero_f64(range)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    const lower = 1.0 / range.maximum
+    const upper = 1.0 / range.minimum
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+proc math_range_divide(a: RangeF64, b: RangeF64) -> RangeF64Result
+    const reciprocal = math_range_reciprocal(b)
+
+    if reciprocal.status != MATH_RANGE_OK
+        return reciprocal
+
+    return math_range_multiply(a, reciprocal.value)
+
+proc math_range_square(range: RangeF64) -> RangeF64Result
+    const absolute = math_range_absolute(range)
+
+    if absolute.status != MATH_RANGE_OK
+        return absolute
+
+    const lower = absolute.value.minimum * absolute.value.minimum
+    const upper = absolute.value.maximum * absolute.value.maximum
+
+    if not math_range_is_finite(lower) or not math_range_is_finite(upper)
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_OVERFLOW
+        )
+
+    return math_range_f64_result(
+        math_range_f64(lower, upper),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Indexed access
+# ============================================================
+
+proc math_range_at_i64(range: RangeI64, index: u64) -> RangeResultI64
+    const width = math_range_width_i64(range)
+
+    if width.status != MATH_RANGE_OK
+        return math_range_result_i64(0, width.status)
+
+    if index > width.value
+        return math_range_result_i64(0, MATH_RANGE_OUT_OF_BOUNDS)
+
+    const encoded = math_range_encode_i64(range.minimum) + index
+
+    return math_range_result_i64(
+        math_range_decode_i64(encoded),
+        MATH_RANGE_OK
+    )
+
+proc math_range_at_u64(range: RangeU64, index: u64) -> RangeResultU64
+    const width = math_range_width_u64(range)
+
+    if width.status != MATH_RANGE_OK
+        return width
+
+    if index > width.value
+        return math_range_result_u64(0, MATH_RANGE_OUT_OF_BOUNDS)
+
+    return math_range_result_u64(
+        range.minimum + index,
+        MATH_RANGE_OK
+    )
+
+proc math_range_index_i64(range: RangeI64, value: i64) -> RangeResultU64
+    if not math_range_contains_i64(range, value)
+        return math_range_result_u64(0, MATH_RANGE_OUT_OF_BOUNDS)
+
+    const index = math_range_encode_i64(value) - math_range_encode_i64(range.minimum)
+
+    return math_range_result_u64(index, MATH_RANGE_OK)
+
+proc math_range_index_u64(range: RangeU64, value: u64) -> RangeResultU64
+    if not math_range_contains_u64(range, value)
+        return math_range_result_u64(0, MATH_RANGE_OUT_OF_BOUNDS)
+
+    return math_range_result_u64(
+        value - range.minimum,
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Signed integer iterator
+# ============================================================
+
+proc math_range_iterator_i64(start: i64, stop: i64, step: i64) -> RangeIteratorI64
+    mut result: RangeIteratorI64
+
+    result.current = start
+    result.maximum = stop
+    result.step = step
+    result.finished = false
+
+    if step == 0
+        result.finished = true
+
+    elif step > 0 and start > stop
+        result.finished = true
+
+    elif step < 0 and start < stop
+        result.finished = true
+
+    return result
+
+proc math_range_iterator_result_i64(value: i64, available: Bool, status: i32) -> RangeIteratorResultI64
+    mut result: RangeIteratorResultI64
+
+    result.value = value
+    result.available = available
+    result.status = status
+
+    return result
+
+proc math_range_iterator_has_next_i64(iterator: RangeIteratorI64) -> Bool
+    return not iterator.finished and iterator.step != 0
+
+proc math_range_iterator_next_i64(iterator: *RangeIteratorI64) -> RangeIteratorResultI64
+    if iterator == null
+        return math_range_iterator_result_i64(
+            0,
+            false,
+            MATH_RANGE_INVALID
+        )
+
+    if iterator[0].step == 0
+        return math_range_iterator_result_i64(
+            0,
+            false,
+            MATH_RANGE_ZERO_STEP
+        )
+
+    if iterator[0].finished
+        return math_range_iterator_result_i64(
+            0,
+            false,
+            MATH_RANGE_OK
+        )
+
+    const current = iterator[0].current
+
+    const next = math_range_checked_add(
+        current,
+        iterator[0].step
+    )
+
+    if next.status != MATH_RANGE_OK
+        iterator[0].finished = true
+
+    elif iterator[0].step > 0 and next.value > iterator[0].maximum
+        iterator[0].finished = true
+
+    elif iterator[0].step < 0 and next.value < iterator[0].maximum
+        iterator[0].finished = true
+
+    else
+        iterator[0].current = next.value
+
+    return math_range_iterator_result_i64(
+        current,
+        true,
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Unsigned integer iterator
+# ============================================================
+
+proc math_range_iterator_u64(start: u64, stop: u64, step: u64) -> RangeIteratorU64
+    mut result: RangeIteratorU64
+
+    result.current = start
+    result.maximum = stop
+    result.step = step
+    result.finished = start > stop or step == 0
+
+    return result
+
+proc math_range_iterator_result_u64(value: u64, available: Bool, status: i32) -> RangeIteratorResultU64
+    mut result: RangeIteratorResultU64
+
+    result.value = value
+    result.available = available
+    result.status = status
+
+    return result
+
+proc math_range_iterator_has_next_u64(iterator: RangeIteratorU64) -> Bool
+    return not iterator.finished and iterator.step != 0
+
+proc math_range_iterator_next_u64(iterator: *RangeIteratorU64) -> RangeIteratorResultU64
+    if iterator == null
+        return math_range_iterator_result_u64(
+            0,
+            false,
+            MATH_RANGE_INVALID
+        )
+
+    if iterator[0].step == 0
+        return math_range_iterator_result_u64(
+            0,
+            false,
+            MATH_RANGE_ZERO_STEP
+        )
+
+    if iterator[0].finished
+        return math_range_iterator_result_u64(
+            0,
+            false,
+            MATH_RANGE_OK
+        )
+
+    const current = iterator[0].current
+
+    if iterator[0].step > iterator[0].maximum - current
+        iterator[0].finished = true
+
+    else
+        iterator[0].current += iterator[0].step
+
+    return math_range_iterator_result_u64(
+        current,
+        true,
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Arithmetic progression
+# ============================================================
+
+proc math_range_progression_i64(start: i64, stop: i64, step: i64) -> RangeProgressionI64
+    mut result: RangeProgressionI64
+
+    result.start = start
+    result.stop = stop
+    result.step = step
+
+    return result
+
+proc math_range_progression_f64(start: f64, stop: f64, step: f64) -> RangeProgressionF64
+    mut result: RangeProgressionF64
+
+    result.start = start
+    result.stop = stop
+    result.step = step
+
+    return result
+
+proc math_range_magnitude_i64(value: i64) -> u64
+    if value >= 0
+        const result: u64 = (value) as u64
+        return result
+
+    const magnitude: u64 = (-(value + 1)) as u64
+
+    return magnitude + 1
+
+proc math_range_progression_count(progression: RangeProgressionI64) -> RangeResultU64
+    if progression.step == 0
+        return math_range_result_u64(0, MATH_RANGE_ZERO_STEP)
+
+    if progression.step > 0 and progression.start > progression.stop
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if progression.step < 0 and progression.start < progression.stop
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    const start = math_range_encode_i64(progression.start)
+    const stop = math_range_encode_i64(progression.stop)
+
+    mut distance: u64 = 0
+
+    if start <= stop
+        distance = stop - start
+
+    else
+        distance = start - stop
+
+    const step = math_range_magnitude_i64(progression.step)
+    const count = distance / step
+
+    if count == MATH_RANGE_U64_MAX
+        return math_range_result_u64(0, MATH_RANGE_OVERFLOW)
+
+    return math_range_result_u64(count + 1, MATH_RANGE_OK)
+
+proc math_range_progression_at(progression: RangeProgressionI64, index: u64) -> RangeResultI64
+    const count = math_range_progression_count(progression)
+
+    if count.status != MATH_RANGE_OK
+        return math_range_result_i64(0, count.status)
+
+    if index >= count.value
+        return math_range_result_i64(0, MATH_RANGE_OUT_OF_BOUNDS)
+
+    const step = math_range_magnitude_i64(progression.step)
+    const offset = step * index
+
+    const start = math_range_encode_i64(progression.start)
+
+    if progression.step > 0
+        return math_range_result_i64(
+            math_range_decode_i64(start + offset),
+            MATH_RANGE_OK
+        )
+
+    return math_range_result_i64(
+        math_range_decode_i64(start - offset),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Integer buffer generation
+# ============================================================
+
+proc math_range_fill_i64(range: RangeI64, destination: *i64, capacity: u64) -> RangeResultU64
+    const count = math_range_count_i64(range)
+
+    if count.status != MATH_RANGE_OK
+        return count
+
+    if count.value > capacity
+        return math_range_result_u64(0, MATH_RANGE_BUFFER_SMALL)
+
+    if destination == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count.value
+        const value = math_range_at_i64(range, index)
+
+        destination[index] = value.value
+
+        index += 1
+
+    return math_range_result_u64(index, MATH_RANGE_OK)
+
+proc math_range_fill_u64(range: RangeU64, destination: *u64, capacity: u64) -> RangeResultU64
+    const count = math_range_count_u64(range)
+
+    if count.status != MATH_RANGE_OK
+        return count
+
+    if count.value > capacity
+        return math_range_result_u64(0, MATH_RANGE_BUFFER_SMALL)
+
+    if destination == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count.value
+        destination[index] = range.minimum + index
+        index += 1
+
+    return math_range_result_u64(index, MATH_RANGE_OK)
+
+proc math_range_fill_progression(progression: RangeProgressionI64, destination: *i64, capacity: u64) -> RangeResultU64
+    const count = math_range_progression_count(progression)
+
+    if count.status != MATH_RANGE_OK
+        return count
+
+    if count.value > capacity
+        return math_range_result_u64(0, MATH_RANGE_BUFFER_SMALL)
+
+    if count.value == 0
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if destination == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count.value
+        const value = math_range_progression_at(progression, index)
+
+        if value.status != MATH_RANGE_OK
+            return math_range_result_u64(index, value.status)
+
+        destination[index] = value.value
+
+        index += 1
+
+    return math_range_result_u64(index, MATH_RANGE_OK)
+
+# ============================================================
+# Linear spacing
+# ============================================================
+
+proc math_range_linspace(start: f64, stop: f64, destination: *f64, count: u64, capacity: u64, endpoint: Bool) -> i32
+    if not math_range_is_finite(start) or not math_range_is_finite(stop)
+        return MATH_RANGE_NON_FINITE
+
+    if count > capacity
+        return MATH_RANGE_BUFFER_SMALL
+
+    if count == 0
+        return MATH_RANGE_OK
+
+    if destination == null
+        return MATH_RANGE_INVALID
+
+    if count == 1
+        destination[0] = start
+        return MATH_RANGE_OK
+
+    mut denominator: f64 = (count) as f64
+
+    if endpoint
+        denominator = (count - 1) as f64
+
+    mut index: u64 = 0
+
+    while index < count
+        const position: f64 = (index) as f64
+        const t = position / denominator
+
+        const value = (1.0 - t) * start + t * stop
+
+        if not math_range_is_finite(value)
+            return MATH_RANGE_OVERFLOW
+
+        destination[index] = value
+
+        index += 1
+
+    if endpoint
+        destination[count - 1] = stop
+
+    return MATH_RANGE_OK
+
+# ============================================================
+# Floating-point progression
+# ============================================================
+
+proc math_range_fill_f64(progression: RangeProgressionF64, destination: *f64, capacity: u64) -> RangeResultU64
+    if not math_range_is_finite(progression.start)
+        return math_range_result_u64(0, MATH_RANGE_NON_FINITE)
+
+    if not math_range_is_finite(progression.stop)
+        return math_range_result_u64(0, MATH_RANGE_NON_FINITE)
+
+    if not math_range_is_finite(progression.step)
+        return math_range_result_u64(0, MATH_RANGE_NON_FINITE)
+
+    if progression.step == 0.0
+        return math_range_result_u64(0, MATH_RANGE_ZERO_STEP)
+
+    if progression.step > 0.0 and progression.start > progression.stop
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if progression.step < 0.0 and progression.start < progression.stop
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if capacity == 0
+        return math_range_result_u64(0, MATH_RANGE_BUFFER_SMALL)
+
+    if destination == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut index: u64 = 0
+    mut previous = progression.start
+
+    while true
+        const position: f64 = (index) as f64
+        const value = progression.start + position * progression.step
+
+        if not math_range_is_finite(value)
+            return math_range_result_u64(index, MATH_RANGE_OVERFLOW)
+
+        if progression.step > 0.0 and value > progression.stop
+            return math_range_result_u64(index, MATH_RANGE_OK)
+
+        if progression.step < 0.0 and value < progression.stop
+            return math_range_result_u64(index, MATH_RANGE_OK)
+
+        if index > 0 and value == previous
+            return math_range_result_u64(index, MATH_RANGE_ZERO_STEP)
+
+        if index >= capacity
+            return math_range_result_u64(index, MATH_RANGE_BUFFER_SMALL)
+
+        destination[index] = value
+
+        index += 1
+        previous = value
+
+        if value == progression.stop
+            return math_range_result_u64(index, MATH_RANGE_OK)
+
+
+# ============================================================
+# Range subdivision
+# ============================================================
+
+proc math_range_subdivide(range: RangeF64, parts: u64, destination: *RangeF64, capacity: u64) -> i32
+    if not math_range_valid_f64(range) or parts == 0
+        return MATH_RANGE_INVALID
+
+    if parts > capacity
+        return MATH_RANGE_BUFFER_SMALL
+
+    if destination == null
+        return MATH_RANGE_INVALID
+
+    const total: f64 = (parts) as f64
+
+    mut index: u64 = 0
+
+    while index < parts
+        const lower_index: f64 = (index) as f64
+        const upper_index: f64 = (index + 1) as f64
+
+        const lower = math_range_lerp(
+            range,
+            lower_index / total
+        )
+
+        const upper = math_range_lerp(
+            range,
+            upper_index / total
+        )
+
+        if lower.status != MATH_RANGE_OK
+            return lower.status
+
+        if upper.status != MATH_RANGE_OK
+            return upper.status
+
+        destination[index] = math_range_f64(
+            lower.value,
+            upper.value
+        )
+
+        index += 1
+
+    return MATH_RANGE_OK
+
+# ============================================================
+# Array bounds
+# ============================================================
+
+proc math_range_bounds_i64(source: *const i64, count: u64) -> RangeI64Result
+    if source == null or count == 0
+        return math_range_i64_result(
+            math_range_empty_i64(),
+            MATH_RANGE_INVALID
+        )
+
+    mut minimum = source[0]
+    mut maximum = source[0]
+    mut index: u64 = 1
+
+    while index < count
+        minimum = math_range_min_i64(minimum, source[index])
+        maximum = math_range_max_i64(maximum, source[index])
+
+        index += 1
+
+    return math_range_i64_result(
+        math_range_i64(minimum, maximum),
+        MATH_RANGE_OK
+    )
+
+proc math_range_bounds_f64(source: *const f64, count: u64) -> RangeF64Result
+    if source == null or count == 0
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_INVALID
+        )
+
+    if not math_range_is_finite(source[0])
+        return math_range_f64_result(
+            math_range_empty_f64(),
+            MATH_RANGE_NON_FINITE
+        )
+
+    mut minimum = source[0]
+    mut maximum = source[0]
+    mut index: u64 = 1
+
+    while index < count
+        const value = source[index]
+
+        if not math_range_is_finite(value)
+            return math_range_f64_result(
+                math_range_empty_f64(),
+                MATH_RANGE_NON_FINITE
+            )
+
+        minimum = math_range_min_f64(minimum, value)
+        maximum = math_range_max_f64(maximum, value)
+
+        index += 1
+
+    return math_range_f64_result(
+        math_range_f64(minimum, maximum),
+        MATH_RANGE_OK
+    )
+
+# ============================================================
+# Array filtering
+# ============================================================
+
+proc math_range_count_inside_i64(range: RangeI64, source: *const i64, count: u64) -> RangeResultU64
+    if not math_range_valid_i64(range)
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    if count == 0
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if source == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut matches: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_range_contains_i64(range, source[index])
+            matches += 1
+
+        index += 1
+
+    return math_range_result_u64(matches, MATH_RANGE_OK)
+
+proc math_range_filter_i64(range: RangeI64, source: *const i64, count: u64, destination: *i64, capacity: u64) -> RangeResultU64
+    const required = math_range_count_inside_i64(
+        range,
+        source,
+        count
+    )
+
+    if required.status != MATH_RANGE_OK
+        return required
+
+    if required.value > capacity
+        return math_range_result_u64(0, MATH_RANGE_BUFFER_SMALL)
+
+    if required.value == 0
+        return math_range_result_u64(0, MATH_RANGE_OK)
+
+    if destination == null
+        return math_range_result_u64(0, MATH_RANGE_INVALID)
+
+    mut written: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        const value = source[index]
+
+        if math_range_contains_i64(range, value)
+            destination[written] = value
+            written += 1
+
+        index += 1
+
+    return math_range_result_u64(written, MATH_RANGE_OK)
+
+# ============================================================
+# Array transformations
+# ============================================================
+
+proc math_range_clamp_array_f64(range: RangeF64, data: *f64, count: u64) -> i32
+    if not math_range_valid_f64(range)
+        return MATH_RANGE_INVALID
+
+    if count == 0
+        return MATH_RANGE_OK
+
+    if data == null
+        return MATH_RANGE_INVALID
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_range_is_finite(data[index])
+            return MATH_RANGE_NON_FINITE
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const result = math_range_clamp_f64(range, data[index])
+
+        data[index] = result.value
+
+        index += 1
+
+    return MATH_RANGE_OK
+
+proc math_range_normalize_array(source: *const f64, destination: *f64, count: u64, capacity: u64) -> i32
+    if count > capacity
+        return MATH_RANGE_BUFFER_SMALL
+
+    if count == 0
+        return MATH_RANGE_OK
+
+    if source == null or destination == null
+        return MATH_RANGE_INVALID
+
+    const bounds = math_range_bounds_f64(source, count)
+
+    if bounds.status != MATH_RANGE_OK
+        return bounds.status
+
+    mut index: u64 = 0
+
+    if bounds.value.minimum == bounds.value.maximum
+        while index < count
+            destination[index] = 0.0
+            index += 1
+
+        return MATH_RANGE_OK
+
+    while index < count
+        const result = math_range_normalize(
+            bounds.value,
+            source[index]
+        )
+
+        if result.status != MATH_RANGE_OK
+            return result.status
+
+        destination[index] = result.value
+
+        index += 1
+
+    return MATH_RANGE_OK
+
+# ============================================================
+# Statistics
+# ============================================================
+
+proc math_range_statistics(range: RangeF64) -> RangeStatistics
+    mut result: RangeStatistics
+
+    result.minimum = range.minimum
+    result.maximum = range.maximum
+    result.width = 0.0
+    result.midpoint = 0.0
+    result.radius = 0.0
+    result.status = MATH_RANGE_OK
+
+    if not math_range_valid_f64(range)
+        result.status = MATH_RANGE_INVALID
+        return result
+
+    const width = math_range_width_f64(range)
+    const midpoint = math_range_midpoint_f64(range)
+    const radius = math_range_radius(range)
+
+    result.midpoint = midpoint.value
+    result.radius = radius.value
+
+    if width.status != MATH_RANGE_OK
+        result.status = width.status
+        return result
+
+    result.width = width.value
+
+    return result
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_range_status_ok(status: i32) -> Bool
+    return status == MATH_RANGE_OK
+
+proc math_range_status_name(status: i32) -> String
+    if status == MATH_RANGE_OK
+        return "success"
+
+    if status == MATH_RANGE_INVALID
+        return "invalid range"
+
+    if status == MATH_RANGE_EMPTY
+        return "empty range"
+
+    if status == MATH_RANGE_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_RANGE_OUT_OF_BOUNDS
+        return "index out of bounds"
+
+    if status == MATH_RANGE_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_RANGE_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_RANGE_DISJOINT
+        return "disjoint ranges"
+
+    if status == MATH_RANGE_ZERO_WIDTH
+        return "zero-width range"
+
+    if status == MATH_RANGE_ZERO_STEP
+        return "zero or ineffective step"
+
+    return "unknown range status"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_range_test_constructor() -> Bool
+    const range = math_range_i64(1, 10)
+
+    return range.minimum == 1 and range.maximum == 10
+
+proc math_range_test_ordered() -> Bool
+    const range = math_range_ordered_i64(10, 1)
+
+    return range.minimum == 1 and range.maximum == 10
+
+proc math_range_test_empty() -> Bool
+    return math_range_is_empty_i64(math_range_empty_i64())
+
+proc math_range_test_contains() -> Bool
+    const range = math_range_i64(1, 10)
+
+    return math_range_contains_i64(range, 1) and math_range_contains_i64(range, 10) and not math_range_contains_i64(range, 11)
+
+proc math_range_test_count() -> Bool
+    const result = math_range_count_i64(math_range_i64(1, 10))
+
+    return result.status == MATH_RANGE_OK and result.value == 10
+
+proc math_range_test_full_width() -> Bool
+    const result = math_range_width_i64(math_range_full_i64())
+
+    return result.status == MATH_RANGE_OK and result.value == MATH_RANGE_U64_MAX
+
+proc math_range_test_count_overflow() -> Bool
+    const result = math_range_count_i64(math_range_full_i64())
+
+    return result.status == MATH_RANGE_OVERFLOW
+
+proc math_range_test_midpoint() -> Bool
+    const result = math_range_midpoint_i64(math_range_i64(-10, 10))
+
+    return result.status == MATH_RANGE_OK and result.value == 0
+
+proc math_range_test_midpoint_full() -> Bool
+    const result = math_range_midpoint_i64(math_range_full_i64())
+
+    return result.status == MATH_RANGE_OK and result.value == -1
+
+proc math_range_test_clamp() -> Bool
+    const result = math_range_clamp_i64(math_range_i64(0, 10), 50)
+
+    return result.status == MATH_RANGE_OK and result.value == 10
+
+proc math_range_test_intersection() -> Bool
+    const a = math_range_i64(0, 10)
+    const b = math_range_i64(5, 15)
+
+    const result = math_range_intersection_i64(a, b)
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 5 and result.value.maximum == 10
+
+proc math_range_test_disjoint() -> Bool
+    const a = math_range_i64(0, 10)
+    const b = math_range_i64(20, 30)
+
+    return not math_range_overlaps_i64(a, b)
+
+proc math_range_test_adjacent() -> Bool
+    const a = math_range_i64(0, 10)
+    const b = math_range_i64(11, 20)
+
+    return math_range_adjacent_i64(a, b)
+
+proc math_range_test_union() -> Bool
+    const a = math_range_i64(0, 10)
+    const b = math_range_i64(11, 20)
+
+    const result = math_range_union_i64(a, b)
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 0 and result.value.maximum == 20
+
+proc math_range_test_translation() -> Bool
+    const result = math_range_translate_i64(
+        math_range_i64(0, 10),
+        5
+    )
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 5 and result.value.maximum == 15
+
+proc math_range_test_translation_overflow() -> Bool
+    const result = math_range_translate_i64(
+        math_range_full_i64(),
+        1
+    )
+
+    return result.status == MATH_RANGE_OVERFLOW
+
+proc math_range_test_scale_negative() -> Bool
+    const result = math_range_scale(
+        math_range_f64(1.0, 5.0),
+        -2.0
+    )
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == -10.0 and result.value.maximum == -2.0
+
+proc math_range_test_absolute() -> Bool
+    const result = math_range_absolute(
+        math_range_f64(-10.0, 5.0)
+    )
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 0.0 and result.value.maximum == 10.0
+
+proc math_range_test_distance() -> Bool
+    const result = math_range_distance_i64(
+        math_range_i64(0, 10),
+        -5
+    )
+
+    return result.status == MATH_RANGE_OK and result.value == 5
+
+proc math_range_test_normalize() -> Bool
+    const result = math_range_normalize(
+        math_range_f64(0.0, 100.0),
+        25.0
+    )
+
+    return result.status == MATH_RANGE_OK and result.value == 0.25
+
+proc math_range_test_remap() -> Bool
+    const result = math_range_remap(
+        math_range_f64(0.0, 100.0),
+        math_range_f64(0.0, 10.0),
+        50.0
+    )
+
+    return result.status == MATH_RANGE_OK and result.value == 5.0
+
+proc math_range_test_open_interval() -> Bool
+    const range = math_range_interval_open(0.0, 1.0)
+
+    return not math_range_interval_contains(range, 0.0) and not math_range_interval_contains(range, 1.0) and math_range_interval_contains(range, 0.5)
+
+proc math_range_test_closed_interval() -> Bool
+    const range = math_range_interval_closed(0.0, 1.0)
+
+    return math_range_interval_contains(range, 0.0) and math_range_interval_contains(range, 1.0)
+
+proc math_range_test_interval_singleton() -> Bool
+    return math_range_interval_is_singleton(
+        math_range_interval_singleton(5.0)
+    )
+
+proc math_range_test_interval_intersection() -> Bool
+    const a = math_range_interval_closed(0.0, 10.0)
+    const b = math_range_interval_open(5.0, 15.0)
+
+    const result = math_range_interval_intersection(a, b)
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 5.0 and result.value.maximum == 10.0 and not result.value.include_minimum and result.value.include_maximum
+
+proc math_range_test_interval_union() -> Bool
+    const a = math_range_interval_closed(0.0, 5.0)
+    const b = math_range_interval_open(5.0, 10.0)
+
+    const result = math_range_interval_union(a, b)
+
+    return result.status == MATH_RANGE_OK and result.count == 1 and result.first.maximum == 10.0
+
+proc math_range_test_interval_difference() -> Bool
+    const a = math_range_interval_closed(0.0, 10.0)
+    const b = math_range_interval_closed(3.0, 7.0)
+
+    const result = math_range_interval_difference(a, b)
+
+    return result.status == MATH_RANGE_OK and result.count == 2 and result.first.maximum == 3.0 and result.second.minimum == 7.0 and not result.first.include_maximum and not result.second.include_minimum
+
+proc math_range_test_interval_multiply() -> Bool
+    const result = math_range_multiply(
+        math_range_f64(-2.0, 3.0),
+        math_range_f64(4.0, 5.0)
+    )
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == -10.0 and result.value.maximum == 15.0
+
+proc math_range_test_interval_square() -> Bool
+    const result = math_range_square(
+        math_range_f64(-3.0, 2.0)
+    )
+
+    return result.status == MATH_RANGE_OK and result.value.minimum == 0.0 and result.value.maximum == 9.0
+
+proc math_range_test_index() -> Bool
+    const result = math_range_at_i64(
+        math_range_i64(-5, 5),
+        5
+    )
+
+    return result.status == MATH_RANGE_OK and result.value == 0
+
+proc math_range_test_iterator() -> Bool
+    mut iterator = math_range_iterator_i64(1, 3, 1)
+
+    const a = math_range_iterator_next_i64(&mut iterator)
+    const b = math_range_iterator_next_i64(&mut iterator)
+    const c = math_range_iterator_next_i64(&mut iterator)
+    const d = math_range_iterator_next_i64(&mut iterator)
+
+    return a.available and b.available and c.available and not d.available and a.value == 1 and b.value == 2 and c.value == 3
+
+proc math_range_test_reverse_iterator() -> Bool
+    mut iterator = math_range_iterator_i64(3, 1, -1)
+
+    const a = math_range_iterator_next_i64(&mut iterator)
+    const b = math_range_iterator_next_i64(&mut iterator)
+    const c = math_range_iterator_next_i64(&mut iterator)
+    const d = math_range_iterator_next_i64(&mut iterator)
+
+    return a.available and b.available and c.available and not d.available and a.value == 3 and b.value == 2 and c.value == 1
+
+proc math_range_test_iterator_limit() -> Bool
+    mut iterator = math_range_iterator_u64(
+        MATH_RANGE_U64_MAX,
+        MATH_RANGE_U64_MAX,
+        1
+    )
+
+    const a = math_range_iterator_next_u64(&mut iterator)
+    const b = math_range_iterator_next_u64(&mut iterator)
+
+    return a.available and a.value == MATH_RANGE_U64_MAX and not b.available
+
+proc math_range_test_progression_count() -> Bool
+    const progression = math_range_progression_i64(0, 10, 2)
+    const result = math_range_progression_count(progression)
+
+    return result.status == MATH_RANGE_OK and result.value == 6
+
+proc math_range_test_progression_reverse() -> Bool
+    const progression = math_range_progression_i64(10, 0, -2)
+    const result = math_range_progression_at(progression, 3)
+
+    return result.status == MATH_RANGE_OK and result.value == 4
+
+proc math_range_test_zero_step() -> Bool
+    const progression = math_range_progression_i64(0, 10, 0)
+    const result = math_range_progression_count(progression)
+
+    return result.status == MATH_RANGE_ZERO_STEP
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_range_self_test() -> Bool
+    if not math_range_test_constructor()
+        return false
+
+    if not math_range_test_ordered()
+        return false
+
+    if not math_range_test_empty()
+        return false
+
+    if not math_range_test_contains()
+        return false
+
+    if not math_range_test_count()
+        return false
+
+    if not math_range_test_full_width()
+        return false
+
+    if not math_range_test_count_overflow()
+        return false
+
+    if not math_range_test_midpoint()
+        return false
+
+    if not math_range_test_midpoint_full()
+        return false
+
+    if not math_range_test_clamp()
+        return false
+
+    if not math_range_test_intersection()
+        return false
+
+    if not math_range_test_disjoint()
+        return false
+
+    if not math_range_test_adjacent()
+        return false
+
+    if not math_range_test_union()
+        return false
+
+    if not math_range_test_translation()
+        return false
+
+    if not math_range_test_translation_overflow()
+        return false
+
+    if not math_range_test_scale_negative()
+        return false
+
+    if not math_range_test_absolute()
+        return false
+
+    if not math_range_test_distance()
+        return false
+
+    if not math_range_test_normalize()
+        return false
+
+    if not math_range_test_remap()
+        return false
+
+    if not math_range_test_open_interval()
+        return false
+
+    if not math_range_test_closed_interval()
+        return false
+
+    if not math_range_test_interval_singleton()
+        return false
+
+    if not math_range_test_interval_intersection()
+        return false
+
+    if not math_range_test_interval_union()
+        return false
+
+    if not math_range_test_interval_difference()
+        return false
+
+    if not math_range_test_interval_multiply()
+        return false
+
+    if not math_range_test_interval_square()
+        return false
+
+    if not math_range_test_index()
+        return false
+
+    if not math_range_test_iterator()
+        return false
+
+    if not math_range_test_reverse_iterator()
+        return false
+
+    if not math_range_test_iterator_limit()
+        return false
+
+    if not math_range_test_progression_count()
+        return false
+
+    if not math_range_test_progression_reverse()
+        return false
+
+    if not math_range_test_zero_step()
+        return false
+
+    return true
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_range_version() -> String
+    return "1.0.0"
+
+proc math_range_module_name() -> String
+    return "math/range"
+
+proc math_range_self_test_count() -> i32
+    return 36
+
+proc math_range_has_signed_ranges() -> Bool
+    return true
+
+proc math_range_has_unsigned_ranges() -> Bool
+    return true
+
+proc math_range_has_float_ranges() -> Bool
+    return true
+
+proc math_range_has_open_intervals() -> Bool
+    return true
+
+proc math_range_has_closed_intervals() -> Bool
+    return true
+
+proc math_range_has_interval_arithmetic() -> Bool
+    return true
+
+proc math_range_has_iterators() -> Bool
+    return true
+
+proc math_range_has_progressions() -> Bool
+    return true
+
+proc math_range_has_normalization() -> Bool
+    return true
+
+proc math_range_has_dynamic_allocation() -> Bool
+    return false
+
+proc math_range_has_native_dependency() -> Bool
+    return false

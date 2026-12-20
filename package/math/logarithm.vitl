@@ -1,0 +1,3086 @@
+# ============================================================
+# Vitte Standard Library
+# Module: math/logarithm
+# ============================================================
+
+#import <math/limits>
+
+
+# ============================================================
+# Mathematical constants
+# ============================================================
+
+const MATH_LOG_LN2: f64 = 0.69314718055994530942
+const MATH_LOG_LN3: f64 = 1.09861228866810969139
+const MATH_LOG_LN5: f64 = 1.60943791243410037460
+const MATH_LOG_LN10: f64 = 2.30258509299404568402
+
+const MATH_LOG_LOG2E: f64 = 1.44269504088896340736
+const MATH_LOG_LOG10E: f64 = 0.43429448190325182765
+const MATH_LOG_LOG2_10: f64 = 3.32192809488736234787
+const MATH_LOG_LOG10_2: f64 = 0.30102999566398119521
+
+const MATH_LOG_E: f64 = 2.71828182845904523536
+const MATH_LOG_SQRT2: f64 = 1.41421356237309504880
+const MATH_LOG_INV_SQRT2: f64 = 0.70710678118654752440
+
+const MATH_LOG_PI: f64 = 3.14159265358979323846
+const MATH_LOG_LN_PI: f64 = 1.14472988584940017414
+const MATH_LOG_LN_TAU: f64 = 1.83787706640934548356
+
+const MATH_LOG_EPSILON: f64 = 2.2204460492503131e-16
+const MATH_LOG_DEFAULT_TOLERANCE: f64 = 1.0e-15
+
+const MATH_LOG_DEFAULT_ITERATIONS: i32 = 128
+const MATH_LOG_MAX_ITERATIONS: i32 = 4096
+const MATH_LOG_MAX_REDUCTION: i32 = 2048
+
+const MATH_LOG_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_LOG_F64_MIN_NORMAL: f64 = 2.2250738585072014e-308
+const MATH_LOG_F64_MIN_SUBNORMAL: f64 = 4.9406564584124654e-324
+
+
+# ============================================================
+# Status codes
+# ============================================================
+
+const MATH_LOG_OK: i32 = 0
+const MATH_LOG_INVALID: i32 = -1
+const MATH_LOG_DOMAIN_ERROR: i32 = -2
+const MATH_LOG_ZERO_ARGUMENT: i32 = -3
+const MATH_LOG_INVALID_BASE: i32 = -4
+const MATH_LOG_NON_FINITE: i32 = -5
+const MATH_LOG_NOT_CONVERGED: i32 = -6
+const MATH_LOG_OVERFLOW: i32 = -7
+const MATH_LOG_UNDERFLOW: i32 = -8
+const MATH_LOG_BUFFER_ERROR: i32 = -9
+const MATH_LOG_DIVISION_BY_ZERO: i32 = -10
+
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathLogResult
+    value: f64
+    error: f64
+    iterations: i32
+    status: i32
+
+struct MathLogIntegerResult
+    value: i32
+    status: i32
+
+struct MathLogOptions
+    tolerance: f64
+    maximum_iterations: i32
+
+struct MathLogDecomposition
+    mantissa: f64
+    exponent: i32
+    status: i32
+
+struct MathLogInterval
+    lower: f64
+    upper: f64
+
+struct MathLogIntervalResult
+    value: MathLogInterval
+    status: i32
+
+struct MathLogStatistics
+    count: u64
+    sum: f64
+    mean: f64
+    minimum: f64
+    maximum: f64
+    status: i32
+
+struct MathLogAccumulator
+    sum: f64
+    correction: f64
+    count: u64
+    status: i32
+
+struct MathLogScientific
+    mantissa: f64
+    exponent: i32
+    status: i32
+
+
+# ============================================================
+# Result construction
+# ============================================================
+
+proc math_log_result(value: f64, error: f64, iterations: i32, status: i32) -> MathLogResult
+    mut result: MathLogResult
+
+    result.value = value
+    result.error = error
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc math_log_success(value: f64) -> MathLogResult
+    return math_log_result(value, 0.0, 0, MATH_LOG_OK)
+
+proc math_log_failure(status: i32) -> MathLogResult
+    return math_log_result(0.0, 0.0, 0, status)
+
+proc math_log_integer_result(value: i32, status: i32) -> MathLogIntegerResult
+    mut result: MathLogIntegerResult
+
+    result.value = value
+    result.status = status
+
+    return result
+
+proc math_log_result_ok(result: MathLogResult) -> Bool
+    return result.status == MATH_LOG_OK
+
+proc math_log_result_error(result: MathLogResult) -> Bool
+    return result.status != MATH_LOG_OK
+
+proc math_log_result_or(result: MathLogResult, fallback: f64) -> f64
+    if result.status == MATH_LOG_OK
+        return result.value
+
+    return fallback
+
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_log_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_log_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_log_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_log_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_log_is_finite(value: f64) -> Bool
+    return math_limits_f64_is_finite(value)
+
+proc math_log_near(a: f64, b: f64, tolerance: f64) -> Bool
+    if tolerance < 0.0
+        return false
+
+    if not math_log_is_finite(a)
+        return false
+
+    if not math_log_is_finite(b)
+        return false
+
+    return math_log_abs(a - b) <= tolerance
+
+proc math_log_near_relative(a: f64, b: f64, tolerance: f64) -> Bool
+    if tolerance < 0.0
+        return false
+
+    if not math_log_is_finite(a)
+        return false
+
+    if not math_log_is_finite(b)
+        return false
+
+    const scale = math_log_max(math_log_abs(a), math_log_abs(b))
+
+    if scale == 0.0
+        return true
+
+    return math_log_abs(a / scale - b / scale) <= tolerance
+
+
+# ============================================================
+# Options
+# ============================================================
+
+proc math_log_options(tolerance: f64, maximum_iterations: i32) -> MathLogOptions
+    mut options: MathLogOptions
+
+    options.tolerance = tolerance
+    options.maximum_iterations = maximum_iterations
+
+    return options
+
+proc math_log_options_default() -> MathLogOptions
+    return math_log_options(
+        MATH_LOG_DEFAULT_TOLERANCE,
+        MATH_LOG_DEFAULT_ITERATIONS
+    )
+
+proc math_log_options_valid(options: MathLogOptions) -> Bool
+    if not math_log_is_finite(options.tolerance)
+        return false
+
+    if options.tolerance <= 0.0
+        return false
+
+    if options.maximum_iterations < 1
+        return false
+
+    return options.maximum_iterations <= MATH_LOG_MAX_ITERATIONS
+
+
+# ============================================================
+# Domain validation
+# ============================================================
+
+proc math_log_argument_valid(value: f64) -> Bool
+    return math_log_is_finite(value) and value > 0.0
+
+proc math_log_base_valid(base: f64) -> Bool
+    if not math_log_is_finite(base)
+        return false
+
+    return base > 0.0 and base != 1.0
+
+proc math_log_argument_status(value: f64) -> i32
+    if not math_log_is_finite(value)
+        return MATH_LOG_NON_FINITE
+
+    if value == 0.0
+        return MATH_LOG_ZERO_ARGUMENT
+
+    if value < 0.0
+        return MATH_LOG_DOMAIN_ERROR
+
+    return MATH_LOG_OK
+
+proc math_log_domain_valid(value: f64, base: f64) -> Bool
+    return math_log_argument_valid(value) and math_log_base_valid(base)
+
+
+# ============================================================
+# Binary decomposition
+#
+# value = mantissa * 2^exponent
+#
+# Reduced mantissa:
+# 1/sqrt(2) <= mantissa < sqrt(2)
+# ============================================================
+
+proc math_log_decomposition(mantissa: f64, exponent: i32, status: i32) -> MathLogDecomposition
+    mut result: MathLogDecomposition
+
+    result.mantissa = mantissa
+    result.exponent = exponent
+    result.status = status
+
+    return result
+
+proc math_log_decompose(value: f64) -> MathLogDecomposition
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_decomposition(0.0, 0, status)
+
+    mut mantissa = value
+    mut exponent: i32 = 0
+
+    while mantissa >= MATH_LOG_SQRT2
+        mantissa *= 0.5
+        exponent += 1
+
+        if exponent > MATH_LOG_MAX_REDUCTION
+            return math_log_decomposition(0.0, 0, MATH_LOG_NOT_CONVERGED)
+
+    while mantissa < MATH_LOG_INV_SQRT2
+        mantissa *= 2.0
+        exponent -= 1
+
+        if exponent < -MATH_LOG_MAX_REDUCTION
+            return math_log_decomposition(0.0, 0, MATH_LOG_NOT_CONVERGED)
+
+    return math_log_decomposition(
+        mantissa,
+        exponent,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Natural logarithm series
+#
+# z = (x - 1) / (x + 1)
+#
+# ln(x) = 2 * (
+#     z + z^3/3 + z^5/5 + ...
+# )
+# ============================================================
+
+proc math_log_atanh_series(value: f64, options: MathLogOptions) -> MathLogResult
+    if not math_log_options_valid(options)
+        return math_log_failure(MATH_LOG_INVALID)
+
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if math_log_abs(value) >= 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if value == 0.0
+        return math_log_success(0.0)
+
+    const square = value * value
+
+    mut power = value
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+
+    mut denominator: f64 = 1.0
+    mut iteration: i32 = 0
+    mut error: f64 = math_log_abs(value)
+
+    while iteration < options.maximum_iterations
+        const term = power / denominator
+
+        const adjusted = term - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        power *= square
+        denominator += 2.0
+        iteration += 1
+
+        error = math_log_abs(power) / denominator
+        error /= 1.0 - square
+
+        if error <= options.tolerance
+            return math_log_result(
+                sum,
+                error,
+                iteration,
+                MATH_LOG_OK
+            )
+
+    return math_log_result(
+        sum,
+        error,
+        iteration,
+        MATH_LOG_NOT_CONVERGED
+    )
+
+proc math_log_reduced_ln(value: f64, options: MathLogOptions) -> MathLogResult
+    if not math_log_argument_valid(value)
+        return math_log_failure(math_log_argument_status(value))
+
+    if value < MATH_LOG_INV_SQRT2 or value > MATH_LOG_SQRT2
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const ratio = (value - 1.0) / (value + 1.0)
+
+    const result = math_log_atanh_series(ratio, options)
+
+    return math_log_result(
+        2.0 * result.value,
+        2.0 * result.error,
+        result.iterations,
+        result.status
+    )
+
+
+# ============================================================
+# Natural logarithm
+# ============================================================
+
+proc math_log_ln_with_options(value: f64, options: MathLogOptions) -> MathLogResult
+    if not math_log_options_valid(options)
+        return math_log_failure(MATH_LOG_INVALID)
+
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_failure(status)
+
+    if value == 1.0
+        return math_log_success(0.0)
+
+    const decomposition = math_log_decompose(value)
+
+    if decomposition.status != MATH_LOG_OK
+        return math_log_failure(decomposition.status)
+
+    const reduced = math_log_reduced_ln(
+        decomposition.mantissa,
+        options
+    )
+
+    const exponent: f64 = (decomposition.exponent) as f64
+
+    const result = reduced.value + exponent * MATH_LOG_LN2
+
+    return math_log_result(
+        result,
+        reduced.error,
+        reduced.iterations,
+        reduced.status
+    )
+
+proc math_log_ln(value: f64) -> MathLogResult
+    return math_log_ln_with_options(
+        value,
+        math_log_options_default()
+    )
+
+proc math_log_natural(value: f64) -> MathLogResult
+    return math_log_ln(value)
+
+proc math_log_ln_f32(value: f32) -> MathLogResult
+    const converted: f64 = value
+
+    return math_log_ln(converted)
+
+
+# ============================================================
+# Binary logarithm
+# ============================================================
+
+proc math_log_log2(value: f64) -> MathLogResult
+    const decomposition = math_log_decompose(value)
+
+    if decomposition.status != MATH_LOG_OK
+        return math_log_failure(decomposition.status)
+
+    const exponent: f64 = (decomposition.exponent) as f64
+
+    if decomposition.mantissa == 1.0
+        return math_log_success(exponent)
+
+    const reduced = math_log_reduced_ln(
+        decomposition.mantissa,
+        math_log_options_default()
+    )
+
+    return math_log_result(
+        exponent + reduced.value * MATH_LOG_LOG2E,
+        reduced.error * MATH_LOG_LOG2E,
+        reduced.iterations,
+        reduced.status
+    )
+
+proc math_log_binary(value: f64) -> MathLogResult
+    return math_log_log2(value)
+
+
+# ============================================================
+# Decimal logarithm
+# ============================================================
+
+proc math_log_log10(value: f64) -> MathLogResult
+    const result = math_log_ln(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        result.value * MATH_LOG_LOG10E,
+        result.error * MATH_LOG_LOG10E,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_decimal(value: f64) -> MathLogResult
+    return math_log_log10(value)
+
+proc math_log_common(value: f64) -> MathLogResult
+    return math_log_log10(value)
+
+
+# ============================================================
+# Arbitrary-base logarithm
+# ============================================================
+
+proc math_log_base(value: f64, base: f64) -> MathLogResult
+    if not math_log_base_valid(base)
+        return math_log_failure(MATH_LOG_INVALID_BASE)
+
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_failure(status)
+
+    if value == 1.0
+        return math_log_success(0.0)
+
+    if value == base
+        return math_log_success(1.0)
+
+    if base == 2.0
+        return math_log_log2(value)
+
+    if base == 10.0
+        return math_log_log10(value)
+
+    const numerator = math_log_ln(value)
+
+    if numerator.status != MATH_LOG_OK
+        return numerator
+
+    const denominator = math_log_ln(base)
+
+    if denominator.status != MATH_LOG_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const result = numerator.value / denominator.value
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    const denominator_abs = math_log_abs(denominator.value)
+
+    const error = (
+        numerator.error +
+        math_log_abs(result) * denominator.error
+    ) / denominator_abs
+
+    return math_log_result(
+        result,
+        error,
+        numerator.iterations + denominator.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_change_base(value: f64, base: f64) -> MathLogResult
+    return math_log_base(value, base)
+
+proc math_log_log3(value: f64) -> MathLogResult
+    return math_log_base(value, 3.0)
+
+proc math_log_log5(value: f64) -> MathLogResult
+    return math_log_base(value, 5.0)
+
+proc math_log_log8(value: f64) -> MathLogResult
+    return math_log_base(value, 8.0)
+
+proc math_log_log16(value: f64) -> MathLogResult
+    return math_log_base(value, 16.0)
+
+proc math_log_log32(value: f64) -> MathLogResult
+    return math_log_base(value, 32.0)
+
+proc math_log_log64(value: f64) -> MathLogResult
+    return math_log_base(value, 64.0)
+
+proc math_log_log100(value: f64) -> MathLogResult
+    return math_log_base(value, 100.0)
+
+proc math_log_log1000(value: f64) -> MathLogResult
+    return math_log_base(value, 1000.0)
+
+
+# ============================================================
+# Accurate ln(1 + x)
+# ============================================================
+
+proc math_log_log1p_with_options(value: f64, options: MathLogOptions) -> MathLogResult
+    if not math_log_options_valid(options)
+        return math_log_failure(MATH_LOG_INVALID)
+
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if value == -1.0
+        return math_log_failure(MATH_LOG_ZERO_ARGUMENT)
+
+    if value < -1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if value == 0.0
+        return math_log_success(value)
+
+    if math_log_abs(value) <= MATH_LOG_EPSILON
+        return math_log_success(value)
+
+    if math_log_abs(value) <= 0.5
+        const ratio = value / (2.0 + value)
+
+        const result = math_log_atanh_series(
+            ratio,
+            options
+        )
+
+        return math_log_result(
+            2.0 * result.value,
+            2.0 * result.error,
+            result.iterations,
+            result.status
+        )
+
+    const argument = 1.0 + value
+
+    const result = math_log_ln_with_options(
+        argument,
+        options
+    )
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const correction = (value - (argument - 1.0)) / argument
+
+    return math_log_result(
+        result.value + correction,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_log1p(value: f64) -> MathLogResult
+    return math_log_log1p_with_options(
+        value,
+        math_log_options_default()
+    )
+
+proc math_log_log2p(value: f64) -> MathLogResult
+    const result = math_log_log1p(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        result.value * MATH_LOG_LOG2E,
+        result.error * MATH_LOG_LOG2E,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_log10p(value: f64) -> MathLogResult
+    const result = math_log_log1p(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        result.value * MATH_LOG_LOG10E,
+        result.error * MATH_LOG_LOG10E,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# ln(1 - x)
+# ============================================================
+
+proc math_log_log1m(value: f64) -> MathLogResult
+    return math_log_log1p(-value)
+
+
+# ============================================================
+# Taylor approximation
+#
+# ln(1+x) = x - x^2/2 + x^3/3 - ...
+# ============================================================
+
+proc math_log_taylor(value: f64, terms: i32) -> MathLogResult
+    if terms < 1 or terms > MATH_LOG_MAX_ITERATIONS
+        return math_log_failure(MATH_LOG_INVALID)
+
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if math_log_abs(value) >= 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    mut power = value
+    mut sum: f64 = 0.0
+    mut denominator: f64 = 1.0
+    mut index: i32 = 0
+
+    while index < terms
+        sum += power / denominator
+
+        power *= -value
+        denominator += 1.0
+        index += 1
+
+    const error = (
+        math_log_abs(power) / denominator
+    ) / (1.0 - math_log_abs(value))
+
+    return math_log_result(
+        sum,
+        error,
+        terms,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Pade approximations
+#
+# Restricted to the neighborhood of x = 1.
+# ============================================================
+
+proc math_log_pade_11(value: f64) -> MathLogResult
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if value < 0.5 or value > 1.5
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const x = value - 1.0
+
+    const approximation = (2.0 * x) / (2.0 + x)
+
+    return math_log_result(
+        approximation,
+        math_log_abs(x * x * x),
+        1,
+        MATH_LOG_OK
+    )
+
+proc math_log_pade_22(value: f64) -> MathLogResult
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if value < 0.5 or value > 1.5
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const x = value - 1.0
+    const square = x * x
+
+    const numerator = 6.0 * x + 3.0 * square
+    const denominator = 6.0 + 6.0 * x + square
+
+    const approximation = numerator / denominator
+
+    return math_log_result(
+        approximation,
+        math_log_abs(square * square * x),
+        1,
+        MATH_LOG_OK
+    )
+
+proc math_log_pade_33(value: f64) -> MathLogResult
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if value < 0.5 or value > 1.5
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const x = value - 1.0
+    const square = x * x
+    const cube = square * x
+
+    const numerator = (
+        60.0 * x +
+        60.0 * square +
+        11.0 * cube
+    )
+
+    const denominator = (
+        60.0 +
+        90.0 * x +
+        36.0 * square +
+        3.0 * cube
+    )
+
+    return math_log_result(
+        numerator / denominator,
+        math_log_abs(cube * cube * x),
+        1,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Logarithmic identities
+# ============================================================
+
+proc math_log_product(a: f64, b: f64) -> MathLogResult
+    const left = math_log_ln(a)
+
+    if left.status != MATH_LOG_OK
+        return left
+
+    const right = math_log_ln(b)
+
+    if right.status != MATH_LOG_OK
+        return right
+
+    return math_log_result(
+        left.value + right.value,
+        left.error + right.error,
+        left.iterations + right.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_quotient(a: f64, b: f64) -> MathLogResult
+    const left = math_log_ln(a)
+
+    if left.status != MATH_LOG_OK
+        return left
+
+    const right = math_log_ln(b)
+
+    if right.status != MATH_LOG_OK
+        return right
+
+    return math_log_result(
+        left.value - right.value,
+        left.error + right.error,
+        left.iterations + right.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_ratio(a: f64, b: f64) -> MathLogResult
+    if not math_log_argument_valid(a)
+        return math_log_failure(math_log_argument_status(a))
+
+    if not math_log_argument_valid(b)
+        return math_log_failure(math_log_argument_status(b))
+
+    if a == b
+        return math_log_success(0.0)
+
+    const difference = a - b
+
+    if math_log_abs(difference) <= b * 0.5
+        return math_log_log1p(difference / b)
+
+    return math_log_quotient(a, b)
+
+proc math_log_power(base: f64, exponent: f64) -> MathLogResult
+    if not math_log_is_finite(exponent)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    const result = math_log_ln(base)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const value = exponent * result.value
+
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        value,
+        math_log_abs(exponent) * result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_square(value: f64) -> MathLogResult
+    return math_log_power(value, 2.0)
+
+proc math_log_cube(value: f64) -> MathLogResult
+    return math_log_power(value, 3.0)
+
+proc math_log_root(value: f64, degree: f64) -> MathLogResult
+    if not math_log_is_finite(degree)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if degree == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const result = math_log_ln(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const quotient = result.value / degree
+
+    if not math_log_is_finite(quotient)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        quotient,
+        result.error / math_log_abs(degree),
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_sqrt(value: f64) -> MathLogResult
+    return math_log_root(value, 2.0)
+
+proc math_log_cbrt(value: f64) -> MathLogResult
+    return math_log_root(value, 3.0)
+
+proc math_log_reciprocal(value: f64) -> MathLogResult
+    const result = math_log_ln(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        -result.value,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_absolute(value: f64) -> MathLogResult
+    return math_log_ln(math_log_abs(value))
+
+
+# ============================================================
+# Integer logarithms
+# ============================================================
+
+proc math_log_integer_floor(value: u64, base: u64) -> MathLogIntegerResult
+    if value == 0
+        return math_log_integer_result(
+            0,
+            MATH_LOG_ZERO_ARGUMENT
+        )
+
+    if base < 2
+        return math_log_integer_result(
+            0,
+            MATH_LOG_INVALID_BASE
+        )
+
+    mut remaining = value
+    mut exponent: i32 = 0
+
+    while remaining >= base
+        remaining /= base
+        exponent += 1
+
+    return math_log_integer_result(
+        exponent,
+        MATH_LOG_OK
+    )
+
+proc math_log_integer_ceil(value: u64, base: u64) -> MathLogIntegerResult
+    if value == 0
+        return math_log_integer_result(
+            0,
+            MATH_LOG_ZERO_ARGUMENT
+        )
+
+    if base < 2
+        return math_log_integer_result(
+            0,
+            MATH_LOG_INVALID_BASE
+        )
+
+    mut remaining = value
+    mut exponent: i32 = 0
+
+    while remaining > 1
+        const quotient = remaining / base
+        const remainder = remaining % base
+
+        remaining = quotient
+
+        if remainder != 0
+            remaining += 1
+
+        exponent += 1
+
+    return math_log_integer_result(
+        exponent,
+        MATH_LOG_OK
+    )
+
+proc math_log_integer_exact(value: u64, base: u64) -> MathLogIntegerResult
+    if value == 0
+        return math_log_integer_result(
+            0,
+            MATH_LOG_ZERO_ARGUMENT
+        )
+
+    if base < 2
+        return math_log_integer_result(
+            0,
+            MATH_LOG_INVALID_BASE
+        )
+
+    mut remaining = value
+    mut exponent: i32 = 0
+
+    while remaining > 1
+        if remaining % base != 0
+            return math_log_integer_result(
+                0,
+                MATH_LOG_DOMAIN_ERROR
+            )
+
+        remaining /= base
+        exponent += 1
+
+    return math_log_integer_result(
+        exponent,
+        MATH_LOG_OK
+    )
+
+proc math_log_integer_log2(value: u64) -> MathLogIntegerResult
+    return math_log_integer_floor(value, 2)
+
+proc math_log_integer_log10(value: u64) -> MathLogIntegerResult
+    return math_log_integer_floor(value, 10)
+
+proc math_log_integer_log16(value: u64) -> MathLogIntegerResult
+    return math_log_integer_floor(value, 16)
+
+proc math_log_integer_log2_ceil(value: u64) -> MathLogIntegerResult
+    return math_log_integer_ceil(value, 2)
+
+proc math_log_integer_log10_ceil(value: u64) -> MathLogIntegerResult
+    return math_log_integer_ceil(value, 10)
+
+proc math_log_integer_log2_exact(value: u64) -> MathLogIntegerResult
+    return math_log_integer_exact(value, 2)
+
+proc math_log_integer_log10_exact(value: u64) -> MathLogIntegerResult
+    return math_log_integer_exact(value, 10)
+
+
+# ============================================================
+# Integer digit counts
+# ============================================================
+
+proc math_log_digits(value: u64, base: u64) -> MathLogIntegerResult
+    if base < 2
+        return math_log_integer_result(
+            0,
+            MATH_LOG_INVALID_BASE
+        )
+
+    if value == 0
+        return math_log_integer_result(
+            1,
+            MATH_LOG_OK
+        )
+
+    const result = math_log_integer_floor(value, base)
+
+    return math_log_integer_result(
+        result.value + 1,
+        result.status
+    )
+
+proc math_log_binary_digits(value: u64) -> MathLogIntegerResult
+    return math_log_digits(value, 2)
+
+proc math_log_octal_digits(value: u64) -> MathLogIntegerResult
+    return math_log_digits(value, 8)
+
+proc math_log_decimal_digits(value: u64) -> MathLogIntegerResult
+    return math_log_digits(value, 10)
+
+proc math_log_hexadecimal_digits(value: u64) -> MathLogIntegerResult
+    return math_log_digits(value, 16)
+
+proc math_log_is_power(value: u64, base: u64) -> Bool
+    const result = math_log_integer_exact(value, base)
+
+    return result.status == MATH_LOG_OK
+
+proc math_log_is_power_of_two(value: u64) -> Bool
+    return math_log_is_power(value, 2)
+
+proc math_log_is_power_of_ten(value: u64) -> Bool
+    return math_log_is_power(value, 10)
+
+
+# ============================================================
+# Scientific notation
+#
+# value = mantissa * 10^exponent
+# ============================================================
+
+proc math_log_scientific_result(mantissa: f64, exponent: i32, status: i32) -> MathLogScientific
+    mut result: MathLogScientific
+
+    result.mantissa = mantissa
+    result.exponent = exponent
+    result.status = status
+
+    return result
+
+proc math_log_scientific(value: f64) -> MathLogScientific
+    if not math_log_is_finite(value)
+        return math_log_scientific_result(
+            0.0,
+            0,
+            MATH_LOG_NON_FINITE
+        )
+
+    if value == 0.0
+        return math_log_scientific_result(
+            0.0,
+            0,
+            MATH_LOG_OK
+        )
+
+    const negative = value < 0.0
+
+    mut mantissa = math_log_abs(value)
+    mut exponent: i32 = 0
+
+    while mantissa >= 10.0
+        mantissa /= 10.0
+        exponent += 1
+
+    while mantissa < 1.0
+        mantissa *= 10.0
+        exponent -= 1
+
+    if negative
+        mantissa = -mantissa
+
+    return math_log_scientific_result(
+        mantissa,
+        exponent,
+        MATH_LOG_OK
+    )
+
+proc math_log_decimal_exponent(value: f64) -> MathLogIntegerResult
+    if value == 0.0
+        return math_log_integer_result(
+            0,
+            MATH_LOG_ZERO_ARGUMENT
+        )
+
+    const result = math_log_scientific(value)
+
+    return math_log_integer_result(
+        result.exponent,
+        result.status
+    )
+
+proc math_log_order_of_magnitude(value: f64) -> MathLogIntegerResult
+    return math_log_decimal_exponent(value)
+
+
+# ============================================================
+# Logarithmic derivatives
+# ============================================================
+
+proc math_log_derivative_ln(value: f64) -> MathLogResult
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_failure(status)
+
+    const result = 1.0 / value
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(result)
+
+proc math_log_derivative_log2(value: f64) -> MathLogResult
+    const result = math_log_derivative_ln(value)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const derivative = result.value * MATH_LOG_LOG2E
+
+    if not math_log_is_finite(derivative)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(derivative)
+
+proc math_log_derivative_log10(value: f64) -> MathLogResult
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_failure(status)
+
+    const derivative = MATH_LOG_LOG10E / value
+
+    if not math_log_is_finite(derivative)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(derivative)
+
+proc math_log_derivative_base(value: f64, base: f64) -> MathLogResult
+    if not math_log_base_valid(base)
+        return math_log_failure(MATH_LOG_INVALID_BASE)
+
+    const status = math_log_argument_status(value)
+
+    if status != MATH_LOG_OK
+        return math_log_failure(status)
+
+    const logarithm = math_log_ln(base)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    if logarithm.value == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const reciprocal = 1.0 / logarithm.value
+    const result = reciprocal / value
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(result)
+
+proc math_log_second_derivative_ln(value: f64) -> MathLogResult
+    const first = math_log_derivative_ln(value)
+
+    if first.status != MATH_LOG_OK
+        return first
+
+    const result = -first.value / value
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(result)
+
+proc math_log_nth_derivative_ln(value: f64, order: i32) -> MathLogResult
+    if order < 0 or order > MATH_LOG_MAX_ITERATIONS
+        return math_log_failure(MATH_LOG_INVALID)
+
+    if order == 0
+        return math_log_ln(value)
+
+    const first = math_log_derivative_ln(value)
+
+    if first.status != MATH_LOG_OK
+        return first
+
+    mut result = first.value
+    mut index: i32 = 1
+
+    while index < order
+        const factor: f64 = (index) as f64
+
+        if value >= 1.0
+            result = -(result / value) * factor
+        else
+            result = -(result * factor) / value
+
+        if not math_log_is_finite(result)
+            return math_log_failure(MATH_LOG_OVERFLOW)
+
+        index += 1
+
+    return math_log_result(
+        result,
+        0.0,
+        order,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Logarithmic integration
+#
+# Integral ln(x) dx = x * ln(x) - x
+# ============================================================
+
+proc math_log_integral_ln(value: f64) -> MathLogResult
+    const logarithm = math_log_ln(value)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    const result = value * (logarithm.value - 1.0)
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        result,
+        value * logarithm.error,
+        logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_integral_ln_between(lower: f64, upper: f64) -> MathLogResult
+    const left = math_log_integral_ln(lower)
+
+    if left.status != MATH_LOG_OK
+        return left
+
+    const right = math_log_integral_ln(upper)
+
+    if right.status != MATH_LOG_OK
+        return right
+
+    const value = right.value - left.value
+
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        value,
+        left.error + right.error,
+        left.iterations + right.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_integral_base(value: f64, base: f64) -> MathLogResult
+    if not math_log_base_valid(base)
+        return math_log_failure(MATH_LOG_INVALID_BASE)
+
+    const integral = math_log_integral_ln(value)
+
+    if integral.status != MATH_LOG_OK
+        return integral
+
+    const logarithm = math_log_ln(base)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    if logarithm.value == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const result = integral.value / logarithm.value
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        result,
+        (
+            integral.error +
+            math_log_abs(result) * logarithm.error
+        ) / math_log_abs(logarithm.value),
+        integral.iterations + logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Information theory
+# ============================================================
+
+proc math_log_information(probability: f64) -> MathLogResult
+    if not math_log_is_finite(probability)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if probability <= 0.0 or probability > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const result = math_log_log2(probability)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        -result.value,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_entropy_term(probability: f64) -> MathLogResult
+    if not math_log_is_finite(probability)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if probability < 0.0 or probability > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if probability == 0.0 or probability == 1.0
+        return math_log_success(0.0)
+
+    const information = math_log_information(probability)
+
+    if information.status != MATH_LOG_OK
+        return information
+
+    return math_log_result(
+        probability * information.value,
+        probability * information.error,
+        information.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_binary_entropy(probability: f64) -> MathLogResult
+    const left = math_log_entropy_term(probability)
+
+    if left.status != MATH_LOG_OK
+        return left
+
+    const right = math_log_entropy_term(1.0 - probability)
+
+    if right.status != MATH_LOG_OK
+        return right
+
+    return math_log_result(
+        left.value + right.value,
+        left.error + right.error,
+        left.iterations + right.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_entropy(probabilities: *const f64, count: u64) -> MathLogResult
+    if probabilities == null or count == 0
+        return math_log_failure(MATH_LOG_INVALID)
+
+    mut sum: f64 = 0.0
+    mut probability_sum: f64 = 0.0
+    mut error: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const probability = probabilities[index]
+
+        const result = math_log_entropy_term(probability)
+
+        if result.status != MATH_LOG_OK
+            return result
+
+        sum += result.value
+        probability_sum += probability
+        error += result.error
+
+        index += 1
+
+    if not math_log_near(probability_sum, 1.0, 1.0e-10)
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    return math_log_result(
+        sum,
+        error,
+        0,
+        MATH_LOG_OK
+    )
+
+proc math_log_cross_entropy_term(probability: f64, predicted: f64) -> MathLogResult
+    if not math_log_is_finite(probability)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if not math_log_is_finite(predicted)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if probability < 0.0 or probability > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if predicted < 0.0 or predicted > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if probability == 0.0
+        return math_log_success(0.0)
+
+    if predicted == 0.0
+        return math_log_failure(MATH_LOG_ZERO_ARGUMENT)
+
+    const logarithm = math_log_ln(predicted)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    return math_log_result(
+        -probability * logarithm.value,
+        probability * logarithm.error,
+        logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_binary_cross_entropy(expected: f64, predicted: f64) -> MathLogResult
+    const positive = math_log_cross_entropy_term(
+        expected,
+        predicted
+    )
+
+    if positive.status != MATH_LOG_OK
+        return positive
+
+    const negative = math_log_cross_entropy_term(
+        1.0 - expected,
+        1.0 - predicted
+    )
+
+    if negative.status != MATH_LOG_OK
+        return negative
+
+    return math_log_result(
+        positive.value + negative.value,
+        positive.error + negative.error,
+        positive.iterations + negative.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_kl_term(p: f64, q: f64) -> MathLogResult
+    if not math_log_is_finite(p)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if not math_log_is_finite(q)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if p < 0.0 or p > 1.0 or q < 0.0 or q > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if p == 0.0
+        return math_log_success(0.0)
+
+    if q == 0.0
+        return math_log_failure(MATH_LOG_ZERO_ARGUMENT)
+
+    const result = math_log_ratio(p, q)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        p * result.value,
+        p * result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Logit transformation
+# ============================================================
+
+proc math_log_logit(probability: f64) -> MathLogResult
+    if not math_log_is_finite(probability)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if probability <= 0.0 or probability >= 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const numerator = math_log_ln(probability)
+
+    if numerator.status != MATH_LOG_OK
+        return numerator
+
+    const denominator = math_log_log1p(-probability)
+
+    if denominator.status != MATH_LOG_OK
+        return denominator
+
+    return math_log_result(
+        numerator.value - denominator.value,
+        numerator.error + denominator.error,
+        numerator.iterations + denominator.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_odds(probability: f64) -> MathLogResult
+    return math_log_logit(probability)
+
+proc math_log_negative_likelihood(probability: f64) -> MathLogResult
+    if probability <= 0.0 or probability > 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const result = math_log_ln(probability)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        -result.value,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Decibel calculations
+# ============================================================
+
+proc math_log_decibel_power(power: f64, reference: f64) -> MathLogResult
+    const logarithm = math_log_ratio(power, reference)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    const factor = 10.0 * MATH_LOG_LOG10E
+
+    return math_log_result(
+        factor * logarithm.value,
+        factor * logarithm.error,
+        logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_decibel_amplitude(amplitude: f64, reference: f64) -> MathLogResult
+    const logarithm = math_log_ratio(
+        math_log_abs(amplitude),
+        math_log_abs(reference)
+    )
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    const factor = 20.0 * MATH_LOG_LOG10E
+
+    return math_log_result(
+        factor * logarithm.value,
+        factor * logarithm.error,
+        logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_dbm(power_watts: f64) -> MathLogResult
+    return math_log_decibel_power(
+        power_watts,
+        0.001
+    )
+
+proc math_log_dbw(power_watts: f64) -> MathLogResult
+    return math_log_decibel_power(
+        power_watts,
+        1.0
+    )
+
+proc math_log_dbv(voltage_rms: f64) -> MathLogResult
+    return math_log_decibel_amplitude(
+        voltage_rms,
+        1.0
+    )
+
+proc math_log_sound_pressure(pressure: f64) -> MathLogResult
+    return math_log_decibel_amplitude(
+        pressure,
+        0.00002
+    )
+
+proc math_log_neper(amplitude: f64, reference: f64) -> MathLogResult
+    return math_log_ratio(
+        math_log_abs(amplitude),
+        math_log_abs(reference)
+    )
+
+
+# ============================================================
+# Scientific applications
+# ============================================================
+
+proc math_log_ph(hydrogen_activity: f64) -> MathLogResult
+    const result = math_log_log10(hydrogen_activity)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        -result.value,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_poh(hydroxide_activity: f64) -> MathLogResult
+    return math_log_ph(hydroxide_activity)
+
+proc math_log_astronomical_magnitude(flux: f64, reference: f64) -> MathLogResult
+    const result = math_log_ratio(flux, reference)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const factor = -2.5 * MATH_LOG_LOG10E
+
+    return math_log_result(
+        factor * result.value,
+        math_log_abs(factor) * result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_octaves(frequency: f64, reference: f64) -> MathLogResult
+    const result = math_log_ratio(frequency, reference)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        result.value * MATH_LOG_LOG2E,
+        result.error * MATH_LOG_LOG2E,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_semitones(frequency: f64, reference: f64) -> MathLogResult
+    const result = math_log_octaves(frequency, reference)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        12.0 * result.value,
+        12.0 * result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_cents(frequency: f64, reference: f64) -> MathLogResult
+    const result = math_log_octaves(frequency, reference)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        1200.0 * result.value,
+        1200.0 * result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_midi_note(frequency: f64) -> MathLogResult
+    const result = math_log_semitones(
+        frequency,
+        440.0
+    )
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    return math_log_result(
+        69.0 + result.value,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Growth and decay
+# ============================================================
+
+proc math_log_growth_rate(initial: f64, final: f64, duration: f64) -> MathLogResult
+    if not math_log_is_finite(duration)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if duration <= 0.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const result = math_log_ratio(final, initial)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const rate = result.value / duration
+
+    if not math_log_is_finite(rate)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        rate,
+        result.error / duration,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_doubling_time(rate: f64) -> MathLogResult
+    if not math_log_is_finite(rate)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if rate <= 0.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const result = MATH_LOG_LN2 / rate
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_success(result)
+
+proc math_log_half_life(decay_rate: f64) -> MathLogResult
+    return math_log_doubling_time(decay_rate)
+
+proc math_log_decay_constant(half_life: f64) -> MathLogResult
+    return math_log_doubling_time(half_life)
+
+proc math_log_growth_duration(initial: f64, final: f64, rate: f64) -> MathLogResult
+    if not math_log_is_finite(rate)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if rate == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const result = math_log_ratio(final, initial)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const duration = result.value / rate
+
+    if not math_log_is_finite(duration)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        duration,
+        result.error / math_log_abs(rate),
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_compound_periods(initial: f64, final: f64, rate: f64) -> MathLogResult
+    if not math_log_is_finite(rate)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if rate <= -1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if rate == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const numerator = math_log_ratio(final, initial)
+
+    if numerator.status != MATH_LOG_OK
+        return numerator
+
+    const denominator = math_log_log1p(rate)
+
+    if denominator.status != MATH_LOG_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const periods = numerator.value / denominator.value
+
+    if not math_log_is_finite(periods)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    return math_log_result(
+        periods,
+        (
+            numerator.error +
+            math_log_abs(periods) * denominator.error
+        ) / math_log_abs(denominator.value),
+        numerator.iterations + denominator.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Logarithmic normalization
+# ============================================================
+
+proc math_log_normalize(value: f64, minimum: f64, maximum: f64) -> MathLogResult
+    if not math_log_argument_valid(minimum)
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if not math_log_argument_valid(maximum)
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if minimum >= maximum
+        return math_log_failure(MATH_LOG_INVALID)
+
+    const numerator = math_log_ratio(value, minimum)
+
+    if numerator.status != MATH_LOG_OK
+        return numerator
+
+    const denominator = math_log_ratio(maximum, minimum)
+
+    if denominator.status != MATH_LOG_OK
+        return denominator
+
+    if denominator.value == 0.0
+        return math_log_failure(MATH_LOG_DIVISION_BY_ZERO)
+
+    const result = numerator.value / denominator.value
+
+    return math_log_result(
+        result,
+        (
+            numerator.error +
+            math_log_abs(result) * denominator.error
+        ) / math_log_abs(denominator.value),
+        numerator.iterations + denominator.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_normalize_clamped(value: f64, minimum: f64, maximum: f64) -> MathLogResult
+    const result = math_log_normalize(
+        value,
+        minimum,
+        maximum
+    )
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    mut clamped = result.value
+
+    if clamped < 0.0
+        clamped = 0.0
+
+    if clamped > 1.0
+        clamped = 1.0
+
+    return math_log_result(
+        clamped,
+        result.error,
+        result.iterations,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Logarithmic intervals
+# ============================================================
+
+proc math_log_interval(lower: f64, upper: f64) -> MathLogInterval
+    mut result: MathLogInterval
+
+    result.lower = lower
+    result.upper = upper
+
+    return result
+
+proc math_log_interval_result(lower: f64, upper: f64, status: i32) -> MathLogIntervalResult
+    mut result: MathLogIntervalResult
+
+    result.value = math_log_interval(lower, upper)
+    result.status = status
+
+    return result
+
+proc math_log_interval_valid(interval: MathLogInterval) -> Bool
+    if not math_log_argument_valid(interval.lower)
+        return false
+
+    if not math_log_argument_valid(interval.upper)
+        return false
+
+    return interval.lower <= interval.upper
+
+proc math_log_interval_ln(interval: MathLogInterval) -> MathLogIntervalResult
+    if not math_log_interval_valid(interval)
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            MATH_LOG_DOMAIN_ERROR
+        )
+
+    const lower = math_log_ln(interval.lower)
+
+    if lower.status != MATH_LOG_OK
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            lower.status
+        )
+
+    const upper = math_log_ln(interval.upper)
+
+    if upper.status != MATH_LOG_OK
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            upper.status
+        )
+
+    return math_log_interval_result(
+        lower.value,
+        upper.value,
+        MATH_LOG_OK
+    )
+
+proc math_log_interval_base(interval: MathLogInterval, base: f64) -> MathLogIntervalResult
+    if not math_log_interval_valid(interval)
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            MATH_LOG_DOMAIN_ERROR
+        )
+
+    if not math_log_base_valid(base)
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            MATH_LOG_INVALID_BASE
+        )
+
+    const lower = math_log_base(interval.lower, base)
+    const upper = math_log_base(interval.upper, base)
+
+    if lower.status != MATH_LOG_OK
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            lower.status
+        )
+
+    if upper.status != MATH_LOG_OK
+        return math_log_interval_result(
+            0.0,
+            0.0,
+            upper.status
+        )
+
+    return math_log_interval_result(
+        math_log_min(lower.value, upper.value),
+        math_log_max(lower.value, upper.value),
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Compensated logarithmic accumulator
+# ============================================================
+
+proc math_log_accumulator_create() -> MathLogAccumulator
+    mut accumulator: MathLogAccumulator
+
+    accumulator.sum = 0.0
+    accumulator.correction = 0.0
+    accumulator.count = 0
+    accumulator.status = MATH_LOG_OK
+
+    return accumulator
+
+proc math_log_accumulator_add(accumulator: MathLogAccumulator, value: f64) -> MathLogAccumulator
+    mut result = accumulator
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    if result.count == MATH_LIMITS_U64_MAX
+        result.status = MATH_LOG_OVERFLOW
+        return result
+
+    const logarithm = math_log_ln(value)
+
+    if logarithm.status != MATH_LOG_OK
+        result.status = logarithm.status
+        return result
+
+    const adjusted = logarithm.value - result.correction
+    const next = result.sum + adjusted
+
+    if not math_log_is_finite(next)
+        result.status = MATH_LOG_OVERFLOW
+        return result
+
+    result.correction = (next - result.sum) - adjusted
+    result.sum = next
+    result.count += 1
+
+    return result
+
+proc math_log_accumulator_sum(accumulator: MathLogAccumulator) -> MathLogResult
+    if accumulator.status != MATH_LOG_OK
+        return math_log_failure(accumulator.status)
+
+    return math_log_success(accumulator.sum)
+
+proc math_log_accumulator_mean(accumulator: MathLogAccumulator) -> MathLogResult
+    if accumulator.status != MATH_LOG_OK
+        return math_log_failure(accumulator.status)
+
+    if accumulator.count == 0
+        return math_log_failure(MATH_LOG_INVALID)
+
+    const count: f64 = (accumulator.count) as f64
+
+    return math_log_success(
+        accumulator.sum / count
+    )
+
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_log_array_sum(values: *const f64, count: u64) -> MathLogResult
+    if values == null or count == 0
+        return math_log_failure(MATH_LOG_INVALID)
+
+    mut accumulator = math_log_accumulator_create()
+    mut index: u64 = 0
+
+    while index < count
+        accumulator = math_log_accumulator_add(
+            accumulator,
+            values[index]
+        )
+
+        if accumulator.status != MATH_LOG_OK
+            return math_log_failure(accumulator.status)
+
+        index += 1
+
+    return math_log_accumulator_sum(accumulator)
+
+proc math_log_array_mean(values: *const f64, count: u64) -> MathLogResult
+    if count == 0
+        return math_log_failure(MATH_LOG_INVALID)
+
+    const result = math_log_array_sum(values, count)
+
+    if result.status != MATH_LOG_OK
+        return result
+
+    const length: f64 = (count) as f64
+
+    return math_log_success(
+        result.value / length
+    )
+
+proc math_log_array_product_log(values: *const f64, count: u64) -> MathLogResult
+    return math_log_array_sum(values, count)
+
+proc math_log_array_geometric_mean_log(values: *const f64, count: u64) -> MathLogResult
+    return math_log_array_mean(values, count)
+
+proc math_log_array_validate(values: *const f64, count: u64) -> Bool
+    if values == null
+        return false
+
+    mut index: u64 = 0
+
+    while index < count
+        if not math_log_argument_valid(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_log_array_transform(values: *const f64, destination: *f64, count: u64) -> i32
+    if values == null or destination == null
+        return MATH_LOG_BUFFER_ERROR
+
+    if not math_log_array_validate(values, count)
+        return MATH_LOG_DOMAIN_ERROR
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_log_ln(values[index])
+
+        if result.status != MATH_LOG_OK
+            return result.status
+
+        destination[index] = result.value
+        index += 1
+
+    return MATH_LOG_OK
+
+proc math_log_array_transform_base(values: *const f64, destination: *f64, count: u64, base: f64) -> i32
+    if values == null or destination == null
+        return MATH_LOG_BUFFER_ERROR
+
+    if not math_log_base_valid(base)
+        return MATH_LOG_INVALID_BASE
+
+    if not math_log_array_validate(values, count)
+        return MATH_LOG_DOMAIN_ERROR
+
+    const denominator = math_log_ln(base)
+
+    if denominator.status != MATH_LOG_OK
+        return denominator.status
+
+    if denominator.value == 0.0
+        return MATH_LOG_DIVISION_BY_ZERO
+
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_log_ln(values[index])
+
+        if result.status != MATH_LOG_OK
+            return result.status
+
+        const transformed = result.value / denominator.value
+
+        if not math_log_is_finite(transformed)
+            return MATH_LOG_OVERFLOW
+
+        destination[index] = transformed
+        index += 1
+
+    return MATH_LOG_OK
+
+
+# ============================================================
+# Logarithmic statistics
+# ============================================================
+
+proc math_log_statistics_empty(status: i32) -> MathLogStatistics
+    mut result: MathLogStatistics
+
+    result.count = 0
+    result.sum = 0.0
+    result.mean = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.status = status
+
+    return result
+
+proc math_log_statistics(values: *const f64, count: u64) -> MathLogStatistics
+    if values == null or count == 0
+        return math_log_statistics_empty(
+            MATH_LOG_INVALID
+        )
+
+    const first = math_log_ln(values[0])
+
+    if first.status != MATH_LOG_OK
+        return math_log_statistics_empty(
+            first.status
+        )
+
+    mut result = math_log_statistics_empty(
+        MATH_LOG_OK
+    )
+
+    result.minimum = first.value
+    result.maximum = first.value
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut index: u64 = 0
+
+    while index < count
+        const logarithm = math_log_ln(values[index])
+
+        if logarithm.status != MATH_LOG_OK
+            return math_log_statistics_empty(
+                logarithm.status
+            )
+
+        const adjusted = logarithm.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        if logarithm.value < result.minimum
+            result.minimum = logarithm.value
+
+        if logarithm.value > result.maximum
+            result.maximum = logarithm.value
+
+        index += 1
+
+    const length: f64 = (count) as f64
+
+    result.count = count
+    result.sum = sum
+    result.mean = sum / length
+
+    return result
+
+
+# ============================================================
+# Logarithmic factorial
+#
+# ln(n!) = sum(ln(k))
+# ============================================================
+
+proc math_log_factorial(value: u64) -> MathLogResult
+    if value <= 1
+        return math_log_success(0.0)
+
+    if value > 1000000
+        return math_log_failure(MATH_LOG_INVALID)
+
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut error: f64 = 0.0
+
+    mut index: u64 = 2
+
+    while index <= value
+        const converted: f64 = (index) as f64
+
+        const result = math_log_ln(converted)
+
+        if result.status != MATH_LOG_OK
+            return result
+
+        const adjusted = result.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        error += result.error
+
+        index += 1
+
+    return math_log_result(
+        sum,
+        error,
+        0,
+        MATH_LOG_OK
+    )
+
+proc math_log_factorial_stirling(value: f64) -> MathLogResult
+    if not math_log_is_finite(value)
+        return math_log_failure(MATH_LOG_NON_FINITE)
+
+    if value < 1.0
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    const logarithm = math_log_ln(value)
+
+    if logarithm.status != MATH_LOG_OK
+        return logarithm
+
+    const inverse = 1.0 / value
+    const inverse2 = inverse * inverse
+    const inverse3 = inverse2 * inverse
+    const inverse5 = inverse3 * inverse2
+    const inverse7 = inverse5 * inverse2
+
+    const correction = (
+        inverse / 12.0 -
+        inverse3 / 360.0 +
+        inverse5 / 1260.0 -
+        inverse7 / 1680.0
+    )
+
+    const result = (
+        (value + 0.5) * logarithm.value -
+        value +
+        0.5 * MATH_LOG_LN_TAU +
+        correction
+    )
+
+    if not math_log_is_finite(result)
+        return math_log_failure(MATH_LOG_OVERFLOW)
+
+    const error = (
+        inverse7 * inverse2 / 1188.0 +
+        (value + 0.5) * logarithm.error
+    )
+
+    return math_log_result(
+        result,
+        error,
+        logarithm.iterations,
+        MATH_LOG_OK
+    )
+
+proc math_log_factorial_fast(value: u64) -> MathLogResult
+    if value < 32
+        return math_log_factorial(value)
+
+    const converted: f64 = (value) as f64
+
+    return math_log_factorial_stirling(converted)
+
+
+# ============================================================
+# Logarithmic binomial coefficient
+# ============================================================
+
+proc math_log_binomial(n: u64, k: u64) -> MathLogResult
+    if k > n
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if k == 0 or k == n
+        return math_log_success(0.0)
+
+    mut count = k
+
+    if count > n - count
+        count = n - count
+
+    if count > 1000000
+        return math_log_failure(MATH_LOG_INVALID)
+
+    mut index: u64 = 1
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut error: f64 = 0.0
+
+    while index <= count
+        const numerator: f64 = (n - count + index) as f64
+        const denominator: f64 = (index) as f64
+
+        const result = math_log_ratio(
+            numerator,
+            denominator
+        )
+
+        if result.status != MATH_LOG_OK
+            return result
+
+        const adjusted = result.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        error += result.error
+
+        index += 1
+
+    return math_log_result(
+        sum,
+        error,
+        0,
+        MATH_LOG_OK
+    )
+
+proc math_log_permutations(n: u64, k: u64) -> MathLogResult
+    if k > n
+        return math_log_failure(MATH_LOG_DOMAIN_ERROR)
+
+    if k == 0
+        return math_log_success(0.0)
+
+    if k > 1000000
+        return math_log_failure(MATH_LOG_INVALID)
+
+    mut index: u64 = 0
+    mut sum: f64 = 0.0
+    mut correction: f64 = 0.0
+    mut error: f64 = 0.0
+
+    while index < k
+        const value: f64 = (n - index) as f64
+
+        const result = math_log_ln(value)
+
+        if result.status != MATH_LOG_OK
+            return result
+
+        const adjusted = result.value - correction
+        const next = sum + adjusted
+
+        correction = (next - sum) - adjusted
+        sum = next
+
+        error += result.error
+
+        index += 1
+
+    return math_log_result(
+        sum,
+        error,
+        0,
+        MATH_LOG_OK
+    )
+
+
+# ============================================================
+# Status utilities
+# ============================================================
+
+proc math_log_status_ok(status: i32) -> Bool
+    return status == MATH_LOG_OK
+
+proc math_log_status_error(status: i32) -> Bool
+    return status != MATH_LOG_OK
+
+proc math_log_status_name(status: i32) -> String
+    if status == MATH_LOG_OK
+        return "success"
+
+    if status == MATH_LOG_INVALID
+        return "invalid argument"
+
+    if status == MATH_LOG_DOMAIN_ERROR
+        return "logarithmic domain error"
+
+    if status == MATH_LOG_ZERO_ARGUMENT
+        return "logarithm of zero"
+
+    if status == MATH_LOG_INVALID_BASE
+        return "invalid logarithmic base"
+
+    if status == MATH_LOG_NON_FINITE
+        return "non-finite argument"
+
+    if status == MATH_LOG_NOT_CONVERGED
+        return "algorithm did not converge"
+
+    if status == MATH_LOG_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_LOG_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_LOG_BUFFER_ERROR
+        return "invalid buffer"
+
+    if status == MATH_LOG_DIVISION_BY_ZERO
+        return "division by zero"
+
+    return "unknown logarithmic status"
+
+
+# ============================================================
+# Self-test helpers
+# ============================================================
+
+proc math_log_test_result(result: MathLogResult, expected: f64, tolerance: f64) -> Bool
+    if result.status != MATH_LOG_OK
+        return false
+
+    return math_log_near(
+        result.value,
+        expected,
+        tolerance
+    )
+
+
+# ============================================================
+# Self-tests: natural logarithms
+# ============================================================
+
+proc math_log_test_ln_one() -> Bool
+    return math_log_test_result(
+        math_log_ln(1.0),
+        0.0,
+        1.0e-14
+    )
+
+proc math_log_test_ln_e() -> Bool
+    return math_log_test_result(
+        math_log_ln(MATH_LOG_E),
+        1.0,
+        1.0e-14
+    )
+
+proc math_log_test_ln_two() -> Bool
+    return math_log_test_result(
+        math_log_ln(2.0),
+        MATH_LOG_LN2,
+        1.0e-14
+    )
+
+proc math_log_test_ln_ten() -> Bool
+    return math_log_test_result(
+        math_log_ln(10.0),
+        MATH_LOG_LN10,
+        1.0e-14
+    )
+
+proc math_log_test_ln_half() -> Bool
+    return math_log_test_result(
+        math_log_ln(0.5),
+        -MATH_LOG_LN2,
+        1.0e-14
+    )
+
+proc math_log_test_ln_zero() -> Bool
+    const result = math_log_ln(0.0)
+
+    return result.status == MATH_LOG_ZERO_ARGUMENT
+
+proc math_log_test_ln_negative() -> Bool
+    const result = math_log_ln(-1.0)
+
+    return result.status == MATH_LOG_DOMAIN_ERROR
+
+proc math_log_test_ln_subnormal() -> Bool
+    const result = math_log_ln(
+        MATH_LOG_F64_MIN_SUBNORMAL
+    )
+
+    return math_log_test_result(
+        result,
+        -744.4400719213812,
+        1.0e-10
+    )
+
+
+# ============================================================
+# Self-tests: logarithmic bases
+# ============================================================
+
+proc math_log_test_log2() -> Bool
+    return math_log_test_result(
+        math_log_log2(1024.0),
+        10.0,
+        1.0e-14
+    )
+
+proc math_log_test_log2_fraction() -> Bool
+    return math_log_test_result(
+        math_log_log2(0.125),
+        -3.0,
+        1.0e-14
+    )
+
+proc math_log_test_log10() -> Bool
+    return math_log_test_result(
+        math_log_log10(1000000.0),
+        6.0,
+        1.0e-13
+    )
+
+proc math_log_test_base_three() -> Bool
+    return math_log_test_result(
+        math_log_base(81.0, 3.0),
+        4.0,
+        1.0e-13
+    )
+
+proc math_log_test_base_fraction() -> Bool
+    return math_log_test_result(
+        math_log_base(8.0, 0.5),
+        -3.0,
+        1.0e-13
+    )
+
+proc math_log_test_invalid_base() -> Bool
+    const result = math_log_base(10.0, 1.0)
+
+    return result.status == MATH_LOG_INVALID_BASE
+
+
+# ============================================================
+# Self-tests: numerical approximations
+# ============================================================
+
+proc math_log_test_log1p() -> Bool
+    return math_log_test_result(
+        math_log_log1p(1.0),
+        MATH_LOG_LN2,
+        1.0e-14
+    )
+
+proc math_log_test_log1p_small() -> Bool
+    const result = math_log_log1p(1.0e-16)
+
+    return math_log_test_result(
+        result,
+        1.0e-16,
+        1.0e-30
+    )
+
+proc math_log_test_log1p_negative() -> Bool
+    return math_log_test_result(
+        math_log_log1p(-0.5),
+        -MATH_LOG_LN2,
+        1.0e-13
+    )
+
+proc math_log_test_taylor() -> Bool
+    return math_log_test_result(
+        math_log_taylor(0.1, 32),
+        0.09531017980432486,
+        1.0e-14
+    )
+
+proc math_log_test_pade() -> Bool
+    return math_log_test_result(
+        math_log_pade_33(1.1),
+        0.09531017980432486,
+        1.0e-9
+    )
+
+
+# ============================================================
+# Self-tests: logarithmic identities
+# ============================================================
+
+proc math_log_test_product() -> Bool
+    return math_log_test_result(
+        math_log_product(2.0, 5.0),
+        MATH_LOG_LN10,
+        1.0e-13
+    )
+
+proc math_log_test_quotient() -> Bool
+    return math_log_test_result(
+        math_log_quotient(10.0, 5.0),
+        MATH_LOG_LN2,
+        1.0e-13
+    )
+
+proc math_log_test_power() -> Bool
+    return math_log_test_result(
+        math_log_power(2.0, 3.0),
+        3.0 * MATH_LOG_LN2,
+        1.0e-13
+    )
+
+proc math_log_test_root() -> Bool
+    return math_log_test_result(
+        math_log_root(4.0, 2.0),
+        MATH_LOG_LN2,
+        1.0e-13
+    )
+
+proc math_log_test_reciprocal() -> Bool
+    return math_log_test_result(
+        math_log_reciprocal(2.0),
+        -MATH_LOG_LN2,
+        1.0e-13
+    )
+
+
+# ============================================================
+# Self-tests: integer logarithms
+# ============================================================
+
+proc math_log_test_integer_floor() -> Bool
+    const result = math_log_integer_floor(
+        1023,
+        2
+    )
+
+    return result.status == MATH_LOG_OK and result.value == 9
+
+proc math_log_test_integer_ceil() -> Bool
+    const result = math_log_integer_ceil(
+        1025,
+        2
+    )
+
+    return result.status == MATH_LOG_OK and result.value == 11
+
+proc math_log_test_integer_exact() -> Bool
+    const result = math_log_integer_exact(
+        1000000,
+        10
+    )
+
+    return result.status == MATH_LOG_OK and result.value == 6
+
+proc math_log_test_integer_maximum() -> Bool
+    const result = math_log_integer_log2(
+        MATH_LIMITS_U64_MAX
+    )
+
+    return result.status == MATH_LOG_OK and result.value == 63
+
+proc math_log_test_digits() -> Bool
+    const result = math_log_decimal_digits(
+        MATH_LIMITS_U64_MAX
+    )
+
+    return result.status == MATH_LOG_OK and result.value == 20
+
+proc math_log_test_is_power() -> Bool
+    if not math_log_is_power_of_two(1024)
+        return false
+
+    return not math_log_is_power_of_two(1025)
+
+
+# ============================================================
+# Self-tests: calculus
+# ============================================================
+
+proc math_log_test_derivative() -> Bool
+    return math_log_test_result(
+        math_log_derivative_ln(2.0),
+        0.5,
+        1.0e-14
+    )
+
+proc math_log_test_second_derivative() -> Bool
+    return math_log_test_result(
+        math_log_second_derivative_ln(2.0),
+        -0.25,
+        1.0e-14
+    )
+
+proc math_log_test_third_derivative() -> Bool
+    return math_log_test_result(
+        math_log_nth_derivative_ln(2.0, 3),
+        0.25,
+        1.0e-14
+    )
+
+proc math_log_test_integral() -> Bool
+    return math_log_test_result(
+        math_log_integral_ln_between(
+            1.0,
+            MATH_LOG_E
+        ),
+        1.0,
+        1.0e-13
+    )
+
+
+# ============================================================
+# Self-tests: scientific applications
+# ============================================================
+
+proc math_log_test_entropy() -> Bool
+    return math_log_test_result(
+        math_log_binary_entropy(0.5),
+        1.0,
+        1.0e-13
+    )
+
+proc math_log_test_logit() -> Bool
+    return math_log_test_result(
+        math_log_logit(0.5),
+        0.0,
+        1.0e-14
+    )
+
+proc math_log_test_decibel() -> Bool
+    return math_log_test_result(
+        math_log_decibel_power(100.0, 1.0),
+        20.0,
+        1.0e-12
+    )
+
+proc math_log_test_ph() -> Bool
+    return math_log_test_result(
+        math_log_ph(1.0e-7),
+        7.0,
+        1.0e-13
+    )
+
+proc math_log_test_midi() -> Bool
+    return math_log_test_result(
+        math_log_midi_note(440.0),
+        69.0,
+        1.0e-13
+    )
+
+proc math_log_test_octaves() -> Bool
+    return math_log_test_result(
+        math_log_octaves(880.0, 440.0),
+        1.0,
+        1.0e-13
+    )
+
+proc math_log_test_doubling_time() -> Bool
+    return math_log_test_result(
+        math_log_doubling_time(MATH_LOG_LN2),
+        1.0,
+        1.0e-14
+    )
+
+proc math_log_test_normalization() -> Bool
+    return math_log_test_result(
+        math_log_normalize(
+            10.0,
+            1.0,
+            100.0
+        ),
+        0.5,
+        1.0e-13
+    )
+
+
+# ============================================================
+# Self-tests: combinatorics
+# ============================================================
+
+proc math_log_test_factorial() -> Bool
+    const expected = math_log_ln(120.0)
+
+    return math_log_test_result(
+        math_log_factorial(5),
+        expected.value,
+        1.0e-13
+    )
+
+proc math_log_test_stirling() -> Bool
+    const expected = math_log_factorial(100)
+
+    return math_log_test_result(
+        math_log_factorial_stirling(100.0),
+        expected.value,
+        1.0e-10
+    )
+
+proc math_log_test_binomial() -> Bool
+    const expected = math_log_ln(10.0)
+
+    return math_log_test_result(
+        math_log_binomial(5, 2),
+        expected.value,
+        1.0e-13
+    )
+
+proc math_log_test_permutations() -> Bool
+    const expected = math_log_ln(20.0)
+
+    return math_log_test_result(
+        math_log_permutations(5, 2),
+        expected.value,
+        1.0e-13
+    )
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_log_self_test_count() -> i32
+    return 46
+
+proc math_log_self_test() -> Bool
+    if not math_log_test_ln_one()
+        return false
+
+    if not math_log_test_ln_e()
+        return false
+
+    if not math_log_test_ln_two()
+        return false
+
+    if not math_log_test_ln_ten()
+        return false
+
+    if not math_log_test_ln_half()
+        return false
+
+    if not math_log_test_ln_zero()
+        return false
+
+    if not math_log_test_ln_negative()
+        return false
+
+    if not math_log_test_ln_subnormal()
+        return false
+
+    if not math_log_test_log2()
+        return false
+
+    if not math_log_test_log2_fraction()
+        return false
+
+    if not math_log_test_log10()
+        return false
+
+    if not math_log_test_base_three()
+        return false
+
+    if not math_log_test_base_fraction()
+        return false
+
+    if not math_log_test_invalid_base()
+        return false
+
+    if not math_log_test_log1p()
+        return false
+
+    if not math_log_test_log1p_small()
+        return false
+
+    if not math_log_test_log1p_negative()
+        return false
+
+    if not math_log_test_taylor()
+        return false
+
+    if not math_log_test_pade()
+        return false
+
+    if not math_log_test_product()
+        return false
+
+    if not math_log_test_quotient()
+        return false
+
+    if not math_log_test_power()
+        return false
+
+    if not math_log_test_root()
+        return false
+
+    if not math_log_test_reciprocal()
+        return false
+
+    if not math_log_test_integer_floor()
+        return false
+
+    if not math_log_test_integer_ceil()
+        return false
+
+    if not math_log_test_integer_exact()
+        return false
+
+    if not math_log_test_integer_maximum()
+        return false
+
+    if not math_log_test_digits()
+        return false
+
+    if not math_log_test_is_power()
+        return false
+
+    if not math_log_test_derivative()
+        return false
+
+    if not math_log_test_second_derivative()
+        return false
+
+    if not math_log_test_third_derivative()
+        return false
+
+    if not math_log_test_integral()
+        return false
+
+    if not math_log_test_entropy()
+        return false
+
+    if not math_log_test_logit()
+        return false
+
+    if not math_log_test_decibel()
+        return false
+
+    if not math_log_test_ph()
+        return false
+
+    if not math_log_test_midi()
+        return false
+
+    if not math_log_test_octaves()
+        return false
+
+    if not math_log_test_doubling_time()
+        return false
+
+    if not math_log_test_normalization()
+        return false
+
+    if not math_log_test_factorial()
+        return false
+
+    if not math_log_test_stirling()
+        return false
+
+    if not math_log_test_binomial()
+        return false
+
+    if not math_log_test_permutations()
+        return false
+
+    return true
+
+
+# ============================================================
+# Module metadata
+# ============================================================
+
+proc math_log_version() -> String
+    return "1.0.0"
+
+proc math_log_module_name() -> String
+    return "math/logarithm"
+
+proc math_log_precision_bits() -> i32
+    return 53
+
+proc math_log_precision_digits() -> i32
+    return 15
+
+proc math_log_has_native_dependency() -> Bool
+    return false
+
+proc math_log_has_dynamic_allocation() -> Bool
+    return false

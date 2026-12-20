@@ -1,0 +1,1677 @@
+# Vitte Standard Library
+# Module: math/rounding
+
+const MATH_ROUNDING_OK: i32 = 0
+const MATH_ROUNDING_INVALID: i32 = -1
+const MATH_ROUNDING_OVERFLOW: i32 = -2
+const MATH_ROUNDING_UNDERFLOW: i32 = -3
+const MATH_ROUNDING_NON_FINITE: i32 = -4
+const MATH_ROUNDING_DIVISION_BY_ZERO: i32 = -5
+const MATH_ROUNDING_BUFFER_SMALL: i32 = -6
+const MATH_ROUNDING_OUT_OF_RANGE: i32 = -7
+
+const MATH_ROUNDING_TOWARD_ZERO: i32 = 0
+const MATH_ROUNDING_AWAY_FROM_ZERO: i32 = 1
+const MATH_ROUNDING_FLOOR: i32 = 2
+const MATH_ROUNDING_CEIL: i32 = 3
+const MATH_ROUNDING_HALF_UP: i32 = 4
+const MATH_ROUNDING_HALF_DOWN: i32 = 5
+const MATH_ROUNDING_HALF_EVEN: i32 = 6
+const MATH_ROUNDING_HALF_ODD: i32 = 7
+const MATH_ROUNDING_HALF_AWAY: i32 = 8
+const MATH_ROUNDING_HALF_TOWARD_ZERO: i32 = 9
+
+const MATH_ROUNDING_DEFAULT: i32 = 6
+
+const MATH_ROUNDING_F64_MAX: f64 = 1.7976931348623157e308
+const MATH_ROUNDING_F64_EXACT_LIMIT: f64 = 4503599627370496.0
+const MATH_ROUNDING_F32_MAX: f64 = 3.4028234663852886e38
+
+const MATH_ROUNDING_I32_MIN: i32 = -2147483647 - 1
+const MATH_ROUNDING_I32_MAX: i32 = 2147483647
+const MATH_ROUNDING_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_ROUNDING_I64_MAX: i64 = 9223372036854775807
+const MATH_ROUNDING_U32_MAX: u32 = 4294967295
+const MATH_ROUNDING_U64_MAX: u64 = 18446744073709551615
+
+const MATH_ROUNDING_MIN_DECIMALS: i32 = -308
+const MATH_ROUNDING_MAX_DECIMALS: i32 = 308
+
+# ============================================================
+# Structures
+# ============================================================
+
+struct MathRoundingResult
+    value: f64
+    status: i32
+
+struct MathRoundingF32Result
+    value: f32
+    status: i32
+
+struct MathRoundingI32Result
+    value: i32
+    status: i32
+
+struct MathRoundingI64Result
+    value: i64
+    status: i32
+
+struct MathRoundingU32Result
+    value: u32
+    status: i32
+
+struct MathRoundingU64Result
+    value: u64
+    status: i32
+
+struct MathRoundingOptions
+    mode: i32
+    decimals: i32
+
+struct MathRoundingParts
+    integer: f64
+    fraction: f64
+
+struct MathRoundingDivision
+    quotient: i64
+    remainder: i64
+    status: i32
+
+struct MathRoundingInterval
+    lower: f64
+    upper: f64
+    status: i32
+
+struct MathRoundingArrayResult
+    processed: u64
+    failed_index: u64
+    status: i32
+
+# ============================================================
+# Utilities
+# ============================================================
+
+proc math_rounding_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_rounding_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_rounding_is_finite(value: f64) -> Bool
+    return value == value and value <= MATH_ROUNDING_F64_MAX and value >= -MATH_ROUNDING_F64_MAX
+
+proc math_rounding_is_infinite(value: f64) -> Bool
+    return value > MATH_ROUNDING_F64_MAX or value < -MATH_ROUNDING_F64_MAX
+
+proc math_rounding_mode_valid(mode: i32) -> Bool
+    return mode >= 0 and mode <= 9
+
+proc math_rounding_decimals_valid(decimals: i32) -> Bool
+    return decimals >= MATH_ROUNDING_MIN_DECIMALS and decimals <= MATH_ROUNDING_MAX_DECIMALS
+
+proc math_rounding_magnitude(value: i64) -> u64
+    if value >= 0
+        const result: u64 = (value) as u64
+        return result
+
+    const result: u64 = (-(value + 1)) as u64
+
+    return result + 1
+
+# ============================================================
+# Result constructors
+# ============================================================
+
+proc math_rounding_result(value: f64, status: i32) -> MathRoundingResult
+    mut result: MathRoundingResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_rounding_success(value: f64) -> MathRoundingResult
+    return math_rounding_result(value, MATH_ROUNDING_OK)
+
+proc math_rounding_failure(status: i32) -> MathRoundingResult
+    return math_rounding_result(0.0, status)
+
+proc math_rounding_i32_result(value: i32, status: i32) -> MathRoundingI32Result
+    mut result: MathRoundingI32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_rounding_i64_result(value: i64, status: i32) -> MathRoundingI64Result
+    mut result: MathRoundingI64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_rounding_u32_result(value: u32, status: i32) -> MathRoundingU32Result
+    mut result: MathRoundingU32Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_rounding_u64_result(value: u64, status: i32) -> MathRoundingU64Result
+    mut result: MathRoundingU64Result
+    result.value = value
+    result.status = status
+    return result
+
+proc math_rounding_options_create(mode: i32, decimals: i32) -> MathRoundingOptions
+    mut result: MathRoundingOptions
+    result.mode = mode
+    result.decimals = decimals
+    return result
+
+proc math_rounding_options_default() -> MathRoundingOptions
+    return math_rounding_options_create(MATH_ROUNDING_DEFAULT, 0)
+
+proc math_rounding_options_valid(options: MathRoundingOptions) -> Bool
+    return math_rounding_mode_valid(options.mode) and math_rounding_decimals_valid(options.decimals)
+
+# ============================================================
+# Truncation
+# ============================================================
+
+proc math_rounding_trunc_positive(value: f64) -> f64
+    if not math_rounding_is_finite(value)
+        return value
+
+    if value < 1.0
+        return 0.0
+
+    if value >= MATH_ROUNDING_F64_EXACT_LIMIT
+        return value
+
+    mut bit: f64 = 1.0
+
+    while bit <= value / 2.0
+        bit *= 2.0
+
+    mut remainder = value
+    mut result: f64 = 0.0
+
+    while bit >= 1.0
+        if remainder >= bit
+            remainder -= bit
+            result += bit
+
+        bit /= 2.0
+
+    return result
+
+proc math_rounding_trunc(value: f64) -> f64
+    if not math_rounding_is_finite(value)
+        return value
+
+    if value == 0.0
+        return value
+
+    if value < 0.0
+        return -math_rounding_trunc_positive(-value)
+
+    return math_rounding_trunc_positive(value)
+
+proc math_rounding_toward_zero(value: f64) -> f64
+    return math_rounding_trunc(value)
+
+proc math_rounding_floor(value: f64) -> f64
+    if not math_rounding_is_finite(value)
+        return value
+
+    const integer = math_rounding_trunc(value)
+
+    if value < integer
+        return integer - 1.0
+
+    return integer
+
+proc math_rounding_ceil(value: f64) -> f64
+    if not math_rounding_is_finite(value)
+        return value
+
+    const integer = math_rounding_trunc(value)
+
+    if value > integer
+        return integer + 1.0
+
+    return integer
+
+proc math_rounding_away_from_zero(value: f64) -> f64
+    if value < 0.0
+        return math_rounding_floor(value)
+
+    return math_rounding_ceil(value)
+
+# ============================================================
+# Fractional components
+# ============================================================
+
+proc math_rounding_fraction(value: f64) -> f64
+    return value - math_rounding_trunc(value)
+
+proc math_rounding_fraction_positive(value: f64) -> f64
+    return value - math_rounding_floor(value)
+
+proc math_rounding_integer_part(value: f64) -> f64
+    return math_rounding_trunc(value)
+
+proc math_rounding_fractional_part(value: f64) -> f64
+    return math_rounding_fraction(value)
+
+proc math_rounding_split(value: f64) -> MathRoundingParts
+    mut result: MathRoundingParts
+
+    result.integer = math_rounding_trunc(value)
+    result.fraction = value - result.integer
+
+    return result
+
+proc math_rounding_is_integer(value: f64) -> Bool
+    if not math_rounding_is_finite(value)
+        return false
+
+    return value == math_rounding_trunc(value)
+
+proc math_rounding_is_even(value: f64) -> Bool
+    if not math_rounding_is_integer(value)
+        return false
+
+    const half = value / 2.0
+
+    return half == math_rounding_trunc(half)
+
+proc math_rounding_is_odd(value: f64) -> Bool
+    return math_rounding_is_integer(value) and not math_rounding_is_even(value)
+
+proc math_rounding_is_half(value: f64) -> Bool
+    if not math_rounding_is_finite(value)
+        return false
+
+    return math_rounding_abs(math_rounding_fraction(value)) == 0.5
+
+# ============================================================
+# Nearest rounding
+# ============================================================
+
+proc math_rounding_nearest(value: f64, mode: i32) -> f64
+    if not math_rounding_is_finite(value)
+        return value
+
+    if value == 0.0
+        return value
+
+    const magnitude = math_rounding_abs(value)
+
+    if magnitude >= MATH_ROUNDING_F64_EXACT_LIMIT
+        return value
+
+    const integer = math_rounding_trunc_positive(magnitude)
+    const fraction = magnitude - integer
+
+    mut rounded = integer
+
+    if fraction > 0.5
+        rounded += 1.0
+
+    elif fraction == 0.5
+        if mode == MATH_ROUNDING_HALF_UP
+            if value > 0.0
+                rounded += 1.0
+
+        elif mode == MATH_ROUNDING_HALF_DOWN
+            if value < 0.0
+                rounded += 1.0
+
+        elif mode == MATH_ROUNDING_HALF_EVEN
+            if math_rounding_is_odd(integer)
+                rounded += 1.0
+
+        elif mode == MATH_ROUNDING_HALF_ODD
+            if math_rounding_is_even(integer)
+                rounded += 1.0
+
+        elif mode == MATH_ROUNDING_HALF_AWAY
+            rounded += 1.0
+
+    if value < 0.0
+        return -rounded
+
+    return rounded
+
+proc math_rounding_half_up(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_UP)
+
+proc math_rounding_half_down(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_DOWN)
+
+proc math_rounding_half_even(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_half_odd(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_ODD)
+
+proc math_rounding_half_away(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_AWAY)
+
+proc math_rounding_half_toward_zero(value: f64) -> f64
+    return math_rounding_nearest(value, MATH_ROUNDING_HALF_TOWARD_ZERO)
+
+proc math_rounding_bankers(value: f64) -> f64
+    return math_rounding_half_even(value)
+
+proc math_rounding_round(value: f64) -> f64
+    return math_rounding_half_away(value)
+
+proc math_rounding_round_even(value: f64) -> f64
+    return math_rounding_half_even(value)
+
+proc math_rounding_round_odd(value: f64) -> f64
+    return math_rounding_half_odd(value)
+
+# ============================================================
+# Generic rounding
+# ============================================================
+
+proc math_rounding_apply(value: f64, mode: i32) -> MathRoundingResult
+    if not math_rounding_mode_valid(mode)
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    if not math_rounding_is_finite(value)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if mode == MATH_ROUNDING_TOWARD_ZERO
+        return math_rounding_success(math_rounding_trunc(value))
+
+    if mode == MATH_ROUNDING_AWAY_FROM_ZERO
+        return math_rounding_success(math_rounding_away_from_zero(value))
+
+    if mode == MATH_ROUNDING_FLOOR
+        return math_rounding_success(math_rounding_floor(value))
+
+    if mode == MATH_ROUNDING_CEIL
+        return math_rounding_success(math_rounding_ceil(value))
+
+    return math_rounding_success(math_rounding_nearest(value, mode))
+
+# ============================================================
+# Decimal scaling
+# ============================================================
+
+proc math_rounding_power10(exponent: i32) -> MathRoundingResult
+    if not math_rounding_decimals_valid(exponent)
+        return math_rounding_failure(MATH_ROUNDING_OUT_OF_RANGE)
+
+    mut result: f64 = 1.0
+    mut index: i32 = 0
+
+    while index < exponent
+        result *= 10.0
+        index += 1
+
+    while index > exponent
+        result /= 10.0
+        index -= 1
+
+    if not math_rounding_is_finite(result)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    if result == 0.0
+        return math_rounding_failure(MATH_ROUNDING_UNDERFLOW)
+
+    return math_rounding_success(result)
+
+# ============================================================
+# Decimal rounding
+# ============================================================
+
+proc math_rounding_decimal(value: f64, decimals: i32, mode: i32) -> MathRoundingResult
+    if not math_rounding_is_finite(value)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if not math_rounding_mode_valid(mode)
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    if not math_rounding_decimals_valid(decimals)
+        return math_rounding_failure(MATH_ROUNDING_OUT_OF_RANGE)
+
+    if value == 0.0
+        return math_rounding_success(value)
+
+    if decimals == 0
+        return math_rounding_apply(value, mode)
+
+    const factor = math_rounding_power10(decimals)
+
+    if factor.status != MATH_ROUNDING_OK
+        return factor
+
+    if factor.value > 1.0
+        if math_rounding_abs(value) > MATH_ROUNDING_F64_MAX / factor.value
+            return math_rounding_success(value)
+
+    const scaled = value * factor.value
+
+    if not math_rounding_is_finite(scaled)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    if math_rounding_abs(scaled) >= MATH_ROUNDING_F64_EXACT_LIMIT
+        return math_rounding_success(value)
+
+    mut rounded: f64 = 0.0
+
+    if scaled == 0.0
+        if mode == MATH_ROUNDING_AWAY_FROM_ZERO
+            if value < 0.0
+                rounded = -1.0
+            else
+                rounded = 1.0
+
+        elif mode == MATH_ROUNDING_FLOOR and value < 0.0
+            rounded = -1.0
+
+        elif mode == MATH_ROUNDING_CEIL and value > 0.0
+            rounded = 1.0
+
+    else
+        const result = math_rounding_apply(scaled, mode)
+
+        if result.status != MATH_ROUNDING_OK
+            return result
+
+        rounded = result.value
+
+    const result = rounded / factor.value
+
+    if not math_rounding_is_finite(result)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    if result == 0.0 and rounded != 0.0
+        return math_rounding_failure(MATH_ROUNDING_UNDERFLOW)
+
+    return math_rounding_success(result)
+
+proc math_rounding_with_options(value: f64, options: MathRoundingOptions) -> MathRoundingResult
+    return math_rounding_decimal(value, options.decimals, options.mode)
+
+proc math_rounding_decimal_floor(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_decimal_ceil(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_CEIL)
+
+proc math_rounding_decimal_trunc(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_TOWARD_ZERO)
+
+proc math_rounding_decimal_even(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_decimal_away(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_HALF_AWAY)
+
+proc math_rounding_decimal_up(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_HALF_UP)
+
+proc math_rounding_decimal_down(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_HALF_DOWN)
+
+proc math_rounding_decimal_odd(value: f64, decimals: i32) -> MathRoundingResult
+    return math_rounding_decimal(value, decimals, MATH_ROUNDING_HALF_ODD)
+
+proc math_rounding_decimal_1(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 1)
+
+proc math_rounding_decimal_2(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 2)
+
+proc math_rounding_decimal_3(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 3)
+
+proc math_rounding_decimal_4(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 4)
+
+proc math_rounding_decimal_6(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 6)
+
+proc math_rounding_decimal_8(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 8)
+
+proc math_rounding_decimal_12(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 12)
+
+# ============================================================
+# Significant digits
+# ============================================================
+
+proc math_rounding_significant(value: f64, digits: i32, mode: i32) -> MathRoundingResult
+    if not math_rounding_is_finite(value)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if digits < 1 or digits > 17
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    if not math_rounding_mode_valid(mode)
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    if value == 0.0
+        return math_rounding_success(value)
+
+    mut normalized = math_rounding_abs(value)
+    mut exponent: i32 = 0
+
+    while normalized >= 10.0
+        normalized /= 10.0
+        exponent += 1
+
+    while normalized < 1.0
+        normalized *= 10.0
+        exponent -= 1
+
+    if value < 0.0
+        normalized = -normalized
+
+    const rounded = math_rounding_decimal(normalized, digits - 1, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return rounded
+
+    mut result = rounded.value
+
+    while exponent > 0
+        if math_rounding_abs(result) > MATH_ROUNDING_F64_MAX / 10.0
+            return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+        result *= 10.0
+        exponent -= 1
+
+    while exponent < 0
+        result /= 10.0
+        exponent += 1
+
+    if result == 0.0 and rounded.value != 0.0
+        return math_rounding_failure(MATH_ROUNDING_UNDERFLOW)
+
+    return math_rounding_success(result)
+
+proc math_rounding_significant_even(value: f64, digits: i32) -> MathRoundingResult
+    return math_rounding_significant(value, digits, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_significant_floor(value: f64, digits: i32) -> MathRoundingResult
+    return math_rounding_significant(value, digits, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_significant_ceil(value: f64, digits: i32) -> MathRoundingResult
+    return math_rounding_significant(value, digits, MATH_ROUNDING_CEIL)
+
+# ============================================================
+# Quantization
+# ============================================================
+
+proc math_rounding_multiple(value: f64, step: f64, mode: i32) -> MathRoundingResult
+    if not math_rounding_is_finite(value) or not math_rounding_is_finite(step)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if step <= 0.0 or not math_rounding_mode_valid(mode)
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    const scaled = value / step
+
+    if not math_rounding_is_finite(scaled)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    if scaled == 0.0 and value != 0.0
+        if mode == MATH_ROUNDING_AWAY_FROM_ZERO
+            if value < 0.0
+                return math_rounding_success(-step)
+
+            return math_rounding_success(step)
+
+        if mode == MATH_ROUNDING_FLOOR and value < 0.0
+            return math_rounding_success(-step)
+
+        if mode == MATH_ROUNDING_CEIL and value > 0.0
+            return math_rounding_success(step)
+
+        return math_rounding_success(0.0)
+
+    const rounded = math_rounding_apply(scaled, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return rounded
+
+    const result = rounded.value * step
+
+    if not math_rounding_is_finite(result)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_success(result)
+
+proc math_rounding_multiple_floor(value: f64, step: f64) -> MathRoundingResult
+    return math_rounding_multiple(value, step, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_multiple_ceil(value: f64, step: f64) -> MathRoundingResult
+    return math_rounding_multiple(value, step, MATH_ROUNDING_CEIL)
+
+proc math_rounding_multiple_nearest(value: f64, step: f64) -> MathRoundingResult
+    return math_rounding_multiple(value, step, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_quantize(value: f64, step: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, step)
+
+proc math_rounding_quantize_offset(value: f64, step: f64, origin: f64, mode: i32) -> MathRoundingResult
+    if not math_rounding_is_finite(value) or not math_rounding_is_finite(origin)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    const distance = value - origin
+
+    if not math_rounding_is_finite(distance)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    const rounded = math_rounding_multiple(distance, step, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return rounded
+
+    const result = origin + rounded.value
+
+    if not math_rounding_is_finite(result)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_success(result)
+
+proc math_rounding_to_five(value: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, 5.0)
+
+proc math_rounding_to_ten(value: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, 10.0)
+
+proc math_rounding_to_hundred(value: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, 100.0)
+
+proc math_rounding_to_thousand(value: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, 1000.0)
+
+# ============================================================
+# Single precision
+# ============================================================
+
+proc math_rounding_f32_decimal(value: f32, decimals: i32, mode: i32) -> MathRoundingF32Result
+    mut result: MathRoundingF32Result
+
+    const converted: f64 = value
+    const rounded = math_rounding_decimal(converted, decimals, mode)
+
+    result.value = 0.0
+    result.status = rounded.status
+
+    if rounded.status != MATH_ROUNDING_OK
+        return result
+
+    if math_rounding_abs(rounded.value) > MATH_ROUNDING_F32_MAX
+        result.status = MATH_ROUNDING_OVERFLOW
+        return result
+
+    result.value = (rounded.value) as f32
+
+    if result.value == 0.0 and rounded.value != 0.0
+        result.status = MATH_ROUNDING_UNDERFLOW
+
+    return result
+
+proc math_rounding_f32(value: f32, mode: i32) -> MathRoundingF32Result
+    return math_rounding_f32_decimal(value, 0, mode)
+
+proc math_rounding_f32_floor(value: f32) -> MathRoundingF32Result
+    return math_rounding_f32(value, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_f32_ceil(value: f32) -> MathRoundingF32Result
+    return math_rounding_f32(value, MATH_ROUNDING_CEIL)
+
+proc math_rounding_f32_trunc(value: f32) -> MathRoundingF32Result
+    return math_rounding_f32(value, MATH_ROUNDING_TOWARD_ZERO)
+
+proc math_rounding_f32_even(value: f32) -> MathRoundingF32Result
+    return math_rounding_f32(value, MATH_ROUNDING_HALF_EVEN)
+
+# ============================================================
+# Integer conversions
+# ============================================================
+
+proc math_rounding_to_i32(value: f64, mode: i32) -> MathRoundingI32Result
+    const rounded = math_rounding_apply(value, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return math_rounding_i32_result(0, rounded.status)
+
+    if rounded.value < -2147483648.0 or rounded.value >= 2147483648.0
+        return math_rounding_i32_result(0, MATH_ROUNDING_OVERFLOW)
+
+    const result: i32 = (rounded.value) as i32
+
+    return math_rounding_i32_result(result, MATH_ROUNDING_OK)
+
+proc math_rounding_to_i64(value: f64, mode: i32) -> MathRoundingI64Result
+    const rounded = math_rounding_apply(value, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return math_rounding_i64_result(0, rounded.status)
+
+    if rounded.value < -9223372036854775808.0 or rounded.value >= 9223372036854775808.0
+        return math_rounding_i64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    const result: i64 = (rounded.value) as i64
+
+    return math_rounding_i64_result(result, MATH_ROUNDING_OK)
+
+proc math_rounding_to_u32(value: f64, mode: i32) -> MathRoundingU32Result
+    const rounded = math_rounding_apply(value, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return math_rounding_u32_result(0, rounded.status)
+
+    if rounded.value < 0.0 or rounded.value >= 4294967296.0
+        return math_rounding_u32_result(0, MATH_ROUNDING_OVERFLOW)
+
+    const result: u32 = (rounded.value) as u32
+
+    return math_rounding_u32_result(result, MATH_ROUNDING_OK)
+
+proc math_rounding_to_u64(value: f64, mode: i32) -> MathRoundingU64Result
+    const rounded = math_rounding_apply(value, mode)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return math_rounding_u64_result(0, rounded.status)
+
+    if rounded.value < 0.0 or rounded.value >= 18446744073709551616.0
+        return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    const result: u64 = (rounded.value) as u64
+
+    return math_rounding_u64_result(result, MATH_ROUNDING_OK)
+
+# ============================================================
+# Saturating conversions
+# ============================================================
+
+proc math_rounding_to_i32_saturating(value: f64) -> i32
+    if math_rounding_is_nan(value)
+        return 0
+
+    if value <= -2147483648.0
+        return MATH_ROUNDING_I32_MIN
+
+    if value >= 2147483647.0
+        return MATH_ROUNDING_I32_MAX
+
+    const result: i32 = (math_rounding_trunc(value)) as i32
+
+    return result
+
+proc math_rounding_to_i64_saturating(value: f64) -> i64
+    if math_rounding_is_nan(value)
+        return 0
+
+    if value <= -9223372036854775808.0
+        return MATH_ROUNDING_I64_MIN
+
+    if value >= 9223372036854775808.0
+        return MATH_ROUNDING_I64_MAX
+
+    const result: i64 = (math_rounding_trunc(value)) as i64
+
+    return result
+
+proc math_rounding_to_u32_saturating(value: f64) -> u32
+    if math_rounding_is_nan(value) or value <= 0.0
+        return 0
+
+    if value >= 4294967295.0
+        return MATH_ROUNDING_U32_MAX
+
+    const result: u32 = (math_rounding_trunc(value)) as u32
+
+    return result
+
+proc math_rounding_to_u64_saturating(value: f64) -> u64
+    if math_rounding_is_nan(value) or value <= 0.0
+        return 0
+
+    if value >= 18446744073709551616.0
+        return MATH_ROUNDING_U64_MAX
+
+    const result: u64 = (math_rounding_trunc(value)) as u64
+
+    return result
+
+# ============================================================
+# Integer division
+# ============================================================
+
+proc math_rounding_division_result(quotient: i64, remainder: i64, status: i32) -> MathRoundingDivision
+    mut result: MathRoundingDivision
+
+    result.quotient = quotient
+    result.remainder = remainder
+    result.status = status
+
+    return result
+
+proc math_rounding_division_trunc(a: i64, b: i64) -> MathRoundingDivision
+    if b == 0
+        return math_rounding_division_result(0, 0, MATH_ROUNDING_DIVISION_BY_ZERO)
+
+    if a == MATH_ROUNDING_I64_MIN and b == -1
+        return math_rounding_division_result(0, 0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_division_result(a / b, a % b, MATH_ROUNDING_OK)
+
+proc math_rounding_division_floor(a: i64, b: i64) -> MathRoundingDivision
+    mut result = math_rounding_division_trunc(a, b)
+
+    if result.status != MATH_ROUNDING_OK
+        return result
+
+    if result.remainder != 0
+        if (a < 0 and b > 0) or (a > 0 and b < 0)
+            result.quotient -= 1
+            result.remainder += b
+
+    return result
+
+proc math_rounding_division_ceil(a: i64, b: i64) -> MathRoundingDivision
+    mut result = math_rounding_division_trunc(a, b)
+
+    if result.status != MATH_ROUNDING_OK
+        return result
+
+    if result.remainder != 0
+        if (a > 0 and b > 0) or (a < 0 and b < 0)
+            result.quotient += 1
+            result.remainder -= b
+
+    return result
+
+proc math_rounding_division_euclidean(a: i64, b: i64) -> MathRoundingDivision
+    mut result = math_rounding_division_trunc(a, b)
+
+    if result.status != MATH_ROUNDING_OK
+        return result
+
+    if result.remainder < 0
+        if b > 0
+            result.quotient -= 1
+            result.remainder += b
+        else
+            result.quotient += 1
+            result.remainder -= b
+
+    return result
+
+# ============================================================
+# Rounded integer division
+# ============================================================
+
+proc math_rounding_increment(remainder: u64, denominator: u64, odd: Bool, negative: Bool, mode: i32) -> Bool
+    if remainder == 0
+        return false
+
+    if mode == MATH_ROUNDING_TOWARD_ZERO
+        return false
+
+    if mode == MATH_ROUNDING_AWAY_FROM_ZERO
+        return true
+
+    if mode == MATH_ROUNDING_FLOOR
+        return negative
+
+    if mode == MATH_ROUNDING_CEIL
+        return not negative
+
+    const complement = denominator - remainder
+
+    if remainder > complement
+        return true
+
+    if remainder < complement
+        return false
+
+    if mode == MATH_ROUNDING_HALF_UP
+        return not negative
+
+    if mode == MATH_ROUNDING_HALF_DOWN
+        return negative
+
+    if mode == MATH_ROUNDING_HALF_EVEN
+        return odd
+
+    if mode == MATH_ROUNDING_HALF_ODD
+        return not odd
+
+    return mode == MATH_ROUNDING_HALF_AWAY
+
+proc math_rounding_divide_i64(a: i64, b: i64, mode: i32) -> MathRoundingI64Result
+    if not math_rounding_mode_valid(mode)
+        return math_rounding_i64_result(0, MATH_ROUNDING_INVALID)
+
+    const division = math_rounding_division_trunc(a, b)
+
+    if division.status != MATH_ROUNDING_OK
+        return math_rounding_i64_result(0, division.status)
+
+    const negative = (a < 0 and b > 0) or (a > 0 and b < 0)
+
+    const remainder = math_rounding_magnitude(division.remainder)
+    const denominator = math_rounding_magnitude(b)
+    const odd = division.quotient % 2 != 0
+
+    mut quotient = division.quotient
+
+    if math_rounding_increment(remainder, denominator, odd, negative, mode)
+        if negative
+            if quotient == MATH_ROUNDING_I64_MIN
+                return math_rounding_i64_result(0, MATH_ROUNDING_OVERFLOW)
+
+            quotient -= 1
+        else
+            if quotient == MATH_ROUNDING_I64_MAX
+                return math_rounding_i64_result(0, MATH_ROUNDING_OVERFLOW)
+
+            quotient += 1
+
+    return math_rounding_i64_result(quotient, MATH_ROUNDING_OK)
+
+proc math_rounding_divide_u64(a: u64, b: u64, mode: i32) -> MathRoundingU64Result
+    if not math_rounding_mode_valid(mode)
+        return math_rounding_u64_result(0, MATH_ROUNDING_INVALID)
+
+    if b == 0
+        return math_rounding_u64_result(0, MATH_ROUNDING_DIVISION_BY_ZERO)
+
+    mut quotient = a / b
+    const remainder = a % b
+    const odd = quotient % 2 != 0
+
+    if math_rounding_increment(remainder, b, odd, false, mode)
+        if quotient == MATH_ROUNDING_U64_MAX
+            return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+        quotient += 1
+
+    return math_rounding_u64_result(quotient, MATH_ROUNDING_OK)
+
+proc math_rounding_divide_floor_u64(a: u64, b: u64) -> MathRoundingU64Result
+    return math_rounding_divide_u64(a, b, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_divide_ceil_u64(a: u64, b: u64) -> MathRoundingU64Result
+    return math_rounding_divide_u64(a, b, MATH_ROUNDING_CEIL)
+
+proc math_rounding_divide_even_i64(a: i64, b: i64) -> MathRoundingI64Result
+    return math_rounding_divide_i64(a, b, MATH_ROUNDING_HALF_EVEN)
+
+# ============================================================
+# Integer multiples
+# ============================================================
+
+proc math_rounding_multiple_u64(value: u64, step: u64, mode: i32) -> MathRoundingU64Result
+    const quotient = math_rounding_divide_u64(value, step, mode)
+
+    if quotient.status != MATH_ROUNDING_OK
+        return quotient
+
+    if quotient.value > MATH_ROUNDING_U64_MAX / step
+        return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_u64_result(quotient.value * step, MATH_ROUNDING_OK)
+
+proc math_rounding_multiple_i64(value: i64, step: i64, mode: i32) -> MathRoundingI64Result
+    if step <= 0
+        return math_rounding_i64_result(0, MATH_ROUNDING_INVALID)
+
+    const quotient = math_rounding_divide_i64(value, step, mode)
+
+    if quotient.status != MATH_ROUNDING_OK
+        return quotient
+
+    if quotient.value > MATH_ROUNDING_I64_MAX / step
+        return math_rounding_i64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    if quotient.value < MATH_ROUNDING_I64_MIN / step
+        return math_rounding_i64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_i64_result(quotient.value * step, MATH_ROUNDING_OK)
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc math_rounding_is_aligned(value: u64, alignment: u64) -> Bool
+    if alignment == 0
+        return false
+
+    return value % alignment == 0
+
+proc math_rounding_align_down(value: u64, alignment: u64) -> MathRoundingU64Result
+    if alignment == 0
+        return math_rounding_u64_result(0, MATH_ROUNDING_INVALID)
+
+    return math_rounding_u64_result(value - value % alignment, MATH_ROUNDING_OK)
+
+proc math_rounding_padding(value: u64, alignment: u64) -> MathRoundingU64Result
+    if alignment == 0
+        return math_rounding_u64_result(0, MATH_ROUNDING_INVALID)
+
+    const remainder = value % alignment
+
+    if remainder == 0
+        return math_rounding_u64_result(0, MATH_ROUNDING_OK)
+
+    return math_rounding_u64_result(alignment - remainder, MATH_ROUNDING_OK)
+
+proc math_rounding_align_up(value: u64, alignment: u64) -> MathRoundingU64Result
+    const padding = math_rounding_padding(value, alignment)
+
+    if padding.status != MATH_ROUNDING_OK
+        return padding
+
+    if value > MATH_ROUNDING_U64_MAX - padding.value
+        return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_u64_result(value + padding.value, MATH_ROUNDING_OK)
+
+proc math_rounding_align_nearest(value: u64, alignment: u64) -> MathRoundingU64Result
+    return math_rounding_multiple_u64(value, alignment, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_align_4(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 4)
+
+proc math_rounding_align_8(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 8)
+
+proc math_rounding_align_16(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 16)
+
+proc math_rounding_align_32(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 32)
+
+proc math_rounding_align_64(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 64)
+
+proc math_rounding_align_128(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 128)
+
+proc math_rounding_align_256(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 256)
+
+proc math_rounding_align_512(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 512)
+
+proc math_rounding_align_4096(value: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, 4096)
+
+proc math_rounding_align_page(value: u64, page_size: u64) -> MathRoundingU64Result
+    return math_rounding_align_up(value, page_size)
+
+proc math_rounding_block_count(value: u64, block_size: u64) -> MathRoundingU64Result
+    return math_rounding_divide_ceil_u64(value, block_size)
+
+# ============================================================
+# Powers of two and ten
+# ============================================================
+
+proc math_rounding_is_power_of_two(value: u64) -> Bool
+    if value == 0
+        return false
+
+    mut remaining = value
+
+    while remaining > 1
+        if remaining % 2 != 0
+            return false
+
+        remaining /= 2
+
+    return true
+
+proc math_rounding_power2_floor(value: u64) -> u64
+    if value == 0
+        return 0
+
+    mut result: u64 = 1
+
+    while result <= value / 2
+        result *= 2
+
+    return result
+
+proc math_rounding_power2_ceil(value: u64) -> MathRoundingU64Result
+    if value <= 1
+        return math_rounding_u64_result(1, MATH_ROUNDING_OK)
+
+    const lower = math_rounding_power2_floor(value)
+
+    if lower == value
+        return math_rounding_u64_result(lower, MATH_ROUNDING_OK)
+
+    if lower > MATH_ROUNDING_U64_MAX / 2
+        return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_u64_result(lower * 2, MATH_ROUNDING_OK)
+
+proc math_rounding_power2_nearest(value: u64) -> MathRoundingU64Result
+    if value <= 1
+        return math_rounding_u64_result(1, MATH_ROUNDING_OK)
+
+    const lower = math_rounding_power2_floor(value)
+
+    if value - lower <= lower / 2
+        return math_rounding_u64_result(lower, MATH_ROUNDING_OK)
+
+    return math_rounding_power2_ceil(value)
+
+proc math_rounding_power10_floor_u64(value: u64) -> u64
+    if value == 0
+        return 0
+
+    mut result: u64 = 1
+
+    while result <= value / 10
+        result *= 10
+
+    return result
+
+proc math_rounding_power10_ceil_u64(value: u64) -> MathRoundingU64Result
+    if value <= 1
+        return math_rounding_u64_result(1, MATH_ROUNDING_OK)
+
+    const lower = math_rounding_power10_floor_u64(value)
+
+    if lower == value
+        return math_rounding_u64_result(lower, MATH_ROUNDING_OK)
+
+    if lower > MATH_ROUNDING_U64_MAX / 10
+        return math_rounding_u64_result(0, MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_u64_result(lower * 10, MATH_ROUNDING_OK)
+
+# ============================================================
+# Financial convenience
+# ============================================================
+
+proc math_rounding_currency(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_even(value, 2)
+
+proc math_rounding_currency_up(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_ceil(value, 2)
+
+proc math_rounding_currency_down(value: f64) -> MathRoundingResult
+    return math_rounding_decimal_floor(value, 2)
+
+proc math_rounding_cash(value: f64) -> MathRoundingResult
+    return math_rounding_multiple_nearest(value, 0.05)
+
+proc math_rounding_cash_minor_units(value: i64, step: i64) -> MathRoundingI64Result
+    return math_rounding_multiple_i64(value, step, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_percentage(value: f64, decimals: i32) -> MathRoundingResult
+    if not math_rounding_is_finite(value)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if math_rounding_abs(value) > MATH_ROUNDING_F64_MAX / 100.0
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_decimal_even(value * 100.0, decimals)
+
+# ============================================================
+# Intervals
+# ============================================================
+
+proc math_rounding_interval_result(lower: f64, upper: f64, status: i32) -> MathRoundingInterval
+    mut result: MathRoundingInterval
+    result.lower = lower
+    result.upper = upper
+    result.status = status
+    return result
+
+proc math_rounding_interval_outward(lower: f64, upper: f64) -> MathRoundingInterval
+    if not math_rounding_is_finite(lower) or not math_rounding_is_finite(upper)
+        return math_rounding_interval_result(0.0, 0.0, MATH_ROUNDING_NON_FINITE)
+
+    if lower > upper
+        return math_rounding_interval_result(0.0, 0.0, MATH_ROUNDING_INVALID)
+
+    return math_rounding_interval_result(math_rounding_floor(lower), math_rounding_ceil(upper), MATH_ROUNDING_OK)
+
+proc math_rounding_interval_inward(lower: f64, upper: f64) -> MathRoundingInterval
+    if not math_rounding_is_finite(lower) or not math_rounding_is_finite(upper)
+        return math_rounding_interval_result(0.0, 0.0, MATH_ROUNDING_NON_FINITE)
+
+    if lower > upper
+        return math_rounding_interval_result(0.0, 0.0, MATH_ROUNDING_INVALID)
+
+    const a = math_rounding_ceil(lower)
+    const b = math_rounding_floor(upper)
+
+    if a > b
+        return math_rounding_interval_result(a, b, MATH_ROUNDING_OUT_OF_RANGE)
+
+    return math_rounding_interval_result(a, b, MATH_ROUNDING_OK)
+
+proc math_rounding_interval_decimal(lower: f64, upper: f64, decimals: i32) -> MathRoundingInterval
+    if lower > upper
+        return math_rounding_interval_result(0.0, 0.0, MATH_ROUNDING_INVALID)
+
+    const a = math_rounding_decimal_floor(lower, decimals)
+    const b = math_rounding_decimal_ceil(upper, decimals)
+
+    if a.status != MATH_ROUNDING_OK
+        return math_rounding_interval_result(0.0, 0.0, a.status)
+
+    if b.status != MATH_ROUNDING_OK
+        return math_rounding_interval_result(0.0, 0.0, b.status)
+
+    return math_rounding_interval_result(a.value, b.value, MATH_ROUNDING_OK)
+
+# ============================================================
+# Error analysis
+# ============================================================
+
+proc math_rounding_error(original: f64, rounded: f64) -> f64
+    return rounded - original
+
+proc math_rounding_absolute_error(original: f64, rounded: f64) -> f64
+    return math_rounding_abs(rounded - original)
+
+proc math_rounding_relative_error(original: f64, rounded: f64) -> MathRoundingResult
+    if not math_rounding_is_finite(original) or not math_rounding_is_finite(rounded)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if original == 0.0
+        if rounded == 0.0
+            return math_rounding_success(0.0)
+
+        return math_rounding_failure(MATH_ROUNDING_DIVISION_BY_ZERO)
+
+    mut error = rounded - original
+
+    if math_rounding_is_finite(error)
+        error /= original
+    else
+        error = rounded / original - 1.0
+
+    if not math_rounding_is_finite(error)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_success(math_rounding_abs(error))
+
+proc math_rounding_percentage_error(original: f64, rounded: f64) -> MathRoundingResult
+    const error = math_rounding_relative_error(original, rounded)
+
+    if error.status != MATH_ROUNDING_OK
+        return error
+
+    if error.value > MATH_ROUNDING_F64_MAX / 100.0
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_success(error.value * 100.0)
+
+proc math_rounding_quantization_error(value: f64, step: f64) -> MathRoundingResult
+    const rounded = math_rounding_quantize(value, step)
+
+    if rounded.status != MATH_ROUNDING_OK
+        return rounded
+
+    const error = rounded.value - value
+
+    if not math_rounding_is_finite(error)
+        return math_rounding_failure(MATH_ROUNDING_OVERFLOW)
+
+    return math_rounding_success(error)
+
+proc math_rounding_nearest_error_bound(step: f64) -> MathRoundingResult
+    if not math_rounding_is_finite(step)
+        return math_rounding_failure(MATH_ROUNDING_NON_FINITE)
+
+    if step <= 0.0
+        return math_rounding_failure(MATH_ROUNDING_INVALID)
+
+    return math_rounding_success(step / 2.0)
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_rounding_array_result(processed: u64, failed_index: u64, status: i32) -> MathRoundingArrayResult
+    mut result: MathRoundingArrayResult
+
+    result.processed = processed
+    result.failed_index = failed_index
+    result.status = status
+
+    return result
+
+proc math_rounding_array_decimal(source: *const f64, destination: *f64, count: u64, capacity: u64, decimals: i32, mode: i32) -> MathRoundingArrayResult
+    if not math_rounding_mode_valid(mode) or not math_rounding_decimals_valid(decimals)
+        return math_rounding_array_result(0, 0, MATH_ROUNDING_INVALID)
+
+    if count == 0
+        return math_rounding_array_result(0, MATH_ROUNDING_U64_MAX, MATH_ROUNDING_OK)
+
+    if source == null or destination == null
+        return math_rounding_array_result(0, 0, MATH_ROUNDING_INVALID)
+
+    if capacity < count
+        return math_rounding_array_result(0, 0, MATH_ROUNDING_BUFFER_SMALL)
+
+    mut index: u64 = 0
+
+    while index < count
+        const rounded = math_rounding_decimal(source[index], decimals, mode)
+
+        if rounded.status != MATH_ROUNDING_OK
+            return math_rounding_array_result(index, index, rounded.status)
+
+        destination[index] = rounded.value
+        index += 1
+
+    return math_rounding_array_result(count, MATH_ROUNDING_U64_MAX, MATH_ROUNDING_OK)
+
+proc math_rounding_array(source: *const f64, destination: *f64, count: u64, capacity: u64, mode: i32) -> MathRoundingArrayResult
+    return math_rounding_array_decimal(source, destination, count, capacity, 0, mode)
+
+proc math_rounding_array_floor(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRoundingArrayResult
+    return math_rounding_array(source, destination, count, capacity, MATH_ROUNDING_FLOOR)
+
+proc math_rounding_array_ceil(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRoundingArrayResult
+    return math_rounding_array(source, destination, count, capacity, MATH_ROUNDING_CEIL)
+
+proc math_rounding_array_even(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRoundingArrayResult
+    return math_rounding_array(source, destination, count, capacity, MATH_ROUNDING_HALF_EVEN)
+
+proc math_rounding_array_trunc(source: *const f64, destination: *f64, count: u64, capacity: u64) -> MathRoundingArrayResult
+    return math_rounding_array(source, destination, count, capacity, MATH_ROUNDING_TOWARD_ZERO)
+
+proc math_rounding_array_in_place(values: *f64, count: u64, mode: i32) -> MathRoundingArrayResult
+    return math_rounding_array(values, values, count, count, mode)
+
+proc math_rounding_array_decimal_in_place(values: *f64, count: u64, decimals: i32, mode: i32) -> MathRoundingArrayResult
+    return math_rounding_array_decimal(values, values, count, count, decimals, mode)
+
+# ============================================================
+# Status and metadata
+# ============================================================
+
+proc math_rounding_status_ok(status: i32) -> Bool
+    return status == MATH_ROUNDING_OK
+
+proc math_rounding_status_name(status: i32) -> String
+    if status == MATH_ROUNDING_OK
+        return "success"
+
+    if status == MATH_ROUNDING_INVALID
+        return "invalid argument"
+
+    if status == MATH_ROUNDING_OVERFLOW
+        return "numeric overflow"
+
+    if status == MATH_ROUNDING_UNDERFLOW
+        return "numeric underflow"
+
+    if status == MATH_ROUNDING_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_ROUNDING_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_ROUNDING_BUFFER_SMALL
+        return "insufficient buffer capacity"
+
+    if status == MATH_ROUNDING_OUT_OF_RANGE
+        return "value out of range"
+
+    return "unknown status"
+
+proc math_rounding_mode_name(mode: i32) -> String
+    if mode == MATH_ROUNDING_TOWARD_ZERO
+        return "toward zero"
+
+    if mode == MATH_ROUNDING_AWAY_FROM_ZERO
+        return "away from zero"
+
+    if mode == MATH_ROUNDING_FLOOR
+        return "floor"
+
+    if mode == MATH_ROUNDING_CEIL
+        return "ceiling"
+
+    if mode == MATH_ROUNDING_HALF_UP
+        return "half toward positive infinity"
+
+    if mode == MATH_ROUNDING_HALF_DOWN
+        return "half toward negative infinity"
+
+    if mode == MATH_ROUNDING_HALF_EVEN
+        return "half even"
+
+    if mode == MATH_ROUNDING_HALF_ODD
+        return "half odd"
+
+    if mode == MATH_ROUNDING_HALF_AWAY
+        return "half away from zero"
+
+    if mode == MATH_ROUNDING_HALF_TOWARD_ZERO
+        return "half toward zero"
+
+    return "unknown rounding mode"
+
+# ============================================================
+# Self-tests
+# ============================================================
+
+proc math_rounding_test_trunc() -> Bool
+    return math_rounding_trunc(3.9) == 3.0 and math_rounding_trunc(-3.9) == -3.0
+
+proc math_rounding_test_floor() -> Bool
+    return math_rounding_floor(3.9) == 3.0 and math_rounding_floor(-3.1) == -4.0
+
+proc math_rounding_test_ceil() -> Bool
+    return math_rounding_ceil(3.1) == 4.0 and math_rounding_ceil(-3.9) == -3.0
+
+proc math_rounding_test_half_up() -> Bool
+    return math_rounding_half_up(2.5) == 3.0 and math_rounding_half_up(-2.5) == -2.0
+
+proc math_rounding_test_half_down() -> Bool
+    return math_rounding_half_down(2.5) == 2.0 and math_rounding_half_down(-2.5) == -3.0
+
+proc math_rounding_test_half_even() -> Bool
+    return math_rounding_half_even(2.5) == 2.0 and math_rounding_half_even(3.5) == 4.0
+
+proc math_rounding_test_half_odd() -> Bool
+    return math_rounding_half_odd(2.5) == 3.0 and math_rounding_half_odd(3.5) == 3.0
+
+proc math_rounding_test_half_away() -> Bool
+    return math_rounding_half_away(2.5) == 3.0 and math_rounding_half_away(-2.5) == -3.0
+
+proc math_rounding_test_half_toward_zero() -> Bool
+    return math_rounding_half_toward_zero(2.5) == 2.0 and math_rounding_half_toward_zero(-2.5) == -2.0
+
+proc math_rounding_test_decimal() -> Bool
+    const result = math_rounding_decimal_even(3.14159265, 2)
+
+    return result.status == MATH_ROUNDING_OK and math_rounding_abs(result.value - 3.14) < 1.0e-12
+
+proc math_rounding_test_decimal_negative() -> Bool
+    const result = math_rounding_decimal_even(1234.0, -2)
+
+    return result.status == MATH_ROUNDING_OK and math_rounding_abs(result.value - 1200.0) < 1.0e-9
+
+proc math_rounding_test_significant() -> Bool
+    const result = math_rounding_significant_even(12345.0, 3)
+
+    return result.status == MATH_ROUNDING_OK and math_rounding_abs(result.value - 12300.0) < 1.0e-8
+
+proc math_rounding_test_quantize() -> Bool
+    const result = math_rounding_quantize(1.26, 0.25)
+
+    return result.status == MATH_ROUNDING_OK and result.value == 1.25
+
+proc math_rounding_test_division() -> Bool
+    const result = math_rounding_division_floor(-7, 3)
+
+    return result.status == MATH_ROUNDING_OK and result.quotient == -3 and result.remainder == 2
+
+proc math_rounding_test_division_even() -> Bool
+    const a = math_rounding_divide_even_i64(5, 2)
+    const b = math_rounding_divide_even_i64(7, 2)
+
+    return a.status == MATH_ROUNDING_OK and b.status == MATH_ROUNDING_OK and a.value == 2 and b.value == 4
+
+proc math_rounding_test_division_overflow() -> Bool
+    const result = math_rounding_division_trunc(MATH_ROUNDING_I64_MIN, -1)
+
+    return result.status == MATH_ROUNDING_OVERFLOW
+
+proc math_rounding_test_alignment() -> Bool
+    const result = math_rounding_align_up(65, 64)
+
+    return result.status == MATH_ROUNDING_OK and result.value == 128
+
+proc math_rounding_test_alignment_overflow() -> Bool
+    const result = math_rounding_align_up(MATH_ROUNDING_U64_MAX, 2)
+
+    return result.status == MATH_ROUNDING_OVERFLOW
+
+proc math_rounding_test_power2() -> Bool
+    const result = math_rounding_power2_ceil(1000)
+
+    return result.status == MATH_ROUNDING_OK and result.value == 1024
+
+proc math_rounding_test_interval() -> Bool
+    const result = math_rounding_interval_outward(-2.1, 3.1)
+
+    return result.status == MATH_ROUNDING_OK and result.lower == -3.0 and result.upper == 4.0
+
+proc math_rounding_test_invalid_mode() -> Bool
+    const result = math_rounding_apply(1.5, -1)
+
+    return result.status == MATH_ROUNDING_INVALID
+
+proc math_rounding_test_division_zero() -> Bool
+    const result = math_rounding_divide_u64(10, 0, MATH_ROUNDING_HALF_EVEN)
+
+    return result.status == MATH_ROUNDING_DIVISION_BY_ZERO
+
+proc math_rounding_test_conversion_overflow() -> Bool
+    const result = math_rounding_to_i64(9223372036854775808.0, MATH_ROUNDING_TOWARD_ZERO)
+
+    return result.status == MATH_ROUNDING_OVERFLOW
+
+proc math_rounding_test_saturation() -> Bool
+    return math_rounding_to_i32_saturating(1.0e20) == MATH_ROUNDING_I32_MAX
+
+proc math_rounding_test_array() -> Bool
+    mut source: f64[4] = [1.1, 2.9, -3.1, 4.0]
+    mut destination: f64[4]
+
+    const result = math_rounding_array_floor(&mut source[0], &mut destination[0], 4, 4)
+
+    return result.status == MATH_ROUNDING_OK and destination[0] == 1.0 and destination[1] == 2.0 and destination[2] == -4.0 and destination[3] == 4.0
+
+proc math_rounding_self_test() -> Bool
+    if not math_rounding_test_trunc()
+        return false
+
+    if not math_rounding_test_floor()
+        return false
+
+    if not math_rounding_test_ceil()
+        return false
+
+    if not math_rounding_test_half_up()
+        return false
+
+    if not math_rounding_test_half_down()
+        return false
+
+    if not math_rounding_test_half_even()
+        return false
+
+    if not math_rounding_test_half_odd()
+        return false
+
+    if not math_rounding_test_half_away()
+        return false
+
+    if not math_rounding_test_half_toward_zero()
+        return false
+
+    if not math_rounding_test_decimal()
+        return false
+
+    if not math_rounding_test_decimal_negative()
+        return false
+
+    if not math_rounding_test_significant()
+        return false
+
+    if not math_rounding_test_quantize()
+        return false
+
+    if not math_rounding_test_division()
+        return false
+
+    if not math_rounding_test_division_even()
+        return false
+
+    if not math_rounding_test_division_overflow()
+        return false
+
+    if not math_rounding_test_alignment()
+        return false
+
+    if not math_rounding_test_alignment_overflow()
+        return false
+
+    if not math_rounding_test_power2()
+        return false
+
+    if not math_rounding_test_interval()
+        return false
+
+    if not math_rounding_test_invalid_mode()
+        return false
+
+    if not math_rounding_test_division_zero()
+        return false
+
+    if not math_rounding_test_conversion_overflow()
+        return false
+
+    if not math_rounding_test_saturation()
+        return false
+
+    if not math_rounding_test_array()
+        return false
+
+    return true
+
+proc math_rounding_module_name() -> String
+    return "math/rounding"
+
+proc math_rounding_version() -> String
+    return "1.0.0"
+
+proc math_rounding_mode_count() -> i32
+    return 10
+
+proc math_rounding_self_test_count() -> i32
+    return 25
+
+proc math_rounding_has_native_dependency() -> Bool
+    return false
+
+proc math_rounding_has_dynamic_allocation() -> Bool
+    return false

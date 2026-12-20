@@ -14,7 +14,7 @@
   "Path to the bundled Vitte editor helper." :type 'string :group 'vitte)
 
 (defconst vitte-keywords
-  '("abort" "align" "alloc" "and" "append" "as" "assert" "bool" "break" "case" "const" "continue" "def" "defer" "delete" "done" "elif" "else" "enum" "export" "extern" "f32" "f64" "false" "fn" "for" "free" "i16" "i32" "i64" "i8" "if" "in" "insert" "int" "is" "len" "let" "match" "mut" "never" "nomem" "not" "null" "nullable" "offset" "opaque" "or" "println" "printn" "proc" "return" "rune" "size" "static" "str" "struct" "switch" "true" "type" "u16" "u32" "u64" "u8" "uint" "uintptr" "union" "use" "vaarg" "vaend" "valist" "vastart" "void" "while" "yield" "_"))
+  '("abort" "align" "alloc" "and" "append" "as" "assert" "bool" "break" "case" "const" "continue" "def" "defer" "delete" "done" "elif" "else" "enum" "export" "extern" "f32" "f64" "false" "fn" "for" "free" "i16" "i32" "i64" "i8" "if" "in" "insert" "int" "is" "len" "let" "match" "mut" "never" "nomem" "not" "null" "nullable" "opaque" "or" "println" "printn" "proc" "return" "rune" "static" "str" "struct" "switch" "true" "type" "u16" "u32" "u64" "u8" "uint" "uintptr" "union" "use" "vaarg" "vaend" "valist" "vastart" "void" "while" "yield" "_"))
 (defconst vitte-types '("Bool" "i8" "i16" "i32" "i64" "int" "u8" "u16" "u32" "u64" "uint" "uintptr" "rune" "size" "f32" "f64" "String" "Unit"))
 (defconst vitte-literals '("true" "false" "null"))
 

@@ -1,0 +1,2540 @@
+const MATH_INTEGER_I8_MIN: i8 = -128
+const MATH_INTEGER_I8_MAX: i8 = 127
+const MATH_INTEGER_I16_MIN: i16 = -32768
+const MATH_INTEGER_I16_MAX: i16 = 32767
+const MATH_INTEGER_I32_MIN: i32 = -2147483647 - 1
+const MATH_INTEGER_I32_MAX: i32 = 2147483647
+const MATH_INTEGER_I64_MIN: i64 = -9223372036854775807 - 1
+const MATH_INTEGER_I64_MAX: i64 = 9223372036854775807
+
+const MATH_INTEGER_U8_MAX: u8 = 255
+const MATH_INTEGER_U16_MAX: u16 = 65535
+const MATH_INTEGER_U32_MAX: u32 = 4294967295
+const MATH_INTEGER_U64_MAX: u64 = 18446744073709551615
+
+const MATH_INTEGER_OK: i32 = 0
+const MATH_INTEGER_INVALID: i32 = -1
+const MATH_INTEGER_OVERFLOW: i32 = -2
+const MATH_INTEGER_UNDERFLOW: i32 = -3
+const MATH_INTEGER_DIVISION_BY_ZERO: i32 = -4
+const MATH_INTEGER_DOMAIN: i32 = -5
+const MATH_INTEGER_NOT_INVERTIBLE: i32 = -6
+const MATH_INTEGER_BUFFER_SMALL: i32 = -7
+
+struct MathIntegerResult
+    value: i64
+    status: i32
+
+struct MathIntegerUnsignedResult
+    value: u64
+    status: i32
+
+struct MathIntegerDivision
+    quotient: i64
+    remainder: i64
+    status: i32
+
+struct MathIntegerRange
+    minimum: i64
+    maximum: i64
+
+struct MathIntegerStatistics
+    count: u64
+    minimum: i64
+    maximum: i64
+    sum: i64
+    status: i32
+
+struct MathIntegerFactorization
+    factors: u64[64]
+    exponents: u32[64]
+    count: u32
+    status: i32
+
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_integer_result(value: i64, status: i32) -> MathIntegerResult
+    mut result: MathIntegerResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_integer_success(value: i64) -> MathIntegerResult
+    return math_integer_result(value, MATH_INTEGER_OK)
+
+proc math_integer_failure(status: i32) -> MathIntegerResult
+    return math_integer_result(0, status)
+
+proc math_integer_unsigned_result(value: u64, status: i32) -> MathIntegerUnsignedResult
+    mut result: MathIntegerUnsignedResult
+    result.value = value
+    result.status = status
+    return result
+
+proc math_integer_unsigned_success(value: u64) -> MathIntegerUnsignedResult
+    return math_integer_unsigned_result(value, MATH_INTEGER_OK)
+
+proc math_integer_unsigned_failure(status: i32) -> MathIntegerUnsignedResult
+    return math_integer_unsigned_result(0, status)
+
+proc math_integer_result_ok(result: MathIntegerResult) -> Bool
+    return result.status == MATH_INTEGER_OK
+
+proc math_integer_result_error(result: MathIntegerResult) -> Bool
+    return result.status != MATH_INTEGER_OK
+
+proc math_integer_result_value_or(result: MathIntegerResult, fallback: i64) -> i64
+    if result.status == MATH_INTEGER_OK
+        return result.value
+    return fallback
+
+proc math_integer_unsigned_result_ok(result: MathIntegerUnsignedResult) -> Bool
+    return result.status == MATH_INTEGER_OK
+
+
+# ============================================================
+# Classification
+# ============================================================
+
+proc math_integer_is_zero(value: i64) -> Bool
+    return value == 0
+
+proc math_integer_is_one(value: i64) -> Bool
+    return value == 1
+
+proc math_integer_is_positive(value: i64) -> Bool
+    return value > 0
+
+proc math_integer_is_negative(value: i64) -> Bool
+    return value < 0
+
+proc math_integer_is_nonnegative(value: i64) -> Bool
+    return value >= 0
+
+proc math_integer_is_nonpositive(value: i64) -> Bool
+    return value <= 0
+
+proc math_integer_is_even(value: i64) -> Bool
+    return value % 2 == 0
+
+proc math_integer_is_odd(value: i64) -> Bool
+    return value % 2 != 0
+
+proc math_integer_sign(value: i64) -> i32
+    if value < 0
+        return -1
+    if value > 0
+        return 1
+    return 0
+
+proc math_integer_same_sign(a: i64, b: i64) -> Bool
+    return math_integer_sign(a) == math_integer_sign(b)
+
+proc math_integer_opposite_sign(a: i64, b: i64) -> Bool
+    return (a < 0 and b > 0) or (a > 0 and b < 0)
+
+proc math_integer_is_unit(value: i64) -> Bool
+    return value == 1 or value == -1
+
+proc math_integer_is_minimum(value: i64) -> Bool
+    return value == MATH_INTEGER_I64_MIN
+
+proc math_integer_is_maximum(value: i64) -> Bool
+    return value == MATH_INTEGER_I64_MAX
+
+
+# ============================================================
+# Integer range validation
+# ============================================================
+
+proc math_integer_fits_i8(value: i64) -> Bool
+    return value >= -128 and value <= 127
+
+proc math_integer_fits_i16(value: i64) -> Bool
+    return value >= -32768 and value <= 32767
+
+proc math_integer_fits_i32(value: i64) -> Bool
+    return value >= -2147483648 and value <= 2147483647
+
+proc math_integer_fits_u8(value: i64) -> Bool
+    return value >= 0 and value <= 255
+
+proc math_integer_fits_u16(value: i64) -> Bool
+    return value >= 0 and value <= 65535
+
+proc math_integer_fits_u32(value: i64) -> Bool
+    return value >= 0 and value <= 4294967295
+
+proc math_integer_fits_u64(value: i64) -> Bool
+    return value >= 0
+
+proc math_integer_unsigned_fits_i64(value: u64) -> Bool
+    return value <= 9223372036854775807
+
+
+# ============================================================
+# Absolute value and magnitude
+# ============================================================
+
+proc math_integer_abs(value: i64) -> MathIntegerResult
+    if value == MATH_INTEGER_I64_MIN
+        return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    if value < 0
+        return math_integer_success(-value)
+
+    return math_integer_success(value)
+
+proc math_integer_magnitude(value: i64) -> u64
+    if value < 0
+        const magnitude: u64 = (-(value + 1)) as u64
+        return magnitude + 1
+
+    const magnitude: u64 = (value) as u64
+    return magnitude
+
+proc math_integer_negate(value: i64) -> MathIntegerResult
+    if value == MATH_INTEGER_I64_MIN
+        return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_success(-value)
+
+proc math_integer_abs_saturating(value: i64) -> i64
+    if value == MATH_INTEGER_I64_MIN
+        return MATH_INTEGER_I64_MAX
+
+    if value < 0
+        return -value
+
+    return value
+
+proc math_integer_negate_saturating(value: i64) -> i64
+    if value == MATH_INTEGER_I64_MIN
+        return MATH_INTEGER_I64_MAX
+
+    return -value
+
+
+# ============================================================
+# Comparison
+# ============================================================
+
+proc math_integer_compare(a: i64, b: i64) -> i32
+    if a < b
+        return -1
+    if a > b
+        return 1
+    return 0
+
+proc math_integer_min(a: i64, b: i64) -> i64
+    if a < b
+        return a
+    return b
+
+proc math_integer_max(a: i64, b: i64) -> i64
+    if a > b
+        return a
+    return b
+
+proc math_integer_min3(a: i64, b: i64, c: i64) -> i64
+    return math_integer_min(math_integer_min(a, b), c)
+
+proc math_integer_max3(a: i64, b: i64, c: i64) -> i64
+    return math_integer_max(math_integer_max(a, b), c)
+
+proc math_integer_median3(a: i64, b: i64, c: i64) -> i64
+    if a > b
+        if b > c
+            return b
+        return math_integer_min(a, c)
+
+    if a > c
+        return a
+
+    return math_integer_min(b, c)
+
+proc math_integer_between(value: i64, lower: i64, upper: i64) -> Bool
+    return value >= lower and value <= upper
+
+proc math_integer_clamp(value: i64, lower: i64, upper: i64) -> i64
+    if value < lower
+        return lower
+    if value > upper
+        return upper
+    return value
+
+proc math_integer_clamp_checked(value: i64, lower: i64, upper: i64) -> MathIntegerResult
+    if lower > upper
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    return math_integer_success(math_integer_clamp(value, lower, upper))
+
+
+# ============================================================
+# Checked signed arithmetic
+# ============================================================
+
+proc math_integer_add(a: i64, b: i64) -> MathIntegerResult
+    if b > 0
+        if a > MATH_INTEGER_I64_MAX - b
+            return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    if b < 0
+        if a < MATH_INTEGER_I64_MIN - b
+            return math_integer_failure(MATH_INTEGER_UNDERFLOW)
+
+    return math_integer_success(a + b)
+
+proc math_integer_subtract(a: i64, b: i64) -> MathIntegerResult
+    if b > 0
+        if a < MATH_INTEGER_I64_MIN + b
+            return math_integer_failure(MATH_INTEGER_UNDERFLOW)
+
+    if b < 0
+        if a > MATH_INTEGER_I64_MAX + b
+            return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_success(a - b)
+
+proc math_integer_multiply(a: i64, b: i64) -> MathIntegerResult
+    if a == 0 or b == 0
+        return math_integer_success(0)
+
+    if a > 0
+        if b > 0
+            if a > MATH_INTEGER_I64_MAX / b
+                return math_integer_failure(MATH_INTEGER_OVERFLOW)
+        else
+            if b < MATH_INTEGER_I64_MIN / a
+                return math_integer_failure(MATH_INTEGER_UNDERFLOW)
+    else
+        if b > 0
+            if a < MATH_INTEGER_I64_MIN / b
+                return math_integer_failure(MATH_INTEGER_UNDERFLOW)
+        else
+            if a < MATH_INTEGER_I64_MAX / b
+                return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_success(a * b)
+
+proc math_integer_divide(a: i64, b: i64) -> MathIntegerResult
+    if b == 0
+        return math_integer_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    if a == MATH_INTEGER_I64_MIN and b == -1
+        return math_integer_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_success(a / b)
+
+proc math_integer_remainder(a: i64, b: i64) -> MathIntegerResult
+    if b == 0
+        return math_integer_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    if a == MATH_INTEGER_I64_MIN and b == -1
+        return math_integer_success(0)
+
+    return math_integer_success(a % b)
+
+proc math_integer_increment(value: i64) -> MathIntegerResult
+    return math_integer_add(value, 1)
+
+proc math_integer_decrement(value: i64) -> MathIntegerResult
+    return math_integer_subtract(value, 1)
+
+proc math_integer_double(value: i64) -> MathIntegerResult
+    return math_integer_multiply(value, 2)
+
+proc math_integer_half(value: i64) -> i64
+    return value / 2
+
+proc math_integer_square(value: i64) -> MathIntegerResult
+    return math_integer_multiply(value, value)
+
+proc math_integer_cube(value: i64) -> MathIntegerResult
+    const square = math_integer_square(value)
+
+    if square.status != MATH_INTEGER_OK
+        return square
+
+    return math_integer_multiply(square.value, value)
+
+proc math_integer_multiply_add(a: i64, b: i64, c: i64) -> MathIntegerResult
+    const product = math_integer_multiply(a, b)
+
+    if product.status != MATH_INTEGER_OK
+        return product
+
+    return math_integer_add(product.value, c)
+
+
+# ============================================================
+# Checked unsigned arithmetic
+# ============================================================
+
+proc math_integer_unsigned_add(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if a > MATH_INTEGER_U64_MAX - b
+        return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_unsigned_success(a + b)
+
+proc math_integer_unsigned_subtract(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if a < b
+        return math_integer_unsigned_failure(MATH_INTEGER_UNDERFLOW)
+
+    return math_integer_unsigned_success(a - b)
+
+proc math_integer_unsigned_multiply(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if a == 0 or b == 0
+        return math_integer_unsigned_success(0)
+
+    if a > MATH_INTEGER_U64_MAX / b
+        return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+    return math_integer_unsigned_success(a * b)
+
+proc math_integer_unsigned_divide(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if b == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    return math_integer_unsigned_success(a / b)
+
+proc math_integer_unsigned_remainder(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if b == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    return math_integer_unsigned_success(a % b)
+
+
+# ============================================================
+# Saturating arithmetic
+# ============================================================
+
+proc math_integer_saturate_result(result: MathIntegerResult) -> i64
+    if result.status == MATH_INTEGER_OVERFLOW
+        return MATH_INTEGER_I64_MAX
+
+    if result.status == MATH_INTEGER_UNDERFLOW
+        return MATH_INTEGER_I64_MIN
+
+    return result.value
+
+proc math_integer_saturating_add(a: i64, b: i64) -> i64
+    return math_integer_saturate_result(math_integer_add(a, b))
+
+proc math_integer_saturating_subtract(a: i64, b: i64) -> i64
+    return math_integer_saturate_result(math_integer_subtract(a, b))
+
+proc math_integer_saturating_multiply(a: i64, b: i64) -> i64
+    return math_integer_saturate_result(math_integer_multiply(a, b))
+
+proc math_integer_saturating_increment(value: i64) -> i64
+    return math_integer_saturating_add(value, 1)
+
+proc math_integer_saturating_decrement(value: i64) -> i64
+    return math_integer_saturating_subtract(value, 1)
+
+proc math_integer_unsigned_saturating_add(a: u64, b: u64) -> u64
+    const result = math_integer_unsigned_add(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return MATH_INTEGER_U64_MAX
+
+    return result.value
+
+proc math_integer_unsigned_saturating_subtract(a: u64, b: u64) -> u64
+    if a < b
+        return 0
+
+    return a - b
+
+proc math_integer_unsigned_saturating_multiply(a: u64, b: u64) -> u64
+    const result = math_integer_unsigned_multiply(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return MATH_INTEGER_U64_MAX
+
+    return result.value
+
+
+# ============================================================
+# Division and rounding
+# ============================================================
+
+proc math_integer_divmod(a: i64, b: i64) -> MathIntegerDivision
+    mut result: MathIntegerDivision
+    result.quotient = 0
+    result.remainder = 0
+
+    const division = math_integer_divide(a, b)
+    result.status = division.status
+
+    if division.status != MATH_INTEGER_OK
+        return result
+
+    result.quotient = division.value
+    result.remainder = a % b
+
+    return result
+
+proc math_integer_floor_divide(a: i64, b: i64) -> MathIntegerResult
+    const result = math_integer_divmod(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return math_integer_failure(result.status)
+
+    if result.remainder != 0
+        if math_integer_opposite_sign(a, b)
+            return math_integer_success(result.quotient - 1)
+
+    return math_integer_success(result.quotient)
+
+proc math_integer_ceil_divide(a: i64, b: i64) -> MathIntegerResult
+    const result = math_integer_divmod(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return math_integer_failure(result.status)
+
+    if result.remainder != 0
+        if math_integer_same_sign(a, b)
+            return math_integer_success(result.quotient + 1)
+
+    return math_integer_success(result.quotient)
+
+proc math_integer_round_divide(a: i64, b: i64) -> MathIntegerResult
+    const result = math_integer_divmod(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return math_integer_failure(result.status)
+
+    const r = math_integer_magnitude(result.remainder)
+    const d = math_integer_magnitude(b)
+
+    if r >= d - r
+        if math_integer_opposite_sign(a, b)
+            return math_integer_subtract(result.quotient, 1)
+
+        return math_integer_add(result.quotient, 1)
+
+    return math_integer_success(result.quotient)
+
+proc math_integer_euclidean_remainder(a: i64, b: i64) -> MathIntegerResult
+    const result = math_integer_remainder(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return result
+
+    if result.value >= 0
+        return result
+
+    if b > 0
+        return math_integer_success(result.value + b)
+
+    return math_integer_success(result.value - b)
+
+proc math_integer_euclidean_divide(a: i64, b: i64) -> MathIntegerResult
+    const result = math_integer_divmod(a, b)
+
+    if result.status != MATH_INTEGER_OK
+        return math_integer_failure(result.status)
+
+    if result.remainder >= 0
+        return math_integer_success(result.quotient)
+
+    if b > 0
+        return math_integer_success(result.quotient - 1)
+
+    return math_integer_success(result.quotient + 1)
+
+proc math_integer_unsigned_ceil_divide(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if b == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    mut quotient = a / b
+
+    if a % b != 0
+        quotient += 1
+
+    return math_integer_unsigned_success(quotient)
+
+
+# ============================================================
+# Divisibility
+# ============================================================
+
+proc math_integer_is_divisible(value: i64, divisor: i64) -> Bool
+    if divisor == 0
+        return false
+
+    if divisor == -1
+        return true
+
+    return value % divisor == 0
+
+proc math_integer_is_multiple(value: i64, base: i64) -> Bool
+    return math_integer_is_divisible(value, base)
+
+proc math_integer_is_factor(factor: i64, value: i64) -> Bool
+    return math_integer_is_divisible(value, factor)
+
+proc math_integer_is_divisible_by_2(value: i64) -> Bool
+    return value % 2 == 0
+
+proc math_integer_is_divisible_by_3(value: i64) -> Bool
+    return value % 3 == 0
+
+proc math_integer_is_divisible_by_5(value: i64) -> Bool
+    return value % 5 == 0
+
+proc math_integer_is_divisible_by_10(value: i64) -> Bool
+    return value % 10 == 0
+
+
+# ============================================================
+# Greatest common divisor
+# ============================================================
+
+proc math_integer_unsigned_gcd(a: u64, b: u64) -> u64
+    mut x = a
+    mut y = b
+
+    while y != 0
+        const remainder = x % y
+        x = y
+        y = remainder
+
+    return x
+
+proc math_integer_gcd(a: i64, b: i64) -> u64
+    return math_integer_unsigned_gcd(math_integer_magnitude(a), math_integer_magnitude(b))
+
+proc math_integer_gcd3(a: i64, b: i64, c: i64) -> u64
+    return math_integer_unsigned_gcd(math_integer_gcd(a, b), math_integer_magnitude(c))
+
+proc math_integer_are_coprime(a: i64, b: i64) -> Bool
+    return math_integer_gcd(a, b) == 1
+
+proc math_integer_unsigned_lcm(a: u64, b: u64) -> MathIntegerUnsignedResult
+    if a == 0 or b == 0
+        return math_integer_unsigned_success(0)
+
+    const gcd = math_integer_unsigned_gcd(a, b)
+
+    return math_integer_unsigned_multiply(a / gcd, b)
+
+proc math_integer_lcm(a: i64, b: i64) -> MathIntegerUnsignedResult
+    return math_integer_unsigned_lcm(math_integer_magnitude(a), math_integer_magnitude(b))
+
+
+# ============================================================
+# Powers
+# ============================================================
+
+proc math_integer_power(base: i64, exponent: u64) -> MathIntegerResult
+    mut result: i64 = 1
+    mut factor = base
+    mut power = exponent
+
+    while power != 0
+        if power % 2 != 0
+            const product = math_integer_multiply(result, factor)
+
+            if product.status != MATH_INTEGER_OK
+                return product
+
+            result = product.value
+
+        power /= 2
+
+        if power != 0
+            const square = math_integer_multiply(factor, factor)
+
+            if square.status != MATH_INTEGER_OK
+                return square
+
+            factor = square.value
+
+    return math_integer_success(result)
+
+proc math_integer_unsigned_power(base: u64, exponent: u64) -> MathIntegerUnsignedResult
+    mut result: u64 = 1
+    mut factor = base
+    mut power = exponent
+
+    while power != 0
+        if power % 2 != 0
+            const product = math_integer_unsigned_multiply(result, factor)
+
+            if product.status != MATH_INTEGER_OK
+                return product
+
+            result = product.value
+
+        power /= 2
+
+        if power != 0
+            const square = math_integer_unsigned_multiply(factor, factor)
+
+            if square.status != MATH_INTEGER_OK
+                return square
+
+            factor = square.value
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_power2(exponent: u64) -> MathIntegerUnsignedResult
+    return math_integer_unsigned_power(2, exponent)
+
+proc math_integer_power10(exponent: u64) -> MathIntegerUnsignedResult
+    return math_integer_unsigned_power(10, exponent)
+
+proc math_integer_is_power_of_two(value: u64) -> Bool
+    if value == 0
+        return false
+
+    mut current = value
+
+    while current % 2 == 0
+        current /= 2
+
+    return current == 1
+
+proc math_integer_is_power_of_base(value: u64, base: u64) -> Bool
+    if value == 0 or base < 2
+        return false
+
+    mut current = value
+
+    while current % base == 0
+        current /= base
+
+    return current == 1
+
+proc math_integer_is_power_of_ten(value: u64) -> Bool
+    return math_integer_is_power_of_base(value, 10)
+
+proc math_integer_next_power_of_two(value: u64) -> MathIntegerUnsignedResult
+    mut result: u64 = 1
+
+    while result < value
+        if result > MATH_INTEGER_U64_MAX / 2
+            return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+        result *= 2
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_previous_power_of_two(value: u64) -> u64
+    if value == 0
+        return 0
+
+    mut result: u64 = 1
+
+    while result <= value / 2
+        result *= 2
+
+    return result
+
+
+# ============================================================
+# Integer logarithms
+# ============================================================
+
+proc math_integer_log2(value: u64) -> MathIntegerResult
+    if value == 0
+        return math_integer_failure(MATH_INTEGER_DOMAIN)
+
+    mut current = value
+    mut result: i64 = 0
+
+    while current > 1
+        current /= 2
+        result += 1
+
+    return math_integer_success(result)
+
+proc math_integer_log10(value: u64) -> MathIntegerResult
+    if value == 0
+        return math_integer_failure(MATH_INTEGER_DOMAIN)
+
+    mut current = value
+    mut result: i64 = 0
+
+    while current >= 10
+        current /= 10
+        result += 1
+
+    return math_integer_success(result)
+
+proc math_integer_log(value: u64, base: u64) -> MathIntegerResult
+    if value == 0 or base < 2
+        return math_integer_failure(MATH_INTEGER_DOMAIN)
+
+    mut current = value
+    mut result: i64 = 0
+
+    while current >= base
+        current /= base
+        result += 1
+
+    return math_integer_success(result)
+
+
+# ============================================================
+# Integer square root
+# ============================================================
+
+proc math_integer_sqrt(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut lower: u64 = 1
+    mut upper: u64 = 4294967295
+
+    if value < upper
+        upper = value
+
+    mut result: u64 = 1
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if middle <= value / middle
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return result
+
+proc math_integer_sqrt_ceil(value: u64) -> u64
+    const root = math_integer_sqrt(value)
+
+    if root * root == value
+        return root
+
+    return root + 1
+
+proc math_integer_is_perfect_square(value: u64) -> Bool
+    const root = math_integer_sqrt(value)
+    return root * root == value
+
+proc math_integer_sqrt_signed(value: i64) -> MathIntegerResult
+    if value < 0
+        return math_integer_failure(MATH_INTEGER_DOMAIN)
+
+    const unsigned_value: u64 = (value) as u64
+    const root: i64 = (math_integer_sqrt(unsigned_value)) as i64
+
+    return math_integer_success(root)
+
+
+# ============================================================
+# General integer roots
+# ============================================================
+
+proc math_integer_power_leq(base: u64, exponent: u32, limit: u64) -> Bool
+    if exponent == 0
+        return limit >= 1
+
+    if base == 0
+        return true
+
+    if base == 1
+        return limit >= 1
+
+    if exponent >= 64
+        return false
+
+    mut product: u64 = 1
+    mut index: u32 = 0
+
+    while index < exponent
+        if product > limit / base
+            return false
+
+        product *= base
+        index += 1
+
+    return product <= limit
+
+proc math_integer_nth_root(value: u64, degree: u32) -> MathIntegerUnsignedResult
+    if degree == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DOMAIN)
+
+    if degree == 1 or value < 2
+        return math_integer_unsigned_success(value)
+
+    if degree >= 64
+        return math_integer_unsigned_success(1)
+
+    mut lower: u64 = 1
+    mut upper: u64 = math_integer_sqrt(value)
+    mut result: u64 = 1
+
+    while lower <= upper
+        const middle = lower + (upper - lower) / 2
+
+        if math_integer_power_leq(middle, degree, value)
+            result = middle
+            lower = middle + 1
+        else
+            upper = middle - 1
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_cbrt(value: u64) -> u64
+    const result = math_integer_nth_root(value, 3)
+    return result.value
+
+proc math_integer_is_perfect_cube(value: u64) -> Bool
+    const root = math_integer_cbrt(value)
+    return root * root * root == value
+
+proc math_integer_is_perfect_power(value: u64, degree: u32) -> Bool
+    if degree == 0
+        return false
+
+    const root = math_integer_nth_root(value, degree)
+
+    if root.status != MATH_INTEGER_OK
+        return false
+
+    const power = math_integer_unsigned_power(root.value, degree)
+
+    return power.status == MATH_INTEGER_OK and power.value == value
+
+
+# ============================================================
+# Modular arithmetic
+# ============================================================
+
+proc math_integer_mod_add(a: u64, b: u64, modulus: u64) -> MathIntegerUnsignedResult
+    if modulus == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    const x = a % modulus
+    const y = b % modulus
+
+    if x >= modulus - y
+        return math_integer_unsigned_success(x - (modulus - y))
+
+    return math_integer_unsigned_success(x + y)
+
+proc math_integer_mod_subtract(a: u64, b: u64, modulus: u64) -> MathIntegerUnsignedResult
+    if modulus == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    const x = a % modulus
+    const y = b % modulus
+
+    if x >= y
+        return math_integer_unsigned_success(x - y)
+
+    return math_integer_unsigned_success(modulus - (y - x))
+
+proc math_integer_mod_multiply(a: u64, b: u64, modulus: u64) -> MathIntegerUnsignedResult
+    if modulus == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    mut result: u64 = 0
+    mut factor = a % modulus
+    mut multiplier = b % modulus
+
+    while multiplier != 0
+        if multiplier % 2 != 0
+            const sum = math_integer_mod_add(result, factor, modulus)
+            result = sum.value
+
+        multiplier /= 2
+
+        if multiplier != 0
+            const doubled = math_integer_mod_add(factor, factor, modulus)
+            factor = doubled.value
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_mod_power(base: u64, exponent: u64, modulus: u64) -> MathIntegerUnsignedResult
+    if modulus == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DIVISION_BY_ZERO)
+
+    mut result: u64 = 1 % modulus
+    mut factor = base % modulus
+    mut power = exponent
+
+    while power != 0
+        if power % 2 != 0
+            const product = math_integer_mod_multiply(result, factor, modulus)
+            result = product.value
+
+        power /= 2
+
+        if power != 0
+            const square = math_integer_mod_multiply(factor, factor, modulus)
+            factor = square.value
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_mod_inverse(value: u64, modulus: u64) -> MathIntegerUnsignedResult
+    if modulus < 2
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    mut r0 = modulus
+    mut r1 = value % modulus
+    mut t0: u64 = 0
+    mut t1: u64 = 1
+
+    while r1 != 0
+        const quotient = r0 / r1
+        const remainder = r0 % r1
+
+        const product = math_integer_mod_multiply(quotient, t1, modulus)
+        const coefficient = math_integer_mod_subtract(t0, product.value, modulus)
+
+        r0 = r1
+        r1 = remainder
+        t0 = t1
+        t1 = coefficient.value
+
+    if r0 != 1
+        return math_integer_unsigned_failure(MATH_INTEGER_NOT_INVERTIBLE)
+
+    return math_integer_unsigned_success(t0)
+
+proc math_integer_mod_divide(a: u64, b: u64, modulus: u64) -> MathIntegerUnsignedResult
+    const inverse = math_integer_mod_inverse(b, modulus)
+
+    if inverse.status != MATH_INTEGER_OK
+        return inverse
+
+    return math_integer_mod_multiply(a, inverse.value, modulus)
+
+proc math_integer_congruent(a: i64, b: i64, modulus: i64) -> Bool
+    if modulus == 0
+        return false
+
+    const x = math_integer_euclidean_remainder(a, modulus)
+    const y = math_integer_euclidean_remainder(b, modulus)
+
+    return x.value == y.value
+
+
+# ============================================================
+# Primality: deterministic Miller-Rabin for u64
+# ============================================================
+
+proc math_integer_prime_witness(value: u64, base: u64, odd_part: u64, shifts: u32) -> Bool
+    const a = base % value
+
+    if a == 0
+        return true
+
+    const initial = math_integer_mod_power(a, odd_part, value)
+    mut x = initial.value
+
+    if x == 1 or x == value - 1
+        return true
+
+    mut index: u32 = 1
+
+    while index < shifts
+        const square = math_integer_mod_multiply(x, x, value)
+        x = square.value
+
+        if x == value - 1
+            return true
+
+        if x == 1
+            return false
+
+        index += 1
+
+    return false
+
+proc math_integer_is_prime(value: u64) -> Bool
+    if value < 2
+        return false
+
+    if value == 2 or value == 3
+        return true
+
+    if value % 2 == 0 or value % 3 == 0
+        return false
+
+    mut odd_part = value - 1
+    mut shifts: u32 = 0
+
+    while odd_part % 2 == 0
+        odd_part /= 2
+        shifts += 1
+
+    if not math_integer_prime_witness(value, 2, odd_part, shifts)
+        return false
+
+    if not math_integer_prime_witness(value, 325, odd_part, shifts)
+        return false
+
+    if not math_integer_prime_witness(value, 9375, odd_part, shifts)
+        return false
+
+    if not math_integer_prime_witness(value, 28178, odd_part, shifts)
+        return false
+
+    if not math_integer_prime_witness(value, 450775, odd_part, shifts)
+        return false
+
+    if not math_integer_prime_witness(value, 9780504, odd_part, shifts)
+        return false
+
+    return math_integer_prime_witness(value, 1795265022, odd_part, shifts)
+
+proc math_integer_is_composite(value: u64) -> Bool
+    return value > 1 and not math_integer_is_prime(value)
+
+proc math_integer_next_prime(value: u64) -> MathIntegerUnsignedResult
+    if value < 2
+        return math_integer_unsigned_success(2)
+
+    if value >= 18446744073709551557
+        return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+    mut candidate = value + 1
+
+    if candidate % 2 == 0
+        candidate += 1
+
+    while candidate <= 18446744073709551557
+        if math_integer_is_prime(candidate)
+            return math_integer_unsigned_success(candidate)
+
+        candidate += 2
+
+    return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+proc math_integer_previous_prime(value: u64) -> MathIntegerUnsignedResult
+    if value <= 2
+        return math_integer_unsigned_failure(MATH_INTEGER_DOMAIN)
+
+    if value == 3
+        return math_integer_unsigned_success(2)
+
+    mut candidate = value - 1
+
+    if candidate % 2 == 0
+        candidate -= 1
+
+    while candidate >= 3
+        if math_integer_is_prime(candidate)
+            return math_integer_unsigned_success(candidate)
+
+        candidate -= 2
+
+    return math_integer_unsigned_success(2)
+
+
+# ============================================================
+# Prime factorization
+# ============================================================
+
+proc math_integer_smallest_prime_factor(value: u64) -> u64
+    if value < 2
+        return value
+
+    if value % 2 == 0
+        return 2
+
+    if math_integer_is_prime(value)
+        return value
+
+    mut divisor: u64 = 3
+
+    while divisor <= value / divisor
+        if value % divisor == 0
+            return divisor
+
+        divisor += 2
+
+    return value
+
+proc math_integer_largest_prime_factor(value: u64) -> u64
+    if value < 2
+        return value
+
+    mut remaining = value
+    mut factor: u64 = 1
+
+    while remaining > 1
+        factor = math_integer_smallest_prime_factor(remaining)
+        remaining /= factor
+
+    return factor
+
+proc math_integer_factorize(value: u64) -> MathIntegerFactorization
+    mut result: MathIntegerFactorization
+    result.count = 0
+    result.status = MATH_INTEGER_OK
+
+    mut index: u32 = 0
+
+    while index < 64
+        result.factors[index] = 0
+        result.exponents[index] = 0
+        index += 1
+
+    if value == 0
+        result.status = MATH_INTEGER_DOMAIN
+        return result
+
+    mut remaining = value
+
+    while remaining > 1
+        const factor = math_integer_smallest_prime_factor(remaining)
+        mut exponent: u32 = 0
+
+        while remaining % factor == 0
+            remaining /= factor
+            exponent += 1
+
+        result.factors[result.count] = factor
+        result.exponents[result.count] = exponent
+        result.count += 1
+
+    return result
+
+proc math_integer_distinct_prime_factor_count(value: u64) -> MathIntegerUnsignedResult
+    const factors = math_integer_factorize(value)
+
+    if factors.status != MATH_INTEGER_OK
+        return math_integer_unsigned_failure(factors.status)
+
+    return math_integer_unsigned_success(factors.count)
+
+proc math_integer_prime_factor_count(value: u64) -> MathIntegerUnsignedResult
+    const factors = math_integer_factorize(value)
+
+    if factors.status != MATH_INTEGER_OK
+        return math_integer_unsigned_failure(factors.status)
+
+    mut count: u64 = 0
+    mut index: u32 = 0
+
+    while index < factors.count
+        count += factors.exponents[index]
+        index += 1
+
+    return math_integer_unsigned_success(count)
+
+
+# ============================================================
+# Number theory
+# ============================================================
+
+proc math_integer_divisor_count(value: u64) -> MathIntegerUnsignedResult
+    const factors = math_integer_factorize(value)
+
+    if factors.status != MATH_INTEGER_OK
+        return math_integer_unsigned_failure(factors.status)
+
+    mut count: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const exponent: u64 = factors.exponents[index]
+        count *= exponent + 1
+        index += 1
+
+    return math_integer_unsigned_success(count)
+
+proc math_integer_divisor_sum(value: u64) -> MathIntegerUnsignedResult
+    const factors = math_integer_factorize(value)
+
+    if factors.status != MATH_INTEGER_OK
+        return math_integer_unsigned_failure(factors.status)
+
+    mut total: u64 = 1
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+        const exponent = factors.exponents[index]
+
+        mut term: u64 = 1
+        mut sum: u64 = 1
+        mut power: u32 = 0
+
+        while power < exponent
+            const product = math_integer_unsigned_multiply(term, prime)
+
+            if product.status != MATH_INTEGER_OK
+                return product
+
+            term = product.value
+
+            const addition = math_integer_unsigned_add(sum, term)
+
+            if addition.status != MATH_INTEGER_OK
+                return addition
+
+            sum = addition.value
+            power += 1
+
+        const product = math_integer_unsigned_multiply(total, sum)
+
+        if product.status != MATH_INTEGER_OK
+            return product
+
+        total = product.value
+        index += 1
+
+    return math_integer_unsigned_success(total)
+
+proc math_integer_proper_divisor_sum(value: u64) -> MathIntegerUnsignedResult
+    const result = math_integer_divisor_sum(value)
+
+    if result.status != MATH_INTEGER_OK
+        return result
+
+    return math_integer_unsigned_success(result.value - value)
+
+proc math_integer_euler_totient(value: u64) -> MathIntegerUnsignedResult
+    if value == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DOMAIN)
+
+    const factors = math_integer_factorize(value)
+
+    mut result = value
+    mut index: u32 = 0
+
+    while index < factors.count
+        const prime = factors.factors[index]
+        result -= result / prime
+        index += 1
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_mobius(value: u64) -> MathIntegerResult
+    if value == 0
+        return math_integer_failure(MATH_INTEGER_DOMAIN)
+
+    const factors = math_integer_factorize(value)
+    mut index: u32 = 0
+
+    while index < factors.count
+        if factors.exponents[index] > 1
+            return math_integer_success(0)
+
+        index += 1
+
+    if factors.count % 2 == 0
+        return math_integer_success(1)
+
+    return math_integer_success(-1)
+
+proc math_integer_is_square_free(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const result = math_integer_mobius(value)
+
+    return result.value != 0
+
+proc math_integer_is_perfect(value: u64) -> Bool
+    if value < 2
+        return false
+
+    const result = math_integer_proper_divisor_sum(value)
+
+    return result.status == MATH_INTEGER_OK and result.value == value
+
+proc math_integer_is_abundant(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const result = math_integer_proper_divisor_sum(value)
+
+    if result.status == MATH_INTEGER_OVERFLOW
+        return true
+
+    return result.status == MATH_INTEGER_OK and result.value > value
+
+proc math_integer_is_deficient(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const result = math_integer_proper_divisor_sum(value)
+
+    return result.status == MATH_INTEGER_OK and result.value < value
+
+proc math_integer_are_amicable(a: u64, b: u64) -> Bool
+    if a == b or a == 0 or b == 0
+        return false
+
+    const x = math_integer_proper_divisor_sum(a)
+    const y = math_integer_proper_divisor_sum(b)
+
+    if x.status != MATH_INTEGER_OK or y.status != MATH_INTEGER_OK
+        return false
+
+    return x.value == b and y.value == a
+
+
+# ============================================================
+# Bit operations without native bitwise operators
+# ============================================================
+
+proc math_integer_bit_length(value: u64) -> u32
+    mut current = value
+    mut count: u32 = 0
+
+    while current != 0
+        current /= 2
+        count += 1
+
+    return count
+
+proc math_integer_popcount(value: u64) -> u32
+    mut current = value
+    mut count: u32 = 0
+
+    while current != 0
+        if current % 2 != 0
+            count += 1
+
+        current /= 2
+
+    return count
+
+proc math_integer_count_zeros(value: u64) -> u32
+    return 64 - math_integer_popcount(value)
+
+proc math_integer_leading_zeros(value: u64) -> u32
+    return 64 - math_integer_bit_length(value)
+
+proc math_integer_trailing_zeros(value: u64) -> u32
+    if value == 0
+        return 64
+
+    mut current = value
+    mut count: u32 = 0
+
+    while current % 2 == 0
+        current /= 2
+        count += 1
+
+    return count
+
+proc math_integer_bit_parity(value: u64) -> Bool
+    return math_integer_popcount(value) % 2 != 0
+
+proc math_integer_bit_test(value: u64, position: u32) -> Bool
+    if position >= 64
+        return false
+
+    mut current = value
+    mut index: u32 = 0
+
+    while index < position
+        current /= 2
+        index += 1
+
+    return current % 2 != 0
+
+proc math_integer_bit_set(value: u64, position: u32) -> MathIntegerUnsignedResult
+    if position >= 64
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    if math_integer_bit_test(value, position)
+        return math_integer_unsigned_success(value)
+
+    const mask = math_integer_power2(position)
+
+    return math_integer_unsigned_success(value + mask.value)
+
+proc math_integer_bit_clear(value: u64, position: u32) -> MathIntegerUnsignedResult
+    if position >= 64
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    if not math_integer_bit_test(value, position)
+        return math_integer_unsigned_success(value)
+
+    const mask = math_integer_power2(position)
+
+    return math_integer_unsigned_success(value - mask.value)
+
+proc math_integer_bit_toggle(value: u64, position: u32) -> MathIntegerUnsignedResult
+    if math_integer_bit_test(value, position)
+        return math_integer_bit_clear(value, position)
+
+    return math_integer_bit_set(value, position)
+
+proc math_integer_bit_not(value: u64) -> u64
+    return MATH_INTEGER_U64_MAX - value
+
+proc math_integer_bit_and(a: u64, b: u64) -> u64
+    mut x = a
+    mut y = b
+    mut result: u64 = 0
+    mut weight: u64 = 1
+    mut index: u32 = 0
+
+    while index < 64
+        if x % 2 == 1 and y % 2 == 1
+            result += weight
+
+        x /= 2
+        y /= 2
+        index += 1
+
+        if index < 64
+            weight *= 2
+
+    return result
+
+proc math_integer_bit_or(a: u64, b: u64) -> u64
+    mut x = a
+    mut y = b
+    mut result: u64 = 0
+    mut weight: u64 = 1
+    mut index: u32 = 0
+
+    while index < 64
+        if x % 2 == 1 or y % 2 == 1
+            result += weight
+
+        x /= 2
+        y /= 2
+        index += 1
+
+        if index < 64
+            weight *= 2
+
+    return result
+
+proc math_integer_bit_xor(a: u64, b: u64) -> u64
+    mut x = a
+    mut y = b
+    mut result: u64 = 0
+    mut weight: u64 = 1
+    mut index: u32 = 0
+
+    while index < 64
+        if x % 2 != y % 2
+            result += weight
+
+        x /= 2
+        y /= 2
+        index += 1
+
+        if index < 64
+            weight *= 2
+
+    return result
+
+proc math_integer_bit_reverse(value: u64) -> u64
+    mut current = value
+    mut result: u64 = 0
+    mut index: u32 = 0
+
+    while index < 64
+        result = result * 2 + current % 2
+        current /= 2
+        index += 1
+
+    return result
+
+proc math_integer_shift_left(value: u64, count: u32) -> MathIntegerUnsignedResult
+    if count >= 64
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    const factor = math_integer_power2(count)
+
+    return math_integer_unsigned_multiply(value, factor.value)
+
+proc math_integer_shift_right(value: u64, count: u32) -> u64
+    if count >= 64
+        return 0
+
+    const factor = math_integer_power2(count)
+
+    return value / factor.value
+
+proc math_integer_rotate_left(value: u64, count: u32) -> u64
+    const shift = count % 64
+
+    if shift == 0
+        return value
+
+    const factor = math_integer_power2(shift)
+    const split = math_integer_power2(64 - shift)
+
+    const low = value % split.value
+    const high = value / split.value
+
+    return low * factor.value + high
+
+proc math_integer_rotate_right(value: u64, count: u32) -> u64
+    const shift = count % 64
+
+    if shift == 0
+        return value
+
+    return math_integer_rotate_left(value, 64 - shift)
+
+proc math_integer_hamming_distance(a: u64, b: u64) -> u32
+    return math_integer_popcount(math_integer_bit_xor(a, b))
+
+proc math_integer_gray_encode(value: u64) -> u64
+    return math_integer_bit_xor(value, value / 2)
+
+proc math_integer_gray_decode(value: u64) -> u64
+    mut current = value
+    mut result: u64 = 0
+
+    while current != 0
+        result = math_integer_bit_xor(result, current)
+        current /= 2
+
+    return result
+
+
+# ============================================================
+# Alignment
+# ============================================================
+
+proc math_integer_is_aligned(value: u64, alignment: u64) -> Bool
+    if alignment == 0
+        return false
+
+    return value % alignment == 0
+
+proc math_integer_align_down(value: u64, alignment: u64) -> MathIntegerUnsignedResult
+    if alignment == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    return math_integer_unsigned_success(value - value % alignment)
+
+proc math_integer_align_up(value: u64, alignment: u64) -> MathIntegerUnsignedResult
+    if alignment == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    const remainder = value % alignment
+
+    if remainder == 0
+        return math_integer_unsigned_success(value)
+
+    return math_integer_unsigned_add(value, alignment - remainder)
+
+proc math_integer_alignment_padding(value: u64, alignment: u64) -> MathIntegerUnsignedResult
+    if alignment == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    const remainder = value % alignment
+
+    if remainder == 0
+        return math_integer_unsigned_success(0)
+
+    return math_integer_unsigned_success(alignment - remainder)
+
+proc math_integer_is_valid_binary_alignment(alignment: u64) -> Bool
+    return math_integer_is_power_of_two(alignment)
+
+
+# ============================================================
+# Decimal digits and arbitrary bases
+# ============================================================
+
+proc math_integer_digit_count(value: u64, base: u32) -> MathIntegerResult
+    if base < 2 or base > 36
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    mut current = value
+    mut count: i64 = 1
+    const radix: u64 = base
+
+    while current >= radix
+        current /= radix
+        count += 1
+
+    return math_integer_success(count)
+
+proc math_integer_decimal_digits(value: i64) -> i64
+    const result = math_integer_digit_count(math_integer_magnitude(value), 10)
+    return result.value
+
+proc math_integer_digit_sum(value: u64, base: u32) -> MathIntegerUnsignedResult
+    if base < 2 or base > 36
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    mut current = value
+    mut sum: u64 = 0
+    const radix: u64 = base
+
+    while current != 0
+        sum += current % radix
+        current /= radix
+
+    return math_integer_unsigned_success(sum)
+
+proc math_integer_digit_product(value: u64, base: u32) -> MathIntegerUnsignedResult
+    if base < 2 or base > 36
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    if value == 0
+        return math_integer_unsigned_success(0)
+
+    mut current = value
+    mut product: u64 = 1
+    const radix: u64 = base
+
+    while current != 0
+        const result = math_integer_unsigned_multiply(product, current % radix)
+
+        if result.status != MATH_INTEGER_OK
+            return result
+
+        product = result.value
+        current /= radix
+
+    return math_integer_unsigned_success(product)
+
+proc math_integer_reverse_digits(value: u64, base: u32) -> MathIntegerUnsignedResult
+    if base < 2 or base > 36
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    mut current = value
+    mut result: u64 = 0
+    const radix: u64 = base
+
+    while current != 0
+        const product = math_integer_unsigned_multiply(result, radix)
+
+        if product.status != MATH_INTEGER_OK
+            return product
+
+        const addition = math_integer_unsigned_add(product.value, current % radix)
+
+        if addition.status != MATH_INTEGER_OK
+            return addition
+
+        result = addition.value
+        current /= radix
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_is_palindrome(value: u64, base: u32) -> Bool
+    const result = math_integer_reverse_digits(value, base)
+
+    return result.status == MATH_INTEGER_OK and result.value == value
+
+proc math_integer_digital_root(value: u64, base: u32) -> MathIntegerUnsignedResult
+    if base < 2 or base > 36
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    if value == 0
+        return math_integer_unsigned_success(0)
+
+    const radix: u64 = base
+
+    return math_integer_unsigned_success(1 + (value - 1) % (radix - 1))
+
+proc math_integer_is_harshad(value: u64) -> Bool
+    if value == 0
+        return false
+
+    const sum = math_integer_digit_sum(value, 10)
+
+    return value % sum.value == 0
+
+proc math_integer_is_armstrong(value: u64) -> Bool
+    const digits = math_integer_digit_count(value, 10)
+    const exponent: u64 = (digits.value) as u64
+
+    mut current = value
+    mut sum: u64 = 0
+
+    while current != 0
+        const power = math_integer_unsigned_power(current % 10, exponent)
+
+        if power.status != MATH_INTEGER_OK
+            return false
+
+        const addition = math_integer_unsigned_add(sum, power.value)
+
+        if addition.status != MATH_INTEGER_OK
+            return false
+
+        sum = addition.value
+        current /= 10
+
+    return sum == value
+
+
+# ============================================================
+# Integer distance and midpoint
+# ============================================================
+
+proc math_integer_distance(a: i64, b: i64) -> u64
+    if math_integer_opposite_sign(a, b)
+        return math_integer_magnitude(a) + math_integer_magnitude(b)
+
+    if a >= b
+        const distance: u64 = (a - b) as u64
+        return distance
+
+    const distance: u64 = (b - a) as u64
+    return distance
+
+proc math_integer_midpoint(a: i64, b: i64) -> i64
+    if math_integer_opposite_sign(a, b)
+        return (a + b) / 2
+
+    return a / 2 + b / 2 + (a % 2 + b % 2) / 2
+
+proc math_integer_average(a: i64, b: i64) -> i64
+    return math_integer_midpoint(a, b)
+
+
+# ============================================================
+# Integer ranges
+# ============================================================
+
+proc math_integer_range_create(minimum: i64, maximum: i64) -> MathIntegerRange
+    mut range: MathIntegerRange
+    range.minimum = minimum
+    range.maximum = maximum
+    return range
+
+proc math_integer_range_valid(range: MathIntegerRange) -> Bool
+    return range.minimum <= range.maximum
+
+proc math_integer_range_contains(range: MathIntegerRange, value: i64) -> Bool
+    return value >= range.minimum and value <= range.maximum
+
+proc math_integer_range_width(range: MathIntegerRange) -> MathIntegerUnsignedResult
+    if not math_integer_range_valid(range)
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    return math_integer_unsigned_success(math_integer_distance(range.minimum, range.maximum))
+
+proc math_integer_range_count(range: MathIntegerRange) -> MathIntegerUnsignedResult
+    const width = math_integer_range_width(range)
+
+    if width.status != MATH_INTEGER_OK
+        return width
+
+    return math_integer_unsigned_add(width.value, 1)
+
+proc math_integer_range_midpoint(range: MathIntegerRange) -> MathIntegerResult
+    if not math_integer_range_valid(range)
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    return math_integer_success(math_integer_midpoint(range.minimum, range.maximum))
+
+proc math_integer_range_overlap(a: MathIntegerRange, b: MathIntegerRange) -> Bool
+    if not math_integer_range_valid(a)
+        return false
+
+    if not math_integer_range_valid(b)
+        return false
+
+    return a.minimum <= b.maximum and b.minimum <= a.maximum
+
+proc math_integer_range_intersection(a: MathIntegerRange, b: MathIntegerRange) -> MathIntegerRange
+    return math_integer_range_create(
+        math_integer_max(a.minimum, b.minimum),
+        math_integer_min(a.maximum, b.maximum)
+    )
+
+proc math_integer_range_hull(a: MathIntegerRange, b: MathIntegerRange) -> MathIntegerRange
+    return math_integer_range_create(
+        math_integer_min(a.minimum, b.minimum),
+        math_integer_max(a.maximum, b.maximum)
+    )
+
+
+# ============================================================
+# Integer sequences
+# ============================================================
+
+proc math_integer_triangular(value: u64) -> MathIntegerUnsignedResult
+    if value % 2 == 0
+        const next = math_integer_unsigned_add(value, 1)
+
+        if next.status != MATH_INTEGER_OK
+            return next
+
+        return math_integer_unsigned_multiply(value / 2, next.value)
+
+    return math_integer_unsigned_multiply(value, value / 2 + 1)
+
+proc math_integer_fibonacci(index: u64) -> MathIntegerUnsignedResult
+    if index == 0
+        return math_integer_unsigned_success(0)
+
+    if index > 93
+        return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+    mut a: u64 = 0
+    mut b: u64 = 1
+    mut current: u64 = 1
+
+    while current < index
+        const next = math_integer_unsigned_add(a, b)
+
+        if next.status != MATH_INTEGER_OK
+            return next
+
+        a = b
+        b = next.value
+        current += 1
+
+    return math_integer_unsigned_success(b)
+
+proc math_integer_factorial(value: u64) -> MathIntegerUnsignedResult
+    if value > 20
+        return math_integer_unsigned_failure(MATH_INTEGER_OVERFLOW)
+
+    mut result: u64 = 1
+    mut index: u64 = 2
+
+    while index <= value
+        result *= index
+        index += 1
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_collatz_next(value: u64) -> MathIntegerUnsignedResult
+    if value == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DOMAIN)
+
+    if value % 2 == 0
+        return math_integer_unsigned_success(value / 2)
+
+    const product = math_integer_unsigned_multiply(value, 3)
+
+    if product.status != MATH_INTEGER_OK
+        return product
+
+    return math_integer_unsigned_add(product.value, 1)
+
+proc math_integer_collatz_steps(value: u64, maximum_steps: u64) -> MathIntegerUnsignedResult
+    if value == 0
+        return math_integer_unsigned_failure(MATH_INTEGER_DOMAIN)
+
+    mut current = value
+    mut steps: u64 = 0
+
+    while current != 1
+        if steps >= maximum_steps
+            return math_integer_unsigned_result(steps, MATH_INTEGER_INVALID)
+
+        const next = math_integer_collatz_next(current)
+
+        if next.status != MATH_INTEGER_OK
+            return next
+
+        current = next.value
+        steps += 1
+
+    return math_integer_unsigned_success(steps)
+
+
+# ============================================================
+# Array operations
+# ============================================================
+
+proc math_integer_array_sum(values: *const i64, count: u64) -> MathIntegerResult
+    if count == 0
+        return math_integer_success(0)
+
+    if values == null
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    mut sum: i64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        const result = math_integer_add(sum, values[index])
+
+        if result.status != MATH_INTEGER_OK
+            return result
+
+        sum = result.value
+        index += 1
+
+    return math_integer_success(sum)
+
+proc math_integer_array_product(values: *const i64, count: u64) -> MathIntegerResult
+    if count == 0
+        return math_integer_success(1)
+
+    if values == null
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    mut product: i64 = 1
+    mut index: u64 = 0
+
+    while index < count
+        if values[index] == 0
+            return math_integer_success(0)
+
+        index += 1
+
+    index = 0
+
+    while index < count
+        const result = math_integer_multiply(product, values[index])
+
+        if result.status != MATH_INTEGER_OK
+            return result
+
+        product = result.value
+        index += 1
+
+    return math_integer_success(product)
+
+proc math_integer_array_min(values: *const i64, count: u64) -> MathIntegerResult
+    if count == 0 or values == null
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 1
+
+    while index < count
+        if values[index] < result
+            result = values[index]
+
+        index += 1
+
+    return math_integer_success(result)
+
+proc math_integer_array_max(values: *const i64, count: u64) -> MathIntegerResult
+    if count == 0 or values == null
+        return math_integer_failure(MATH_INTEGER_INVALID)
+
+    mut result = values[0]
+    mut index: u64 = 1
+
+    while index < count
+        if values[index] > result
+            result = values[index]
+
+        index += 1
+
+    return math_integer_success(result)
+
+proc math_integer_array_gcd(values: *const i64, count: u64) -> MathIntegerUnsignedResult
+    if count == 0
+        return math_integer_unsigned_success(0)
+
+    if values == null
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        result = math_integer_unsigned_gcd(result, math_integer_magnitude(values[index]))
+
+        if result == 1
+            return math_integer_unsigned_success(1)
+
+        index += 1
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_array_lcm(values: *const i64, count: u64) -> MathIntegerUnsignedResult
+    if count == 0
+        return math_integer_unsigned_success(1)
+
+    if values == null
+        return math_integer_unsigned_failure(MATH_INTEGER_INVALID)
+
+    mut index: u64 = 0
+
+    while index < count
+        if values[index] == 0
+            return math_integer_unsigned_success(0)
+
+        index += 1
+
+    mut result: u64 = 1
+    index = 0
+
+    while index < count
+        const next = math_integer_unsigned_lcm(result, math_integer_magnitude(values[index]))
+
+        if next.status != MATH_INTEGER_OK
+            return next
+
+        result = next.value
+        index += 1
+
+    return math_integer_unsigned_success(result)
+
+proc math_integer_array_count_even(values: *const i64, count: u64) -> u64
+    if values == null
+        return 0
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_integer_is_even(values[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+proc math_integer_array_count_odd(values: *const i64, count: u64) -> u64
+    if values == null
+        return 0
+
+    mut result: u64 = 0
+    mut index: u64 = 0
+
+    while index < count
+        if math_integer_is_odd(values[index])
+            result += 1
+
+        index += 1
+
+    return result
+
+proc math_integer_array_statistics(values: *const i64, count: u64) -> MathIntegerStatistics
+    mut result: MathIntegerStatistics
+    result.count = count
+    result.minimum = 0
+    result.maximum = 0
+    result.sum = 0
+    result.status = MATH_INTEGER_OK
+
+    if count == 0 or values == null
+        result.status = MATH_INTEGER_INVALID
+        return result
+
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut index: u64 = 0
+
+    while index < count
+        const value = values[index]
+
+        if value < result.minimum
+            result.minimum = value
+
+        if value > result.maximum
+            result.maximum = value
+
+        if result.status == MATH_INTEGER_OK
+            const sum = math_integer_add(result.sum, value)
+
+            if sum.status != MATH_INTEGER_OK
+                result.status = sum.status
+            else
+                result.sum = sum.value
+
+        index += 1
+
+    return result
+
+
+# ============================================================
+# Status and metadata
+# ============================================================
+
+proc math_integer_status_name(status: i32) -> String
+    if status == MATH_INTEGER_OK
+        return "success"
+
+    if status == MATH_INTEGER_INVALID
+        return "invalid argument"
+
+    if status == MATH_INTEGER_OVERFLOW
+        return "integer overflow"
+
+    if status == MATH_INTEGER_UNDERFLOW
+        return "integer underflow"
+
+    if status == MATH_INTEGER_DIVISION_BY_ZERO
+        return "division by zero"
+
+    if status == MATH_INTEGER_DOMAIN
+        return "domain error"
+
+    if status == MATH_INTEGER_NOT_INVERTIBLE
+        return "not invertible"
+
+    if status == MATH_INTEGER_BUFFER_SMALL
+        return "buffer too small"
+
+    return "unknown status"
+
+proc math_integer_version() -> String
+    return "1.0.0"
+
+
+# ============================================================
+# Self-tests: checked arithmetic
+# ============================================================
+
+proc math_integer_test_add() -> Bool
+    const a = math_integer_add(20, 22)
+    const b = math_integer_add(MATH_INTEGER_I64_MAX, 1)
+    const c = math_integer_add(MATH_INTEGER_I64_MIN, -1)
+
+    return a.value == 42 and b.status == MATH_INTEGER_OVERFLOW and c.status == MATH_INTEGER_UNDERFLOW
+
+proc math_integer_test_subtract() -> Bool
+    const a = math_integer_subtract(50, 8)
+    const b = math_integer_subtract(MATH_INTEGER_I64_MIN, 1)
+
+    return a.value == 42 and b.status == MATH_INTEGER_UNDERFLOW
+
+proc math_integer_test_multiply() -> Bool
+    const a = math_integer_multiply(6, 7)
+    const b = math_integer_multiply(MATH_INTEGER_I64_MAX, 2)
+    const c = math_integer_multiply(MATH_INTEGER_I64_MIN, -1)
+
+    return a.value == 42 and b.status == MATH_INTEGER_OVERFLOW and c.status == MATH_INTEGER_OVERFLOW
+
+proc math_integer_test_divide() -> Bool
+    const a = math_integer_divide(84, 2)
+    const b = math_integer_divide(1, 0)
+    const c = math_integer_divide(MATH_INTEGER_I64_MIN, -1)
+
+    return a.value == 42 and b.status == MATH_INTEGER_DIVISION_BY_ZERO and c.status == MATH_INTEGER_OVERFLOW
+
+proc math_integer_test_magnitude() -> Bool
+    return math_integer_magnitude(MATH_INTEGER_I64_MIN) == 9223372036854775808
+
+proc math_integer_test_saturating() -> Bool
+    if math_integer_saturating_add(MATH_INTEGER_I64_MAX, 1) != MATH_INTEGER_I64_MAX
+        return false
+
+    return math_integer_saturating_subtract(MATH_INTEGER_I64_MIN, 1) == MATH_INTEGER_I64_MIN
+
+proc math_integer_test_rounding() -> Bool
+    const a = math_integer_floor_divide(-7, 3)
+    const b = math_integer_ceil_divide(-7, 3)
+    const c = math_integer_round_divide(7, 2)
+
+    return a.value == -3 and b.value == -2 and c.value == 4
+
+proc math_integer_test_euclidean() -> Bool
+    const a = math_integer_euclidean_divide(-7, 3)
+    const b = math_integer_euclidean_remainder(-7, 3)
+
+    return a.value == -3 and b.value == 2
+
+
+# ============================================================
+# Self-tests: number theory
+# ============================================================
+
+proc math_integer_test_gcd() -> Bool
+    return math_integer_gcd(48, 18) == 6
+
+proc math_integer_test_lcm() -> Bool
+    const result = math_integer_lcm(12, 18)
+    return result.status == MATH_INTEGER_OK and result.value == 36
+
+proc math_integer_test_power() -> Bool
+    const result = math_integer_power(2, 10)
+    return result.status == MATH_INTEGER_OK and result.value == 1024
+
+proc math_integer_test_roots() -> Bool
+    if math_integer_sqrt(144) != 12
+        return false
+
+    if math_integer_sqrt(145) != 12
+        return false
+
+    if math_integer_cbrt(125) != 5
+        return false
+
+    return math_integer_sqrt(MATH_INTEGER_U64_MAX) == 4294967295
+
+proc math_integer_test_primes() -> Bool
+    if math_integer_is_prime(1)
+        return false
+
+    if not math_integer_is_prime(2)
+        return false
+
+    if not math_integer_is_prime(97)
+        return false
+
+    if math_integer_is_prime(100)
+        return false
+
+    if math_integer_is_prime(341550071728321)
+        return false
+
+    return math_integer_is_prime(18446744073709551557)
+
+proc math_integer_test_factorization() -> Bool
+    const result = math_integer_factorize(360)
+
+    if result.count != 3
+        return false
+
+    if result.factors[0] != 2 or result.exponents[0] != 3
+        return false
+
+    if result.factors[1] != 3 or result.exponents[1] != 2
+        return false
+
+    return result.factors[2] == 5 and result.exponents[2] == 1
+
+proc math_integer_test_divisors() -> Bool
+    const count = math_integer_divisor_count(12)
+    const sum = math_integer_divisor_sum(12)
+
+    return count.value == 6 and sum.value == 28
+
+proc math_integer_test_totient() -> Bool
+    const result = math_integer_euler_totient(36)
+    return result.value == 12
+
+proc math_integer_test_mobius() -> Bool
+    const a = math_integer_mobius(30)
+    const b = math_integer_mobius(12)
+
+    return a.value == -1 and b.value == 0
+
+proc math_integer_test_perfect_numbers() -> Bool
+    if not math_integer_is_perfect(6)
+        return false
+
+    if not math_integer_is_perfect(28)
+        return false
+
+    return not math_integer_is_perfect(12)
+
+proc math_integer_test_amicable() -> Bool
+    return math_integer_are_amicable(220, 284)
+
+proc math_integer_test_modular() -> Bool
+    const a = math_integer_mod_add(10, 8, 7)
+    const b = math_integer_mod_multiply(13, 17, 19)
+    const c = math_integer_mod_power(2, 10, 17)
+
+    return a.value == 4 and b.value == 12 and c.value == 4
+
+proc math_integer_test_modular_inverse() -> Bool
+    const result = math_integer_mod_inverse(3, 11)
+    const invalid = math_integer_mod_inverse(6, 12)
+
+    return result.value == 4 and invalid.status == MATH_INTEGER_NOT_INVERTIBLE
+
+
+# ============================================================
+# Self-tests: bits and alignment
+# ============================================================
+
+proc math_integer_test_bits() -> Bool
+    if math_integer_bit_and(12, 10) != 8
+        return false
+
+    if math_integer_bit_or(12, 10) != 14
+        return false
+
+    if math_integer_bit_xor(12, 10) != 6
+        return false
+
+    return math_integer_popcount(255) == 8
+
+proc math_integer_test_bit_counts() -> Bool
+    if math_integer_leading_zeros(1) != 63
+        return false
+
+    if math_integer_trailing_zeros(16) != 4
+        return false
+
+    return math_integer_popcount(MATH_INTEGER_U64_MAX) == 64
+
+proc math_integer_test_rotation() -> Bool
+    const value: u64 = 123456789
+    const rotated = math_integer_rotate_left(value, 17)
+
+    return math_integer_rotate_right(rotated, 17) == value
+
+proc math_integer_test_gray() -> Bool
+    const value: u64 = 12345
+
+    return math_integer_gray_decode(math_integer_gray_encode(value)) == value
+
+proc math_integer_test_alignment() -> Bool
+    const a = math_integer_align_up(17, 8)
+    const b = math_integer_align_down(17, 8)
+
+    return a.value == 24 and b.value == 16
+
+proc math_integer_test_binary_powers() -> Bool
+    const a = math_integer_next_power_of_two(17)
+
+    if a.value != 32
+        return false
+
+    return math_integer_previous_power_of_two(17) == 16
+
+
+# ============================================================
+# Self-tests: digits and sequences
+# ============================================================
+
+proc math_integer_test_digits() -> Bool
+    const a = math_integer_digit_sum(12345, 10)
+    const b = math_integer_reverse_digits(12345, 10)
+
+    return a.value == 15 and b.value == 54321
+
+proc math_integer_test_palindrome() -> Bool
+    return math_integer_is_palindrome(12321, 10)
+
+proc math_integer_test_armstrong() -> Bool
+    return math_integer_is_armstrong(153) and math_integer_is_armstrong(9474)
+
+proc math_integer_test_fibonacci() -> Bool
+    const result = math_integer_fibonacci(20)
+    return result.value == 6765
+
+proc math_integer_test_factorial() -> Bool
+    const result = math_integer_factorial(20)
+
+    return result.value == 2432902008176640000
+
+proc math_integer_test_collatz() -> Bool
+    const result = math_integer_collatz_steps(27, 1000)
+
+    return result.status == MATH_INTEGER_OK and result.value == 111
+
+proc math_integer_test_distance() -> Bool
+    return math_integer_distance(MATH_INTEGER_I64_MIN, MATH_INTEGER_I64_MAX) == MATH_INTEGER_U64_MAX
+
+proc math_integer_test_midpoint() -> Bool
+    if math_integer_midpoint(MATH_INTEGER_I64_MAX, MATH_INTEGER_I64_MAX) != MATH_INTEGER_I64_MAX
+        return false
+
+    return math_integer_midpoint(-10, 20) == 5
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_integer_self_test_count() -> i32
+    return 35
+
+proc math_integer_self_test() -> Bool
+    if not math_integer_test_add()
+        return false
+
+    if not math_integer_test_subtract()
+        return false
+
+    if not math_integer_test_multiply()
+        return false
+
+    if not math_integer_test_divide()
+        return false
+
+    if not math_integer_test_magnitude()
+        return false
+
+    if not math_integer_test_saturating()
+        return false
+
+    if not math_integer_test_rounding()
+        return false
+
+    if not math_integer_test_euclidean()
+        return false
+
+    if not math_integer_test_gcd()
+        return false
+
+    if not math_integer_test_lcm()
+        return false
+
+    if not math_integer_test_power()
+        return false
+
+    if not math_integer_test_roots()
+        return false
+
+    if not math_integer_test_primes()
+        return false
+
+    if not math_integer_test_factorization()
+        return false
+
+    if not math_integer_test_divisors()
+        return false
+
+    if not math_integer_test_totient()
+        return false
+
+    if not math_integer_test_mobius()
+        return false
+
+    if not math_integer_test_perfect_numbers()
+        return false
+
+    if not math_integer_test_amicable()
+        return false
+
+    if not math_integer_test_modular()
+        return false
+
+    if not math_integer_test_modular_inverse()
+        return false
+
+    if not math_integer_test_bits()
+        return false
+
+    if not math_integer_test_bit_counts()
+        return false
+
+    if not math_integer_test_rotation()
+        return false
+
+    if not math_integer_test_gray()
+        return false
+
+    if not math_integer_test_alignment()
+        return false
+
+    if not math_integer_test_binary_powers()
+        return false
+
+    if not math_integer_test_digits()
+        return false
+
+    if not math_integer_test_palindrome()
+        return false
+
+    if not math_integer_test_armstrong()
+        return false
+
+    if not math_integer_test_fibonacci()
+        return false
+
+    if not math_integer_test_factorial()
+        return false
+
+    if not math_integer_test_collatz()
+        return false
+
+    if not math_integer_test_distance()
+        return false
+
+    if not math_integer_test_midpoint()
+        return false
+
+    return true

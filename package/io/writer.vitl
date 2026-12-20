@@ -255,7 +255,7 @@ proc io_writer_count_complete(written: i64, requested: u64) -> Bool
     if written < 0
         return false
 
-    const count: u64 = written
+    const count: u64 = (written) as u64
 
     return count == requested
 
@@ -263,7 +263,7 @@ proc io_writer_count_partial(written: i64, requested: u64) -> Bool
     if written < 0
         return false
 
-    const count: u64 = written
+    const count: u64 = (written) as u64
 
     return count < requested
 
@@ -271,7 +271,7 @@ proc io_writer_count_status(written: i64, requested: u64) -> i32
     if written < 0
         return IO_WRITER_ERROR
 
-    const count: u64 = written
+    const count: u64 = (written) as u64
 
     if count > requested
         return IO_WRITER_ERROR
@@ -285,7 +285,7 @@ proc io_writer_count_remaining(written: i64, requested: u64) -> u64
     if written < 0
         return requested
 
-    const count: u64 = written
+    const count: u64 = (written) as u64
 
     if count >= requested
         return 0
@@ -375,7 +375,7 @@ proc io_writer_write_slice_result(descriptor: i32, source: u8[], output: *IoWrit
     const written = io_writer_write_all_checked(descriptor, source)
 
     if written >= 0
-        (*output).written = written
+        (*output).written = (written) as u64
 
     (*output).status = io_writer_count_status(written, (*output).requested)
 
@@ -393,7 +393,7 @@ proc io_writer_write_checked_byte(descriptor: i32, value: i32) -> i64
     if value < 0 or value > 255
         return IO_WRITER_INVALID
 
-    const byte: u8 = value
+    const byte: u8 = (value) as u8
 
     return io_writer_write_byte(descriptor, byte)
 
@@ -793,27 +793,27 @@ proc io_writer_write_utf8(descriptor: i32, codepoint: u32) -> i64
         return IO_WRITER_INVALID
 
     if length == 1
-        const first: u8 = codepoint
+        const first: u8 = (codepoint) as u8
 
         return io_writer_write_byte(descriptor, first)
 
     if length == 2
-        const first: u8 = 192 + codepoint / 64
-        const second: u8 = 128 + codepoint % 64
+        const first: u8 = (192 + codepoint / 64) as u8
+        const second: u8 = (128 + codepoint % 64) as u8
 
         return io_writer_write_two_bytes(descriptor, first, second)
 
     if length == 3
-        const first: u8 = 224 + codepoint / 4096
-        const second: u8 = 128 + codepoint / 64 % 64
-        const third: u8 = 128 + codepoint % 64
+        const first: u8 = (224 + codepoint / 4096) as u8
+        const second: u8 = (128 + codepoint / 64 % 64) as u8
+        const third: u8 = (128 + codepoint % 64) as u8
 
         return io_writer_write_three_bytes(descriptor, first, second, third)
 
-    const first: u8 = 240 + codepoint / 262144
-    const second: u8 = 128 + codepoint / 4096 % 64
-    const third: u8 = 128 + codepoint / 64 % 64
-    const fourth: u8 = 128 + codepoint % 64
+    const first: u8 = (240 + codepoint / 262144) as u8
+    const second: u8 = (128 + codepoint / 4096 % 64) as u8
+    const third: u8 = (128 + codepoint / 64 % 64) as u8
+    const fourth: u8 = (128 + codepoint % 64) as u8
 
     return io_writer_write_four_bytes(descriptor, first, second, third, fourth)
 
@@ -841,14 +841,14 @@ proc io_writer_write_u8_binary(descriptor: i32, value: u8) -> i64
     return io_writer_write_byte(descriptor, value)
 
 proc io_writer_write_u16_le(descriptor: i32, value: u16) -> i64
-    const first: u8 = value % 256
-    const second: u8 = value / 256
+    const first: u8 = (value % 256) as u8
+    const second: u8 = (value / 256) as u8
 
     return io_writer_write_two_bytes(descriptor, first, second)
 
 proc io_writer_write_u16_be(descriptor: i32, value: u16) -> i64
-    const first: u8 = value / 256
-    const second: u8 = value % 256
+    const first: u8 = (value / 256) as u8
+    const second: u8 = (value % 256) as u8
 
     return io_writer_write_two_bytes(descriptor, first, second)
 
@@ -856,9 +856,9 @@ proc io_writer_write_u24_le(descriptor: i32, value: u32) -> i64
     if value > 16777215
         return IO_WRITER_INVALID
 
-    const first: u8 = value % 256
-    const second: u8 = value / 256 % 256
-    const third: u8 = value / 65536
+    const first: u8 = (value % 256) as u8
+    const second: u8 = (value / 256 % 256) as u8
+    const third: u8 = (value / 65536) as u8
 
     return io_writer_write_three_bytes(descriptor, first, second, third)
 
@@ -866,9 +866,9 @@ proc io_writer_write_u24_be(descriptor: i32, value: u32) -> i64
     if value > 16777215
         return IO_WRITER_INVALID
 
-    const first: u8 = value / 65536
-    const second: u8 = value / 256 % 256
-    const third: u8 = value % 256
+    const first: u8 = (value / 65536) as u8
+    const second: u8 = (value / 256 % 256) as u8
+    const third: u8 = (value % 256) as u8
 
     return io_writer_write_three_bytes(descriptor, first, second, third)
 
@@ -878,7 +878,7 @@ proc io_writer_write_u32_le(descriptor: i32, value: u32) -> i64
     mut index: i32 = 0
 
     while index < 4
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
         index += 1
@@ -893,7 +893,7 @@ proc io_writer_write_u32_be(descriptor: i32, value: u32) -> i64
     while index > 0
         index -= 1
 
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
 
@@ -908,7 +908,7 @@ proc io_writer_write_u48_le(descriptor: i32, value: u64) -> i64
     mut index: i32 = 0
 
     while index < 6
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
         index += 1
@@ -926,7 +926,7 @@ proc io_writer_write_u48_be(descriptor: i32, value: u64) -> i64
     while index > 0
         index -= 1
 
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
 
@@ -938,7 +938,7 @@ proc io_writer_write_u64_le(descriptor: i32, value: u64) -> i64
     mut index: i32 = 0
 
     while index < 8
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
         index += 1
@@ -953,7 +953,7 @@ proc io_writer_write_u64_be(descriptor: i32, value: u64) -> i64
     while index > 0
         index -= 1
 
-        bytes[index] = remaining % 256
+        bytes[index] = (remaining % 256) as u8
 
         remaining /= 256
 
@@ -966,41 +966,41 @@ proc io_writer_write_u64_be(descriptor: i32, value: u64) -> i64
 
 proc io_writer_i8_bits(value: i8) -> u8
     if value >= 0
-        const result: u8 = value
+        const result: u8 = (value) as u8
 
         return result
 
-    const magnitude: u8 = -(value + 1)
+    const magnitude: u8 = (-(value + 1)) as u8
 
     return 255 - magnitude
 
 proc io_writer_i16_bits(value: i16) -> u16
     if value >= 0
-        const result: u16 = value
+        const result: u16 = (value) as u16
 
         return result
 
-    const magnitude: u16 = -(value + 1)
+    const magnitude: u16 = (-(value + 1)) as u16
 
     return 65535 - magnitude
 
 proc io_writer_i32_bits(value: i32) -> u32
     if value >= 0
-        const result: u32 = value
+        const result: u32 = (value) as u32
 
         return result
 
-    const magnitude: u32 = -(value + 1)
+    const magnitude: u32 = (-(value + 1)) as u32
 
     return 4294967295 - magnitude
 
 proc io_writer_i64_bits(value: i64) -> u64
     if value >= 0
-        const result: u64 = value
+        const result: u64 = (value) as u64
 
         return result
 
-    const magnitude: u64 = -(value + 1)
+    const magnitude: u64 = (-(value + 1)) as u64
 
     return IO_WRITER_U64_MAX - magnitude
 
@@ -1096,14 +1096,14 @@ proc io_writer_write_utf16(descriptor: i32, codepoint: u32, order: i32) -> i64
         return IO_WRITER_INVALID
 
     if codepoint <= 65535
-        const value: u16 = codepoint
+        const value: u16 = (codepoint) as u16
 
         return io_writer_write_u16_endian(descriptor, value, order)
 
     const adjusted = codepoint - 65536
 
-    const high: u16 = 55296 + adjusted / 1024
-    const low: u16 = 56320 + adjusted % 1024
+    const high: u16 = (55296 + adjusted / 1024) as u16
+    const low: u16 = (56320 + adjusted % 1024) as u16
 
     const first = io_writer_write_u16_endian(descriptor, high, order)
 
@@ -1163,7 +1163,7 @@ proc io_writer_write_uleb128(descriptor: i32, value: u64) -> i64
     mut total: i64 = 0
 
     while remaining >= 128
-        const byte: u8 = remaining % 128 + 128
+        const byte: u8 = (remaining % 128 + 128) as u8
 
         if io_writer_write_byte(descriptor, byte) != 1
             return IO_WRITER_ERROR
@@ -1171,7 +1171,7 @@ proc io_writer_write_uleb128(descriptor: i32, value: u64) -> i64
         total += 1
         remaining /= 128
 
-    const last: u8 = remaining
+    const last: u8 = (remaining) as u8
 
     if io_writer_write_byte(descriptor, last) != 1
         return IO_WRITER_ERROR
@@ -1185,21 +1185,21 @@ proc io_writer_write_uleb128(descriptor: i32, value: u64) -> i64
 
 proc io_writer_zigzag_i32(value: i32) -> u32
     if value >= 0
-        const positive: u32 = value
+        const positive: u32 = (value) as u32
 
         return positive * 2
 
-    const magnitude: u32 = -(value + 1)
+    const magnitude: u32 = (-(value + 1)) as u32
 
     return magnitude * 2 + 1
 
 proc io_writer_zigzag_i64(value: i64) -> u64
     if value >= 0
-        const positive: u64 = value
+        const positive: u64 = (value) as u64
 
         return positive * 2
 
-    const magnitude: u64 = -(value + 1)
+    const magnitude: u64 = (-(value + 1)) as u64
 
     return magnitude * 2 + 1
 
@@ -1230,7 +1230,7 @@ proc io_writer_write_length_prefixed_u16(descriptor: i32, source: u8[], order: i
     if length > 65535
         return IO_WRITER_INVALID
 
-    const encoded: u16 = length
+    const encoded: u16 = (length) as u16
     const header = io_writer_write_u16_endian(descriptor, encoded, order)
 
     if header != 2
@@ -1250,7 +1250,7 @@ proc io_writer_write_length_prefixed_u32(descriptor: i32, source: u8[], order: i
     if length > 4294967295
         return IO_WRITER_INVALID
 
-    const encoded: u32 = length
+    const encoded: u32 = (length) as u32
     const header = io_writer_write_u32_endian(descriptor, encoded, order)
 
     if header != 4
@@ -1313,16 +1313,16 @@ proc io_writer_digit_byte(digit: u32, uppercase: Bool) -> i32
         return -1
 
     if digit < 10
-        const result: i32 = digit + 48
+        const result: i32 = (digit + 48) as i32
 
         return result
 
     if uppercase
-        const result: i32 = digit - 10 + 65
+        const result: i32 = (digit - 10 + 65) as i32
 
         return result
 
-    const result: i32 = digit - 10 + 97
+    const result: i32 = (digit - 10 + 97) as i32
 
     return result
 
@@ -1332,7 +1332,7 @@ proc io_writer_write_digit(descriptor: i32, digit: u32, uppercase: Bool) -> i64
     if value < 0
         return IO_WRITER_INVALID
 
-    const byte: u8 = value
+    const byte: u8 = (value) as u8
 
     return io_writer_write_byte(descriptor, byte)
 
@@ -1354,11 +1354,11 @@ proc io_writer_u64_digits(value: u64, base: u32) -> u32
 
 proc io_writer_i64_magnitude(value: i64) -> u64
     if value >= 0
-        const magnitude: u64 = value
+        const magnitude: u64 = (value) as u64
 
         return magnitude
 
-    const magnitude: u64 = -(value + 1)
+    const magnitude: u64 = (-(value + 1)) as u64
 
     return magnitude + 1
 
@@ -1386,7 +1386,7 @@ proc io_writer_write_u64_base(descriptor: i32, value: u64, base: u32, uppercase:
         divisor *= wide_base
 
     while divisor > 0
-        const digit: u32 = remaining / divisor
+        const digit: u32 = (remaining / divisor) as u32
 
         if io_writer_write_digit(descriptor, digit, uppercase) != 1
             return IO_WRITER_ERROR
@@ -1765,7 +1765,7 @@ proc io_writer_write_escaped_byte(descriptor: i32, value: u8) -> i64
     const escaped = io_writer_escape_code(value)
 
     if escaped >= 0
-        const byte: u8 = escaped
+        const byte: u8 = (escaped) as u8
 
         return io_writer_write_two_bytes(descriptor, 92, byte)
 
@@ -1981,17 +1981,17 @@ proc io_writer_write_csv_record_end(descriptor: i32) -> i64
 
 proc io_writer_base64_byte(value: u32, url_safe: Bool) -> i32
     if value < 26
-        const result: i32 = value + 65
+        const result: i32 = (value + 65) as i32
 
         return result
 
     if value < 52
-        const result: i32 = value - 26 + 97
+        const result: i32 = (value - 26 + 97) as i32
 
         return result
 
     if value < 62
-        const result: i32 = value - 52 + 48
+        const result: i32 = (value - 52 + 48) as i32
 
         return result
 
@@ -2015,7 +2015,7 @@ proc io_writer_write_base64_digit(descriptor: i32, value: u32, url_safe: Bool) -
     if encoded < 0
         return IO_WRITER_INVALID
 
-    const byte: u8 = encoded
+    const byte: u8 = (encoded) as u8
 
     return io_writer_write_byte(descriptor, byte)
 
@@ -2948,7 +2948,7 @@ proc io_writer_statistics_record(output: *IoWriterStatistics, written: i64, stat
     (*output).operations = io_writer_saturating_add((*output).operations, 1)
 
     if written > 0
-        const count: u64 = written
+        const count: u64 = (written) as u64
 
         (*output).bytes_written = io_writer_saturating_add((*output).bytes_written, count)
 

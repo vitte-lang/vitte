@@ -1,0 +1,1743 @@
+#import <core>
+
+const MATH_INTEGRAL_OK: i32 = 0
+const MATH_INTEGRAL_INVALID: i32 = -1
+const MATH_INTEGRAL_DOMAIN: i32 = -2
+const MATH_INTEGRAL_OVERFLOW: i32 = -3
+const MATH_INTEGRAL_NOT_CONVERGED: i32 = -4
+const MATH_INTEGRAL_NON_FINITE: i32 = -5
+const MATH_INTEGRAL_BUFFER_SMALL: i32 = -6
+const MATH_INTEGRAL_INSUFFICIENT_SAMPLES: i32 = -7
+
+const MATH_INTEGRAL_EPSILON: f64 = 1.0e-12
+const MATH_INTEGRAL_DEFAULT_TOLERANCE: f64 = 1.0e-10
+const MATH_INTEGRAL_MAX_F64: f64 = 1.7976931348623157e308
+const MATH_INTEGRAL_MAX_ITERATIONS: i32 = 4096
+
+struct MathIntegralResult
+    value: f64
+    error: f64
+    evaluations: u64
+    iterations: i32
+    status: i32
+
+struct MathIntegralOptions
+    absolute_tolerance: f64
+    relative_tolerance: f64
+    maximum_iterations: i32
+
+struct MathIntegralInterval
+    lower: f64
+    upper: f64
+
+struct MathIntegralPoint
+    x: f64
+    y: f64
+
+struct MathIntegralAccumulator
+    sum: f64
+    correction: f64
+    count: u64
+
+struct MathIntegralStatistics
+    integral: f64
+    absolute_integral: f64
+    mean: f64
+    minimum: f64
+    maximum: f64
+    width: f64
+    samples: u64
+    status: i32
+
+
+# ============================================================
+# Scalar utilities
+# ============================================================
+
+proc math_integral_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc math_integral_min(a: f64, b: f64) -> f64
+    if a < b
+        return a
+
+    return b
+
+proc math_integral_max(a: f64, b: f64) -> f64
+    if a > b
+        return a
+
+    return b
+
+proc math_integral_is_nan(value: f64) -> Bool
+    return value != value
+
+proc math_integral_is_finite(value: f64) -> Bool
+    return value == value and value >= -MATH_INTEGRAL_MAX_F64 and value <= MATH_INTEGRAL_MAX_F64
+
+proc math_integral_power(value: f64, exponent: u64) -> f64
+    mut result: f64 = 1.0
+    mut factor = value
+    mut remaining = exponent
+
+    while remaining > 0
+        if remaining % 2 != 0
+            result *= factor
+
+        remaining /= 2
+
+        if remaining > 0
+            factor *= factor
+
+    return result
+
+
+# ============================================================
+# Result management
+# ============================================================
+
+proc math_integral_result(value: f64, error: f64, evaluations: u64, iterations: i32, status: i32) -> MathIntegralResult
+    mut result: MathIntegralResult
+    result.value = value
+    result.error = error
+    result.evaluations = evaluations
+    result.iterations = iterations
+    result.status = status
+    return result
+
+proc math_integral_success(value: f64, evaluations: u64) -> MathIntegralResult
+    return math_integral_result(value, -1.0, evaluations, 0, MATH_INTEGRAL_OK)
+
+proc math_integral_failure(status: i32) -> MathIntegralResult
+    return math_integral_result(0.0, -1.0, 0, 0, status)
+
+proc math_integral_checked_result(value: f64, evaluations: u64) -> MathIntegralResult
+    if not math_integral_is_finite(value)
+        return math_integral_failure(MATH_INTEGRAL_OVERFLOW)
+
+    return math_integral_success(value, evaluations)
+
+proc math_integral_result_ok(result: MathIntegralResult) -> Bool
+    return result.status == MATH_INTEGRAL_OK
+
+proc math_integral_result_error(result: MathIntegralResult) -> Bool
+    return result.status != MATH_INTEGRAL_OK
+
+proc math_integral_result_value_or(result: MathIntegralResult, fallback: f64) -> f64
+    if result.status == MATH_INTEGRAL_OK
+        return result.value
+
+    return fallback
+
+proc math_integral_has_error_estimate(result: MathIntegralResult) -> Bool
+    return result.error >= 0.0 and math_integral_is_finite(result.error)
+
+
+# ============================================================
+# Integration options
+# ============================================================
+
+proc math_integral_options_default() -> MathIntegralOptions
+    mut options: MathIntegralOptions
+    options.absolute_tolerance = MATH_INTEGRAL_DEFAULT_TOLERANCE
+    options.relative_tolerance = MATH_INTEGRAL_DEFAULT_TOLERANCE
+    options.maximum_iterations = 128
+    return options
+
+proc math_integral_options_create(absolute: f64, relative: f64, iterations: i32) -> MathIntegralOptions
+    mut options: MathIntegralOptions
+    options.absolute_tolerance = absolute
+    options.relative_tolerance = relative
+    options.maximum_iterations = iterations
+    return options
+
+proc math_integral_options_valid(options: MathIntegralOptions) -> Bool
+    if not math_integral_is_finite(options.absolute_tolerance)
+        return false
+
+    if not math_integral_is_finite(options.relative_tolerance)
+        return false
+
+    if options.absolute_tolerance < 0.0
+        return false
+
+    if options.relative_tolerance < 0.0
+        return false
+
+    if options.absolute_tolerance == 0.0 and options.relative_tolerance == 0.0
+        return false
+
+    return options.maximum_iterations > 0 and options.maximum_iterations <= MATH_INTEGRAL_MAX_ITERATIONS
+
+proc math_integral_tolerance(value: f64, options: MathIntegralOptions) -> f64
+    return math_integral_max(options.absolute_tolerance, options.relative_tolerance * math_integral_abs(value))
+
+proc math_integral_converged(previous: f64, current: f64, options: MathIntegralOptions) -> Bool
+    if not math_integral_options_valid(options)
+        return false
+
+    if not math_integral_is_finite(previous)
+        return false
+
+    if not math_integral_is_finite(current)
+        return false
+
+    const error = math_integral_abs(current - previous)
+    return error <= math_integral_tolerance(current, options)
+
+
+# ============================================================
+# Integration intervals
+# ============================================================
+
+proc math_integral_interval_create(lower: f64, upper: f64) -> MathIntegralInterval
+    mut interval: MathIntegralInterval
+    interval.lower = lower
+    interval.upper = upper
+    return interval
+
+proc math_integral_interval_valid(interval: MathIntegralInterval) -> Bool
+    return math_integral_is_finite(interval.lower) and math_integral_is_finite(interval.upper)
+
+proc math_integral_interval_width(interval: MathIntegralInterval) -> f64
+    return interval.upper - interval.lower
+
+proc math_integral_interval_length(interval: MathIntegralInterval) -> f64
+    return math_integral_abs(interval.upper - interval.lower)
+
+proc math_integral_interval_midpoint(interval: MathIntegralInterval) -> f64
+    return interval.lower * 0.5 + interval.upper * 0.5
+
+proc math_integral_interval_reverse(interval: MathIntegralInterval) -> MathIntegralInterval
+    return math_integral_interval_create(interval.upper, interval.lower)
+
+proc math_integral_interval_normalize(interval: MathIntegralInterval) -> MathIntegralInterval
+    if interval.lower <= interval.upper
+        return interval
+
+    return math_integral_interval_reverse(interval)
+
+proc math_integral_interval_contains(interval: MathIntegralInterval, value: f64) -> Bool
+    const normalized = math_integral_interval_normalize(interval)
+    return value >= normalized.lower and value <= normalized.upper
+
+proc math_integral_interval_orientation(interval: MathIntegralInterval) -> i32
+    if interval.upper > interval.lower
+        return 1
+
+    if interval.upper < interval.lower
+        return -1
+
+    return 0
+
+
+# ============================================================
+# Compensated summation
+# ============================================================
+
+proc math_integral_accumulator_create() -> MathIntegralAccumulator
+    mut accumulator: MathIntegralAccumulator
+    accumulator.sum = 0.0
+    accumulator.correction = 0.0
+    accumulator.count = 0
+    return accumulator
+
+proc math_integral_accumulator_add(accumulator: MathIntegralAccumulator, value: f64) -> MathIntegralAccumulator
+    mut result = accumulator
+
+    const adjusted = value - result.correction
+    const next = result.sum + adjusted
+
+    result.correction = (next - result.sum) - adjusted
+    result.sum = next
+    result.count += 1
+
+    return result
+
+proc math_integral_accumulator_value(accumulator: MathIntegralAccumulator) -> f64
+    return accumulator.sum
+
+proc math_integral_accumulator_reset() -> MathIntegralAccumulator
+    return math_integral_accumulator_create()
+
+
+# ============================================================
+# Sample validation
+# ============================================================
+
+proc math_integral_samples_valid(values: f64[]) -> Bool
+    const count = core_slice_length(values)
+
+    if count == 0
+        return false
+
+    mut index: size = 0
+
+    while index < count
+        if not math_integral_is_finite(values[index])
+            return false
+
+        index += 1
+
+    return true
+
+proc math_integral_step_valid(step: f64) -> Bool
+    return math_integral_is_finite(step) and step != 0.0
+
+proc math_integral_coordinates_valid(xs: f64[], ys: f64[]) -> Bool
+    const count = core_slice_length(xs)
+
+    if count < 2
+        return false
+
+    if count != core_slice_length(ys)
+        return false
+
+    if not math_integral_samples_valid(xs)
+        return false
+
+    if not math_integral_samples_valid(ys)
+        return false
+
+    const ascending = xs[1] > xs[0]
+
+    mut index: size = 1
+
+    while index < count
+        if ascending
+            if xs[index] <= xs[index - 1]
+                return false
+        else
+            if xs[index] >= xs[index - 1]
+                return false
+
+        index += 1
+
+    return true
+
+
+# ============================================================
+# Elementary integrals
+# ============================================================
+
+proc math_integral_constant(value: f64, lower: f64, upper: f64) -> MathIntegralResult
+    if not math_integral_is_finite(value)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if value == 0.0 or lower == upper
+        return math_integral_success(0.0, 0)
+
+    return math_integral_checked_result(value * (upper - lower), 0)
+
+proc math_integral_identity(lower: f64, upper: f64) -> MathIntegralResult
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if lower == upper
+        return math_integral_success(0.0, 0)
+
+    const midpoint = lower * 0.5 + upper * 0.5
+
+    if midpoint == 0.0
+        return math_integral_success(0.0, 0)
+
+    return math_integral_checked_result(midpoint * (upper - lower), 0)
+
+proc math_integral_monomial(coefficient: f64, exponent: u64, lower: f64, upper: f64) -> MathIntegralResult
+    if exponent == 18446744073709551615
+        return math_integral_failure(MATH_INTEGRAL_OVERFLOW)
+
+    if not math_integral_is_finite(coefficient)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if coefficient == 0.0 or lower == upper
+        return math_integral_success(0.0, 0)
+
+    const degree = exponent + 1
+    const divisor: f64 = (degree) as f64
+
+    const a = math_integral_power(lower, degree)
+    const b = math_integral_power(upper, degree)
+
+    const value = coefficient / divisor * (b - a)
+
+    return math_integral_checked_result(value, 0)
+
+proc math_integral_linear(a: f64, b: f64, lower: f64, upper: f64) -> MathIntegralResult
+    const first = math_integral_monomial(a, 1, lower, upper)
+    const second = math_integral_constant(b, lower, upper)
+
+    if first.status != MATH_INTEGRAL_OK
+        return first
+
+    if second.status != MATH_INTEGRAL_OK
+        return second
+
+    return math_integral_checked_result(first.value + second.value, 0)
+
+proc math_integral_quadratic(a: f64, b: f64, c: f64, lower: f64, upper: f64) -> MathIntegralResult
+    const first = math_integral_monomial(a, 2, lower, upper)
+    const second = math_integral_monomial(b, 1, lower, upper)
+    const third = math_integral_constant(c, lower, upper)
+
+    if first.status != MATH_INTEGRAL_OK
+        return first
+
+    if second.status != MATH_INTEGRAL_OK
+        return second
+
+    if third.status != MATH_INTEGRAL_OK
+        return third
+
+    return math_integral_checked_result(first.value + second.value + third.value, 0)
+
+
+# ============================================================
+# Polynomial integration
+#
+# Coefficients in ascending degree order:
+# coefficients[0] + coefficients[1] * x + ...
+# ============================================================
+
+proc math_integral_polynomial_evaluate(coefficients: f64[], x: f64) -> f64
+    mut index = core_slice_length(coefficients)
+    mut result: f64 = 0.0
+
+    while index > 0
+        index -= 1
+        result = result * x + coefficients[index]
+
+    return result
+
+proc math_integral_polynomial_primitive(coefficients: f64[], x: f64, constant: f64) -> f64
+    mut index = core_slice_length(coefficients)
+    mut result: f64 = 0.0
+
+    while index > 0
+        const divisor: f64 = (index) as f64
+        index -= 1
+
+        result = result * x + coefficients[index] / divisor
+
+    return result * x + constant
+
+proc math_integral_polynomial(coefficients: f64[], lower: f64, upper: f64) -> MathIntegralResult
+    if not math_integral_samples_valid(coefficients)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if lower == upper
+        return math_integral_success(0.0, 0)
+
+    const a = math_integral_polynomial_primitive(coefficients, lower, 0.0)
+    const b = math_integral_polynomial_primitive(coefficients, upper, 0.0)
+
+    return math_integral_checked_result(b - a, 0)
+
+proc math_integral_polynomial_antiderivative(coefficients: f64[], destination: f64[], constant: f64) -> i32
+    const count = core_slice_length(coefficients)
+    const capacity = core_slice_length(destination)
+
+    if capacity <= count
+        return MATH_INTEGRAL_BUFFER_SMALL
+
+    if not math_integral_is_finite(constant)
+        return MATH_INTEGRAL_NON_FINITE
+
+    if not math_integral_samples_valid(coefficients)
+        return MATH_INTEGRAL_INVALID
+
+    mut index = count
+
+    while index > 0
+        const divisor: f64 = (index) as f64
+        destination[index] = coefficients[index - 1] / divisor
+        index -= 1
+
+    destination[0] = constant
+
+    return MATH_INTEGRAL_OK
+
+
+# ============================================================
+# Rectangle integration
+# ============================================================
+
+proc math_integral_rectangle(height: f64, width: f64) -> f64
+    return height * width
+
+proc math_integral_rectangle_left_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    while index < count - 1
+        accumulator = math_integral_accumulator_add(accumulator, values[index])
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum * step, count)
+
+proc math_integral_rectangle_right_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        accumulator = math_integral_accumulator_add(accumulator, values[index])
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum * step, count)
+
+proc math_integral_midpoint_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count == 0
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    while index < count
+        accumulator = math_integral_accumulator_add(accumulator, values[index])
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum * step, count)
+
+
+# ============================================================
+# Trapezoidal integration
+# ============================================================
+
+proc math_integral_trapezoid(left: f64, right: f64, width: f64) -> f64
+    return (left * 0.5 + right * 0.5) * width
+
+proc math_integral_trapezoid_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const area = math_integral_trapezoid(values[index - 1], values[index], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+proc math_integral_trapezoid_nonuniform(xs: f64[], ys: f64[]) -> MathIntegralResult
+    if not math_integral_coordinates_valid(xs, ys)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    const count = core_slice_length(xs)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const width = xs[index] - xs[index - 1]
+        const area = math_integral_trapezoid(ys[index - 1], ys[index], width)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+proc math_integral_trapezoid_refine(previous: f64, midpoint_sum: f64, step: f64) -> f64
+    return previous * 0.5 + midpoint_sum * step * 0.5
+
+
+# ============================================================
+# Simpson 1/3 integration
+# ============================================================
+
+proc math_integral_simpson(left: f64, middle: f64, right: f64, step: f64) -> f64
+    return step * (left / 3.0 + middle * (4.0 / 3.0) + right / 3.0)
+
+proc math_integral_simpson_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 3
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if (count - 1) % 2 != 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    while index < count - 1
+        const area = math_integral_simpson(values[index], values[index + 1], values[index + 2], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 2
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Simpson 3/8 integration
+# ============================================================
+
+proc math_integral_simpson38(a: f64, b: f64, c: f64, d: f64, step: f64) -> f64
+    return step * (a * 0.375 + b * 1.125 + c * 1.125 + d * 0.375)
+
+proc math_integral_simpson38_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 4
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if (count - 1) % 3 != 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    while index < count - 1
+        const area = math_integral_simpson38(values[index], values[index + 1], values[index + 2], values[index + 3], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 3
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Mixed Simpson integration
+# ============================================================
+
+proc math_integral_simpson_mixed(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if count == 2
+        return math_integral_trapezoid_samples(values, step)
+
+    if (count - 1) % 2 == 0
+        return math_integral_simpson_samples(values, step)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    const limit = count - 4
+
+    while index < limit
+        const area = math_integral_simpson(values[index], values[index + 1], values[index + 2], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 2
+
+    const last = math_integral_simpson38(values[limit], values[limit + 1], values[limit + 2], values[limit + 3], step)
+
+    accumulator = math_integral_accumulator_add(accumulator, last)
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Boole's rule
+# ============================================================
+
+proc math_integral_boole(a: f64, b: f64, c: f64, d: f64, e: f64, step: f64) -> f64
+    const sum = 7.0 * a + 32.0 * b + 12.0 * c + 32.0 * d + 7.0 * e
+
+    return sum * step * (2.0 / 45.0)
+
+proc math_integral_boole_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 5
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if (count - 1) % 4 != 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 0
+
+    while index < count - 1
+        const area = math_integral_boole(values[index], values[index + 1], values[index + 2], values[index + 3], values[index + 4], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 4
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Gauss-Legendre quadrature
+# ============================================================
+
+proc math_integral_gauss_node(order: i32, index: i32) -> f64
+    if order == 1
+        return 0.0
+
+    if order == 2
+        if index == 0
+            return -0.57735026918962576451
+
+        return 0.57735026918962576451
+
+    if order == 3
+        if index == 0
+            return -0.77459666924148337704
+
+        if index == 1
+            return 0.0
+
+        return 0.77459666924148337704
+
+    if order == 4
+        if index == 0
+            return -0.86113631159405257522
+
+        if index == 1
+            return -0.33998104358485626480
+
+        if index == 2
+            return 0.33998104358485626480
+
+        return 0.86113631159405257522
+
+    if order == 5
+        if index == 0
+            return -0.90617984593866399280
+
+        if index == 1
+            return -0.53846931010568309104
+
+        if index == 2
+            return 0.0
+
+        if index == 3
+            return 0.53846931010568309104
+
+        return 0.90617984593866399280
+
+    return 0.0
+
+proc math_integral_gauss_weight(order: i32, index: i32) -> f64
+    if order == 1
+        return 2.0
+
+    if order == 2
+        return 1.0
+
+    if order == 3
+        if index == 1
+            return 0.88888888888888888889
+
+        return 0.55555555555555555556
+
+    if order == 4
+        if index == 0 or index == 3
+            return 0.34785484513745385737
+
+        return 0.65214515486254614263
+
+    if order == 5
+        if index == 0 or index == 4
+            return 0.23692688505618908751
+
+        if index == 1 or index == 3
+            return 0.47862867049936646804
+
+        return 0.56888888888888888889
+
+    return 0.0
+
+proc math_integral_gauss_valid(order: i32, index: i32) -> Bool
+    return order >= 1 and order <= 5 and index >= 0 and index < order
+
+proc math_integral_gauss_transform(node: f64, lower: f64, upper: f64) -> f64
+    const midpoint = lower * 0.5 + upper * 0.5
+    const radius = upper * 0.5 - lower * 0.5
+
+    return midpoint + radius * node
+
+proc math_integral_gauss_coordinate(order: i32, index: i32, lower: f64, upper: f64) -> MathIntegralResult
+    if not math_integral_gauss_valid(order, index)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    const node = math_integral_gauss_node(order, index)
+
+    return math_integral_checked_result(math_integral_gauss_transform(node, lower, upper), 0)
+
+proc math_integral_gauss_samples(values: f64[], lower: f64, upper: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 1 or count > 5
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if lower == upper
+        return math_integral_success(0.0, 0)
+
+    const order: i32 = (count) as i32
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: i32 = 0
+
+    while index < order
+        const weight = math_integral_gauss_weight(order, index)
+
+        accumulator = math_integral_accumulator_add(accumulator, weight * values[index])
+        index += 1
+
+    const radius = upper * 0.5 - lower * 0.5
+
+    return math_integral_checked_result(accumulator.sum * radius, count)
+
+proc math_integral_gauss_polynomial(coefficients: f64[], lower: f64, upper: f64, order: i32) -> MathIntegralResult
+    if order < 1 or order > 5
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(coefficients)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(lower) or not math_integral_is_finite(upper)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    if lower == upper
+        return math_integral_success(0.0, 0)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: i32 = 0
+
+    while index < order
+        const node = math_integral_gauss_node(order, index)
+        const weight = math_integral_gauss_weight(order, index)
+        const x = math_integral_gauss_transform(node, lower, upper)
+
+        const value = math_integral_polynomial_evaluate(coefficients, x)
+
+        if not math_integral_is_finite(value)
+            return math_integral_failure(MATH_INTEGRAL_OVERFLOW)
+
+        accumulator = math_integral_accumulator_add(accumulator, weight * value)
+        index += 1
+
+    const radius = upper * 0.5 - lower * 0.5
+    const evaluations: u64 = (order) as u64
+
+    return math_integral_checked_result(accumulator.sum * radius, evaluations)
+
+
+# ============================================================
+# Richardson extrapolation
+# ============================================================
+
+proc math_integral_richardson(coarse: f64, fine: f64, order: u64) -> MathIntegralResult
+    if order == 0 or order > 52
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(coarse) or not math_integral_is_finite(fine)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    const factor = math_integral_power(2.0, order)
+    const correction = (fine - coarse) / (factor - 1.0)
+    const value = fine + correction
+
+    if not math_integral_is_finite(value)
+        return math_integral_failure(MATH_INTEGRAL_OVERFLOW)
+
+    return math_integral_result(value, math_integral_abs(correction), 0, 1, MATH_INTEGRAL_OK)
+
+proc math_integral_richardson_trapezoid(coarse: f64, fine: f64) -> MathIntegralResult
+    return math_integral_richardson(coarse, fine, 2)
+
+proc math_integral_richardson_simpson(coarse: f64, fine: f64) -> MathIntegralResult
+    return math_integral_richardson(coarse, fine, 4)
+
+proc math_integral_richardson_boole(coarse: f64, fine: f64) -> MathIntegralResult
+    return math_integral_richardson(coarse, fine, 6)
+
+
+# ============================================================
+# Romberg integration
+#
+# Input: successive trapezoidal estimates obtained
+# by halving the integration step at each level.
+# ============================================================
+
+proc math_integral_romberg(estimates: f64[], options: MathIntegralOptions) -> MathIntegralResult
+    const count = core_slice_length(estimates)
+
+    if count < 2 or count > 16
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_options_valid(options)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(estimates)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut row: f64[16]
+    mut previous = estimates[0]
+    mut error: f64 = -1.0
+
+    row[0] = previous
+
+    mut level: i32 = 1
+    const levels: i32 = (count) as i32
+
+    while level < levels
+        if level > options.maximum_iterations
+            return math_integral_result(previous, error, 0, level - 1, MATH_INTEGRAL_NOT_CONVERGED)
+
+        mut diagonal = row[0]
+        row[0] = estimates[level]
+
+        mut column: i32 = 1
+        mut factor: f64 = 4.0
+
+        while column <= level
+            mut saved: f64 = 0.0
+
+            if column < level
+                saved = row[column]
+
+            const correction = (row[column - 1] - diagonal) / (factor - 1.0)
+
+            row[column] = row[column - 1] + correction
+
+            diagonal = saved
+            factor *= 4.0
+            column += 1
+
+        const current = row[level]
+
+        if not math_integral_is_finite(current)
+            return math_integral_failure(MATH_INTEGRAL_OVERFLOW)
+
+        error = math_integral_abs(current - previous)
+
+        if math_integral_converged(previous, current, options)
+            return math_integral_result(current, error, 0, level, MATH_INTEGRAL_OK)
+
+        previous = current
+        level += 1
+
+    return math_integral_result(previous, error, 0, levels - 1, MATH_INTEGRAL_NOT_CONVERGED)
+
+
+# ============================================================
+# Integration error bounds
+# ============================================================
+
+proc math_integral_trapezoid_error_bound(lower: f64, upper: f64, intervals: u64, maximum_second_derivative: f64) -> MathIntegralResult
+    if intervals == 0 or maximum_second_derivative < 0.0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(maximum_second_derivative)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    const width = math_integral_abs(upper - lower)
+    const count: f64 = (intervals) as f64
+    const step = width / count
+
+    const error = width * step * step * maximum_second_derivative / 12.0
+
+    return math_integral_checked_result(error, 0)
+
+proc math_integral_midpoint_error_bound(lower: f64, upper: f64, intervals: u64, maximum_second_derivative: f64) -> MathIntegralResult
+    const result = math_integral_trapezoid_error_bound(lower, upper, intervals, maximum_second_derivative)
+
+    if result.status != MATH_INTEGRAL_OK
+        return result
+
+    return math_integral_success(result.value * 0.5, 0)
+
+proc math_integral_simpson_error_bound(lower: f64, upper: f64, intervals: u64, maximum_fourth_derivative: f64) -> MathIntegralResult
+    if intervals == 0 or intervals % 2 != 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if maximum_fourth_derivative < 0.0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(maximum_fourth_derivative)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    const width = math_integral_abs(upper - lower)
+    const count: f64 = (intervals) as f64
+    const step = width / count
+    const square = step * step
+
+    const error = width * square * square * maximum_fourth_derivative / 180.0
+
+    return math_integral_checked_result(error, 0)
+
+proc math_integral_simpson38_error_bound(lower: f64, upper: f64, intervals: u64, maximum_fourth_derivative: f64) -> MathIntegralResult
+    if intervals == 0 or intervals % 3 != 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if maximum_fourth_derivative < 0.0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_is_finite(maximum_fourth_derivative)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    const width = math_integral_abs(upper - lower)
+    const count: f64 = (intervals) as f64
+    const step = width / count
+    const square = step * step
+
+    const error = width * square * square * maximum_fourth_derivative / 80.0
+
+    return math_integral_checked_result(error, 0)
+
+
+# ============================================================
+# Cumulative integration
+# ============================================================
+
+proc math_integral_cumulative_trapezoid(values: f64[], step: f64, destination: f64[]) -> i32
+    const count = core_slice_length(values)
+
+    if count == 0
+        return MATH_INTEGRAL_INSUFFICIENT_SAMPLES
+
+    if core_slice_length(destination) < count
+        return MATH_INTEGRAL_BUFFER_SMALL
+
+    if not math_integral_step_valid(step)
+        return MATH_INTEGRAL_INVALID
+
+    if not math_integral_samples_valid(values)
+        return MATH_INTEGRAL_NON_FINITE
+
+    mut previous = values[0]
+
+    destination[0] = 0.0
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const current = values[index]
+        const area = math_integral_trapezoid(previous, current, step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+
+        if not math_integral_is_finite(accumulator.sum)
+            return MATH_INTEGRAL_OVERFLOW
+
+        destination[index] = accumulator.sum
+
+        previous = current
+        index += 1
+
+    return MATH_INTEGRAL_OK
+
+proc math_integral_cumulative_nonuniform(xs: f64[], ys: f64[], destination: f64[]) -> i32
+    if not math_integral_coordinates_valid(xs, ys)
+        return MATH_INTEGRAL_INVALID
+
+    const count = core_slice_length(xs)
+
+    if core_slice_length(destination) < count
+        return MATH_INTEGRAL_BUFFER_SMALL
+
+    mut previous_x = xs[0]
+    mut previous_y = ys[0]
+
+    destination[0] = 0.0
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const current_x = xs[index]
+        const current_y = ys[index]
+        const width = current_x - previous_x
+
+        const area = math_integral_trapezoid(previous_y, current_y, width)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+
+        if not math_integral_is_finite(accumulator.sum)
+            return MATH_INTEGRAL_OVERFLOW
+
+        destination[index] = accumulator.sum
+
+        previous_x = current_x
+        previous_y = current_y
+        index += 1
+
+    return MATH_INTEGRAL_OK
+
+
+# ============================================================
+# Absolute area of piecewise-linear functions
+# ============================================================
+
+proc math_integral_absolute_segment(left: f64, right: f64, width: f64) -> f64
+    const a = math_integral_abs(left)
+    const b = math_integral_abs(right)
+    const length = math_integral_abs(width)
+
+    if (left >= 0.0 and right >= 0.0) or (left <= 0.0 and right <= 0.0)
+        return math_integral_trapezoid(a, b, length)
+
+    const scale = math_integral_max(a, b)
+
+    if scale == 0.0
+        return 0.0
+
+    const x = a / scale
+    const y = b / scale
+
+    const ratio = x / (x + y)
+
+    const first = a * 0.5 * ratio
+    const second = b * 0.5 * (1.0 - ratio)
+
+    return length * (first + second)
+
+proc math_integral_absolute_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const area = math_integral_absolute_segment(values[index - 1], values[index], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+proc math_integral_absolute_nonuniform(xs: f64[], ys: f64[]) -> MathIntegralResult
+    if not math_integral_coordinates_valid(xs, ys)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    const count = core_slice_length(xs)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const width = xs[index] - xs[index - 1]
+        const area = math_integral_absolute_segment(ys[index - 1], ys[index], width)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Integration of squared piecewise-linear functions
+# ============================================================
+
+proc math_integral_squared_segment(left: f64, right: f64, width: f64) -> f64
+    const sum = left * left + left * right + right * right
+
+    return math_integral_abs(width) * sum / 3.0
+
+proc math_integral_squared_samples(values: f64[], step: f64) -> MathIntegralResult
+    const count = core_slice_length(values)
+
+    if count < 2
+        return math_integral_failure(MATH_INTEGRAL_INSUFFICIENT_SAMPLES)
+
+    if not math_integral_step_valid(step)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut index: size = 1
+
+    while index < count
+        const area = math_integral_squared_segment(values[index - 1], values[index], step)
+
+        accumulator = math_integral_accumulator_add(accumulator, area)
+        index += 1
+
+    return math_integral_checked_result(accumulator.sum, count)
+
+
+# ============================================================
+# Integral statistics
+# ============================================================
+
+proc math_integral_mean_samples(values: f64[], step: f64) -> MathIntegralResult
+    const result = math_integral_trapezoid_samples(values, step)
+
+    if result.status != MATH_INTEGRAL_OK
+        return result
+
+    const intervals: f64 = (core_slice_length(values) - 1) as f64
+    const width = intervals * step
+
+    if width == 0.0 or not math_integral_is_finite(width)
+        return math_integral_failure(MATH_INTEGRAL_DOMAIN)
+
+    return math_integral_checked_result(result.value / width, result.evaluations)
+
+proc math_integral_mean_square(values: f64[], step: f64) -> MathIntegralResult
+    const result = math_integral_squared_samples(values, step)
+
+    if result.status != MATH_INTEGRAL_OK
+        return result
+
+    const intervals: f64 = (core_slice_length(values) - 1) as f64
+    const width = intervals * math_integral_abs(step)
+
+    if width == 0.0 or not math_integral_is_finite(width)
+        return math_integral_failure(MATH_INTEGRAL_DOMAIN)
+
+    return math_integral_checked_result(result.value / width, result.evaluations)
+
+proc math_integral_statistics(values: f64[], step: f64) -> MathIntegralStatistics
+    mut result: MathIntegralStatistics
+
+    result.integral = 0.0
+    result.absolute_integral = 0.0
+    result.mean = 0.0
+    result.minimum = 0.0
+    result.maximum = 0.0
+    result.width = 0.0
+    result.samples = core_slice_length(values)
+    result.status = MATH_INTEGRAL_OK
+
+    if result.samples < 2
+        result.status = MATH_INTEGRAL_INSUFFICIENT_SAMPLES
+        return result
+
+    const integral = math_integral_trapezoid_samples(values, step)
+    const absolute = math_integral_absolute_samples(values, step)
+
+    if integral.status != MATH_INTEGRAL_OK
+        result.status = integral.status
+        return result
+
+    if absolute.status != MATH_INTEGRAL_OK
+        result.status = absolute.status
+        return result
+
+    const intervals: f64 = (result.samples - 1) as f64
+
+    result.integral = integral.value
+    result.absolute_integral = absolute.value
+    result.width = intervals * step
+
+    if result.width == 0.0 or not math_integral_is_finite(result.width)
+        result.status = MATH_INTEGRAL_DOMAIN
+        return result
+
+    result.mean = integral.value / result.width
+    result.minimum = values[0]
+    result.maximum = values[0]
+
+    mut index: u64 = 1
+
+    while index < result.samples
+        result.minimum = math_integral_min(result.minimum, values[index])
+        result.maximum = math_integral_max(result.maximum, values[index])
+        index += 1
+
+    if not math_integral_is_finite(result.mean)
+        result.status = MATH_INTEGRAL_OVERFLOW
+
+    return result
+
+
+# ============================================================
+# Integration over rectangular grids
+#
+# Row-major layout:
+# values[y * columns + x]
+# ============================================================
+
+proc math_integral_trapezoid2d(values: f64[], rows: size, columns: size, dx: f64, dy: f64) -> MathIntegralResult
+    if rows < 2 or columns < 2
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_step_valid(dx) or not math_integral_step_valid(dy)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    const count = core_slice_length(values)
+
+    if rows > count / columns
+        return math_integral_failure(MATH_INTEGRAL_BUFFER_SMALL)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut y: size = 0
+
+    while y < rows
+        mut x: size = 0
+        mut wy: f64 = 1.0
+
+        if y == 0 or y == rows - 1
+            wy = 0.5
+
+        while x < columns
+            mut wx: f64 = 1.0
+
+            if x == 0 or x == columns - 1
+                wx = 0.5
+
+            const value = values[y * columns + x]
+            const weighted = value * wx * wy
+
+            accumulator = math_integral_accumulator_add(accumulator, weighted)
+
+            x += 1
+
+        y += 1
+
+    return math_integral_checked_result(accumulator.sum * dx * dy, rows * columns)
+
+proc math_integral_simpson_weight(index: size, count: size) -> f64
+    if index == 0 or index == count - 1
+        return 1.0
+
+    if index % 2 == 0
+        return 2.0
+
+    return 4.0
+
+proc math_integral_simpson2d(values: f64[], rows: size, columns: size, dx: f64, dy: f64) -> MathIntegralResult
+    if rows < 3 or columns < 3
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if rows % 2 == 0 or columns % 2 == 0
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    if not math_integral_step_valid(dx) or not math_integral_step_valid(dy)
+        return math_integral_failure(MATH_INTEGRAL_INVALID)
+
+    const count = core_slice_length(values)
+
+    if rows > count / columns
+        return math_integral_failure(MATH_INTEGRAL_BUFFER_SMALL)
+
+    if not math_integral_samples_valid(values)
+        return math_integral_failure(MATH_INTEGRAL_NON_FINITE)
+
+    mut accumulator = math_integral_accumulator_create()
+    mut y: size = 0
+
+    while y < rows
+        const wy = math_integral_simpson_weight(y, rows)
+
+        mut x: size = 0
+
+        while x < columns
+            const wx = math_integral_simpson_weight(x, columns)
+            const value = values[y * columns + x]
+
+            accumulator = math_integral_accumulator_add(accumulator, value * wx * wy)
+
+            x += 1
+
+        y += 1
+
+    return math_integral_checked_result(accumulator.sum * dx * dy / 9.0, rows * columns)
+
+
+# ============================================================
+# Status management
+# ============================================================
+
+proc math_integral_status_name(status: i32) -> String
+    if status == MATH_INTEGRAL_OK
+        return "success"
+
+    if status == MATH_INTEGRAL_INVALID
+        return "invalid argument"
+
+    if status == MATH_INTEGRAL_DOMAIN
+        return "domain error"
+
+    if status == MATH_INTEGRAL_OVERFLOW
+        return "numerical overflow"
+
+    if status == MATH_INTEGRAL_NOT_CONVERGED
+        return "integration did not converge"
+
+    if status == MATH_INTEGRAL_NON_FINITE
+        return "non-finite value"
+
+    if status == MATH_INTEGRAL_BUFFER_SMALL
+        return "buffer too small"
+
+    if status == MATH_INTEGRAL_INSUFFICIENT_SAMPLES
+        return "insufficient samples"
+
+    return "unknown integration status"
+
+proc math_integral_version() -> String
+    return "1.0.0"
+
+
+# ============================================================
+# Self-test utilities
+# ============================================================
+
+proc math_integral_test_equal(actual: f64, expected: f64) -> Bool
+    if not math_integral_is_finite(actual)
+        return false
+
+    const scale = math_integral_max(1.0, math_integral_abs(expected))
+
+    return math_integral_abs(actual - expected) <= 1.0e-10 * scale
+
+proc math_integral_test_result(result: MathIntegralResult, expected: f64) -> Bool
+    if result.status != MATH_INTEGRAL_OK
+        return false
+
+    return math_integral_test_equal(result.value, expected)
+
+
+# ============================================================
+# Self-tests: elementary integrals
+# ============================================================
+
+proc math_integral_test_constant() -> Bool
+    const result = math_integral_constant(5.0, 0.0, 10.0)
+
+    return math_integral_test_result(result, 50.0)
+
+proc math_integral_test_identity() -> Bool
+    const result = math_integral_identity(0.0, 10.0)
+
+    return math_integral_test_result(result, 50.0)
+
+proc math_integral_test_monomial() -> Bool
+    const result = math_integral_monomial(1.0, 2, 0.0, 3.0)
+
+    return math_integral_test_result(result, 9.0)
+
+proc math_integral_test_linear() -> Bool
+    const result = math_integral_linear(2.0, 1.0, 0.0, 2.0)
+
+    return math_integral_test_result(result, 6.0)
+
+proc math_integral_test_quadratic() -> Bool
+    const result = math_integral_quadratic(1.0, 0.0, 0.0, 0.0, 3.0)
+
+    return math_integral_test_result(result, 9.0)
+
+proc math_integral_test_reversed_bounds() -> Bool
+    const result = math_integral_constant(5.0, 10.0, 0.0)
+
+    return math_integral_test_result(result, -50.0)
+
+proc math_integral_test_zero_interval() -> Bool
+    const result = math_integral_monomial(10.0, 5, 3.0, 3.0)
+
+    return math_integral_test_result(result, 0.0)
+
+
+# ============================================================
+# Self-tests: quadrature rules
+# ============================================================
+
+proc math_integral_test_rectangle() -> Bool
+    return math_integral_test_equal(math_integral_rectangle(5.0, 4.0), 20.0)
+
+proc math_integral_test_trapezoid() -> Bool
+    return math_integral_test_equal(math_integral_trapezoid(2.0, 4.0, 3.0), 9.0)
+
+proc math_integral_test_simpson() -> Bool
+    const result = math_integral_simpson(0.0, 1.0, 4.0, 1.0)
+
+    return math_integral_test_equal(result, 8.0 / 3.0)
+
+proc math_integral_test_simpson38() -> Bool
+    const result = math_integral_simpson38(0.0, 1.0, 4.0, 9.0, 1.0)
+
+    return math_integral_test_equal(result, 9.0)
+
+proc math_integral_test_boole() -> Bool
+    const result = math_integral_boole(0.0, 1.0, 4.0, 9.0, 16.0, 1.0)
+
+    return math_integral_test_equal(result, 64.0 / 3.0)
+
+proc math_integral_test_gauss_weights() -> Bool
+    mut order: i32 = 1
+
+    while order <= 5
+        mut sum: f64 = 0.0
+        mut index: i32 = 0
+
+        while index < order
+            sum += math_integral_gauss_weight(order, index)
+            index += 1
+
+        if not math_integral_test_equal(sum, 2.0)
+            return false
+
+        order += 1
+
+    return true
+
+proc math_integral_test_gauss_symmetry() -> Bool
+    mut order: i32 = 1
+
+    while order <= 5
+        mut index: i32 = 0
+
+        while index < order
+            const left = math_integral_gauss_node(order, index)
+            const right = math_integral_gauss_node(order, order - index - 1)
+
+            if not math_integral_test_equal(left, -right)
+                return false
+
+            index += 1
+
+        order += 1
+
+    return true
+
+proc math_integral_test_gauss_transform() -> Bool
+    const value = math_integral_gauss_transform(0.0, 2.0, 6.0)
+
+    return math_integral_test_equal(value, 4.0)
+
+
+# ============================================================
+# Self-tests: errors and extrapolation
+# ============================================================
+
+proc math_integral_test_richardson() -> Bool
+    const result = math_integral_richardson_trapezoid(0.5, 0.375)
+
+    return math_integral_test_result(result, 1.0 / 3.0)
+
+proc math_integral_test_trapezoid_error() -> Bool
+    const result = math_integral_trapezoid_error_bound(0.0, 1.0, 10, 2.0)
+
+    return math_integral_test_result(result, 1.0 / 600.0)
+
+proc math_integral_test_simpson_error() -> Bool
+    const result = math_integral_simpson_error_bound(0.0, 1.0, 10, 24.0)
+
+    return math_integral_test_result(result, 24.0 / 1800000.0)
+
+proc math_integral_test_invalid_intervals() -> Bool
+    const result = math_integral_simpson_error_bound(0.0, 1.0, 3, 24.0)
+
+    return result.status == MATH_INTEGRAL_INVALID
+
+proc math_integral_test_absolute_segment() -> Bool
+    const value = math_integral_absolute_segment(-1.0, 1.0, 2.0)
+
+    return math_integral_test_equal(value, 1.0)
+
+proc math_integral_test_squared_segment() -> Bool
+    const value = math_integral_squared_segment(0.0, 1.0, 1.0)
+
+    return math_integral_test_equal(value, 1.0 / 3.0)
+
+proc math_integral_test_accumulator() -> Bool
+    mut accumulator = math_integral_accumulator_create()
+
+    accumulator = math_integral_accumulator_add(accumulator, 1.0)
+    accumulator = math_integral_accumulator_add(accumulator, 2.0)
+    accumulator = math_integral_accumulator_add(accumulator, 3.0)
+
+    return math_integral_test_equal(accumulator.sum, 6.0) and accumulator.count == 3
+
+proc math_integral_test_options() -> Bool
+    const options = math_integral_options_default()
+
+    if not math_integral_options_valid(options)
+        return false
+
+    const invalid = math_integral_options_create(-1.0, 0.0, 0)
+
+    return not math_integral_options_valid(invalid)
+
+proc math_integral_test_interval() -> Bool
+    const interval = math_integral_interval_create(10.0, 0.0)
+
+    if math_integral_interval_orientation(interval) != -1
+        return false
+
+    if not math_integral_interval_contains(interval, 5.0)
+        return false
+
+    return math_integral_test_equal(math_integral_interval_length(interval), 10.0)
+
+
+# ============================================================
+# Complete self-test suite
+# ============================================================
+
+proc math_integral_self_test_count() -> i32
+    return 24
+
+proc math_integral_self_test() -> Bool
+    if not math_integral_test_constant()
+        return false
+
+    if not math_integral_test_identity()
+        return false
+
+    if not math_integral_test_monomial()
+        return false
+
+    if not math_integral_test_linear()
+        return false
+
+    if not math_integral_test_quadratic()
+        return false
+
+    if not math_integral_test_reversed_bounds()
+        return false
+
+    if not math_integral_test_zero_interval()
+        return false
+
+    if not math_integral_test_rectangle()
+        return false
+
+    if not math_integral_test_trapezoid()
+        return false
+
+    if not math_integral_test_simpson()
+        return false
+
+    if not math_integral_test_simpson38()
+        return false
+
+    if not math_integral_test_boole()
+        return false
+
+    if not math_integral_test_gauss_weights()
+        return false
+
+    if not math_integral_test_gauss_symmetry()
+        return false
+
+    if not math_integral_test_gauss_transform()
+        return false
+
+    if not math_integral_test_richardson()
+        return false
+
+    if not math_integral_test_trapezoid_error()
+        return false
+
+    if not math_integral_test_simpson_error()
+        return false
+
+    if not math_integral_test_invalid_intervals()
+        return false
+
+    if not math_integral_test_absolute_segment()
+        return false
+
+    if not math_integral_test_squared_segment()
+        return false
+
+    if not math_integral_test_accumulator()
+        return false
+
+    if not math_integral_test_options()
+        return false
+
+    if not math_integral_test_interval()
+        return false
+
+    return true
