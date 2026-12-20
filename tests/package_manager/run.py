@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DRIVER = ROOT / "scripts/vitte"
 sys.path.insert(0, str(ROOT / "scripts"))
+import vitte_packages  # noqa: E402
 from vitte_packages import Registry, parse_semver, version_satisfies  # noqa: E402
 
 
@@ -420,6 +421,40 @@ def main() -> int:
         if generated.returncode:
             fail("could not derive test public-key fingerprint")
         key_id = hashlib.sha256(der_path.read_bytes()).hexdigest()
+
+        # Exercise the actual static-site publisher without writing test keys
+        # or generated release files into the repository checkout.
+        publish_registry = base / "publish-registry"
+        publish_index = publish_registry / "api/v1/packages/index.json"
+        publish_index.parent.mkdir(parents=True)
+        publish_index.write_text(json.dumps({"schemaVersion": 1, "packages": []}), encoding="utf-8")
+        publish_catalogue = publish_registry / "_data/package_registry.json"
+        publish_catalogue.parent.mkdir(parents=True)
+        publish_catalogue.write_text(json.dumps({"categories": [{"slug": "system", "count": 0}], "packages": []}), encoding="utf-8")
+        (publish_registry / "registry").mkdir()
+        (publish_registry / "registry/packages.tsv").write_text("", encoding="utf-8")
+        saved_helper_path = vitte_packages.__file__
+        saved_signing_key = os.environ.get("VITTE_PACKAGE_SIGNING_KEY")
+        vitte_packages.__file__ = str(base / "isolated-helper/vitte_packages.py")
+        os.environ["VITTE_PACKAGE_SIGNING_KEY"] = str(private_key)
+        try:
+            core = ROOT / "package/core"
+            vitte_packages.command_publish(core, ["--registry", str(publish_registry)])
+        finally:
+            vitte_packages.__file__ = saved_helper_path
+            if saved_signing_key is None:
+                os.environ.pop("VITTE_PACKAGE_SIGNING_KEY", None)
+            else:
+                os.environ["VITTE_PACKAGE_SIGNING_KEY"] = saved_signing_key
+        if (publish_registry / "packages/core/documentation.txt").read_bytes() != (core / "documentation.txt").read_bytes():
+            fail("static publisher did not copy Core documentation to the website")
+        published_manifest = json.loads((publish_registry / "api/v1/packages/core/1.0.0/manifest.json").read_text(encoding="utf-8"))
+        published_metadata = json.loads((publish_registry / "api/v1/packages/core/metadata.json").read_text(encoding="utf-8"))
+        if published_manifest.get("documentation") != "/packages/core/documentation.txt":
+            fail("release manifest did not link to the published Core documentation")
+        if published_metadata.get("license_url") != "https://www.gnu.org/licenses/gpl-3.0.html":
+            fail("Core website metadata does not link to its declared GPL license")
+
         signature_archive = registry / "packages/signed/1.0.0/signed.tar.gz"
         signature_hash = make_archive(signature_archive, "signed", "1.0.0", "package/signed", {
             "api.vitl": "proc signed_value() -> i32\n    return 17\n",
@@ -468,7 +503,6 @@ def main() -> int:
 
         # Core package commands compile modules individually and run the actual
         # Vitte integration program. Repeated deterministic builds must match.
-        core = ROOT / "package/core"
         run(["package", "check"], core, env)
         run(["package", "test"], core, env)
         first_core_archive = base / "core-first.tar.gz"

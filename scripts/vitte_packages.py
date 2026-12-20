@@ -2584,6 +2584,17 @@ def command_publish(root: Path, args: list[str]) -> int:
     if isinstance(authors, str):
         authors = [authors]
     compatibility = package.get("minimum-vitte-version", package.get("minimum_vitte_version", ""))
+    documentation_file = root / "documentation.txt"
+    if documentation_file.is_file() and not documentation_file.is_symlink():
+        documentation_route = f"/packages/{package['name']}/documentation.txt"
+        documentation_url = f"https://vitte-lang.org{documentation_route}"
+        published_documentation = registry_root / "packages" / package["name"] / "documentation.txt"
+        atomic_write(published_documentation, documentation_file.read_bytes())
+    else:
+        documentation_route = f"/packages/{package['name']}/"
+        documentation_url = ""
+    license_id = package.get("license", "")
+    license_url = "https://www.gnu.org/licenses/gpl-3.0.html" if license_id == "GPL-3.0-only" else ""
     manifest_value = {
         "schemaVersion": 1,
         "name": package["name"],
@@ -2591,7 +2602,7 @@ def command_publish(root: Path, args: list[str]) -> int:
         "description": description,
         "license": package.get("license", ""),
         "authors": authors,
-        "documentation": f"/packages/{package['name']}/",
+        "documentation": documentation_route,
         "compatibility": {"vitte": compatibility},
         "platforms": package.get("platforms", []),
         "architectures": package.get("architectures", []),
@@ -2617,10 +2628,10 @@ def command_publish(root: Path, args: list[str]) -> int:
         "publisher": "Vitte Foundation",
         "status": "official",
         "license": package.get("license", ""),
-        "license_url": "https://vitte-lang.org/license/vfpl-1.0/",
+        "license_url": license_url,
         "categories": ["system"],
         "authors": authors,
-        "documentation": f"https://vitte-lang.org/packages/{package['name']}/",
+        "documentation": documentation_url,
         "platforms": package.get("platforms", []),
         "architectures": package.get("architectures", []),
     }
@@ -2666,12 +2677,12 @@ def command_publish(root: Path, args: list[str]) -> int:
         entry = {
             "name": package["name"], "description": description,
             "publisher": "Vitte Foundation", "repository_url": "https://github.com/vitte-lang/vitte",
-            "documentation_url": f"https://vitte-lang.org/packages/{package['name']}/",
+            "documentation_url": documentation_url,
             "readme_url": "https://github.com/vitte-lang/vitte/blob/main/package/core/README.md",
             "status": "official", "categories": ["system"],
             "keywords": ["standard library", "core", "memory", "numeric", "algorithms"],
             "native_dependencies": [], "license": package.get("license", ""),
-            "license_url": "https://vitte-lang.org/license/vfpl-1.0/",
+            "license_url": license_url,
             "version": package["version"], "compatible_vitte_versions": [compatibility],
             "compatibility_verified": "vitte package check and package test on macOS AArch64",
             "download_url": manifest_value["archive"], "release_url": manifest_value["archive"],
