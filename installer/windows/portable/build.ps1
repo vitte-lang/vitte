@@ -21,7 +21,7 @@ try {
     }
     $version = Get-VittePackageVersion -SourceRoot $source
     $sourceRevision = Get-VitteCleanSourceRevision -SourceRoot $source
-    $validation = Get-Content -LiteralPath (Join-Path $build 'windows-validation.json') -Raw | ConvertFrom-Json
+    $validation = Get-Content -LiteralPath (Join-Path $build 'windows-validation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($validation.source_revision -ne $sourceRevision) { throw 'The native build report does not match the clean checked-out source revision.' }
     if (Test-Path -LiteralPath $destination) { throw "Refusing to overwrite an existing payload stage: $destination" }
     if ($DryRun -or $WhatIfPreference) {

@@ -46,7 +46,7 @@ try {
         Write-VitteLog -Level WARN -Message 'No native Windows validation report is installed.'
         exit 3
     }
-    $validation = Get-Content -LiteralPath $validationPath -Raw | ConvertFrom-Json
+    $validation = Get-Content -LiteralPath $validationPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($validation.product -ne 'Vitte' -or $validation.version -ne $manifest.version -or $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
         Write-VitteLog -Level WARN -Message 'The native validation report does not match this x64 Windows installation.'
         exit 3

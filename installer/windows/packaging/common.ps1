@@ -161,7 +161,7 @@ function Assert-VittePackageStage {
     if ($compilerPe.Architecture -ne 'x86_64' -or $qbePe.Architecture -ne 'x86_64') { throw 'Only an x86_64 Vitte compiler and x86_64 QBE PE/COFF toolchain are currently eligible for packaging.' }
 
     $validationPath = Join-Path $root 'share\vitte\windows-validation.json'
-    $validation = Get-Content -LiteralPath $validationPath -Raw | ConvertFrom-Json
+    $validation = Get-Content -LiteralPath $validationPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ([int]$validation.schema_version -ne 1 -or $validation.product -ne 'Vitte' -or $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
         throw 'Native validation evidence does not identify a validated x86_64 Windows Vitte build.'
     }

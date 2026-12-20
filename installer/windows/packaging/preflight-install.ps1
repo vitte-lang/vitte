@@ -11,7 +11,7 @@ try {
     $root = [IO.Path]::GetFullPath($Prefix).TrimEnd('\')
     if (-not $root -or $root -eq [IO.Path]::GetPathRoot($root).TrimEnd('\')) { throw 'Refusing to install into a drive root.' }
     $null = Assert-VitteNoReparsePath -Path $root
-    $staged = Get-Content -LiteralPath $StageManifest -Raw | ConvertFrom-Json
+    $staged = Get-Content -LiteralPath $StageManifest -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($staged.product -ne 'Vitte' -or [int]$staged.schema_version -ne 1 -or -not $staged.files) { throw 'The packaged file manifest is invalid.' }
     $old = Get-VitteManifest -Prefix $root
     if ($old) {

@@ -310,7 +310,7 @@ function Get-VitteManifest {
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return $null }
     $manifestItem = Get-Item -LiteralPath $manifestPath -Force
     if (($manifestItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Refusing a linked Vitte manifest.' }
-    try { $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json }
+    try { $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json }
     catch { throw "Invalid Vitte manifest JSON: $manifestPath" }
     $productProperty = $manifest.PSObject.Properties['product']
     $schemaProperty = $manifest.PSObject.Properties['schema_version']

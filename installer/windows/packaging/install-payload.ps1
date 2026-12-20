@@ -105,7 +105,7 @@ function Assert-VitteInstallPayload {
     Test-VitteOwnedFiles -Prefix $Root -Manifest $manifest | Out-Null
     $version = [string]$manifest.version
     if ($version -notmatch '^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|\d+\.\d+_\d+\.\d+)$') { throw "Invalid package version in manifest: $version" }
-    $validation = Get-Content -LiteralPath (Join-Path $Root 'share\vitte\windows-validation.json') -Raw | ConvertFrom-Json
+    $validation = Get-Content -LiteralPath (Join-Path $Root 'share\vitte\windows-validation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ([int]$validation.schema_version -ne 1 -or $validation.product -ne 'Vitte' -or $validation.version -ne $version -or
         $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
         throw 'The package has no matching native x86_64 Windows validation record.'

@@ -17,7 +17,7 @@ try {
     if ($Scope -eq 'Machine' -and -not (Test-VitteAdministrator)) { throw 'Machine-scope installation requires an elevated PowerShell process.' }
     $manifestPath = Join-Path $root 'share\vitte\install-manifest.json'
     $originalManifest = [IO.File]::ReadAllBytes($manifestPath)
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($manifest.product -ne 'Vitte' -or [int]$manifest.schema_version -ne 1) { throw 'The packaged file manifest is invalid.' }
     $oldScopeProperty = $manifest.PSObject.Properties['scope']
     if ($oldScopeProperty -and $manifest.scope -in @('user', 'system')) {

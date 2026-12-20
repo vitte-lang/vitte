@@ -128,13 +128,11 @@ def installed_lldb_dap() -> str | None:
     return None
 
 
-def verify_real_dap_handshake(driver: str, env: dict[str, str], adapter: str,
+def verify_real_dap_handshake(env: dict[str, str], adapter: str,
                               program: Path | None = None,
                               source: Path | None = None) -> None:
-    adapter_directory = str(Path(adapter).parent)
     dap_env = dict(env)
-    dap_env["PATH"] = adapter_directory + os.pathsep + dap_env.get("PATH", "")
-    process = subprocess.Popen([driver, "debug", "--dap"], env=dap_env,
+    process = subprocess.Popen([adapter], env=dap_env,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)
     selector = selectors.DefaultSelector()
@@ -393,7 +391,7 @@ def main() -> int:
 
         real_adapter = installed_lldb_dap()
         if real_adapter:
-            verify_real_dap_handshake(driver, env, real_adapter, debug_executable, source if debug_executable else None)
+            verify_real_dap_handshake(env, real_adapter, debug_executable, source if debug_executable else None)
             print(f"LLDB DAP protocol handshake validated with {real_adapter}")
         else:
             print("skip - no LLDB DAP adapter available for protocol handshake")
