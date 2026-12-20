@@ -40,7 +40,8 @@ function ConvertTo-VittePackagingArgument {
 }
 
 $version = Get-VittePackageVersion
-Assert-VittePackagingTest -Condition ($version -match '^\d+\.\d+\.\d+') -Message 'release version is read from the project VERSION file'
+$expectedVersion = (Get-Content -LiteralPath (Join-Path $script:VitteRepositoryRoot 'VERSION') -Raw).Trim()
+Assert-VittePackagingTest -Condition ($version -eq $expectedVersion) -Message 'release version is read from the project VERSION file'
 Assert-VittePackagingTest -Condition ((ConvertTo-VitteMsiVersion -Version '1.2.3-alpha.1') -eq '1.2.3') -Message 'MSI version is normalized to its numeric Windows Installer form'
 Assert-VittePackagingThrows -Action { ConvertTo-VitteMsiVersion -Version 'one.two.three' } -Message 'invalid MSI versions are rejected'
 Assert-VittePackagingThrows -Action { Assert-VitteReleaseBaseUrl -BaseUrl 'http://example.test/release' } -Message 'insecure release URLs are rejected'
