@@ -1,0 +1,49 @@
+---
+title: Frequently asked questions
+description: Practical answers about Vitte syntax, compiler stability, package versions, installation, and support.
+permalink: /faq/
+section: Project
+section_url: /about/
+---
+
+# Frequently asked questions
+
+## Is Vitte 1.0 stable?
+
+The compiler version is `1.0_12.2026`, but the current GitHub release is explicitly a pre-release and the format is not SemVer. The number alone is not a stable-release guarantee. Read the [release record]({{ '/releases/' | relative_url }}) and [platform matrix]({{ '/compatibility/' | relative_url }}).
+
+## Does a reserved word mean the feature exists?
+
+No. The lexer reserves words such as `enum`, `match`, `fn`, and `use`, but the current Vitte grammar has no productions for those features. Reserved status prevents their use as identifiers; it does not implement a construct.
+
+## Does Vitte have generic procedures or explicit casts?
+
+No. A structure can declare one type parameter, but generic procedures and explicit cast expressions are not implemented. `as` is reserved without an expression production.
+
+## Is there a borrow checker or garbage collector?
+
+No. Vitte has pointer null checks and some arithmetic/array bounds checks, but no garbage collector, ownership checker, or general lifetime system. Raw pointer validity and bounds remain caller responsibilities.
+
+## Which packages can I install?
+
+Core `1.0.0` and JSON `0.1.1` appear in the official registry. IO and Math have source manifests but no published versions. Package checks currently report Core 24/24, IO 3/19, and Math 0/53 module checks. Registry availability and source-tree presence are different states.
+
+## Can I install Core, IO, and Math with one command?
+
+The CLI accepts `vitte install core io math` and the multi-package install path is tested. The current official registry does not contain IO or Math releases, so that exact request cannot resolve all three packages today. Install only names with compatible published versions.
+
+## Why does `vitte build` need QBE and a C compiler?
+
+The Vitte compiler emits QBE IL. QBE produces assembly, and the host C toolchain and linker produce the native program with Vitte's hosted runtime. A QBE target mapping by itself is not a complete OS port.
+
+## Is Windows supported?
+
+No complete native Windows driver/runtime/compiler-link path is validated in this checkout. A Windows runtime C branch does not establish support. See [Compatibility]({{ '/compatibility/' | relative_url }}).
+
+## What does `vitte install` change?
+
+It adds project requirements to `vitte.toml`, resolves exact versions into `vitte.lock`, and places verified package source in `.vitte/packages/`. It does not install packages globally or execute package code.
+
+## Where should I report a compiler issue?
+
+Open an issue at the [Vitte repository](https://github.com/vitte-lang/vitte/issues). Include the exact compiler version, OS/architecture, command, source file, and complete diagnostic output.

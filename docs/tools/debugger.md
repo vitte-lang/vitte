@@ -1,61 +1,33 @@
 ---
-title: Débogueur natif de Vitte
-layout: guide
+title: Vitte debugger
+description: Native debugger launch, DWARF scope, DAP delegation, dependencies, and tested platforms.
 permalink: /tools/debugger/
-section: Outils
-lead: "État vérifié du débogueur natif, de LLDB DAP et des formats de symboles Vitte."
-description: "Commandes, plateformes testées, dépendances et limitations du débogueur Vitte."
-summary: Consulter les commandes du débogueur Vitte, les plateformes validées et les limitations actuelles.
-keywords: Vitte débogueur debugger DWARF GDB LLDB DAP
+section: Tools
+section_url: /tools/
 ---
 
-## Construire et démarrer
+# Vitte debugger
 
-Le checkout courant porte la version `{{ site.vitte_version }}`. Aucun binaire
-de release ni fichier de sommes n'est publié à cette version dans cette
-étape.
+`vitte debug` and `vitte-dbg` launch an installed native GDB or LLDB. The frontend does not install a debugger. When given a `.vit` file, the driver builds a temporary executable with the available source-line debug level; when given an executable, it opens that binary directly.
 
-Depuis un checkout du dépôt, construisez les outils puis un exécutable avec
-informations de lignes et de procédures :
+## Debug information
 
-```sh
-make all
-./.bin/vitte build -g1 main.vit
-./.bin/vitte debug ./build/main
-```
+With `-g1`, the compiler emits source line tables and procedure names. Verified LLDB runs on macOS ARM64 and GDB runs in a Debian 13 ARM64 container resolved source locations, stopped at line breakpoints, and showed procedure stack frames. The generated data does not include Vitte variable or type locations. Vitte locals, parameters, values, expression evaluation, and Vitte `setVariable` support are unavailable. `-g2` and `-g3` are rejected.
 
-Le niveau `-g1` est le seul niveau de débogage émis actuellement. Les niveaux
-`-g2` et `-g3` sont rejetés, car les informations de types et d'emplacements de
-variables ne sont pas générées.
-
-Pour un client compatible DAP, construisez d'abord le programme puis démarrez
-l'adaptateur LLDB installé localement :
+## Launch examples
 
 ```sh
-./.bin/vitte debug --dap
+vitte build -g1 main.vit
+vitte debug ./build/program
+vitte debug --backend lldb ./build/program
+vitte debug ./main.vit -- "argument with spaces"
+vitte debug --dap
 ```
 
-`vitte-dbg` transmet le protocole à `lldb-dap` fourni séparément par LLDB/Xcode.
-Il ne télécharge pas LLDB. La commande DAP n'accepte pas un fichier source
-comme cible; indiquez l'exécutable construit dans la requête `launch` du
-client.
+The DAP frontend delegates its stdio stream to an installed `lldb-dap` or legacy `lldb-vscode`. GDB DAP is not provided. The tested DAP path verified initialization, launch, a source breakpoint, and a procedure stack frame on macOS ARM64. It is not a Vitte-specific DAP implementation.
 
-## Compatibilité démontrée
+## Limits
 
-| Cible | Preuve disponible |
-| --- | --- |
-| macOS ARM64 | Compilation native, LLDB arrête un programme Vitte sur une ligne source et produit une pile d'appels. LLDB DAP a lancé un exécutable, vérifié le point d'arrêt source et retourné la frame `add`. |
-| Debian 13 ARM64 | Construction ELF dans un conteneur, exécution du programme, décodage de la CU et de la table de lignes par GNU `readelf`, point d'arrêt GDB sur la ligne de `add` et pile `add` → `main`. |
-| Linux x86_64, macOS x86_64, FreeBSD, Windows et autres architectures | Non validés dans cette étape. |
+The native debugger's own controls for registers, memory, disassembly, and native backtraces remain debugger features; this does not add Vitte source-level variable metadata. Attach, remote debugging, core-file integration, Vitte watchpoints, and a standard `package/debug` library are not implemented as Vitte features. Evidence on other OS/architecture pairs is unvalidated.
 
-Ces essais ne prouvent pas l'inspection des variables Vitte. Les variables
-locales, paramètres, types, pointeurs typés et expressions restent indisponibles
-comme valeurs Vitte. LLDB ou GDB peuvent exposer leurs propres informations
-natives, mais Vitte n'émet pas les DIE et emplacements nécessaires pour
-garantir la correspondance avec ces variables.
-
-Le dépôt ne fournit pas encore d'artefact autonome de release pour le
-débogueur. Aucun téléchargement ni somme SHA-256 n'est publié sur cette page.
-Pour l'audit détaillé, les tests et les limitations, consultez
-[`DEBUGGER_SYSTEM.md`](https://github.com/vitte-lang/vitte-core/blob/main/DEBUGGER_SYSTEM.md)
-et la [documentation DAP]({{ '/debugger/dap/' | relative_url }}).
+See [`DEBUGGER_SYSTEM.md`](https://github.com/vitte-lang/vitte/blob/main/DEBUGGER_SYSTEM.md) for the DWARF pipeline, tests, and exact DAP limits.

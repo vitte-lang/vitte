@@ -1,0 +1,42 @@
+---
+title: Contributing
+description: Build, test, document, and propose changes to the Vitte compiler repository.
+permalink: /contributing/
+section: Project
+section_url: /about/
+---
+
+# Contributing
+
+Vitte is developed in the public [`vitte-lang/vitte` repository](https://github.com/vitte-lang/vitte). The current checkout does not provide a non-empty root `CONTRIBUTING.md`; this page records repository-backed validation commands and does not invent a review policy.
+
+## Prepare a compiler change
+
+Install QBE and a host C toolchain, choose the platform configuration, build, and run the test suites:
+
+```sh
+cp configs/macos.mk config.mk
+make
+make check
+```
+
+Use `configs/linux.mk` on Linux. `make check` writes per-suite reports under `.cache/test-reports/` and continues after suite failures. Report the exact exit status and failing suite; the current checkout does not have a clean full `make check` result.
+
+## Validate source packages
+
+Package modules are `.vitl` files. Run the package manager's check and tests for the package under change, then record the compiler version and platform. Current evidence differs by package: Core 24/24 modules, IO 3/19, and Math 0/53. The latter two do not yet have official registry releases.
+
+## Keep documentation synchronized
+
+Run the site manual generator and its drift check:
+
+```sh
+python3 scripts/generate_site_docs.py
+python3 scripts/generate_site_docs.py --check
+```
+
+It copies Core, IO, and Math manuals byte-for-byte into `docs/packages/`, derives package/module information from their manifests, and creates the symbol-search index. Site prose must continue to distinguish declared grammar, compiler-tested behavior, registry availability, and platform evidence.
+
+## Propose a change
+
+For code defects or proposals, open an issue or pull request in the repository. Include a small source file, exact command, compiler version, host/target, expected result, observed result, and relevant test output. Do not describe a grammar keyword or target mapping as implemented support without a working test through the relevant pipeline.

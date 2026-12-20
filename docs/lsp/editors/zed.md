@@ -1,5 +1,7 @@
-# Zed
-
-No Zed extension or language-server configuration is maintained in this
-repository. Generic LSP protocol support does not by itself establish an
-official tested Vitte integration.
+---
+layout: redirect
+lang: en
+title: Page moved
+permalink: "/lsp/editors/zed/"
+redirect_url: "/tools/lsp/"
+---

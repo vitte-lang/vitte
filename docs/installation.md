@@ -1,0 +1,62 @@
+---
+title: Installation
+description: Install the published macOS ARM64 artifact or build and install Vitte from source.
+permalink: /installation/
+section: Learn
+section_url: /getting-started/
+---
+
+# Installation
+
+## Published installer
+
+At the time of this site build, the GitHub pre-release contains one compiler installer: `Vitte-Core-1.0_12.2026-macOS_ARM64.pkg`. Its exact byte size, upload date, release URL, and SHA-256 digest are on the [Downloads page]({{ '/downloads/' | relative_url }}). The published file is not a Windows or Linux installer, and no additional platform files are inferred from packaging scripts in the repository.
+
+The artifact is distributed through GitHub Releases. Before installation, compare its SHA-256 digest with the release asset metadata. The asset does not have a separately published detached signature. The package registry's signed Core source archive is a different artifact and does not sign this installer.
+
+After installing, open a new terminal and run:
+
+```sh
+vitte --version
+vitte doctor
+```
+
+The compiler version is `1.0_12.2026`. It is not a SemVer string. Package versions such as Core `1.0.0` are managed independently.
+
+## Build from source on macOS
+
+The repository Makefile selects platform configuration explicitly. On macOS, a source build uses Apple Clang and the macOS configuration:
+
+```sh
+cp configs/macos.mk config.mk
+make
+make check
+```
+
+The compiler and command driver are built in `.bin/`. Native `build` and `run` need QBE, a working assembler and linker, and the host C compiler. `make check` runs the project suites and reports failures in `.cache/test-reports/`; a nonzero result must be investigated rather than treated as a successful install check.
+
+## Build from source on Linux
+
+```sh
+cp configs/linux.mk config.mk
+make
+make check
+```
+
+Use the [platform table]({{ '/compatibility/' | relative_url }}) for evidence by architecture. Linux AArch64 has full installer and test evidence in multiple containers. The x86_64 result is limited by nested emulation and is not equivalent to a native host validation.
+
+## Install to a user-owned prefix
+
+The Makefile supports installation without writing to a system prefix:
+
+```sh
+make PREFIX="$HOME/.local" BINDIR="$HOME/.local/bin" install
+```
+
+Ensure `$HOME/.local/bin` is on `PATH`. Use the same `PREFIX` and `BINDIR` values for the `uninstall` target. Consult `installer/README.md` in the repository for platform-specific installers, dependency handling, rollback behavior, and the exact tested distribution list.
+
+## Build prerequisites and package scope
+
+The native pipeline requires a compatible QBE binary and a host C toolchain. The Makefile and source-tree installer can acquire or build QBE on supported paths. Python 3.10 or later is used by project/package management commands and repository test tooling. The package manager is project-local: it places resolved package modules under `.vitte/packages/` and records dependencies in `vitte.toml` and `vitte.lock`.
+
+The Core, IO, and Math releases are not embedded into the compiler download page as separate installer assets. Core is a separately signed registry package; IO and Math are source packages without published releases in the current registry. See the [package catalogue]({{ '/packages/' | relative_url }}).
