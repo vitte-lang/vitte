@@ -116,8 +116,8 @@ try {
     if ($parseErrors.Count -gt 0) { throw ($parseErrors -join [Environment]::NewLine) }
 
     $packagingTests = Invoke-VitteScriptProcess -ScriptPath (Join-Path $windowsInstaller 'tests\Test-Packaging.ps1') -Arguments @()
-    Assert-VitteTest -Condition ($packagingTests.ExitCode -eq 0) -Message 'packaging sources pass structural and fail-closed checks'
     if ($packagingTests.ExitCode -ne 0) { throw ($packagingTests.Output + [Environment]::NewLine + $packagingTests.ErrorOutput) }
+    Assert-VitteTest -Condition ($packagingTests.ExitCode -eq 0) -Message 'packaging sources pass structural and fail-closed checks'
 
     $hostInfo = Get-VitteHostInfo -SkipQbeProbe
     Assert-VitteTest -Condition ($hostInfo.Architecture -in @('x86_64', 'ARM64', 'x86')) -Message 'Windows process architecture is detected'
