@@ -59,4 +59,4 @@ Project commands read the `vitte.toml` manifest. The single-file commands also w
 
 ## 5. Find the next topic
 
-Read the [beginner guide]({{ '/guide/beginner/' | relative_url }}) for declarations, expressions, and control flow. The [intermediate guide]({{ '/guide/intermediate/' | relative_url }}) covers arrays and modules. The [advanced guide]({{ '/guide/advanced/' | relative_url }}) explains pointers and implementation limits. Keep the [grammar specification]({{ '/language/grammar/' | relative_url }}) nearby when a particular form is unclear.
+Start with the [course catalogue]({{ '/courses/' | relative_url }}). Its HTML lessons are grouped into beginner, intermediate, and advanced sequences, save completion locally, and include exercises and compiler-checked examples. The compact [beginner guide]({{ '/guide/beginner/' | relative_url }}), [intermediate guide]({{ '/guide/intermediate/' | relative_url }}), and [advanced guide]({{ '/guide/advanced/' | relative_url }}) remain useful as quick summaries. Keep the [grammar specification]({{ '/language/grammar/' | relative_url }}) nearby when a particular form is unclear.

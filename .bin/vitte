@@ -34,16 +34,24 @@ Commands:
 	completion SHELL       Generate bash, zsh, fish, or PowerShell completion
 	emit-ir [OPTIONS]      Emit QBE intermediate representation
 	add NAME[@VERSION]     Add a dependency from the Vitte registry
+	install NAME[@VERSION] Install a project dependency
 	remove NAME            Remove a project dependency
+	uninstall NAME         Remove a project dependency
 	update [NAME]          Update locked package versions
+	upgrade [NAME]         Update locked package versions
 	fetch [--locked]       Download and install locked dependencies
 	download NAME[@VERSION] Download a verified package archive
 	search [QUERY]         Search the Vitte package registry
-	package ACTION         Validate, pack, or inspect a package
+	info NAME              Display registry package information
+	list                   List project-installed packages
+	verify NAME            Verify installed files and release integrity
+	repair NAME            Restore an installed package from its lock
+	registry ACTION        Configure and inspect package registries
+	package ACTION         Initialize, build, test, publish, or inspect a package
 	tree                   Show the locked dependency graph
 	outdated               Compare dependencies with registry versions
 	publish [--dry-run]    Prepare a package registry submission
-	cache clean            Remove the Vitte package cache
+	cache clean|list       Remove or inspect the Vitte package cache
 	lsp [--stdio|--help|--version] Start the native Language Server
 	build --export NAME --static-lib|--shared-lib
 	                       Export a procedure as a native library
@@ -159,7 +167,7 @@ case $command_name in
 	;;
 esac
 case $command_name in
-new|init|test|bench|fmt|lint|clean|info|env|target|doctor|completion|check|build|run|emit-ir|debug|explain|add|install|remove|update|fetch|download|search|package|tree|outdated|publish|cache|lsp)
+new|init|test|bench|fmt|lint|clean|info|env|target|doctor|completion|check|build|run|emit-ir|debug|explain|add|install|remove|uninstall|update|upgrade|fetch|download|search|list|verify|repair|registry|package|tree|outdated|publish|cache|lsp)
 	;;
 *) fail "unknown command: $command_name" ;;
 esac
@@ -300,7 +308,7 @@ fi
 
 if [ ! -f "$helper" ]; then
 	case $command_name in
-	new|init|info|env|target|doctor|completion|clean|test|bench|fmt|lint|add|install|remove|update|fetch|download|search|package|tree|outdated|publish|cache)
+	new|init|info|env|target|doctor|completion|clean|test|bench|fmt|lint|add|install|remove|uninstall|update|upgrade|fetch|download|search|list|verify|repair|registry|package|tree|outdated|publish|cache)
 		fail "CLI helper is missing: $helper" ;;
 	esac
 fi
@@ -324,15 +332,29 @@ manifest_get() {
 # Package operations run through the same command driver and standard-library
 # helper as the other project commands. They do not invoke package scripts.
 case $command_name in
-add|install|remove|update|fetch|download|search|package|tree|outdated|publish)
+add|install|remove|uninstall|update|upgrade|fetch|download|search|list|verify|repair|registry|package|tree|outdated|publish)
 	cli packages --root "$PWD" --paths "$command_name" "$@"
 	exit $?
 	;;
+info)
+	case ${1:-} in
+	'') ;;
+	--*) ;;
+	*) cli packages --root "$PWD" --paths info "$@"; exit $? ;;
+	esac
+	;;
 cache)
-	[ "${1:-}" = clean ] || fail "usage: vitte cache clean [--dry-run]"
-	shift
-	cli packages --root "$PWD" --paths cache-clean "$@"
-	exit $?
+	case ${1:-} in
+	clean)
+		shift
+		cli packages --root "$PWD" --paths cache-clean "$@"
+		exit $? ;;
+	list)
+		shift
+		cli packages --root "$PWD" --paths cache-list "$@"
+		exit $? ;;
+	*) fail "usage: vitte cache clean [--dry-run] | vitte cache list" ;;
+	esac
 	;;
 esac
 

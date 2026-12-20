@@ -1,37 +1,52 @@
 ---
 layout: default
 ---
-<article class="lesson">
-  {% assign lessons = site.pages | where_exp: 'item', 'item.chapter' | sort: 'chapter' %}
+<article class="lesson" data-course="{{ page.course | escape }}" data-lesson="{{ page.url | escape }}">
+  {% assign lessons = site.pages | where: 'course', page.course | sort: 'course_order' %}
   {% assign current_index = nil %}
+  {% assign total_minutes = 0 %}
   {% for item in lessons %}
+    {% assign total_minutes = total_minutes | plus: item.minutes %}
     {% if item.url == page.url %}{% assign current_index = forloop.index0 %}{% endif %}
   {% endfor %}
   {% assign current_number = current_index | plus: 1 %}
-  <div class="eyebrow"><span class="eyebrow-line"></span> LEÇON {{ page.chapter }} <span class="eyebrow-sep">/</span> {{ page.duration }}</div>
+  {% assign previous_index = current_index | minus: 1 %}
+  {% assign next_index = current_index | plus: 1 %}
+  <div class="eyebrow">{{ page.course_name | upcase }} <span class="eyebrow-sep">/</span> LESSON {{ page.course_order }} OF {{ lessons.size }}</div>
   <header class="lesson-header">
-    <h1>{{ page.title }}</h1>
-    <p class="lesson-lead">{{ page.lead }}</p>
-    <div class="lesson-meta"><span>À retenir</span><span class="meta-separator">·</span><span>{{ page.takeaway }}</span></div>
-    <div class="course-progress">
-      <div class="course-progress-label"><span>Progression du parcours</span><span>Chapitre {{ current_number }} sur {{ lessons.size }}</span></div>
-      <progress value="{{ current_number }}" max="{{ lessons.size }}" aria-label="Progression du parcours Vitte">Chapitre {{ current_number }} sur {{ lessons.size }}</progress>
+    <h1>{{ page.title | escape }}</h1>
+    <p class="lead">{{ page.lead | escape }}</p>
+    <dl class="lesson-facts">
+      <div><dt>Level</dt><dd>{{ page.difficulty | escape }}</dd></div>
+      <div><dt>Time</dt><dd>{{ page.duration | escape }}</dd></div>
+      <div><dt>Prerequisites</dt><dd>{{ page.prerequisites | escape }}</dd></div>
+    </dl>
+    <div class="course-progress" data-course-progress data-course="{{ page.course | escape }}" data-total="{{ lessons.size }}">
+      <div class="course-progress-label"><span>{{ page.course_name }} progress</span><span data-progress-count>0 of {{ lessons.size }} complete</span></div>
+      <progress data-progress-bar value="0" max="{{ lessons.size }}" aria-label="{{ page.course_name }} completion"></progress>
+      <div class="course-progress-actions"><span>Estimated course time: {{ total_minutes }} minutes</span><button class="text-button" type="button" data-mark-complete data-lesson="{{ page.url | escape }}">Mark this lesson complete</button></div>
     </div>
   </header>
-  {% include table-of-contents.html kind="lesson" label="Sommaire de cette leçon" title="Dans cette leçon" %}
+  <section class="learning-objectives" aria-labelledby="objectives-title">
+    <h2 id="objectives-title">Learning objectives</h2>
+    <p>{{ page.objectives | escape }}</p>
+    <p><strong>Key idea:</strong> {{ page.takeaway | escape }}</p>
+  </section>
   <div class="lesson-body">
     {{ content }}
   </div>
-  {% assign previous_index = current_index | minus: 1 %}
-  {% assign next_index = current_index | plus: 1 %}
-  <nav class="lesson-pager" aria-label="Navigation entre les leçons">
+  <nav class="lesson-pager" aria-label="Course lesson navigation">
     {% if current_index > 0 %}
       {% assign previous_lesson = lessons[previous_index] %}
-      <a class="pager-card pager-previous" href="{{ previous_lesson.url | relative_url }}"><span>← Leçon précédente</span><strong>{{ previous_lesson.title }}</strong></a>
-    {% else %}<span></span>{% endif %}
+      <a class="pager-card pager-previous" href="{{ previous_lesson.url | relative_url }}"><span>← Previous lesson</span><strong>{{ previous_lesson.title | escape }}</strong></a>
+    {% else %}
+      <a class="pager-card pager-previous" href="{{ '/courses/' | relative_url }}"><span>Course overview</span><strong>{{ page.course_name | escape }}</strong></a>
+    {% endif %}
     {% if next_index < lessons.size %}
       {% assign next_lesson = lessons[next_index] %}
-      <a class="pager-card pager-next" href="{{ next_lesson.url | relative_url }}"><span>Leçon suivante →</span><strong>{{ next_lesson.title }}</strong></a>
+      <a class="pager-card pager-next" href="{{ next_lesson.url | relative_url }}"><span>Next lesson →</span><strong>{{ next_lesson.title | escape }}</strong></a>
+    {% else %}
+      <a class="pager-card pager-next" href="{{ '/courses/' | relative_url }}"><span>Course overview</span><strong>Review your progress</strong></a>
     {% endif %}
   </nav>
 </article>
