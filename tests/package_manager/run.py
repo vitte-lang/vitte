@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DRIVER = ROOT / "scripts/vitte"
 sys.path.insert(0, str(ROOT / "scripts"))
-from vitte_packages import parse_semver, version_satisfies  # noqa: E402
+from vitte_packages import Registry, parse_semver, version_satisfies  # noqa: E402
 
 
 def fail(message: str) -> None:
@@ -143,6 +143,24 @@ def main() -> int:
     ):
         if version_satisfies(version, constraint) is not expected:
             fail(f"SemVer constraint {version} {constraint} expected {expected}")
+    remote = Registry("https://registry.example", False)
+    remote.read = lambda reference, limit=8 * 1024 * 1024: json.dumps({
+        "schemaVersion": 1,
+        "name": "remote-fixture",
+        "version": "1.0.0",
+        "compatibility": {"vitte": "1.0_12.2026"},
+        "archive": "https://registry.example/registry/releases/remote-fixture-1.0.0.tar.gz",
+        "sha256": "a" * 64,
+    }).encode("utf-8")
+    remote_records = remote._index_records({"schemaVersion": 1, "packages": [{
+        "name": "remote-fixture", "metadata": {"description": "Remote fixture"},
+        "versions": [{"version": "1.0.0"}],
+    }]}, remote.index_url)
+    if remote_records["remote-fixture"][0]["registrySource"] != "https://registry.example":
+        fail("remote package records stored the index endpoint instead of the configured registry root")
+    direct_index = Registry("https://registry.example/api/v1/packages/index.json", False)
+    if direct_index.index_url != "https://registry.example/api/v1/packages/index.json" or direct_index.base_url != "https://registry.example":
+        fail("direct JSON index configuration did not resolve back to its registry root")
     with tempfile.TemporaryDirectory(prefix="vitte-package-tests-") as temporary:
         base = Path(temporary)
         registry = base / "registry"

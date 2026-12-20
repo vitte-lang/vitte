@@ -425,7 +425,11 @@ class Registry:
         self.base_url: str | None = None
         self.index_url: str | None = None
         if self.source.startswith("https://"):
-            if self.source.endswith(".tsv"):
+            if self.source.endswith("/api/v1/packages/index.json"):
+                self.index_url = self.source
+                self.base_url = self.source.removesuffix("/api/v1/packages/index.json").rstrip("/")
+                self.tsv_url = self.base_url + "/registry/packages.tsv"
+            elif self.source.endswith(".tsv"):
                 self.tsv_url = self.source
                 self.base_url = self.source.rsplit("/", 1)[0]
             else:
@@ -706,7 +710,10 @@ class Registry:
                     "manifest": details, "metadata": {**details, **(metadata if isinstance(metadata, dict) else {})},
                     "dependencies": details.get("dependencies", {}),
                     "dependenciesKnown": True,
-                    "registrySource": str(reference), "recordSource": str(manifest_location),
+                    # Preserve the configured registry root for later verify,
+                    # repair, and update commands. The index URL is an
+                    # implementation detail and is not itself a registry root.
+                    "registrySource": self.source, "recordSource": str(manifest_location),
                 }
                 if not isinstance(record["dependencies"], dict):
                     raise PackageError(f"dependencies for {name}@{entry['version']} must be an object")
