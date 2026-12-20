@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.server
 import io
@@ -19,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DRIVER = ROOT / ".bin/vitte"
+DRIVER = ROOT / "scripts/vitte"
 sys.path.insert(0, str(ROOT / "scripts"))
 from vitte_packages import parse_semver, version_satisfies  # noqa: E402
 
@@ -70,7 +71,8 @@ def make_zip_archive(path: Path, name: str, version: str, module_dir: str,
 
 
 def release(registry: Path, name: str, version: str, digest: str, archive_rel: str,
-            dependencies: dict[str, str] | None = None, description: str = "Test release") -> None:
+            dependencies: dict[str, str] | None = None, description: str = "Test release",
+            signature: dict | None = None) -> None:
     manifest_path = registry / "packages" / name / version / "manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps({
@@ -84,6 +86,7 @@ def release(registry: Path, name: str, version: str, digest: str, archive_rel: s
         "dependencies": dependencies or {},
         "archive": archive_rel,
         "sha256": digest,
+        **({"signature": signature} if signature else {}),
     }, indent=2) + "\n", encoding="utf-8")
 
 
@@ -150,7 +153,7 @@ def main() -> int:
         env.update({"VITTE_ROOT": str(ROOT), "VITTEC": str(ROOT / ".bin/vittec"),
                     "VITTE_QBE": os.environ.get("VITTE_QBE", "qbe"),
                     "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
-                    "VITTE_CACHE_DIR": str(cache)})
+                    "VITTE_CACHE_DIR": str(cache), "VITTE_CONFIG_DIR": str(base / "config")})
 
         helper_archive = registry / "packages/helper/1.0.0/helper.tar.gz"
         helper_hash = make_archive(helper_archive, "helper", "1.0.0", "package/helper", {
@@ -184,17 +187,27 @@ def main() -> int:
         downloaded = project / "downloads/demo-1.0.0.tar.gz"
         if not downloaded.is_file() or not Path(str(downloaded) + ".sha256").is_file():
             fail("download did not write the archive and checksum sidecar")
+        run(["package", "download", "demo@1.0.0", "--registry", str(registry), "--output", "package-downloads"], project, env)
+        if not (project / "package-downloads/demo-1.0.0.tar.gz").is_file():
+            fail("package download action did not write its verified archive")
         run(["download", "zip-fixture@1.0.0", "--registry", str(registry), "--output", "downloads"], project, env)
         zip_downloaded = project / "downloads/zip-fixture-1.0.0.zip"
         if not zip_downloaded.is_file() or not Path(str(zip_downloaded) + ".sha256").is_file():
             fail("ZIP download was not saved with its actual archive extension")
-        run(["add", "demo@^1.0.0", "--registry", str(registry)], project, env)
+        run(["install", "demo@^1.0.0", "--registry", str(registry)], project, env)
 
         lock_path = project / "vitte.lock"
         if not lock_path.is_file() or "sha256:" + demo_hash not in lock_path.read_text(encoding="utf-8"):
             fail("lock file does not record the archive digest")
         if not (project / ".vitte/packages/demo/api.vitl").is_file() or not (project / ".vitte/packages/helper/api.vitl").is_file():
             fail("the package and its transitive dependency were not installed")
+        listed = run(["list", "--json", "--verify"], project, env)
+        if '"name": "demo"' not in listed.stdout or '"status": "verified"' not in listed.stdout:
+            fail("installed package listing did not verify managed files")
+        run(["verify", "demo", "--registry", str(registry)], project, env)
+        package_info = run(["info", "demo", "--registry", str(registry), "--json"], project, env)
+        if '"name": "demo"' not in package_info.stdout:
+            fail("top-level info did not delegate to registry package info")
         (project / "src/main.vit").write_text(
             "#import <demo>\nproc main()\n    if demo_value() == 42\n        println(\"package-import-ok\")\n    else\n        println(\"package-import-failed\")\n",
             encoding="utf-8")
@@ -214,6 +227,15 @@ def main() -> int:
             fail("dependency tree omitted a transitive package")
         run(["fetch", "--locked", "--offline", "--registry", str(registry)], project, env)
 
+        # Repair restores the exact locked release and moves local edits aside.
+        damaged_module = project / ".vitte/packages/demo/api.vitl"
+        damaged_module.write_text(damaged_module.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8")
+        run(["verify", "demo", "--registry", str(registry)], project, env, expected=1)
+        repair = run(["repair", "demo", "--registry", str(registry)], project, env)
+        if "Preserved local changes" not in repair.stdout or not (project / ".vitte/orphaned-packages/demo-before-repair/api.vitl").is_file():
+            fail("repair did not preserve edited files before restoring the locked release")
+        run(["verify", "demo", "--registry", str(registry)], project, env)
+
         # A newer satisfying release is selected only by update, then locked.
         demo_archive_new = registry / "packages/demo/1.1.0/demo.tar.gz"
         demo_hash_new = make_archive(demo_archive_new, "demo", "1.1.0", "package/demo", {
@@ -221,7 +243,7 @@ def main() -> int:
         }, {"helper": "^1.0.0"})
         release(registry, "demo", "1.1.0", demo_hash_new, "packages/demo/1.1.0/demo.tar.gz", {"helper": "^1.0.0"})
         write_index(registry, {"demo": ["1.1.0", "1.0.0"], "helper": ["1.0.0"]})
-        run(["update", "demo", "--registry", str(registry)], project, env)
+        run(["upgrade", "demo", "--registry", str(registry)], project, env)
         if 'version = "1.1.0"' not in lock_path.read_text(encoding="utf-8"):
             fail("update did not advance the locked package")
         run(["build", "--locked", "--offline"], project, env)
@@ -300,7 +322,7 @@ def main() -> int:
         # Remove deletes unchanged managed files and leaves user-edited files.
         module = project / ".vitte/packages/demo/api.vitl"
         module.write_text(module.read_text(encoding="utf-8") + "\n# user edit\n", encoding="utf-8")
-        run(["remove", "demo"], project, env)
+        run(["uninstall", "demo"], project, env)
         if module.exists() or not (project / ".vitte/orphaned-packages/demo/api.vitl").is_file():
             fail("remove deleted rather than preserving the user-modified package file")
         if (project / "vitte.lock").exists():
@@ -361,6 +383,60 @@ def main() -> int:
         if not (api_project / ".vitte/packages/endpoint/api.vitl").is_file():
             fail("versioned static registry API package was not installed")
 
+        # Detached Ed25519 signatures are checked against an independently
+        # configured trusted public key, and a mismatched signature is refused.
+        openssl = shutil.which("openssl")
+        if not openssl:
+            fail("OpenSSL is required by the signature integration test")
+        private_key, public_key = base / "test-signing.pem", base / "test-signing.pub.pem"
+        generated = subprocess.run([openssl, "genpkey", "-algorithm", "ED25519", "-out", str(private_key)],
+                                   capture_output=True, check=False)
+        if generated.returncode:
+            fail(f"could not create test release key: {generated.stderr.decode(errors='replace')}")
+        os.chmod(private_key, 0o600)
+        generated = subprocess.run([openssl, "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+                                   capture_output=True, check=False)
+        der_path, signature_path = base / "test-signing.pub.der", base / "test-signature.bin"
+        generated = subprocess.run([openssl, "pkey", "-pubin", "-in", str(public_key), "-outform", "DER", "-out", str(der_path)],
+                                   capture_output=True, check=False)
+        if generated.returncode:
+            fail("could not derive test public-key fingerprint")
+        key_id = hashlib.sha256(der_path.read_bytes()).hexdigest()
+        signature_archive = registry / "packages/signed/1.0.0/signed.tar.gz"
+        signature_hash = make_archive(signature_archive, "signed", "1.0.0", "package/signed", {
+            "api.vitl": "proc signed_value() -> i32\n    return 17\n",
+        })
+        generated = subprocess.run([openssl, "pkeyutl", "-sign", "-inkey", str(private_key), "-rawin",
+                                    "-in", str(signature_archive), "-out", str(signature_path)],
+                                   capture_output=True, check=False)
+        if generated.returncode:
+            fail("could not sign test release archive")
+        signature_record = {"algorithm": "ed25519", "keyId": key_id,
+                            "value": base64.b64encode(signature_path.read_bytes()).decode("ascii")}
+        release(registry, "signed", "1.0.0", signature_hash, "packages/signed/1.0.0/signed.tar.gz",
+                signature=signature_record)
+        write_index(registry, {"signed": ["1.0.0"]})
+        signed_trust = base / "trusted-keys"
+        signed_trust.mkdir()
+        shutil.copyfile(public_key, signed_trust / f"{key_id}.pem")
+        signed_project = project_parent / "signed-project"
+        run(["new", "signed-project"], project_parent, env)
+        signed_env = dict(env, VITTE_TRUSTED_KEYS_DIR=str(signed_trust))
+        run(["install", "signed", "--registry", str(registry)], signed_project, signed_env)
+        run(["verify", "signed", "--registry", str(registry)], signed_project, signed_env)
+        invalid_archive = registry / "packages/invalid-signature/1.0.0/invalid-signature.tar.gz"
+        invalid_hash = make_archive(invalid_archive, "invalid-signature", "1.0.0", "package/invalid_signature", {
+            "api.vitl": "proc invalid_signature() -> i32\n    return 18\n",
+        })
+        release(registry, "invalid-signature", "1.0.0", invalid_hash,
+                "packages/invalid-signature/1.0.0/invalid-signature.tar.gz",
+                signature={"algorithm": "ed25519", "keyId": key_id,
+                           "value": base64.b64encode(bytes(64)).decode("ascii")})
+        write_index(registry, {"invalid-signature": ["1.0.0"]})
+        invalid_project = project_parent / "invalid-signature-project"
+        run(["new", "invalid-signature-project"], project_parent, env)
+        run(["install", "invalid-signature", "--registry", str(registry)], invalid_project, signed_env, expected=1)
+
         package_parent = project_parent / "package-scaffold"
         package_parent.mkdir()
         run(["package", "init", "example-lib"], package_parent, env)
@@ -372,13 +448,39 @@ def main() -> int:
             fail("package pack did not create an archive and digest")
         run(["publish", "--dry-run"], scaffold, env)
 
+        # Core package commands compile modules individually and run the actual
+        # Vitte integration program. Repeated deterministic builds must match.
+        core = ROOT / "package/core"
+        run(["package", "check"], core, env)
+        run(["package", "test"], core, env)
+        first_core_archive = base / "core-first.tar.gz"
+        second_core_archive = base / "core-second.tar.gz"
+        run(["package", "build", "--output", str(first_core_archive)], core, env)
+        run(["package", "build", "--output", str(second_core_archive)], core, env)
+        if first_core_archive.read_bytes() != second_core_archive.read_bytes():
+            fail("Core package builds are not reproducible")
+        with tarfile.open(first_core_archive, "r:gz") as archive:
+            if not any(name.endswith("/documentation.txt") for name in archive.getnames()):
+                fail("Core package archive omitted documentation.txt")
+            if not any(name.endswith("/COPYING") for name in archive.getnames()):
+                fail("Core package archive omitted its declared license text")
+
+        run(["registry", "add", "fixture", str(registry)], project, env)
+        run(["registry", "add", "fixture-default", str(registry), "--default"], project, env)
+        registry_list = run(["registry", "list"], project, env)
+        if "fixture" not in registry_list.stdout or "fixture-default" not in registry_list.stdout or "yes" not in registry_list.stdout:
+            fail("registry add did not configure a default source")
+        run(["registry", "update", "fixture"], project, env)
+        run(["registry", "remove", "fixture"], project, env)
+        run(["cache", "list"], project, env)
+
         run(["cache", "clean", "--dry-run"], project, env)
         user_cache_file = cache / "user-data.txt"
         user_cache_file.write_text("preserve", encoding="utf-8")
         run(["cache", "clean"], project, env)
         if user_cache_file.read_text(encoding="utf-8") != "preserve":
             fail("cache clean removed data outside Vitte-owned cache directories")
-        print("PASS SemVer, TSV/JSON registries, metadata filters, tar.gz/ZIP downloads, transitive install/import, locks, offline build, updates, checksum/TLS/traversal/conflict/cycle refusal, ownership, manual install, package validation/packing, and cache")
+        print("PASS SemVer, registry configuration, metadata filters, deterministic Core packaging, license/documentation inclusion, package check/test/build, signed release verification, downloads, transitive install/import, repair, locks, offline build, updates, checksum/TLS/traversal/conflict/cycle refusal, ownership, manual install, and cache")
         return 0
 
 

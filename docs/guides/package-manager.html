@@ -2,71 +2,62 @@
 title: Gestionnaire de packages
 permalink: /guides/package-manager/
 section: Packages
-lead: Installer, verrouiller, mettre à jour et publier des modules Vitte sans exécuter de scripts provenant des packages téléchargés.
-description: Guide du gestionnaire de packages Vitte, du registre statique, des manifestes, du cache et des contrôles d’intégrité.
-summary: Commandes package, manifestes, SemVer, verrouillage, sécurité et processus de soumission.
-keywords: package registry add install update lock offline cache security publish
+lead: Installer, verrouiller, vérifier, réparer et publier des modules Vitte depuis le gestionnaire intégré.
+description: Commandes du gestionnaire Vitte, formats de manifestes, registre statique, signatures, cache et publication.
+summary: Référence des commandes, résolution SemVer, archives reproductibles, intégrité et déploiement du registre.
+keywords: package registry install update lock offline cache signature publish
 ---
 <article class="guide-page package-guide">
   <div class="eyebrow"><span class="eyebrow-line"></span> GUIDE VITTE <span class="eyebrow-sep">/</span> PACKAGES</div>
-  <header class="lesson-header"><h1>Gestionnaire de packages</h1><p class="lesson-lead">Le registre publie des archives source versionnées. L’installateur vérifie les empreintes, la compatibilité et les chemins avant d’ajouter les modules au projet.</p></header>
+  <header class="lesson-header"><h1>Gestionnaire de packages</h1><p class="lesson-lead">Le gestionnaire résout les dépendances du projet, vérifie les archives, puis installe les modules sources dans <code>.vitte/packages/</code>.</p></header>
 
   <h2 id="rechercher">Rechercher et consulter</h2>
-  <pre><code>vitte search json
-vitte search --category serialization
-vitte package info json
-vitte package versions json
-vitte package dependencies json
-vitte package docs json</code></pre>
-  <p>Les recherches et fiches ne peuvent montrer que les champs présents dans le registre. Le site et l’index CLI sont générés depuis les fichiers <code>modules/*/registry.toml</code>. Les routes JSON versionnées sont décrites dans <a href="{{ '/api/v1/packages/index.json' | relative_url }}">l’index v1</a> et les schémas publiés.</p>
+  <pre><code>vitte search core
+vitte info core
+vitte package versions core
+vitte package dependencies core
+vitte package docs core</code></pre>
+  <p>Les recherches exposent uniquement les métadonnées publiées. La fiche du <a href="{{ '/packages/core/' | relative_url }}">package Core</a> décrit sa version, sa compatibilité, son archive et sa documentation. Les index JSON sont disponibles sous <code>/api/v1/packages/</code>.</p>
 
-  <h2 id="installer">Installer et supprimer</h2>
-  <pre><code>vitte add json
-vitte add json@0.1.1
-vitte add json --dev
-vitte remove json</code></pre>
-  <p><code>vitte install</code> reste un alias d’<code>add</code>. Les dépendances de développement sont écrites dans <code>[dev-dependencies]</code>; les dépendances d’application dans <code>[dependencies]</code>. L’installateur n’exécute pas de script fourni par le package. Il vérifie d’abord que la version annoncée est compatible avec le compilateur courant.</p>
-  <p>Pour une archive locale, fournissez une empreinte de confiance ou un fichier de somme adjacent :</p>
-  <pre><code>vitte add --archive ./json-0.1.1.tar.gz --sha256 SHA256_VERIFIEE</code></pre>
-  <p>Une archive locale ne résout pas automatiquement ses dépendances dans la version actuelle du gestionnaire. Ajoutez d’abord celles-ci depuis le registre.</p>
+  <h2 id="installer">Installer, mettre à jour et supprimer</h2>
+  <pre><code>vitte install core
+vitte install core@1.0.0
+vitte update core
+vitte upgrade core
+vitte list
+vitte verify core
+vitte repair core
+vitte uninstall core</code></pre>
+  <p><code>install</code> est l’alias de <code>add</code>; <code>uninstall</code> est l’alias de <code>remove</code>; <code>upgrade</code> est l’alias de <code>update</code>. Les dépendances directes sont enregistrées dans <code>vitte.toml</code>, leurs versions exactes dans <code>vitte.lock</code>, et les sources résolues dans <code>.vitte/packages/</code>. La suppression retire uniquement les fichiers gérés qui n’ont pas été modifiés.</p>
+  <p><code>verify</code> compare les empreintes des fichiers installés et vérifie l’archive verrouillée. Pour Core, le client exige aussi une signature Ed25519 vérifiable par une clé de confiance. <code>repair</code> restaure la version verrouillée et préserve les changements locaux dans <code>.vitte/orphaned-packages/</code>.</p>
 
   <h2 id="resolution">Versions et résolution</h2>
-  <p>Le gestionnaire accepte une version SemVer exacte (<code>1.2.3</code>), un caret (<code>^1.2.3</code>), un tilde (<code>~1.2.3</code>) et des comparaisons séparées par des virgules (<code>&gt;=1.0.0,&lt;2.0.0</code>). Le caret suit la prochaine frontière compatible non nulle : <code>^0.2.3</code> signifie <code>&lt;0.3.0</code>, et <code>^0.0.3</code> signifie <code>&lt;0.0.4</code>. Le tilde limite à la prochaine version mineure. Les versions alpha, bêta et RC ne sont sélectionnées que si la contrainte mentionne une préversion du même numéro majeur, mineur et correctif. Les métadonnées de build n’affectent pas l’ordre SemVer.</p>
-  <p>La résolution choisit la version stable compatible la plus récente, puis parcourt les dépendances transitives de façon déterministe. Une incompatibilité, un cycle ou un conflit bloque l’opération et indique le package en cause.</p>
+  <p>Le gestionnaire accepte une version exacte (<code>1.2.3</code>), caret (<code>^1.2.3</code>), tilde (<code>~1.2.3</code>) et comparaisons séparées par des virgules (<code>&gt;=1.0.0,&lt;2.0.0</code>). Le caret respecte la prochaine frontière compatible non nulle : <code>^0.2.3</code> reste sous <code>0.3.0</code>, et <code>^0.0.3</code> reste sous <code>0.0.4</code>. Le résolveur choisit la version stable compatible la plus récente, descend dans les dépendances requises et refuse les conflits ou cycles.</p>
+  <p>Le schéma actuel prend en charge les dépendances requises et de développement. Les dépendances optionnelles et conditionnelles par plateforme ne sont pas encore sélectionnées par le résolveur.</p>
 
-  <h2 id="lock">Reproductibilité et mode hors connexion</h2>
-  <p><code>vitte.lock</code> épingle chaque version, sa source, son SHA-256 et ses dépendances. Gardez-le dans le contrôle de version. Les commandes suivantes vérifient les pins sans les déplacer :</p>
+  <h2 id="cache">Verrouillage et mode hors connexion</h2>
   <pre><code>vitte fetch --locked
 vitte build --locked
-vitte build --offline</code></pre>
-  <p><code>--locked</code> refuse un verrou manquant ou périmé. <code>--offline</code> n’ouvre pas de connexion réseau et échoue si une métadonnée ou une archive manque dans le cache. Le cache utilise <code>~/.cache/vitte</code> sous Linux, <code>~/Library/Caches/Vitte</code> sous macOS ou <code>%LOCALAPPDATA%\Vitte\Cache</code> sous Windows. <code>vitte cache clean</code> ne supprime que les sous-dossiers de cache appartenant à Vitte.</p>
+vitte build --offline
+vitte cache list
+vitte cache clean</code></pre>
+  <p><code>--locked</code> refuse de créer ou modifier <code>vitte.lock</code>. <code>--offline</code> n’utilise que les réponses et archives présentes dans le cache. <code>vitte registry list</code> affiche les sources configurées; <code>registry add NAME SOURCE --default</code> valide et sélectionne une source. Le registre officiel ne peut pas être redirigé sous le nom réservé <code>official</code>.</p>
 
-  <h2 id="manifeste">Créer et valider un package</h2>
+  <h2 id="build">Valider et construire un package</h2>
   <pre><code>vitte package init my-library
-vitte package validate
-vitte package pack</code></pre>
-  <p>Le manifeste de package décrit au minimum son nom et sa version, sa licence et la racine contenant les modules importables. Les dépendances sont des contraintes SemVer. Les archives prises en charge sont <code>.tar.gz</code> et <code>.zip</code>; le format ne transforme pas les sources <code>.vit</code> ou <code>.vitl</code>.</p>
-  <pre><code>[package]
-name = "my-library"
-version = "1.0.0"
-description = "Description factuelle de la bibliothèque"
-license = "MIT"
-module_root = "package"
+vitte package check
+vitte package test
+vitte package build</code></pre>
+  <p>Le manifeste <code>vitte.toml</code> contient le nom, la version SemVer, la licence, les auteurs, le répertoire des modules et les dépendances. Les builds d’archives normalisent les horodatages et identifiants de fichiers pour produire les mêmes octets à partir des mêmes sources. Core inclut <code>documentation.txt</code> et un programme d’intégration qui exerce ses modules.</p>
 
-[dependencies]
-json = "^0.1.0"</code></pre>
-  <p>Le packager crée une archive locale et son SHA-256. La commande <code>vitte publish --dry-run</code> prépare et valide les éléments de soumission. Le site ne propose pas d’API d’envoi : la publication requiert une pull request examinée par les mainteneurs du registre.</p>
+  <h2 id="format">Manifeste, archive et registre</h2>
+  <p>La distribution officielle est une archive source gzip/tar, avec racine <code>&lt;name&gt;-&lt;version&gt;/</code>. Le manifeste de release JSON v1 donne la version, la compatibilité Vitte, les dépendances, l’URL, le SHA-256 et la signature détachée Ed25519. L’index historique <code>/registry/packages.tsv</code> reste disponible pour compatibilité; le JSON v1 est la source de l’historique des versions.</p>
+  <p>Les clients utilisent HTTPS avec vérification TLS du système. L’extraction refuse les chemins absolus, traversées, liens, fichiers spéciaux, doublons, archives trop grandes et listes excessives. Le SHA-256 confirme l’identité des octets publiés; la signature établit l’identité de la clé éditrice.</p>
 
-  <h2 id="securite">Sécurité et validation des soumissions</h2>
-  <ul>
-    <li>Le client n’accepte que des URL HTTPS et conserve la validation TLS du système.</li>
-    <li>Chaque archive téléchargée doit correspondre au SHA-256 publié dans son manifeste de release.</li>
-    <li>L’extraction refuse les chemins absolus, les traversées de répertoire, les liens, les doublons et les archives dépassant les limites configurées.</li>
-    <li>Le dépôt officiel conserve une release immuable par version; une archive déjà publiée ne doit pas être remplacée sous le même numéro.</li>
-    <li>Une soumission doit inclure son manifeste, une release source vérifiable, une licence et une preuve de compatibilité. Les mainteneurs examinent l’intégrité, les dépendances et les tests avant l’ajout aux métadonnées du registre.</li>
-  </ul>
-  <p>Un SHA-256 confirme que le fichier correspond à l’empreinte déclarée; il ne prouve pas à lui seul l’identité de l’auteur. Pour une archive manuelle, vérifiez l’empreinte depuis une source de confiance indépendante.</p>
+  <h2 id="publication">Publication et déploiement</h2>
+  <pre><code>VITTE_PACKAGE_SIGNING_KEY=/secure/path/key.pem vitte package publish --registry ./docs</code></pre>
+  <p>La commande met à jour le registre statique local, le catalogue, les métadonnées, l’archive, son empreinte et sa signature. Elle ne prétend pas qu’un dossier local est déjà en ligne. Le workflow Core exécute les tests, effectue un essai d’installation depuis le registre préparé, publie le changement dans la source GitHub Pages et vérifie ensuite l’index public.</p>
 
-  <h2 id="api">Index et API statique</h2>
-  <p>Le site génère l’index du catalogue et les routes <code>/api/v1/packages/…</code> depuis les mêmes métadonnées TOML. Les champs absents ne sont pas inventés. Le registre statique fournit les fichiers d’index, de métadonnées, de versions et de manifeste; les manifests pointent vers des archives immuables réellement accessibles. La génération et les liens internes sont vérifiés par le workflow Pages. L’API de publication et l’administration des retraits ne sont pas implémentées.</p>
+  <h2 id="limitations">Portabilité vérifiée</h2>
+  <p>Le workflow de release Core valide actuellement macOS AArch64. Un package source n’établit pas à lui seul la prise en charge du backend, du runtime, de l’éditeur de liens ou des opérations atomiques sur une autre cible. Le gestionnaire utilise le pilote POSIX de Vitte et un helper Python standard; les installations globales, la sélection de dépendances optionnelles et les plateformes non testées ne sont pas annoncées comme prises en charge.</p>
 </article>

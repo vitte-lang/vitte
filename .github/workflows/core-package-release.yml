@@ -1,0 +1,126 @@
+name: Vitte Core package release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "core-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Validate, sign, publish, and install Core
+    runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      VITTE_ROOT: ${{ github.workspace }}
+      VITTEC: ${{ github.workspace }}/.bin/vittec
+      VITTE_DRIVER: ${{ github.workspace }}/scripts/vitte
+
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@v4
+
+      - name: Install QBE
+        run: brew install qbe
+
+      - name: Build the compiler and run package manager integration tests
+        run: |
+          make
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/generate_core_documentation.py --check
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/package_manager/run.py
+
+      - name: Check and test every Core module
+        working-directory: package/core
+        env:
+          VITTE_PATH: ${{ github.workspace }}/package
+        run: |
+          ../../scripts/vitte package check
+          ../../scripts/vitte package test
+
+      - name: Create a protected signing key file
+        env:
+          VITTE_PACKAGE_SIGNING_KEY: ${{ secrets.VITTE_PACKAGE_SIGNING_KEY }}
+        run: |
+          test -n "$VITTE_PACKAGE_SIGNING_KEY"
+          printf '%s\n' "$VITTE_PACKAGE_SIGNING_KEY" > "$RUNNER_TEMP/vitte-core-signing.pem"
+          chmod 600 "$RUNNER_TEMP/vitte-core-signing.pem"
+          echo "VITTE_PACKAGE_SIGNING_KEY=$RUNNER_TEMP/vitte-core-signing.pem" >> "$GITHUB_ENV"
+
+      - name: Publish the signed release into the static site source
+        working-directory: package/core
+        run: ../../scripts/vitte package publish --registry "$GITHUB_WORKSPACE/docs"
+
+      - name: Verify the staged registry from a clean project
+        run: |
+          project="$RUNNER_TEMP/core-registry-smoke"
+          mkdir -p "$project"
+          cd "$project"
+          "$GITHUB_WORKSPACE/scripts/vitte" new registry-smoke
+          cd registry-smoke
+          "$GITHUB_WORKSPACE/scripts/vitte" search core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" info core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" install core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" list
+          "$GITHUB_WORKSPACE/scripts/vitte" verify core --registry "$GITHUB_WORKSPACE/docs"
+          printf '\n# intentional smoke-test modification\n' >> .vitte/packages/core/boolean.vitl
+          "$GITHUB_WORKSPACE/scripts/vitte" repair core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" verify core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" update core --registry "$GITHUB_WORKSPACE/docs"
+          "$GITHUB_WORKSPACE/scripts/vitte" uninstall core
+          "$GITHUB_WORKSPACE/scripts/vitte" install core --registry "$GITHUB_WORKSPACE/docs"
+          cat > main.vit <<'VITTE'
+          #import <core/boolean>
+          proc main()
+              if bool_not(false)
+                  println("core-installed-from-registry-ok")
+          VITTE
+          "$GITHUB_WORKSPACE/scripts/vitte" run main.vit
+
+      - name: Publish the static registry update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/api/v1/packages/index.json docs/api/v1/packages/categories.json docs/api/v1/packages/core docs/_data/package_registry.json docs/packages/generated/package-core.html docs/registry/packages.tsv docs/registry/releases docs/registry/keys scripts/package-keys
+          if git diff --cached --quiet; then
+            echo "Registry already contains this exact release."
+          else
+            git commit -m "Publish Vitte Core 1.0.0"
+            git push origin HEAD:main
+          fi
+
+      - name: Confirm the live package index
+        run: |
+          for attempt in $(seq 1 36); do
+            if curl --fail --silent --show-error https://vitte-lang.org/api/v1/packages/core/metadata.json -o "$RUNNER_TEMP/core-metadata.json" && grep -q '"name": "core"' "$RUNNER_TEMP/core-metadata.json"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The Pages registry did not expose Core after the update." >&2
+          exit 1
+
+      - name: Exercise the official install, update, repair, and import flow
+        run: |
+          project="$RUNNER_TEMP/core-live-smoke"
+          mkdir -p "$project"
+          cd "$project"
+          "$GITHUB_WORKSPACE/scripts/vitte" new core-live-smoke
+          cd core-live-smoke
+          "$GITHUB_WORKSPACE/scripts/vitte" search core
+          "$GITHUB_WORKSPACE/scripts/vitte" info core
+          "$GITHUB_WORKSPACE/scripts/vitte" install core
+          "$GITHUB_WORKSPACE/scripts/vitte" list
+          "$GITHUB_WORKSPACE/scripts/vitte" verify core
+          "$GITHUB_WORKSPACE/scripts/vitte" update core
+          "$GITHUB_WORKSPACE/scripts/vitte" uninstall core
+          "$GITHUB_WORKSPACE/scripts/vitte" install core
+          cat > main.vit <<'VITTE'
+          #import <core/boolean>
+          proc main()
+              if bool_not(false)
+                  println("core-installed-from-registry-ok")
+          VITTE
+          "$GITHUB_WORKSPACE/scripts/vitte" run main.vit

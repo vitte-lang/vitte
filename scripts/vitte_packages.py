@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import fnmatch
+import base64
+import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -12,9 +15,11 @@ import platform
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +27,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 
-OFFICIAL_REGISTRY = "https://vitte-lang.org/registry/packages.tsv"
+OFFICIAL_REGISTRY = "https://vitte-lang.org"
 MAX_METADATA_SIZE = 8 * 1024 * 1024
 MAX_ARCHIVE_SIZE = 100 * 1024 * 1024
 MAX_EXTRACTED_SIZE = 250 * 1024 * 1024
@@ -298,13 +303,122 @@ def cache_directory() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "vitte"
 
 
+def config_directory() -> Path:
+    override = os.environ.get("VITTE_CONFIG_DIR")
+    if override:
+        return Path(override).expanduser()
+    system = platform.system()
+    if system == "Darwin":
+        return Path.home() / "Library/Application Support/Vitte"
+    if system == "Windows":
+        return Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")) / "Vitte"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "vitte"
+
+
+def registry_config_path() -> Path:
+    return config_directory() / "registries.json"
+
+
+def read_registry_config() -> dict:
+    path = registry_config_path()
+    if not path.exists():
+        return {"schemaVersion": 1, "default": "official", "registries": {"official": OFFICIAL_REGISTRY}}
+    if path.is_symlink() or not path.is_file():
+        raise PackageError(f"refusing unsafe registry configuration: {path}")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise PackageError(f"invalid registry configuration {path}: {error}") from error
+    if (not isinstance(value, dict) or value.get("schemaVersion") != 1 or
+            not isinstance(value.get("registries"), dict)):
+        raise PackageError("unsupported registry configuration schema")
+    registries = value["registries"]
+    if any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", name) or
+           not isinstance(source, str) for name, source in registries.items()):
+        raise PackageError("registry configuration contains an invalid name or source")
+    if value.get("default") not in registries:
+        raise PackageError("registry configuration default does not name a configured registry")
+    return value
+
+
+def configured_registry_source() -> str:
+    environment = os.environ.get("VITTE_REGISTRY")
+    if environment:
+        return environment
+    try:
+        config = read_registry_config()
+        return str(config["registries"][config["default"]])
+    except PackageError:
+        raise
+
+
 def _is_local_url(value: str) -> bool:
     return value.startswith("file://")
 
 
+def _is_official_registry(source: str) -> bool:
+    parsed = urllib.parse.urlparse(source)
+    return parsed.scheme == "https" and parsed.hostname == "vitte-lang.org" and parsed.port in (None, 443)
+
+
+def _trusted_key_path(key_id: str) -> Path | None:
+    roots = []
+    if os.environ.get("VITTE_TRUSTED_KEYS_DIR"):
+        roots.append(Path(os.environ["VITTE_TRUSTED_KEYS_DIR"]).expanduser())
+    if os.environ.get("VITTE_ROOT"):
+        runtime = Path(os.environ["VITTE_ROOT"]).expanduser()
+        roots.extend((runtime / "registry/keys", runtime / "docs/registry/keys"))
+    roots.extend((Path(__file__).resolve().parent / "package-keys", config_directory() / "trusted-keys"))
+    for root in roots:
+        candidate = root / f"{key_id}.pem"
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
+
+
+def verify_release_signature(record: dict, data: bytes, required: bool = False) -> None:
+    details = record.get("manifest")
+    signature = record.get("signature")
+    if signature is None and isinstance(details, dict):
+        signature = details.get("signature")
+    if signature is None:
+        if required:
+            raise PackageError(f"{record['name']}@{record['version']} has no publisher signature")
+        return
+    if not isinstance(signature, dict) or signature.get("algorithm") != "ed25519":
+        raise PackageError(f"unsupported package signature format for {record['name']}@{record['version']}")
+    key_id, encoded = signature.get("keyId"), signature.get("value")
+    if (not isinstance(key_id, str) or not re.fullmatch(r"[0-9a-f]{64}", key_id) or
+            not isinstance(encoded, str)):
+        raise PackageError(f"invalid package signature metadata for {record['name']}@{record['version']}")
+    key_path = _trusted_key_path(key_id)
+    if key_path is None:
+        raise PackageError(f"publisher key {key_id} is not trusted; install its out-of-band public key first")
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise PackageError("OpenSSL is required to verify this Ed25519 package signature")
+    try:
+        signature_data = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error) as error:
+        raise PackageError(f"invalid base64 signature for {record['name']}@{record['version']}") from error
+    with tempfile.TemporaryDirectory(prefix="vitte-signature-check-") as temporary:
+        directory = Path(temporary)
+        archive_path = directory / "archive"
+        signature_path = directory / "signature"
+        archive_path.write_bytes(data)
+        signature_path.write_bytes(signature_data)
+        result = subprocess.run(
+            [openssl, "pkeyutl", "-verify", "-pubin", "-inkey", str(key_path), "-rawin",
+             "-in", str(archive_path), "-sigfile", str(signature_path)],
+            capture_output=True, text=True, check=False,
+        )
+    if result.returncode != 0:
+        raise PackageError(f"publisher signature verification failed for {record['name']}@{record['version']}")
+
+
 class Registry:
     def __init__(self, source: str | None, offline: bool):
-        self.source = source or os.environ.get("VITTE_REGISTRY") or OFFICIAL_REGISTRY
+        self.source = source or configured_registry_source()
         self.offline = offline
         self.local_root: Path | None = None
         self.tsv_url: str | None = None
@@ -396,6 +510,7 @@ class Registry:
             if self._local_index:
                 candidates.append(self._local_index)
             candidates.extend((
+                self._local_resource("api", "v1", "packages", "index.json"),
                 self._local_resource("index", "packages.json"),
                 self._local_resource("registry", "index", "packages.json"),
                 self._local_resource("packages.json"),
@@ -460,6 +575,8 @@ class Registry:
                 "manifest": None, "metadata": {}, "dependencies": {},
                 "dependenciesKnown": False, "registrySource": str(reference),
                 "recordSource": str(reference),
+                "signatureUrl": (str(archive) + ".sig.json" if self.local_root is None else
+                                 Path(str(archive) + ".sig.json")),
             }
             records.setdefault(name, []).append(record)
         for name in records:
@@ -494,6 +611,11 @@ class Registry:
         if not isinstance(packages, list):
             raise PackageError("registry index must contain a packages array")
         base = urllib.parse.urljoin(str(reference), "./") if isinstance(reference, str) else None
+        def local_index_path(value: str) -> Path:
+            path = Path(value)
+            if isinstance(reference, Path) and reference.parts[-4:] == ("api", "v1", "packages", "index.json") and "api" not in path.parts:
+                return Path("api/v1/packages") / path
+            return path
         records: dict[str, list[dict]] = {}
         for package in packages:
             if not isinstance(package, dict) or not isinstance(package.get("name"), str):
@@ -504,7 +626,7 @@ class Registry:
             metadata = package.get("metadata", {})
             metadata_ref = package.get("metadataUrl", metadata if isinstance(metadata, str) else None)
             if metadata_ref:
-                location = Path(metadata_ref) if isinstance(reference, Path) else urllib.parse.urljoin(base, str(metadata_ref))
+                location = local_index_path(str(metadata_ref)) if isinstance(reference, Path) else urllib.parse.urljoin(base, str(metadata_ref))
                 try:
                     loaded = json.loads(self.read(location).decode("utf-8"))
                     if isinstance(loaded, dict):
@@ -551,7 +673,7 @@ class Registry:
                     manifest_ref = (f"packages/{name}/{entry['version']}/manifest.json" if isinstance(reference, Path)
                                     else f"{name}/{entry['version']}/manifest.json")
                 if isinstance(reference, Path):
-                    manifest_location: str | Path = Path(manifest_ref)
+                    manifest_location: str | Path = local_index_path(str(manifest_ref))
                 else:
                     manifest_location = urllib.parse.urljoin(base, str(manifest_ref))
                 try:
@@ -603,12 +725,36 @@ class Registry:
             self._records = self._load_tsv()
         return self._records
 
+    def _signature_record(self, record: dict) -> dict:
+        if record.get("signature") is not None:
+            return record
+        details = record.get("manifest")
+        if isinstance(details, dict) and details.get("signature") is not None:
+            return record
+        reference = record.get("signatureUrl")
+        if not reference:
+            return record
+        try:
+            payload = json.loads(self.read(reference, 64 * 1024).decode("utf-8"))
+        except (PackageError, UnicodeError, json.JSONDecodeError) as error:
+            if _is_official_registry(self.source):
+                raise PackageError(f"cannot read publisher signature for {record['name']}@{record['version']}: {error}") from error
+            return record
+        if not isinstance(payload, dict):
+            raise PackageError(f"invalid publisher signature for {record['name']}@{record['version']}")
+        updated = dict(record)
+        updated["signature"] = payload
+        return updated
+
     def archive_bytes(self, record: dict) -> bytes:
+        record = self._signature_record(record)
         digest = record["sha256"]
         destination = cache_directory() / "downloads" / "sha256" / digest
         if destination.is_file() and not destination.is_symlink():
-            if sha256(destination.read_bytes()) == digest:
-                return destination.read_bytes()
+            cached = destination.read_bytes()
+            if sha256(cached) == digest:
+                verify_release_signature(record, cached, _is_official_registry(self.source) or record.get("name") == "core")
+                return cached
             destination.unlink()
         if self.local_root is not None:
             reference = record["archive"]
@@ -620,6 +766,8 @@ class Registry:
                     data = self.read(Path(urllib.request.url2pathname(parsed.path)), MAX_ARCHIVE_SIZE)
                 elif parsed.scheme in ("", "local"):
                     data = self.read(Path(str(reference)), MAX_ARCHIVE_SIZE)
+                elif parsed.scheme == "https" and parsed.hostname == "vitte-lang.org":
+                    data = self.read(Path(urllib.parse.unquote(parsed.path).lstrip("/")), MAX_ARCHIVE_SIZE)
                 else:
                     raise PackageError("local registry archive must use a registry-relative path")
         else:
@@ -627,6 +775,7 @@ class Registry:
         actual = sha256(data)
         if actual != digest:
             raise PackageError(f"SHA-256 mismatch for {record['name']}@{record['version']}: expected {digest}, got {actual}")
+        verify_release_signature(record, data, _is_official_registry(self.source) or record.get("name") == "core")
         atomic_write(destination, data)
         return data
 
@@ -848,6 +997,65 @@ def project_cache(root: Path) -> Path:
     return path
 
 
+@contextlib.contextmanager
+def project_package_lock(root: Path):
+    directory = project_cache(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "package-manager.lock"
+    if path.is_symlink():
+        raise PackageError(f"refusing symlinked package manager lock: {path}")
+    flags = os.O_RDWR | os.O_CREAT
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError as error:
+        raise PackageError(f"cannot open package manager lock: {error}") from error
+    stream = os.fdopen(descriptor, "a+b")
+    locked = False
+    try:
+        deadline = time.monotonic() + 60
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0)
+            if not stream.read(1):
+                stream.seek(0)
+                stream.write(b"\0")
+                stream.flush()
+            while True:
+                try:
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    locked = True
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise PackageError("timed out waiting for another package manager operation")
+                    time.sleep(0.05)
+        else:
+            import fcntl
+            while True:
+                try:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise PackageError("timed out waiting for another package manager operation")
+                    time.sleep(0.05)
+        yield
+    finally:
+        if locked:
+            if os.name == "nt":
+                import msvcrt
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        stream.close()
+
+
 def read_lock(root: Path) -> dict | None:
     path = root / "vitte.lock"
     if not path.exists():
@@ -915,7 +1123,9 @@ def reserved_packages(root: Path) -> set[str]:
 def check_package_name(name: str, root: Path) -> None:
     if not PACKAGE_NAME.fullmatch(name):
         raise PackageError(f"invalid package name {name!r}; use lowercase ASCII letters, digits, _ or -")
-    if name in reserved_packages(root):
+    # Core is the one explicitly versioned standard package. Installation is
+    # further restricted to the official HTTPS registry and signed releases.
+    if name in (reserved_packages(root) - {"core"}):
         raise PackageError(f"{name!r} is reserved by the installed Vitte standard library")
 
 
@@ -1623,6 +1833,8 @@ def install_manual_archive(root: Path, archive: Path, expected_sha: str | None, 
         if not isinstance(name, str) or not isinstance(version, str) or not PACKAGE_NAME.fullmatch(name) or not parse_semver(version):
             raise PackageError("manual package manifest needs a valid name and semantic version")
         check_package_name(name, root)
+        if name == "core":
+            raise PackageError("core cannot be installed from a manual archive; use the signed official release")
         deps = package_dependencies(manifest)
         module_root = manifest.get("module_root", manifest.get("module-root", "."))
         module_path = (package_root / str(module_root)).resolve(strict=True)
@@ -1846,6 +2058,207 @@ def command_outdated(root: Path, args: list[str]) -> int:
     return 0
 
 
+def command_list(root: Path, args: list[str]) -> int:
+    positional, options = _parse_options(args, {"--json", "--verify"}, set())
+    if positional:
+        raise PackageError("usage: vitte list [--json] [--verify]")
+    installed = read_installed(root)["packages"]
+    rows = []
+    for name, record in sorted(installed.items()):
+        package_dir = root / ".vitte/packages" / name
+        try:
+            if package_dir.is_symlink() or not package_dir.is_dir():
+                raise PackageError("package directory is missing or unsafe")
+            if options.get("--verify"):
+                verify_installed_record(package_dir, record, name)
+            status = "verified" if options.get("--verify") else "installed"
+        except PackageError as error:
+            status = "invalid: " + str(error)
+        rows.append({"name": name, "version": record.get("version"), "status": status,
+                     "source": record.get("registrySource", "local-archive")})
+    if options.get("--json"):
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+    elif rows:
+        for item in rows:
+            print(f"{item['name']} {item['version']}  {item['status']}")
+    else:
+        print("No project packages are installed.")
+    return 1 if any(str(item["status"]).startswith("invalid:") for item in rows) else 0
+
+
+def _lock_record(root: Path, name: str) -> tuple[dict, dict]:
+    lock = read_lock(root)
+    if lock is None:
+        raise PackageError("no vitte.lock found; install or fetch the package first")
+    record = next((item for item in lock.get("package", [])
+                   if isinstance(item, dict) and item.get("name") == name), None)
+    if record is None:
+        raise PackageError(f"{name!r} is not present in vitte.lock")
+    return lock, record
+
+
+def command_verify(root: Path, args: list[str]) -> int:
+    positional, options = _parse_options(args, {"--json", "--offline"}, {"--registry"})
+    if len(positional) != 1:
+        raise PackageError("usage: vitte verify NAME [--offline]")
+    name = positional[0]
+    if not PACKAGE_NAME.fullmatch(name):
+        raise PackageError(f"invalid package name: {name!r}")
+    installed = read_installed(root)["packages"].get(name)
+    if not installed:
+        raise PackageError(f"{name!r} is not installed in this project")
+    package_dir = root / ".vitte/packages" / name
+    verify_installed_record(package_dir, installed, name)
+    source = options.get("--registry") or installed.get("registrySource")
+    lock, locked = _lock_record(root, name)
+    if source != "local-archive":
+        registry = Registry(str(source or lock.get("registry") or OFFICIAL_REGISTRY), bool(options.get("--offline")))
+        release = next((item for item in registry.records().get(name, [])
+                        if item["version"] == installed.get("version")), None)
+        if release is None or release["sha256"] != installed.get("sha256"):
+            raise PackageError(f"installed {name}@{installed.get('version')} does not match the registry lock")
+        registry.archive_bytes(release)
+    result = {"name": name, "version": installed.get("version"), "files": len(installed.get("files", [])),
+              "sha256": installed.get("sha256"), "publisherSignature": source != "local-archive"}
+    if options.get("--json"):
+        print(json.dumps(result, indent=2))
+    else:
+        authenticity = "archive checksum and publisher signature verified" if result["publisherSignature"] else "local checksum only"
+        print(f"Verified {name} {result['version']}: {result['files']} installed files; {authenticity}.")
+    return 0
+
+
+def command_repair(root: Path, args: list[str]) -> int:
+    positional, options = _parse_options(args, {"--offline"}, {"--registry"})
+    if len(positional) != 1:
+        raise PackageError("usage: vitte repair NAME [--offline]")
+    name = positional[0]
+    if not PACKAGE_NAME.fullmatch(name):
+        raise PackageError(f"invalid package name: {name!r}")
+    lock, locked = _lock_record(root, name)
+    if lock.get("registry") == "local-archive":
+        raise PackageError("manual archives cannot be repaired automatically; reinstall from the original trusted archive")
+    registry = Registry(options.get("--registry") or lock.get("registry"), bool(options.get("--offline")))
+    release = next((item for item in registry.records().get(name, [])
+                    if item["version"] == locked.get("version")), None)
+    checksum = str(locked.get("checksum", "")).removeprefix("sha256:")
+    if not release or release["sha256"] != checksum:
+        raise PackageError(f"locked release {name}@{locked.get('version')} is missing or changed in the registry")
+    # Fetch and authenticate the exact locked bytes before moving any local data.
+    registry.archive_bytes(release)
+    installed = read_installed(root)
+    old = installed["packages"].get(name)
+    destination = root / ".vitte/packages" / name
+    if destination.is_symlink() or destination.parent.is_symlink():
+        raise PackageError(f"refusing symlinked installation path for {name}")
+    if destination.exists():
+        if old:
+            remove_owned_package(root, name, old)
+        orphan = destination
+        if orphan.exists():
+            orphan_parent = project_cache(root) / "orphaned-packages"
+            orphan_parent.mkdir(parents=True, exist_ok=True)
+            orphan_target = orphan_parent / f"{name}-before-repair"
+            sequence = 1
+            while orphan_target.exists() or orphan_target.is_symlink():
+                orphan_target = orphan_parent / f"{name}-before-repair-{sequence}"
+                sequence += 1
+            orphan.rename(orphan_target)
+            print(f"Preserved local changes under {orphan_target}")
+    installed["packages"].pop(name, None)
+    result = install_release(root, release, registry, installed)
+    installed["packages"][name] = result
+    atomic_write(project_cache(root) / "installed.json", (json.dumps(installed, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    print(f"Repaired {name} {result['version']} from its locked, verified release")
+    return 0
+
+
+def command_registry(root: Path, args: list[str]) -> int:
+    if not args:
+        raise PackageError("usage: vitte registry list|add|remove|update")
+    action, rest = args[0], args[1:]
+    config = read_registry_config()
+    registries = dict(config["registries"])
+    path = registry_config_path()
+    if action == "list":
+        if rest:
+            raise PackageError("usage: vitte registry list")
+        print("NAME\tSOURCE\tDEFAULT")
+        for name, source in sorted(registries.items()):
+            print(f"{name}\t{source}\t{'yes' if name == config['default'] else 'no'}")
+        return 0
+    if action == "add":
+        positional, options = _parse_options(rest, {"--default"}, set())
+        if len(positional) != 2:
+            raise PackageError("usage: vitte registry add NAME SOURCE [--default]")
+        name, source = positional
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", name):
+            raise PackageError(f"invalid registry name: {name!r}")
+        if name == "official" and source != OFFICIAL_REGISTRY:
+            raise PackageError("the reserved official registry name cannot be reassigned")
+        Registry(source, False).records()
+        if name in registries and registries[name] != source:
+            raise PackageError(f"registry {name!r} already exists with a different source")
+        registries[name] = source
+        if options.get("--default"):
+            config["default"] = name
+        config["registries"] = registries
+        atomic_write(path, (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), 0o600)
+        print(f"Configured registry {name}: {source}")
+        return 0
+    if action == "remove":
+        if len(rest) != 1:
+            raise PackageError("usage: vitte registry remove NAME")
+        name = rest[0]
+        if name == "official":
+            raise PackageError("the official registry cannot be removed")
+        if name not in registries:
+            raise PackageError(f"registry {name!r} is not configured")
+        if name == config["default"]:
+            raise PackageError("cannot remove the default registry; add another with --default first")
+        del registries[name]
+        config["registries"] = registries
+        atomic_write(path, (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8"), 0o600)
+        print(f"Removed registry {name}")
+        return 0
+    if action == "update":
+        if len(rest) > 1:
+            raise PackageError("usage: vitte registry update [NAME]")
+        names = rest or [config["default"]]
+        for name in names:
+            if name not in registries:
+                raise PackageError(f"registry {name!r} is not configured")
+            releases = Registry(registries[name], False).records()
+            print(f"Updated {name}: {len(releases)} package(s), {sum(map(len, releases.values()))} release(s)")
+        return 0
+    raise PackageError(f"unknown registry action: {action}")
+
+
+def command_cache_list(args: list[str]) -> int:
+    if args:
+        raise PackageError("usage: vitte cache list")
+    base = cache_directory()
+    rows = []
+    for category in ("registry", "downloads", "packages", "metadata"):
+        target = base / category
+        if target.is_symlink():
+            raise PackageError(f"refusing symlinked cache entry: {target}")
+        if target.is_dir():
+            for path in target.rglob("*"):
+                if path.is_symlink():
+                    raise PackageError(f"refusing symlinked cache entry: {path}")
+                if path.is_file():
+                    rows.append((category, path, path.stat().st_size))
+    print(f"Cache: {base}")
+    if rows:
+        for category, path, size in sorted(rows, key=lambda row: (row[0], str(row[1]))):
+            print(f"{category}\t{size}\t{path.relative_to(base)}")
+        print(f"{len(rows)} file(s), {sum(row[2] for row in rows)} bytes")
+    else:
+        print("Cache is empty.")
+    return 0
+
+
 def command_package_init(root: Path, args: list[str]) -> int:
     positional, options = _parse_options(args, set(), set())
     if len(positional) > 1:
@@ -1915,6 +2328,77 @@ def validate_project_package(root: Path) -> tuple[dict, list[Path]]:
     return manifest, source_files
 
 
+def _package_compiler(root: Path) -> str:
+    candidates = [os.environ.get("VITTEC", "")]
+    if os.environ.get("VITTE_ROOT"):
+        candidates.extend((str(Path(os.environ["VITTE_ROOT"]) / ".bin/vittec"),
+                           str(Path(os.environ["VITTE_ROOT"]) / "bin/vittec")))
+    candidates.extend((str(root / ".bin/vittec"), str(root / "../../.bin/vittec")))
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return str(Path(candidate).resolve())
+    located = shutil.which("vittec")
+    if located:
+        return located
+    raise PackageError("vittec was not found; set VITTEC or install the Vitte compiler")
+
+
+def _package_import_path(root: Path, module_root: str) -> str:
+    source_root = (root / module_root).resolve(strict=True)
+    paths = [str(source_root.parent)]
+    project_store = root / ".vitte/packages"
+    if project_store.is_dir() and not project_store.is_symlink():
+        paths.append(str(project_store.resolve()))
+    paths.extend(item for item in os.environ.get("VITTE_PATH", "").split(os.pathsep) if item)
+    return os.pathsep.join(dict.fromkeys(paths))
+
+
+def command_package_check(root: Path) -> tuple[dict, list[Path]]:
+    manifest, source_files = validate_project_package(root)
+    package = manifest["package"]
+    module_root = package.get("module-root", package.get("module_root", "package/" + package["name"]))
+    compiler = _package_compiler(root)
+    environment = dict(os.environ)
+    environment["VITTE_PATH"] = _package_import_path(root, module_root)
+    for source in sorted(source_files):
+        result = subprocess.run([compiler, "--check", str(source)], cwd=root, env=environment,
+                                check=False, text=True)
+        if result.returncode:
+            raise PackageError(f"compiler rejected package module {source.relative_to(root)} (exit {result.returncode})")
+    print(f"Checked {package['name']} {package['version']}: {len(source_files)} .vitl module(s)")
+    return manifest, source_files
+
+
+def command_package_test(root: Path) -> int:
+    manifest, _ = command_package_check(root)
+    test_root = root / "tests"
+    tests = sorted(path for path in test_root.rglob("*.vit") if path.is_file() and not path.is_symlink()) if test_root.is_dir() else []
+    if not tests:
+        raise PackageError("package has no tests; add executable .vit files under tests/")
+    module_root = manifest["package"].get("module-root", manifest["package"].get("module_root", "package/" + manifest["package"]["name"]))
+    driver = os.environ.get("VITTE_DRIVER")
+    if driver and Path(driver).is_file() and os.access(driver, os.X_OK):
+        driver = str(Path(driver).resolve())
+    else:
+        candidates = [root / "scripts/vitte", root / "../../scripts/vitte"]
+        driver = next((str(candidate.resolve()) for candidate in candidates
+                       if candidate.is_file() and os.access(candidate, os.X_OK)), shutil.which("vitte"))
+    if not driver:
+        raise PackageError("vitte driver was not found; set VITTE_DRIVER or install the Vitte CLI")
+    environment = dict(os.environ)
+    environment["VITTE_PATH"] = _package_import_path(root, module_root)
+    if os.environ.get("VITTE_ROOT"):
+        environment["VITTE_ROOT"] = os.environ["VITTE_ROOT"]
+    with tempfile.TemporaryDirectory(prefix="vitte-package-tests-") as temporary:
+        for test in tests:
+            print(f"Running {test.relative_to(root)}")
+            result = subprocess.run([driver, "run", str(test)], cwd=temporary, env=environment, check=False)
+            if result.returncode:
+                return result.returncode
+    print(f"Passed {len(tests)} package test(s)")
+    return 0
+
+
 def command_package_pack(root: Path, args: list[str], dry_run: bool = False) -> int:
     positional, options = _parse_options(args, {"--dry-run"}, {"--output"})
     if positional:
@@ -1929,8 +2413,8 @@ def command_package_pack(root: Path, args: list[str], dry_run: bool = False) -> 
     if output.parent.is_symlink() or output.is_symlink():
         raise PackageError(f"refusing symlinked package output: {output}")
     excluded = {".git", ".vitte", "build", "target", "dist", "node_modules", ".cache", "__pycache__"}
-    content = io.BytesIO()
-    with tarfile.open(fileobj=content, mode="w:gz", format=tarfile.PAX_FORMAT) as archive:
+    tar_bytes = io.BytesIO()
+    with tarfile.open(fileobj=tar_bytes, mode="w", format=tarfile.PAX_FORMAT) as archive:
         for path in sorted(root.rglob("*")):
             relative = path.relative_to(root)
             if any(part in excluded or part.startswith(".") for part in relative.parts):
@@ -1944,7 +2428,19 @@ def command_package_pack(root: Path, args: list[str], dry_run: bool = False) -> 
             if path.stat().st_size > MAX_EXTRACTED_SIZE:
                 raise PackageError(f"package file is too large: {relative}")
             arcname = f"{name}-{version}/{relative.as_posix()}"
-            archive.add(path, arcname=arcname, recursive=False)
+            info = tarfile.TarInfo(arcname)
+            info.size = path.stat().st_size
+            info.mode = 0o644
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            with path.open("rb") as source:
+                archive.addfile(info, source)
+    content = io.BytesIO()
+    # Stored DEFLATE blocks avoid zlib-version-dependent compressor decisions,
+    # making release bytes reproducible across supported Python builds.
+    with gzip.GzipFile(fileobj=content, mode="wb", filename="", mtime=0, compresslevel=0) as stream:
+        stream.write(tar_bytes.getvalue())
     data = content.getvalue()
     if len(data) > MAX_ARCHIVE_SIZE:
         raise PackageError("package archive exceeds the download size limit")
@@ -1963,7 +2459,7 @@ def command_package_pack(root: Path, args: list[str], dry_run: bool = False) -> 
 
 def command_package(root: Path, args: list[str]) -> int:
     if not args:
-        raise PackageError("usage: vitte package init|validate|pack|info|versions|dependencies|docs")
+        raise PackageError("usage: vitte package init|check|build|test|download|publish|info|versions|dependencies|docs")
     action, rest = args[0], args[1:]
     if action == "init":
         return command_package_init(root, rest)
@@ -1974,8 +2470,26 @@ def command_package(root: Path, args: list[str]) -> int:
         package = manifest["package"]
         print(f"Valid package {package['name']} {package['version']} ({len(modules)} .vitl module(s))")
         return 0
+    if action == "check":
+        if rest:
+            raise PackageError("usage: vitte package check")
+        command_package_check(root)
+        return 0
+    if action == "test":
+        if rest:
+            raise PackageError("usage: vitte package test")
+        return command_package_test(root)
+    if action == "build":
+        if rest and not any(item == "--output" or item.startswith("--output=") for item in rest):
+            raise PackageError("usage: vitte package build [--output FILE]")
+        command_package_check(root)
+        return command_package_pack(root, rest)
+    if action == "download":
+        return command_download(root, rest)
     if action == "pack":
         return command_package_pack(root, rest)
+    if action == "publish":
+        return command_publish(root, rest)
     if action in ("info", "versions", "dependencies", "docs"):
         return command_info(root, action, rest)
     raise PackageError(f"unknown package action: {action}")
@@ -1984,18 +2498,221 @@ def command_package(root: Path, args: list[str]) -> int:
 def command_publish(root: Path, args: list[str]) -> int:
     positional, options = _parse_options(args, {"--dry-run"}, {"--registry"})
     if positional:
-        raise PackageError("usage: vitte publish [--dry-run]")
+        raise PackageError("usage: vitte publish --registry STATIC_SITE_DIRECTORY [--dry-run]")
     manifest, modules = validate_project_package(root)
     package = manifest["package"]
     if options.get("--dry-run"):
+        command_package_check(root)
         return command_package_pack(root, ["--dry-run"], dry_run=True)
+    registry_value = options.get("--registry")
+    if not registry_value:
+        raise PackageError("the official site is a static registry with no upload API; pass a local site directory and deploy it through the release workflow")
+    registry_root = Path(str(registry_value)).expanduser().resolve(strict=True)
+    if registry_root.is_symlink() or not registry_root.is_dir():
+        raise PackageError("--registry must name a local static site directory")
+    index_path = registry_root / "api/v1/packages/index.json"
+    if index_path.is_symlink() or not index_path.is_file():
+        raise PackageError(f"static registry index does not exist: {index_path}")
+    command_package_check(root)
     artifact = root / "dist" / f"{package['name']}-{package['version']}.tar.gz"
     checksum = artifact.with_suffix(artifact.suffix + ".sha256")
-    if not artifact.is_file() or not checksum.is_file():
-        command_package_pack(root, [])
-    print("The official registry exposes static downloads and has no direct publish API.", file=sys.stderr)
-    print(f"Prepared {artifact} and {checksum}; submit the release metadata through the registry repository review workflow.", file=sys.stderr)
-    return 2
+    command_package_pack(root, ["--output", str(artifact)])
+    data = artifact.read_bytes()
+    digest = sha256(data)
+    key_value = os.environ.get("VITTE_PACKAGE_SIGNING_KEY")
+    if not key_value:
+        raise PackageError("VITTE_PACKAGE_SIGNING_KEY must name the Ed25519 private key used by the release workflow")
+    private_key = Path(key_value).expanduser().resolve(strict=True)
+    if private_key.is_symlink() or not private_key.is_file():
+        raise PackageError("package signing key must be a regular, non-symlinked file")
+    if os.name != "nt" and stat.S_IMODE(private_key.stat().st_mode) & 0o077:
+        raise PackageError("package signing key permissions must be owner-only (0600 or stricter)")
+    openssl = shutil.which("openssl")
+    if not openssl:
+        raise PackageError("OpenSSL is required to sign release archives")
+    with tempfile.TemporaryDirectory(prefix="vitte-package-publish-") as temporary:
+        stage = Path(temporary)
+        archive_path, signature_path, public_path, der_path = (stage / "archive", stage / "signature", stage / "public.pem", stage / "public.der")
+        archive_path.write_bytes(data)
+        signed = subprocess.run([openssl, "pkeyutl", "-sign", "-inkey", str(private_key), "-rawin",
+                                 "-in", str(archive_path), "-out", str(signature_path)],
+                                capture_output=True, text=True, check=False)
+        public = subprocess.run([openssl, "pkey", "-in", str(private_key), "-pubout", "-out", str(public_path)],
+                                capture_output=True, text=True, check=False)
+        der = subprocess.run([openssl, "pkey", "-pubin", "-in", str(public_path), "-outform", "DER", "-out", str(der_path)],
+                             capture_output=True, text=True, check=False)
+        if signed.returncode or public.returncode or der.returncode:
+            details = (signed.stderr + public.stderr + der.stderr).strip()
+            raise PackageError(f"cannot sign release with the configured Ed25519 key: {details}")
+        key_id = sha256(der_path.read_bytes())
+        signature = {"algorithm": "ed25519", "keyId": key_id,
+                     "value": base64.b64encode(signature_path.read_bytes()).decode("ascii")}
+        public_bytes = public_path.read_bytes()
+
+    release_dir = registry_root / "registry/releases"
+    release_dir.mkdir(parents=True, exist_ok=True)
+    release_archive = release_dir / artifact.name
+    if release_archive.exists() and sha256(release_archive.read_bytes()) != digest:
+        raise PackageError(f"refusing to replace an existing release archive with different bytes: {release_archive}")
+    atomic_write(release_archive, data)
+    signature_sidecar = release_archive.with_suffix(release_archive.suffix + ".sig.json")
+    atomic_write(signature_sidecar, (json.dumps(signature, indent=2) + "\n").encode("utf-8"))
+    keys_dir = registry_root / "registry/keys"
+    keys_dir.mkdir(parents=True, exist_ok=True)
+    public_key = keys_dir / f"{key_id}.pem"
+    if public_key.exists() and public_key.read_bytes() != public_bytes:
+        raise PackageError(f"registry already has a different key under fingerprint {key_id}")
+    atomic_write(public_key, public_bytes)
+    pinned_keys = Path(__file__).resolve().parent / "package-keys"
+    pinned_keys.mkdir(parents=True, exist_ok=True)
+    pinned_key = pinned_keys / f"{key_id}.pem"
+    if pinned_key.exists() and pinned_key.read_bytes() != public_bytes:
+        raise PackageError(f"client already pins a different key under fingerprint {key_id}")
+    atomic_write(pinned_key, public_bytes)
+
+    release_path = Path("api/v1/packages") / package["name"] / package["version"] / "manifest.json"
+    release_file = registry_root / release_path
+    description = package.get("description", "")
+    authors = package.get("authors", [])
+    if isinstance(authors, str):
+        authors = [authors]
+    compatibility = package.get("minimum-vitte-version", package.get("minimum_vitte_version", ""))
+    manifest_value = {
+        "schemaVersion": 1,
+        "name": package["name"],
+        "version": package["version"],
+        "description": description,
+        "license": package.get("license", ""),
+        "authors": authors,
+        "documentation": f"/packages/{package['name']}/",
+        "compatibility": {"vitte": compatibility},
+        "platforms": package.get("platforms", []),
+        "architectures": package.get("architectures", []),
+        "dependencies": package_dependencies(manifest),
+        "archive": f"https://vitte-lang.org/registry/releases/{artifact.name}",
+        "sha256": digest,
+        "signature": signature,
+        "build": {"format": "vitte-source-tar-gzip-v1", "moduleCount": len(modules),
+                  "compiler": get_vitte_version(root), "sourceOnly": True},
+    }
+    if release_file.exists():
+        try:
+            existing = json.loads(release_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            raise PackageError(f"existing release manifest is invalid: {error}") from error
+        if existing.get("sha256") != digest:
+            raise PackageError(f"release {package['name']}@{package['version']} is immutable and already has another digest")
+    atomic_write(release_file, (json.dumps(manifest_value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    metadata = {
+        "schemaVersion": 1,
+        "name": package["name"],
+        "description": description,
+        "publisher": "Vitte Foundation",
+        "status": "official",
+        "license": package.get("license", ""),
+        "license_url": "https://vitte-lang.org/license/vfpl-1.0/",
+        "categories": ["system"],
+        "authors": authors,
+        "documentation": f"https://vitte-lang.org/packages/{package['name']}/",
+        "platforms": package.get("platforms", []),
+        "architectures": package.get("architectures", []),
+    }
+    metadata_file = registry_root / "api/v1/packages" / package["name"] / "metadata.json"
+    atomic_write(metadata_file, (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    if not isinstance(index, dict) or index.get("schemaVersion") != 1 or not isinstance(index.get("packages"), list):
+        raise PackageError("static registry index has an unsupported schema")
+    entries = index["packages"]
+    package_entry = next((entry for entry in entries if isinstance(entry, dict) and entry.get("name") == package["name"]), None)
+    if package_entry is None:
+        package_entry = {"name": package["name"], "metadataUrl": f"{package['name']}/metadata.json", "versions": []}
+        entries.append(package_entry)
+    versions = package_entry.get("versions", [])
+    if not isinstance(versions, list):
+        raise PackageError(f"registry versions for {package['name']} are not an array")
+    version_record = {"version": package["version"],
+                      "manifest": f"{package['name']}/{package['version']}/manifest.json"}
+    versions = [item for item in versions if not (isinstance(item, dict) and item.get("version") == package["version"])]
+    versions.append(version_record)
+    versions.sort(key=lambda item: Registry._sort_key(item["version"]), reverse=True)
+    package_entry["versions"] = versions
+    entries.sort(key=lambda item: item.get("name", ""))
+    atomic_write(index_path, (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    versions_file = registry_root / "api/v1/packages" / package["name"] / "versions.json"
+    atomic_write(versions_file, (json.dumps({"schemaVersion": 1, "name": package["name"],
+                                             "versions": [item["version"] for item in versions]}, indent=2) + "\n").encode("utf-8"))
+    catalogue_path = registry_root / "_data/package_registry.json"
+    if catalogue_path.is_file() and not catalogue_path.is_symlink():
+        catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+        catalogue_packages = catalogue.get("packages")
+        if not isinstance(catalogue_packages, list):
+            raise PackageError("site package catalogue has an invalid packages list")
+        published_at = os.environ.get("VITTE_PACKAGE_PUBLISHED_AT", "")
+        if not published_at:
+            import datetime
+            published_at = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        release_info = {"version": package["version"], "compatible_vitte_versions": [compatibility],
+                        "download_url": manifest_value["archive"], "release_url": manifest_value["archive"],
+                        "release_tag": f"core-v{package['version']}", "sha256": digest,
+                        "published_at": published_at, "updated_at": published_at,
+                        "archive_size_bytes": len(data), "signature_key_id": key_id}
+        entry = {
+            "name": package["name"], "description": description,
+            "publisher": "Vitte Foundation", "repository_url": "https://github.com/vitte-lang/vitte",
+            "documentation_url": f"https://vitte-lang.org/packages/{package['name']}/",
+            "readme_url": "https://github.com/vitte-lang/vitte/blob/main/package/core/README.md",
+            "status": "official", "categories": ["system"],
+            "keywords": ["standard library", "core", "memory", "numeric", "algorithms"],
+            "native_dependencies": [], "license": package.get("license", ""),
+            "license_url": "https://vitte-lang.org/license/vfpl-1.0/",
+            "version": package["version"], "compatible_vitte_versions": [compatibility],
+            "compatibility_verified": "vitte package check and package test on macOS AArch64",
+            "download_url": manifest_value["archive"], "release_url": manifest_value["archive"],
+            "release_tag": f"core-v{package['version']}", "sha256": digest,
+            "source_commit": os.environ.get("GITHUB_SHA", "local-working-tree"),
+            "dependencies": package_dependencies(manifest), "versions": [release_info],
+            "published_at": published_at, "updated_at": published_at,
+            "archive_size_bytes": len(data), "signature_key_id": key_id, "url": f"/packages/{package['name']}/",
+            "authors": authors, "platforms": package.get("platforms", []),
+            "architectures": package.get("architectures", []),
+        }
+        catalogue_packages = [item for item in catalogue_packages if not (isinstance(item, dict) and item.get("name") == package["name"])]
+        catalogue_packages.append(entry)
+        catalogue_packages.sort(key=lambda item: item.get("name", ""))
+        for category in catalogue.get("categories", []):
+            if isinstance(category, dict) and category.get("slug") == "system":
+                category["count"] = sum(1 for item in catalogue_packages
+                                        if isinstance(item, dict) and "system" in item.get("categories", []))
+        atomic_write(catalogue_path, (json.dumps(catalogue, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        api_categories_path = registry_root / "api/v1/packages/categories.json"
+        if api_categories_path.is_file() and not api_categories_path.is_symlink():
+            api_categories = json.loads(api_categories_path.read_text(encoding="utf-8"))
+            api_values = api_categories.get("categories", []) if isinstance(api_categories, dict) else []
+            for category in api_values:
+                if isinstance(category, dict) and category.get("slug") in entry.get("categories", []):
+                    category["packages"] = sorted(item.get("name") for item in catalogue_packages
+                                                   if isinstance(item, dict) and category["slug"] in item.get("categories", []))
+            atomic_write(api_categories_path, (json.dumps(api_categories, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    detail_page = registry_root / "packages/generated/package-core.html"
+    if not detail_page.exists():
+        atomic_write(detail_page, (
+            "---\nlayout: default\ntitle: \"core · Vitte standard package\"\n"
+            "description: \"The Vitte Core standard library package: module source, compatibility, integrity, documentation, and installation details.\"\n"
+            "permalink: \"/packages/core/\"\npackage_name: \"core\"\n---\n"
+            "{% include package-detail-page.html %}\n"
+        ).encode("utf-8"))
+    tsv = registry_root / "registry/packages.tsv"
+    if tsv.is_file() and not tsv.is_symlink():
+        lines = [line for line in tsv.read_text(encoding="utf-8").splitlines()
+                 if not line.startswith(package["name"] + "|")]
+        lines.append("|".join((package["name"], package["version"], str(compatibility),
+                               manifest_value["archive"], digest)))
+        atomic_write(tsv, ("\n".join(lines) + "\n").encode("utf-8"))
+    print(f"Published {package['name']} {package['version']} into static registry source {registry_root}")
+    print(f"SHA-256: {digest}")
+    print(f"Ed25519 key: {key_id}")
+    print("The release is live after this static site directory is deployed.")
+    return 0
 
 
 def command_archive_install(root: Path, record: dict, registry: Registry, installed: dict) -> dict:
@@ -2017,69 +2734,88 @@ def module_path_output(root: Path) -> int:
     return 0
 
 
+def _dispatch_package_command(root: Path, command: str, rest: list[str]) -> int:
+    if command in ("add", "install"):
+        return command_add(root, rest)
+    if command in ("remove", "uninstall"):
+        return command_remove(root, rest)
+    if command in ("update", "upgrade"):
+        return command_update(root, rest)
+    if command == "download":
+        return command_download(root, rest)
+    if command == "search":
+        return command_search(root, rest)
+    if command == "info":
+        return command_info(root, "info", rest)
+    if command == "list":
+        return command_list(root, rest)
+    if command == "verify":
+        return command_verify(root, rest)
+    if command == "repair":
+        return command_repair(root, rest)
+    if command == "registry":
+        return command_registry(root, rest)
+    if command == "package":
+        return command_package(root, rest)
+    if command == "fetch":
+        return command_fetch(root, rest)
+    if command == "tree":
+        return command_tree(root, rest)
+    if command == "outdated":
+        return command_outdated(root, rest)
+    if command == "publish":
+        return command_publish(root, rest)
+    if command == "module-paths":
+        if rest:
+            raise PackageError("internal command module-paths accepts no arguments")
+        return module_path_output(root)
+    if command == "has-dependencies":
+        if rest:
+            raise PackageError("internal command has-dependencies accepts no arguments")
+        try:
+            _, regular, development = requirements_for(root)
+        except PackageError as error:
+            if "no regular vitte.toml" in str(error):
+                return 3
+            raise
+        return 0 if regular or development else 3
+    if command == "cache-clean":
+        if rest not in ([], ["--dry-run"]):
+            raise PackageError("usage: vitte cache-clean [--dry-run]")
+        path = cache_directory()
+        if rest:
+            for name in ("registry", "downloads", "packages", "metadata"):
+                target = path / name
+                if target.exists() or target.is_symlink():
+                    if target.is_symlink():
+                        raise PackageError(f"refusing symlinked cache entry: {target}")
+                    print(target)
+            return 0
+        for name in ("registry", "downloads", "packages", "metadata"):
+            target = path / name
+            if target.is_symlink():
+                raise PackageError(f"refusing symlinked cache entry: {target}")
+            if target.exists():
+                shutil.rmtree(target)
+        print(f"Removed Vitte package cache entries under {path}")
+        return 0
+    if command == "cache-list":
+        return command_cache_list(rest)
+    raise PackageError(f"unknown package command: {command}")
+
+
 def main(root: Path, args: list[str]) -> int:
     root = root.expanduser().resolve()
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: vitte add|remove|update|fetch|download|search|tree|outdated|package|publish ...")
-        print("The default source is the static Vitte registry at " + OFFICIAL_REGISTRY)
+        print("Usage: vitte install|remove|update|upgrade|list|verify|repair|search|info|registry|cache|package ...")
+        print("The default source is the configured static Vitte registry.")
         return 0
     command, rest = args[0], args[1:]
     try:
-        if command in ("add", "install"):
-            return command_add(root, rest)
-        if command == "download":
-            return command_download(root, rest)
-        if command == "search":
-            return command_search(root, rest)
-        if command == "package":
-            return command_package(root, rest)
-        if command == "remove":
-            return command_remove(root, rest)
-        if command == "update":
-            return command_update(root, rest)
-        if command == "fetch":
-            return command_fetch(root, rest)
-        if command == "tree":
-            return command_tree(root, rest)
-        if command == "outdated":
-            return command_outdated(root, rest)
-        if command == "publish":
-            return command_publish(root, rest)
-        if command == "module-paths":
-            if rest:
-                raise PackageError("internal command module-paths accepts no arguments")
-            return module_path_output(root)
-        if command == "has-dependencies":
-            if rest:
-                raise PackageError("internal command has-dependencies accepts no arguments")
-            try:
-                _, regular, development = requirements_for(root)
-            except PackageError as error:
-                if "no regular vitte.toml" in str(error):
-                    return 3
-                raise
-            return 0 if regular or development else 3
-        if command == "cache-clean":
-            if rest not in ([], ["--dry-run"]):
-                raise PackageError("usage: vitte cache-clean [--dry-run]")
-            path = cache_directory()
-            if rest:
-                for name in ("registry", "downloads", "packages", "metadata"):
-                    target = path / name
-                    if target.exists() or target.is_symlink():
-                        if target.is_symlink():
-                            raise PackageError(f"refusing symlinked cache entry: {target}")
-                        print(target)
-                return 0
-            for name in ("registry", "downloads", "packages", "metadata"):
-                target = path / name
-                if target.is_symlink():
-                    raise PackageError(f"refusing symlinked cache entry: {target}")
-                if target.exists():
-                    shutil.rmtree(target)
-            print(f"Removed Vitte package cache entries under {path}")
-            return 0
-        raise PackageError(f"unknown package command: {command}")
+        if command in {"add", "install", "remove", "uninstall", "update", "upgrade", "fetch", "repair"}:
+            with project_package_lock(root):
+                return _dispatch_package_command(root, command, rest)
+        return _dispatch_package_command(root, command, rest)
     except (PackageError, OSError, ValueError, KeyError) as error:
         print(f"vitte {command}: {error}", file=sys.stderr)
         return 1

@@ -246,7 +246,7 @@ native-check: $(BINOUT)/vittec $(BINOUT)/vitte $(BINOUT)/vitte-runtime-test
 	@UBSAN_OPTIONS="$${UBSAN_OPTIONS:+$${UBSAN_OPTIONS}:}halt_on_error=1" VITTE_ROOT="$(CURDIR)" ./tests/stdlib/run "$(CURDIR)/$(BINOUT)/vitte"
 
 install: $(BINOUT)/vittec $(BINOUT)/vitte $(BINOUT)/vitte-lsp $(BINOUT)/vitte-fmt $(BINOUT)/vitte-dbg
-	mkdir -p "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(PREFIX)/lib/vitte/package" "$(DESTDIR)$(PREFIX)/lib/vitte/cli" "$(DESTDIR)$(PREFIX)/share/doc/vitte"
+	mkdir -p "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(PREFIX)/lib/vitte/package" "$(DESTDIR)$(PREFIX)/lib/vitte/cli/package-keys" "$(DESTDIR)$(PREFIX)/share/doc/vitte"
 	install -m 755 $(BINOUT)/vittec "$(DESTDIR)$(BINDIR)/vittec"
 	install -m 755 $(BINOUT)/vitte "$(DESTDIR)$(BINDIR)/vitte"
 	install -m 755 $(BINOUT)/vitte-lsp "$(DESTDIR)$(BINDIR)/vitte-lsp"
@@ -254,6 +254,7 @@ install: $(BINOUT)/vittec $(BINOUT)/vitte $(BINOUT)/vitte-lsp $(BINOUT)/vitte-fm
 	install -m 755 $(BINOUT)/vitte-dbg "$(DESTDIR)$(BINDIR)/vitte-dbg"
 	install -m 644 rt/vitte.c rt/vitte_io.c rt/vitte.h "$(DESTDIR)$(PREFIX)/lib/vitte"
 	install -m 644 scripts/vitte_cli.py scripts/vitte_packages.py "$(DESTDIR)$(PREFIX)/lib/vitte/cli/"
+	@if [ -d scripts/package-keys ]; then for key in scripts/package-keys/*.pem; do [ -f "$$key" ] || continue; install -m 644 "$$key" "$(DESTDIR)$(PREFIX)/lib/vitte/cli/package-keys/"; done; fi
 	install -m 644 VERSION "$(DESTDIR)$(PREFIX)/lib/vitte/VERSION"
 	@find package -type f -name '*.vitl' -print | while IFS= read -r source; do \
 		destination="$(DESTDIR)$(PREFIX)/lib/vitte/package/$${source#package/}"; \
@@ -301,6 +302,8 @@ uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/lib/vitte/vitte.c" "$(DESTDIR)$(PREFIX)/lib/vitte/vitte.h"
 	rm -f "$(DESTDIR)$(PREFIX)/lib/vitte/vitte_io.c"
 	rm -f "$(DESTDIR)$(PREFIX)/lib/vitte/cli/vitte_cli.py" "$(DESTDIR)$(PREFIX)/lib/vitte/cli/vitte_packages.py" "$(DESTDIR)$(PREFIX)/lib/vitte/VERSION"
+	@if [ -d scripts/package-keys ]; then for key in scripts/package-keys/*.pem; do [ -f "$$key" ] || continue; rm -f "$(DESTDIR)$(PREFIX)/lib/vitte/cli/package-keys/$${key##*/}"; done; fi
+	rmdir "$(DESTDIR)$(PREFIX)/lib/vitte/cli/package-keys" 2>/dev/null || true
 	rmdir "$(DESTDIR)$(PREFIX)/lib/vitte/cli" 2>/dev/null || true
 	@find package -type f -name '*.vitl' -print | while IFS= read -r source; do \
 		rm -f "$(DESTDIR)$(PREFIX)/lib/vitte/package/$${source#package/}"; \
