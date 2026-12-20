@@ -233,7 +233,14 @@ def verify_real_dap_handshake(env: dict[str, str], adapter: str,
         if response.get("success") is not True:
             fail(f"LLDB DAP disconnect failed: {response!r}")
         process.stdin.close()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            # Some LLDB DAP builds acknowledge disconnect but keep their stdio
+            # server alive. The protocol is verified; stop the external adapter
+            # so the test cannot leak a process into the surrounding suite.
+            process.terminate()
+            process.wait(timeout=3)
     except (OSError, subprocess.TimeoutExpired) as error:
         fail(f"could not complete LLDB DAP handshake: {error}")
     finally:
