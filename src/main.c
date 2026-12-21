@@ -12,6 +12,7 @@
 #include "check.h"
 #include "diagnostic.h"
 #include "emit.h"
+#include "editor.h"
 #include "gen.h"
 #include "lex.h"
 #include "parse.h"
@@ -23,10 +24,11 @@ static void
 usage(const char *argv_0)
 {
 	xfprintf(stderr,
-		"Usage: %s [--check | --emit-ir] [-a arch] [-D ident[:type]=value] [-e symbol] [-M path] [-m symbol] [-o output] [-v] input.vit...\n\n",
+		"Usage: %s [--check | --editor-json | --emit-ir] [-a arch] [-D ident[:type]=value] [-e symbol] [-M path] [-m symbol] [-o output] [-v] input.vit...\n\n",
 		argv_0);
 	xfprintf(stderr,
 		"--check: validate source without generating QBE IL\n"
+		"--editor-json: validate source and write the resolved semantic scope as JSON\n"
 		"--emit-ir: emit QBE IL (the default)\n"
 		"-a: set target architecture\n"
 		"-D: define a constant\n"
@@ -279,7 +281,7 @@ main(int argc, char *argv[])
 	const char *output = NULL;
 	const char *target = DEFAULT_TARGET;
 	const char *modpath = NULL;
-	bool check_only = false, emit_ir = false;
+	bool check_only = false, emit_ir = false, editor_json = false;
 	struct unit unit = {0};
 	struct lexer lexer;
 	struct ast_decls *defines = NULL, **next_def = &defines;
@@ -339,6 +341,9 @@ main(int argc, char *argv[])
 			continue;
 		} else if (strcmp(argv[i], "--check") == 0) {
 			check_only = true;
+		} else if (strcmp(argv[i], "--editor-json") == 0) {
+			check_only = true;
+			editor_json = true;
 		} else if (strcmp(argv[i], "--emit-ir") == 0) {
 			emit_ir = true;
 		} else {
@@ -513,6 +518,8 @@ main(int argc, char *argv[])
 	struct scope *semantic_scope = check(&ts, false, mainsym,
 		mainident, defines, &aunit, &unit, &itbl);
 	if (check_only) {
+		int editor_status = editor_json
+			? editor_analysis_json(stdout, semantic_scope) : 0;
 		unit_destroy(&unit);
 		ast_destroy(&aunit.subunits);
 		ast_destroy_decls(defines);
@@ -521,6 +528,10 @@ main(int argc, char *argv[])
 		free((void *)sources);
 		free((void *)full_sources);
 		intern_finish(&itbl);
+		if (editor_status != 0) {
+			fprintf(stderr, "vittec: cannot write semantic analysis JSON\n");
+			return EXIT_ABNORMAL;
+		}
 		return EXIT_SUCCESS;
 	}
 

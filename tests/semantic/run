@@ -15,6 +15,80 @@ for source in tests/vitte/*.vit; do
 	}
 done
 
+# The editor-facing semantic view comes from the same checked scopes and types
+# as compilation. Check its protocol, signatures, member shapes, and locations.
+"$compiler" --editor-json tests/vitte/editor_analysis.vit \
+	>"$tmpdir/editor-analysis.json" 2>"$tmpdir/editor-analysis.err"
+python3 - "$tmpdir/editor-analysis.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    analysis = json.load(stream)
+
+assert analysis["schema"] == "vitte.semantic-analysis"
+assert analysis["schemaVersion"] == 1
+assert analysis["complete"] is True
+symbols = analysis["symbols"]
+functions = [symbol for symbol in symbols if symbol["name"] == "editor_sum"]
+assert len(functions) == 1
+function = functions[0]
+assert function["kind"] == "function"
+assert function["type"]["function"]["parameters"] == [
+    {"name": "point", "type": "EditorPoint"},
+    {"name": "delta", "type": "i32"},
+]
+assert function["type"]["function"]["returnType"] == "i32"
+assert function["location"]["line"] == 3
+
+point_type = next(symbol for symbol in symbols if symbol["name"] == "EditorPoint")
+assert point_type["kind"] == "type"
+assert point_type["type"]["members"] == [
+    {"name": "x", "type": "i32", "offset": 0, "size": 4}
+]
+
+locals_ = [symbol for symbol in symbols if symbol["name"] == "point"]
+assert len(locals_) == 2
+assert all(symbol["location"] is not None for symbol in locals_)
+assert any(symbol["mutable"] for symbol in locals_)
+
+assert any(scope["kind"] == "function" for scope in analysis["scopes"])
+assert all(scope["parent"] is None or isinstance(scope["parent"], int)
+    for scope in analysis["scopes"])
+PY
+
+"$compiler" --editor-json tests/vitte/generic_struct.vit \
+	>"$tmpdir/imported-editor-analysis.json" 2>"$tmpdir/imported-editor-analysis.err"
+python3 - "$tmpdir/imported-editor-analysis.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    analysis = json.load(stream)
+
+symbols = analysis["symbols"]
+imported_type = next(symbol for symbol in symbols
+    if symbol["name"] == "Box" and symbol["location"]["path"].endswith("generic.vitl"))
+assert imported_type["type"]["size"] is None
+assert imported_type["type"]["alignment"] is None
+imported_function = next(symbol for symbol in symbols
+    if symbol["name"] == "accept_box" and symbol["location"]["path"].endswith("generic.vitl"))
+assert imported_function["type"]["function"]["parameters"] == [
+    {"name": "box", "type": "generic::Box<i32>"}
+]
+PY
+
+set +e
+"$compiler" --editor-json tests/vitte/negative/semantic_non_integer_index.vit \
+	>"$tmpdir/invalid-editor-analysis.json" 2>"$tmpdir/invalid-editor-analysis.err"
+result=$?
+set -e
+if [ "$result" -ne 4 ] || [ -s "$tmpdir/invalid-editor-analysis.json" ]; then
+	cat "$tmpdir/invalid-editor-analysis.err" >&2
+	echo 'Invalid source produced a successful editor semantic snapshot' >&2
+	exit 1
+fi
+
 for source in tests/vitte/negative/semantic_*.vit; do
 	set +e
 	"$compiler" --check "$source" >"$tmpdir/stdout" 2>"$tmpdir/stderr"

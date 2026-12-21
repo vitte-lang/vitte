@@ -122,6 +122,17 @@ scope_insert(struct scope *scope, enum object_type otype,
 }
 
 struct scope_object *
+scope_insert_at(struct scope *scope, enum object_type otype,
+	struct ident *ident, struct ident *name, const struct type *type,
+	struct expression *value, struct location loc)
+{
+	struct scope_object *obj = scope_insert(scope, otype, ident, name,
+		type, value);
+	obj->loc = loc;
+	return obj;
+}
+
+struct scope_object *
 scope_lookup_local(struct scope *scope, struct ident *ident)
 {
 	uint32_t hash = name_hash(FNV1A_INIT, ident);

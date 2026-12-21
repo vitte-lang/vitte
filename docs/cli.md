@@ -12,6 +12,8 @@ The public `vitte` command is a POSIX shell driver in `scripts/vitte`. The C com
 
 Run `vitte --help` for the installed build's usage summary. The current command set is listed below; command behavior can vary where the host lacks a native tool.
 
+`vittec --editor-json SOURCE...` performs the compiler's normal semantic check and writes a JSON snapshot of the resolved scopes and symbols to standard output. The versioned schema includes scope ancestry, symbol names and visibility, resolved types, function parameter and result types, struct/union members, source locations, and known size/alignment. It is a whole-input snapshot: invalid or incomplete source produces the compiler's ordinary diagnostic and no successful snapshot. It does not expose cursor-position queries, references, or incremental updates.
+
 ## Projects and compilation
 
 | Command | Purpose and limits |

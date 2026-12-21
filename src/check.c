@@ -841,13 +841,13 @@ create_unpack_bindings(struct context *ctx,
 			}
 			if (is_static) {
 				// Generate a static declaration ident
-				unpack->object = scope_insert(ctx->scope, O_DECL,
+				unpack->object = scope_insert_at(ctx->scope, O_DECL,
 					intern_generated(ctx, "static.%d"),
-					names->name, type_tuple->type, NULL);
+					names->name, type_tuple->type, NULL, loc);
 			} else {
-				unpack->object = scope_insert(ctx->scope,
+				unpack->object = scope_insert_at(ctx->scope,
 					O_BIND, names->name, names->name,
-					type_tuple->type, NULL);
+					type_tuple->type, NULL, loc);
 			}
 			unpack->offset = type_tuple->offset;
 		}
@@ -932,8 +932,9 @@ check_expr_binding(struct context *ctx,
 					"Cannot create binding for type of undefined size");
 				return;
 			}
-			binding->object = scope_insert(ctx->scope, O_BIND,
-				abinding->names.name, abinding->names.name, type, NULL);
+			binding->object = scope_insert_at(ctx->scope, O_BIND,
+				abinding->names.name, abinding->names.name, type, NULL,
+				aexpr->loc);
 			goto done;
 		}
 
@@ -986,9 +987,9 @@ check_expr_binding(struct context *ctx,
 			binding->initializer = value;
 			assert(abinding->names.name != NULL);
 			assert(abinding->names.next == NULL);
-			binding->object = scope_insert(ctx->scope, O_CONST,
+			binding->object = scope_insert_at(ctx->scope, O_CONST,
 				abinding->names.name, abinding->names.name,
-				NULL, value);
+				NULL, value, aexpr->loc);
 			goto done;
 		}
 		if (!type) {
@@ -1003,13 +1004,13 @@ check_expr_binding(struct context *ctx,
 		} else if (abinding->names.name != NULL) {
 			if (abinding->is_static) {
 				// Generate a static declaration ident
-				binding->object = scope_insert(ctx->scope, O_DECL,
+				binding->object = scope_insert_at(ctx->scope, O_DECL,
 					intern_generated(ctx, "static.%d"),
-					abinding->names.name, type, NULL);
+					abinding->names.name, type, NULL, aexpr->loc);
 			} else {
-				struct scope_object *object = scope_insert(ctx->scope, O_BIND,
+				struct scope_object *object = scope_insert_at(ctx->scope, O_BIND,
 					abinding->names.name, abinding->names.name,
-					type, NULL);
+					type, NULL, aexpr->loc);
 				if (!abinding->is_mutable) {
 					object->flags |= SO_IMMUTABLE;
 				}
@@ -1754,8 +1755,9 @@ check_expr_for_each(struct context *ctx,
 		
 		};
 	} else if (abinding->names.name != NULL) {
-		binding->binding.object = scope_insert(ctx->scope, O_BIND,
-			abinding->names.name, abinding->names.name, var_type, NULL);
+		binding->binding.object = scope_insert_at(ctx->scope, O_BIND,
+			abinding->names.name, abinding->names.name, var_type, NULL,
+			aexpr->loc);
 	}
 
 	if (binding_type != NULL && !type_is_assignable(ctx, var_type, initializer_result)) {
@@ -2343,8 +2345,8 @@ check_function(struct context *ctx,
 		}
 		if (check_local_name_available(ctx, decl->func.scope,
 				params->name, params->loc, "parameter")) {
-			scope_insert(decl->func.scope, O_BIND, params->name,
-					params->name, type, NULL);
+			scope_insert_at(decl->func.scope, O_BIND, params->name,
+					params->name, type, NULL, params->loc);
 		}
 		params = params->next;
 	}
@@ -2426,7 +2428,7 @@ incomplete_decl_create(struct context *ctx, struct location loc,
 		error_norec(ctx, loc, "Duplicate global ident '%s'",
 			ident_unparse(ident));
 	}
-	obj = scope_insert(scope, O_SCAN, ident, name, NULL, NULL);
+	obj = scope_insert_at(scope, O_SCAN, ident, name, NULL, NULL, loc);
 	obj->idecl = xcalloc(1, sizeof(struct incomplete_decl));
 	return obj;
 }
@@ -3347,8 +3349,8 @@ load_import(struct context *ctx, const struct ast_decls *defines,
 		// obj->type and obj->value are a union, so it doesn't matter
 		// which is passed into scope_insert
 		struct ident *name = intern_name(ctx->itbl, obj->name->name);
-		struct scope_object *new = scope_insert(scope, obj->otype, obj->ident, name,
-			obj->type, NULL);
+		struct scope_object *new = scope_insert_at(scope, obj->otype,
+			obj->ident, name, obj->type, NULL, obj->loc);
 		new->flags = obj->flags;
 	}
 }
@@ -3495,8 +3497,8 @@ check_internal(type_store *ts,
 		for (const struct scope_object *obj = su_scope->objects;
 				obj; obj = obj->lnext) {
 			struct ident *name = intern_name(ctx.itbl, obj->name->name);
-			struct scope_object *copy = scope_insert(ctx.unit, obj->otype,
-				obj->ident, name, obj->type, NULL);
+			struct scope_object *copy = scope_insert_at(ctx.unit, obj->otype,
+				obj->ident, name, obj->type, NULL, obj->loc);
 			copy->flags = obj->flags;
 		}
 	}

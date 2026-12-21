@@ -34,7 +34,7 @@ Compiler diagnostics come from the selected Vitte CLI and include structured cod
 
 ## Compiler boundary and limits
 
-The compiler is the source of truth for parsing, type checking and semantic diagnostics. The current toolchain does not provide a general semantic-query API for editor requests, so completion, navigation and hover may use a bounded source index. They do not replace compiler checking and do not infer every expression type.
+The compiler is the source of truth for parsing, type checking and semantic diagnostics. `vittec --editor-json SOURCE...` now exposes a versioned, whole-input snapshot of resolved scopes, symbols, types, function signatures, aggregate members, visibility and source locations. It does not provide cursor-position queries, reference results or incremental updates, and this extension release does not yet consume the snapshot. Completion, navigation and hover therefore continue to use a bounded source index; they do not replace compiler checking or infer every expression type.
 
 Member completion is offered for direct named struct receiver types. It does not infer through pointer, array or slice receiver types or substitute generic field types. Imported declarations are read from source modules found under the configured roots; the extension does not use a fabricated catalogue of package APIs. File moves update matching `#import` paths only when a unique project mapping can be established.
 

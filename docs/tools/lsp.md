@@ -16,6 +16,8 @@ vitte lsp --stdio
 
 The server synchronizes full document text and publishes compiler-backed diagnostics for the open document. It can use the current document's module paths and installed project package roots when invoking the compiler.
 
+The paired `vittec` compiler also exposes a batch semantic snapshot with `vittec --editor-json SOURCE...`. Its versioned JSON contains resolved compiler scopes and symbols, types, function signatures, aggregate members, visibility, and source locations. This is a whole-input check, not a cursor query; invalid or incomplete source does not yield a successful snapshot. The current native LSP does not yet consume this interface for completion or navigation. See the [semantic snapshot schema]({{ '/tools/compiler-editor-api/' | relative_url }}).
+
 ## Formatting
 
 The current `LSP_SYSTEM.md` source documents `textDocument/formatting` for an open document. The server returns one full-document replacement edit generated from the in-memory buffer and negotiated UTF-8, UTF-16, or UTF-32 positions; it does not write the file itself. Range formatting and on-type formatting are not advertised. Invalid source returns an empty edit list and a diagnostic on stderr.

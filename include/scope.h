@@ -23,6 +23,8 @@ enum scope_object_flags {
 
 struct scope_object {
 	enum object_type otype;
+	/* Source location of this binding when it originates in user source. */
+	struct location loc;
 	// name is the name of the object within this scope (for lookups)
 	// ident is the global identifier (these may be different in some cases)
 	struct ident *name;
@@ -92,6 +94,9 @@ void scope_free_all(struct scope *arena);
 struct scope_object *scope_insert(struct scope *scope,
 	enum object_type otype, struct ident *ident, struct ident *name,
 	const struct type *type, struct expression *value);
+struct scope_object *scope_insert_at(struct scope *scope,
+	enum object_type otype, struct ident *ident, struct ident *name,
+	const struct type *type, struct expression *value, struct location loc);
 
 struct scope_object *scope_lookup_local(struct scope *scope,
 	struct ident *ident);

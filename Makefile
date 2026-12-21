@@ -17,6 +17,7 @@ headers = \
 	include/check.h \
 	include/diagnostic.h \
 	include/emit.h \
+	include/editor.h \
 	include/eval.h \
 	include/expr.h \
 	include/gen.h \
@@ -36,6 +37,7 @@ vitte_objects = \
 	src/check.o \
 	src/diagnostic.o \
 	src/emit.o \
+	src/editor.o \
 	src/eval.o \
 	src/expr.o \
 	src/gen.o \
