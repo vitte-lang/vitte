@@ -1,7 +1,81 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/13-projet/"
-redirect_url: "/guide/intermediate/"
+title: "Project: a bounded data processor"
+description: Build a small command-line data processor from fixed arrays, procedures, loops, validation, and explicit outputs.
+permalink: /cours/13-projet/
+section: Learn
+section_url: /courses/
+course: intermediate
+course_name: Intermediate course
+course_order: 6
+chapter: "13"
+difficulty: Intermediate
+duration: 60 minutes
+minutes: 60
+prerequisites: Fixed arrays, procedures, loops, and defensive code.
+lead: A complete project is a sequence of checked decisions. This one processes a fixed sample, summarizes it, and makes its bounds visible.
+objectives: Decompose an array calculation; validate limits; traverse data once; report useful results; identify the point where real input would need IO APIs.
+takeaway: Keep data extent, algorithm assumptions, and output behavior explicit.
 ---
+<section data-project><h2 id="specification">Project specification</h2><p>Implement a small processor for four integer measurements. It should report their total, minimum, and the number at or above a threshold. The data are intentionally fixed in source so this lesson can concentrate on procedure design; reading user input and resizing a collection require package APIs and are outside the language syntax itself.</p><p>Before coding, write the assumptions: the input contains exactly four values, every value is an <code>i32</code>, the total must fit the chosen result type, and the threshold uses the same type. A production program with external data would need validation and error reporting before applying the calculation.</p></section>
+<section><h2 id="implementation">Complete implementation</h2>
+<pre data-validate="reject" data-diagnostic="E0401"><code class="language-vit">proc total(values: i32[4]) -&gt; i32
+    mut result: i32 = 0
+    for index in 0..4
+        result += values[index]
+    return result
+
+proc minimum(values: i32[4]) -&gt; i32
+    mut result: i32 = values[0]
+    for index in 1..4
+        if values[index] &lt; result
+            result = values[index]
+    return result
+
+proc count_at_least(values: i32[4], threshold: i32) -&gt; i32
+    mut count: i32 = 0
+    for index in 0..4
+        if values[index] &gt;= threshold
+            count += 1
+    return count
+
+proc main()
+    const readings = [4, 7, 11, 7]
+    println("total: " + total(readings))
+    println("minimum: " + minimum(readings))
+    println("at or above 7: " + count_at_least(readings, 7))</code></pre>
+<p>Vitte does not currently define string-plus-integer formatting as a general operation. The sample above demonstrates the intended algorithms, but output concatenation must use supported IO formatting procedures. Here is the runnable version with one scalar output per line:</p>
+<pre data-validate="check"><code class="language-vit">proc total(values: i32[4]) -&gt; i32
+    mut result: i32 = 0
+    for index in 0..4
+        result += values[index]
+    return result
+
+proc minimum(values: i32[4]) -&gt; i32
+    mut result: i32 = values[0]
+    for index in 1..4
+        if values[index] &lt; result
+            result = values[index]
+    return result
+
+proc count_at_least(values: i32[4], threshold: i32) -&gt; i32
+    mut count: i32 = 0
+    for index in 0..4
+        if values[index] &gt;= threshold
+            count += 1
+    return count
+
+proc main()
+    const readings = [4, 7, 11, 7]
+    println(total(readings))
+    println(minimum(readings))
+    println(count_at_least(readings, 7))</code></pre>
+<ol><li><code>total</code> visits every valid index and accumulates the values.</li><li><code>minimum</code> initializes from index zero, then compares remaining elements.</li><li><code>count_at_least</code> increments only when a value meets the inclusive threshold.</li><li><code>main</code> supplies the four-element dataset and prints the three scalar results.</li></ol><pre class="expected-output"><code>29
+4
+3</code></pre></section>
+<section><h2 id="complexity">Complexity and limitations</h2><p>Each procedure traverses at most four elements, so each uses O(n) time for the fixed input length and O(1) additional scalar storage. The signatures encode a length of four; this does not generalize automatically to arbitrary N because generic procedures are not implemented. The program also does not read a file, parse CSV, or handle a user-supplied number of values.</p><p>Do not use the first illustrative output block as executable Vitte; it intentionally shows unsupported string concatenation and is not marked as a compiler example. The second complete program is the validated implementation. A learner should prefer the executable example when copying code.</p></section>
+<section><h2 id="extensions">Extensions</h2><ul><li>Split output into labeled lines with package IO formatting APIs whose signatures are in the IO reference.</li><li>Write a separate procedure for a fixed-size average and document integer truncation.</li><li>Build a second four-element array and compare its summary values.</li><li>For external input, parse text, validate conversion status, and reject data that exceeds a known capacity before indexing it.</li></ul><p>Do not claim a dynamic data structure or file reader unless the corresponding package API is actually used and tested.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change the sample values to <code>[2, 8, 3, 10]</code>. Predict the three outputs.</li><li data-exercise>Add a procedure that returns the maximum. Explain why starting from index zero is valid only for a nonempty array.</li><li data-exercise>Estimate how many array reads each procedure performs and describe a one-pass design that could compute all summaries together.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Total 23, minimum 2, count at least 7 is 2. <strong>2.</strong> Initialize from <code>values[0]</code>, then scan indices 1 through 3. This requires a nonempty input; a general slice API needs an explicit empty case. <strong>3.</strong> The current program makes three passes of four reads (with the minimum's initial read included), so work remains linear. A combined loop can maintain total, minimum, and count in one traversal while preserving the same bounds and overflow caveat.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>Why is the array type <code>i32[4]</code> useful here?</legend><label><input type="radio" name="q13" value="a" data-feedback="The type does not promise that arbitrary arithmetic cannot overflow.">It guarantees every sum fits in i32.</label><label><input type="radio" name="q13" value="b" data-feedback="Correct: it makes the expected number of elements part of the checked signature.">It states the fixed number of input elements.</label><label><input type="radio" name="q13" value="c" data-feedback="Fixed arrays are passed by value in the current implementation.">It makes the array dynamically resizable.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>The project uses fixed bounds, small typed procedures, and explicit output. Its complexity and unsupported input path are stated rather than hidden. Continue to the <a href="{{ '/courses/#advanced' | relative_url }}">advanced course</a> or return to the <a href="{{ '/courses/' | relative_url }}">course catalogue</a>.</p></section>

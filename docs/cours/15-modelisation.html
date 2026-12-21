@@ -1,7 +1,38 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/15-modelisation/"
-redirect_url: "/guide/advanced/"
+title: Data layout and representation
+description: Understand primitive widths, aggregate layout limits, strings, arrays, and the difference between source types and ABI guarantees.
+permalink: /cours/15-modelisation/
+section: Learn
+section_url: /courses/
+course: advanced
+course_name: Advanced course
+course_order: 2
+chapter: "15"
+difficulty: Advanced
+duration: 40 minutes
+minutes: 40
+prerequisites: Values, arrays, structures, and pointer qualifiers.
+lead: A source-level type describes values and operations. Native layout and ABI compatibility depend on the target and are not universally promised by the type spelling.
+objectives: Separate scalar width from aggregate layout; read a structure declaration; explain String representation; identify where C ABI validation is required.
+takeaway: Familiar field names do not prove that a Vitte aggregate matches a C structure's layout.
 ---
+<section><h2 id="scalar-representation">Scalar and aggregate representation</h2><p>For the currently recognized 64-bit target model, integer widths are fixed by their names, <code>f32</code> and <code>f64</code> use binary32 and binary64 representations, and <code>size</code>/<code>uintptr</code> are 64 bits. <code>Bool</code> uses 8-bit storage. These descriptions do not establish that every configured OS and architecture has a working compiler, runtime, or linker.</p><p>A fixed array's size is related to element count and element representation, but the language's aggregate calling convention and stack effects still depend on lowering. Current arrays are passed and returned by value. Large fixed arrays can create copies and stack pressure.</p>
+<pre data-validate="check"><code class="language-vit">struct PacketHeader
+    version: u16
+    flags: u16
+    payload_length: u32
+
+proc payload_size(header: PacketHeader) -&gt; u32
+    return header.payload_length</code></pre><p>This establishes a Vitte structure declaration and field-reading procedure. It does not prove a packed layout, field offsets, padding, or compatibility with a C struct named <code>PacketHeader</code>.</p></section>
+<section><h2 id="strings">Strings and character-like values</h2><p><code>String</code> is internally represented by a pointer, length, and capacity. This is not a promise of general C aggregate ABI compatibility. <code>rune</code> is a 32-bit scalar-like type, but arbitrary stored values are not automatically validated as Unicode scalar values. Runtime display converts runes to UTF-8 and can fail for invalid scalar values without returning a Vitte status from <code>println</code>.</p>
+<pre data-validate="check"><code class="language-vit">proc describe(value: String)
+    println(value)
+
+proc main()
+    describe("layout is a contract")</code></pre><p>This code uses <code>String</code> at the Vitte level. It does not pass the internal three-part representation to C.</p></section>
+<section><h2 id="abi-boundary">ABI boundary</h2><p>A C caller and Vitte callee must agree on symbol naming, argument registers or stack slots, return convention, scalar widths, alignment, aggregate layout, and ownership. Verify each signature with the target C compiler and an integration test. A declaration accepted by the Vitte checker cannot inspect the C header or prove that either side has the same structure layout.</p><ul><li>Use fixed-width scalar types when the native contract requires them.</li><li>Represent pointer length separately and validate both values.</li><li>Do not pass a Vitte <code>String</code> by value to C unless a specific ABI wrapper defines it.</li><li>Keep structure fields and packing assumptions in a C-compatible wrapper when needed.</li></ul></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Explain which facts the compiler can infer from <code>struct PacketHeader</code> and which ABI facts remain unproven.</li><li data-exercise>Design a C-facing representation for a byte buffer using a pointer and a length. List the validation conditions.</li><li data-exercise>Why is “<code>String</code> is 24 bytes internally” insufficient evidence for passing it as a C struct parameter?</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> It knows the field names and declared Vitte types and can type-check field access; target padding, C packing, calling convention, and cross-platform agreement still require validation. <strong>2.</strong> Check the pointer according to whether zero length permits null, ensure length does not exceed the actual allocation, maintain lifetime and alignment, and define ownership explicitly. <strong>3.</strong> Size alone does not specify field offsets, alignment, calling convention, ownership, or whether the C compiler uses the same representation.</p></details>
+<form class="quiz" data-quiz data-correct="c"><fieldset><legend>What proves C ABI compatibility for a structure?</legend><label><input type="radio" name="q15" value="a" data-feedback="Matching field names do not establish layout or calling convention.">Using the same structure name.</label><label><input type="radio" name="q15" value="b" data-feedback="Matching total size alone does not establish field offsets or ABI rules.">Having the same total byte count.</label><label><input type="radio" name="q15" value="c" data-feedback="Correct: validate concrete layout and calling behavior on the target ABI.">A concrete target-specific integration contract and test.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Source types give checked language-level representations; they do not promise C aggregate layout. Validate native boundaries on each target. Continue with <a href="{{ '/cours/16-contrats/' | relative_url }}">Native interfaces and contracts</a> and review the <a href="{{ '/language/types/' | relative_url }}">type-system reference</a>.</p></section>

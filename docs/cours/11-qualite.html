@@ -1,7 +1,51 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/11-qualite/"
-redirect_url: "/guide/intermediate/"
+title: Diagnostics, tests, and defensive code
+description: Use compiler diagnostics, explicit status paths, small testable procedures, and defensive input checks.
+permalink: /cours/11-qualite/
+section: Learn
+section_url: /courses/
+course: intermediate
+course_name: Intermediate course
+course_order: 4
+chapter: "11"
+difficulty: Intermediate
+duration: 40 minutes
+minutes: 40
+prerequisites: Procedures, pointer parameters, and Boolean expressions.
+lead: Vitte has no built-in exception or Result syntax. Report failure with the concrete Boolean, integer status, or package result type that an API actually returns.
+objectives: Separate compile-time diagnostics from runtime failures; design a status-returning procedure; check inputs before an operation; build repeatable source tests.
+takeaway: A procedure's declared result is its error contract; callers must inspect it before using outputs.
 ---
+<section><h2 id="diagnostics">Compiler checks and diagnostics</h2><p><code>vitte check</code> runs frontend checks without retaining a native executable. Diagnostics can report lexical, parsing, name, or type problems. They cannot establish that an algorithm is correct or that all runtime addresses remain valid. Fix the earliest source error and rerun checks before trying unrelated edits.</p><p>Use <code>vitte explain CODE</code> for a diagnostic the installed compiler knows. Keep compiler version and the complete diagnostic with a reproducible source file when reporting a failure.</p>
+<pre data-validate="check"><code class="language-vit">proc try_divide(left: i32, right: i32, output: *i32) -&gt; Bool
+    if right == 0
+        return false
+    *output = left / right
+    return true
+
+proc main()
+    mut result: i32 = 0
+    if try_divide(21, 3, &amp;mut result)
+        println(result)
+    else
+        println("division failed")</code></pre><p>The helper checks the denominator before division. Its Boolean result says whether the output was written; the caller checks that result before relying on <code>result</code>.</p></section>
+<section><h2 id="failure-paths">Explicit failure paths</h2><p>Vitte does not provide <code>try</code>/<code>catch</code>, a built-in <code>Result&lt;T,E&gt;</code> syntax, postfix propagation, or automatic exception unwinding. Core and packages may define status or result structures, but they are ordinary APIs. Read their exact fields and status values.</p>
+<pre data-validate="check"><code class="language-vit">proc try_divide(left: i32, right: i32, output: *i32) -&gt; Bool
+    if right == 0
+        return false
+    *output = left / right
+    return true
+
+proc main()
+    mut result: i32 = 99
+    if try_divide(21, 0, &amp;mut result)
+        println(result)
+    else
+        println("rejected")</code></pre><p>Because the procedure returns before writing when the denominator is zero, the output slot remains 99 in this example. That is a contract chosen by this procedure, not a universal rule that every API preserves outputs on failure.</p></section>
+<section><h2 id="testing">Testing strategy</h2><p>A useful test covers normal behavior, a boundary, and a failure path. Keep procedures small enough that expected results can be reasoned about independently. Repository packages provide executable <code>.vit</code> tests run by <code>vitte package test</code>; ordinary language source does not have a built-in test declaration or assertion syntax.</p><ol><li>Run <code>vitte check</code> after changing a source file.</li><li>Run it with representative input values through a small executable.</li><li>Check output or status explicitly; do not treat successful compilation as a passing behavior test.</li><li>For pointer APIs, separately reason about capacity, alignment, and lifetime.</li></ol><p>Use Core's assertion procedures only after reading their exact failure behavior and runtime dependency. Assertions are not a substitute for returning expected input errors to callers.</p></section>
+<section><h2 id="mistakes">Common mistakes</h2><ul><li>Ignoring a Boolean or status return value.</li><li>Reading an output pointer after a failure result without a contract that says it was written.</li><li>Confusing a compiler error with a recoverable program error.</li><li>Writing tests that only cover the expected path.</li><li>Assuming a successful test on one host proves cross-platform compatibility.</li></ul><p><strong>Best practice:</strong> decide how failure is represented before implementing the operation, document whether outputs are modified on failure, and keep status checks adjacent to the call.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Add a second check to <code>try_divide</code> for the signed minimum divided by negative one. State which type boundary you use.</li><li data-exercise>Design test cases for zero denominator, exact division, and a nonzero remainder.</li><li data-exercise>Explain why the compiler cannot detect that a caller supplied an undersized output pointer.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Compare against the minimum of the exact signed type before the division; the present Core limits API can provide typed limits. Do not copy a limit from a different width. <strong>2.</strong> Use (21, 0) as failure, (21, 3) as exact success, and (22, 3) as a success with integer truncation semantics that must be documented. <strong>3.</strong> A raw pointer carries no allocation size or provenance, so the caller must ensure the output slot points to valid writable storage.</p></details>
+<form class="quiz" data-quiz data-correct="a"><fieldset><legend>Which statement about error handling is accurate?</legend><label><input type="radio" name="q11" value="a" data-feedback="Correct: errors are represented by ordinary return values and package-specific contracts.">The current language relies on concrete Boolean, status, or package-defined return contracts.</label><label><input type="radio" name="q11" value="b" data-feedback="The grammar has no try/catch construct.">Every procedure can throw and catch exceptions.</label><label><input type="radio" name="q11" value="c" data-feedback="There is no postfix ? error propagation syntax.">A postfix question mark propagates Result values.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Compiler diagnostics and program errors occur at different stages. Vitte procedures use explicit return contracts; callers must check status before consuming outputs. Continue with <a href="{{ '/cours/12-avance/' | relative_url }}">IO, Math, and package availability</a> and read the <a href="{{ '/cli/' | relative_url }}">CLI reference</a>.</p></section>

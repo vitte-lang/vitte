@@ -1,7 +1,39 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/08-memoire/"
-redirect_url: "/guide/intermediate/"
+title: Pointers and memory contracts
+description: Learn pointer type forms, address-of, dereference, null checks, and the limits of compiler-enforced memory safety.
+permalink: /cours/08-memoire/
+section: Learn
+section_url: /courses/
+course: intermediate
+course_name: Intermediate course
+course_order: 1
+chapter: "08"
+difficulty: Intermediate
+duration: 45 minutes
+minutes: 45
+prerequisites: Fixed arrays and records; procedure parameters.
+lead: Pointers expose addresses and enable indirect access. Vitte checks some type and nullability rules, but raw pointers do not carry allocation bounds or ownership.
+objectives: Read pointer types; use address-of and dereference; distinguish nullable and read-only views; state the obligations the type checker cannot prove.
+takeaway: A non-null pointer is not proof of valid, live, sufficiently large storage.
 ---
+<section><h2 id="pointer-types">Pointer type syntax</h2><p><code>*T</code> is a non-nullable writable pointer to <code>T</code>. <code>*const T</code> is a read-only pointer view. A suffix <code>?</code> makes a pointer nullable, as in <code>*i32?</code>. The <code>?</code> is part of the type spelling; it is not an expression-level error-propagation operator.</p><p><code>&amp;value</code> takes a read-only address and <code>&amp;mut value</code> requests a writable address. Unary <code>*</code> dereferences a pointer. The compiler emits a runtime null check for supported dereferences and checks some pointer-index arithmetic, but it does not prove allocation extent or lifetime.</p>
+<pre data-validate="check"><code class="language-vit">proc read_value(value: *const i32) -&gt; i32
+    return *value
+
+proc main()
+    const number: i32 = 42
+    println(read_value(&amp;number))</code></pre><ol><li>The parameter accepts a read-only pointer to an <code>i32</code>.</li><li>The procedure dereferences the pointer and returns the referenced integer.</li><li><code>&amp;number</code> takes the address of the local value for the duration of this call.</li></ol></section>
+<section><h2 id="mutation">Mutation through a pointer</h2><p>A mutable pointer can update caller storage. Keep the pointed-to value alive and do not use aliases after its owner changes or is released. There is no borrow checker enforcing exclusive access; the programmer must establish aliasing rules.</p>
+<pre data-validate="check"><code class="language-vit">proc increment(value: *i32)
+    *value += 1
+
+proc main()
+    mut number: i32 = 42
+    increment(&amp;mut number)
+    println(number)</code></pre><p>The non-null type and runtime null check address only nullness. The caller must also provide an address to writable, aligned, live <code>i32</code> storage. Pointer arithmetic and indexing must remain within the actual allocation, which the pointer type does not encode.</p></section>
+<section><h2 id="memory-model">Stack, heap, and lifetime</h2><p>Fixed-size locals and local aggregates are lowered to stack storage; global declarations become static data definitions. Heap allocation is explicit through runtime or package calls. Vitte has no garbage collector, automatic destructor, ownership checker, or general lifetime analysis. A pointer can outlive its storage if code retains it incorrectly.</p><p>A typical allocator contract requires the caller to validate status, preserve the owning pointer, match allocation and deallocation families, and avoid using stale aliases after reallocation or free. For exact APIs see the <a href="{{ '/packages/core/documentation.txt' | relative_url }}">Core memory and allocator reference</a>.</p><div class="callout warning"><strong>Bounds are external knowledge</strong><p>A pointer type carries no length or capacity. A null check cannot establish that an address is mapped or that an indexed element belongs to the allocation.</p></div></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change the read-only example parameter from <code>*const i32</code> to <code>*i32</code>. Explain the additional permission this gives.</li><li data-exercise>In the mutable example, list the pointer's required properties beyond “not null”.</li><li data-exercise>Explain why copying a raw pointer does not transfer or duplicate ownership of its allocation.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> The writable type permits mutation through that pointer; callers should choose the narrowest capability. <strong>2.</strong> It must point to a mapped, live, writable, correctly aligned <code>i32</code> for the call's duration. <strong>3.</strong> A copied address is another alias to the same storage. It does not allocate new bytes, update the owner, or extend lifetime.</p></details>
+<form class="quiz" data-quiz data-correct="c"><fieldset><legend>What does a non-null pointer guarantee?</legend><label><input type="radio" name="q08" value="a" data-feedback="The pointer type does not contain allocation length or bounds.">That every index is in bounds.</label><label><input type="radio" name="q08" value="b" data-feedback="Vitte does not implement ownership or lifetime analysis for raw pointers.">That the allocation is still alive.</label><label><input type="radio" name="q08" value="c" data-feedback="Correct: nullability says nothing about mapping, lifetime, or extent.">Only that the pointer is not null at the checked operation.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Pointer types record pointee type, writability, and optional nullability, but not owner, capacity, or lifetime. Continue with <a href="{{ '/cours/09-modules/' | relative_url }}">Modules and imports</a> and read the <a href="{{ '/language/memory/' | relative_url }}">memory reference</a>.</p></section>

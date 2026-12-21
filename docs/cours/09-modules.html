@@ -1,7 +1,40 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/09-modules/"
-redirect_url: "/guide/intermediate/"
+title: Modules and imports
+description: Organize reusable source in .vitl modules and understand module paths, search roots, and project dependencies.
+permalink: /cours/09-modules/
+section: Learn
+section_url: /courses/
+course: intermediate
+course_name: Intermediate course
+course_order: 2
+chapter: "09"
+difficulty: Intermediate
+duration: 35 minutes
+minutes: 35
+prerequisites: Procedures and package-manager basics.
+lead: A module import names source that the compiler resolves and compiles with its consumer. Package installation and language import are connected but distinct steps.
+objectives: Distinguish .vit program source from .vitl library modules; write the supported import form; describe VITTE_PATH; explain project-local package resolution.
+takeaway: Installing an archive makes source available; #import selects a module for compilation.
 ---
+<section><h2 id="module-files">Program and library source</h2><p>Program files conventionally use <code>.vit</code>; reusable library modules use <code>.vitl</code>. The source file contains declarations such as procedures and structures. The frontend has a single import directive form: <code>#import &lt;module/path&gt;</code>. Imported declarations are referred to by simple identifier in the importing source. Qualified identifiers, aliases, and an <code>export</code> visibility modifier are not implemented.</p>
+<pre data-validate="check"><code class="language-vit">#import &lt;core/boolean&gt;
+
+proc main()
+    const available = bool_not(false)
+    println(available)</code></pre><p>This complete program checks only when the Core source is available through the module search path. In a source checkout, set <code>VITTE_PATH</code> to the package root; in an installed project, use the package manager and let the driver add the project package directory.</p><pre data-validate="check"><code class="language-vit">#import &lt;core/boolean&gt;
+
+proc main()
+    const both = bool_and(true, false)
+    println(both)</code></pre><p>This second call checks another declaration from the same module. It is intentionally a separate program so the first example remains easy to compile and run on its own.</p></section>
+<section><h2 id="resolution">Resolution and project dependencies</h2><p>The compiler resolves a module from source-relative locations or the colon-separated roots in <code>VITTE_PATH</code>. Because the current compiler uses a colon as its search-root separator on every platform, a Windows drive-letter path such as <code>C:/Users/name/vitte/package</code> is split incorrectly. When compiling a source checkout on Windows, use a relative root from the repository directory, for example in PowerShell: <code>$env:VITTE_PATH = "package"</code>. The <code>vitte</code> driver also knows its installed library root, so a project using the package manager normally does not need a manually configured absolute path.</p><p>A project manifest declares package requirements. The resolver selects a compatible published version, verifies its archive, and installs source beneath <code>.vitte/packages/</code>; <code>vitte.lock</code> records exact versions and digests. The imported module is then compiled as part of the consuming program; the package manager does not install precompiled Vitte object libraries.</p>
+<pre><code class="language-sh">vitte new report-tool
+cd report-tool
+vitte install core
+vitte check
+vitte run</code></pre><p>Keep source organization aligned with module paths and avoid using a package name before checking the official registry. A directory in a source checkout and an available release in the registry are different facts.</p></section>
+<section><h2 id="limits">Module limitations and common mistakes</h2><ul><li>An import can be syntactically valid but fail because the module path cannot be resolved.</li><li>The language does not provide <code>core::boolean::bool_not</code> or import aliases.</li><li>A source package does not imply a built binary artifact.</li><li>Optional and platform-conditioned package dependencies are not supported by the current resolver.</li></ul><p>Use a stable module path, keep package metadata and source tree consistent, and verify a release before relying on it in documentation.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Explain the roles of <code>vitte install core</code> and <code>#import &lt;core/boolean&gt;</code>.</li><li data-exercise>Describe why a direct <code>vittec</code> invocation may fail to resolve an import that succeeds through the <code>vitte</code> driver.</li><li data-exercise>Sketch a two-module library and list the path each importing file must use.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Install fetches and verifies a package release into project storage; import names a module for the compiler to load. <strong>2.</strong> The driver adds its installed library root, while a direct compiler invocation needs an explicit <code>VITTE_PATH</code>. <strong>3.</strong> For example, an installed package <code>core</code> with <code>boolean.vitl</code> can be imported as <code>#import &lt;core/boolean&gt;</code>; the consumer calls declarations by simple name.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>What does <code>#import</code> do?</legend><label><input type="radio" name="q09" value="a" data-feedback="The import directive is source syntax, not a package download command.">Downloads a package archive.</label><label><input type="radio" name="q09" value="b" data-feedback="Correct: the compiler resolves a source module for the current compilation.">Names a source module for compiler resolution.</label><label><input type="radio" name="q09" value="c" data-feedback="No visibility modifier is required or implemented in the grammar.">Marks a procedure as exported to C.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Packages provide source and dependency metadata; <code>#import</code> selects a module. Search roots determine whether the compiler can find it. Continue with <a href="{{ '/cours/10-generiques/' | relative_url }}">Core and constrained generic structures</a>; read the <a href="{{ '/package-manager/' | relative_url }}">package-manager reference</a>.</p></section>

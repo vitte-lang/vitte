@@ -8,16 +8,16 @@ section_url: /packages/
 
 # Standard packages
 
-Package version numbers follow SemVer and are independent of compiler version `{{ site.vitte_version }}`. A package can exist in the source tree without having a published registry release. The pages below distinguish release metadata from local source manifests and module checks.
+Package version numbers follow SemVer and are independent of compiler version `{{ site.vitte_version }}`. A package can exist in the source tree without having a published registry release. The pages below distinguish registry release records from source inventories and published compatibility declarations.
 
-| Package | Source version | Official registry releases | Source modules | Current module check |
+| Package | Source version | Official registry release | Source modules |
 | --- | ---: | --- | ---: | --- |
-| [Core]({{ '/packages/core/' | relative_url }}) | `1.0.0` | `1.0.0` published; signed source archive | 24 | 24/24 checked |
-| [IO]({{ '/packages/io/' | relative_url }}) | `0.1.0` | None published | 19 | 3/19 checked |
-| [Math]({{ '/packages/math/' | relative_url }}) | `0.1.0` | None published | 53 | 0/53 checked |
-| [JSON]({{ '/packages/json/' | relative_url }}) | External package record | `0.1.1` published | External source repository | Published record only |
+| [Core]({{ '/packages/core/' | relative_url }}) | `1.0.0` | `1.0.0` signed source archive | 24 |
+| [IO]({{ '/packages/io/' | relative_url }}) | `0.1.0` | `0.1.0` signed source archive | 20 |
+| [Math]({{ '/packages/math/' | relative_url }}) | `0.1.0` | `0.1.0` signed source archive | 53 |
+| [JSON]({{ '/packages/json/' | relative_url }}) | External package record | `0.1.1` published | External source repository |
 
-IO and Math depend on Core in their source manifests. Their current module-check results are not release certifications. The official registry currently provides compatible release metadata for Core and a separately maintained JSON package; it does not publish IO or Math artifacts.
+IO and Math depend on Core in their source manifests. IO and Math archives contain source files rather than precompiled libraries; their registry manifests do not declare platform or architecture support. The registry release record is distinct from a module-by-module test report.
 
 ## Source manuals
 

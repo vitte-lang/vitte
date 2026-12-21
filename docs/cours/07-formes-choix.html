@@ -1,7 +1,49 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/07-formes-choix/"
-redirect_url: "/guide/beginner/"
+title: Fixed arrays and records
+description: Work with fixed-size arrays, array indexing, nested arrays, structures, and the current construction limits.
+permalink: /cours/07-formes-choix/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 7
+chapter: "07"
+difficulty: Beginner
+duration: 45 minutes
+minutes: 45
+prerequisites: Decisions and repetition.
+lead: Arrays group same-typed values at a fixed size. Structures declare named fields, but the current frontend does not implement structure literal construction.
+objectives: Declare and index fixed arrays; traverse each position; understand by-value array costs; read structure declarations and identify the current construction boundary.
+takeaway: The presence of a type declaration does not mean every construction and lifetime operation is implemented.
 ---
+<section><h2 id="fixed-arrays">Fixed-size arrays</h2><p>A fixed array's type includes its length, for example <code>i32[3]</code>. A nonempty array literal infers element type and length from its elements. An empty literal cannot infer an element type and needs an explicit annotation. Indexing starts at zero; fixed-array indexing is checked by the compiler-generated bounds check.</p><p>Current fixed arrays are aggregate values passed and returned by value. Copies can cost time and stack space proportional to the array's representation. For a small teaching example this is clear; for large data, measure and use a library API designed around explicit slices or pointers.</p>
+<pre data-validate="check"><code class="language-vit">proc sum_three(values: i32[3]) -&gt; i32
+    mut total: i32 = 0
+    for index in 0..3
+        total += values[index]
+    return total
+
+proc main()
+    const values = [3, 5, 8]
+    println(sum_three(values))</code></pre><ol><li>The parameter requires exactly three <code>i32</code> values.</li><li>The loop index takes 0, 1, and 2, matching all valid positions.</li><li>The procedure accumulates each element and returns one scalar.</li></ol></section>
+<section><h2 id="nested-arrays">Nested arrays and traversal</h2><p>Arrays may be nested by using another fixed-array type as the element type. A matrix is still a fixed aggregate, not a resizable container. The following program visits two rows and two columns; the nested loops make the traversal order explicit.</p>
+<pre data-validate="check"><code class="language-vit">proc main()
+    const matrix = [[1, 2], [3, 4]]
+    mut total: i32 = 0
+    for row in 0..2
+        for column in 0..2
+            total += matrix[row][column]
+    println(total)</code></pre><p>The program reads four elements, so its work is proportional to the element count and its extra storage is constant apart from the fixed matrix value. Use the same loop bounds as the declared dimensions.</p><h3 id="strings">Strings are not arrays</h3><p><code>String</code> has an internal pointer, length, and capacity representation. The language reference does not define general string indexing or mutation syntax. Use an actual package procedure for string operations; do not assume syntax from another language.</p></section>
+<section><h2 id="structures">Structures and implementation boundary</h2><p>A structure declaration lists named fields and their types. The parser permits at most one type parameter on a structure. Fields can be read or assigned with <code>value.field</code> when a value exists. However, structure literal construction is not implemented by the current compiler, so this source-level declaration alone does not provide a complete ergonomic record workflow.</p>
+<pre data-validate="check"><code class="language-vit">struct Coordinate
+    x: i32
+    y: i32
+
+proc x_position(point: Coordinate) -&gt; i32
+    return point.x</code></pre><p>This example checks the declaration and field-reading signature. It deliberately does not claim that <code>Coordinate(1, 2)</code> or a brace-style literal is valid construction syntax.</p><div class="callout warning"><strong>Do not invent a constructor</strong><p>Generic procedures, enums, structure literals, and automatic constructors are not implemented. Check the compiler for actual support before relying on a form found in another language.</p></div></section>
+<section><h2 id="mistakes">Common mistakes and best practices</h2><ul><li>Using an index equal to the array length; the final valid index is length minus one.</li><li>Looping to an incorrect upper bound and missing the last element.</li><li>Assuming a fixed array grows when assigned more elements.</li><li>Passing a large array repeatedly without considering by-value copying.</li><li>Assuming a structure declaration means structure literals are accepted.</li></ul><p>Keep array length in the type and traversal bound aligned. When a function accepts an explicit slice and length, ensure that length does not exceed the backing storage.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change the first example to four values and return the sum of all four. Explain which bounds must change.</li><li data-exercise>Compute the sum of the diagonal of a 2 by 2 matrix from the nested-array example.</li><li data-exercise>Write a <code>struct Measurement</code> with a numeric value and a unit code. State what is declared and what construction operation is still unavailable.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Change the parameter type to <code>i32[4]</code>, the literal to four elements, and the range to <code>0..4</code>. <strong>2.</strong> Add <code>matrix[0][0]</code> and <code>matrix[1][1]</code>, yielding 5 for the sample. <strong>3.</strong> The fields and types can be declared; the current compiler does not provide a structure literal or generated constructor to create an instance from those fields.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>What does <code>i32[3]</code> describe?</legend><label><input type="radio" name="q07" value="a" data-feedback="The current type is a fixed-size aggregate, not an automatically growing vector.">A resizable list of integers.</label><label><input type="radio" name="q07" value="b" data-feedback="Correct: it is a fixed-size array of three i32 values.">A fixed-size array of three <code>i32</code> values.</label><label><input type="radio" name="q07" value="c" data-feedback="Array length is part of the type spelling here.">A pointer to the first integer and no length information.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Fixed arrays have a compile-time length and are passed by value. Nested arrays are traversed with explicit bounds. Structures declare fields, but literal construction is currently absent. Continue with the <a href="{{ '/cours/08-memoire/' | relative_url }}">intermediate course on pointers and memory</a>, then read <a href="{{ '/language/types/' | relative_url }}">type-system details</a>.</p></section>

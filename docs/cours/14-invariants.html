@@ -1,7 +1,40 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/14-invariants/"
-redirect_url: "/guide/advanced/"
+title: Memory invariants and allocators
+description: Reason about storage lifetime, allocator state, alignment, failure, and caller-owned memory in low-level Vitte code.
+permalink: /cours/14-invariants/
+section: Learn
+section_url: /courses/
+course: advanced
+course_name: Advanced course
+course_order: 1
+chapter: "14"
+difficulty: Advanced
+duration: 45 minutes
+minutes: 45
+prerequisites: Pointers and memory contracts; Core package modules.
+lead: An allocator is a stateful protocol over storage. Correctness depends on its invariants, not on the allocator's name.
+objectives: State storage and alignment invariants; distinguish bytes from elements; describe arena reset and lifetime rules; design explicit failure handling.
+takeaway: Returned storage remains valid only while its backing allocation and allocator state satisfy the documented contract.
 ---
+<section><h2 id="storage">Storage and invariants</h2><p>Manual allocation begins with a region of backing storage and a rule for dividing it. An arena commonly tracks capacity, current position, peak use, generation, and whether it is closed. A valid state needs nonnegative positions within capacity, alignment appropriate to each request, and backing storage that remains alive throughout every allocation's use.</p><p>Vitte's Core allocator, arena, pool, and memory modules are source APIs with explicit arguments and statuses. Some routines operate on caller-owned address/capacity metadata; they do not imply a garbage collector or automatic lifetime. Read the exact procedure contract in the <a href="{{ '/packages/core/documentation.txt' | relative_url }}">Core manual</a> before using one.</p>
+<pre data-validate="check"><code class="language-vit">#import &lt;core/arena&gt;
+
+proc main()
+    const request_is_valid = arena_size_is_valid(64)
+    println(request_is_valid)</code></pre><p>This helper validates a byte-size argument. It does not allocate memory. Use names such as <code>byte_size</code>, <code>element_count</code>, and <code>capacity_bytes</code> to prevent unit confusion.</p></section>
+<section><h2 id="alignment">Alignment and capacity</h2><p>If an allocator returns a block for type <code>T</code>, the address must satisfy the alignment expected by <code>T</code>. A request for <em>n</em> elements requires multiplication of the element count by element size without overflow, plus any required padding. A correct allocator checks the arithmetic before advancing its position.</p><p>For caller-provided arrays, verify that each planned range fits inside the backing allocation. The raw pointer type does not carry the allocation size. A successful status means only what that specific procedure defines.</p>
+<pre data-validate="check"><code class="language-vit">proc within_limit(used: i64, capacity: i64, request: i64) -&gt; Bool
+    if used &lt; 0 or capacity &lt; 0 or request &lt; 0
+        return false
+    if used &gt; capacity
+        return false
+    return request &lt;= capacity - used
+
+proc main()
+    println(within_limit(24, 64, 16))</code></pre><p>Subtracting only after checking <code>used &lt;= capacity</code> avoids the unchecked addition <code>used + request</code> in a potentially overflowing type. This is a simple capacity predicate, not a general allocator.</p></section>
+<section><h2 id="lifetime">Lifetime, reset, and failure</h2><p>An arena reset may invalidate every pointer returned from the previous generation. Reallocating an owner may move the block. Freeing the owner does not clear copies of its old address. Do not retain aliases across those operations. Match aligned allocation with the corresponding aligned release function and do not mix allocator families.</p><ul><li>Keep the owner and backing storage alive until all uses finish.</li><li>Check status before reading an output pointer.</li><li>Preserve the original allocation if reallocation fails, when the API contract says it remains valid.</li><li>Do not assume reset is safe while a returned pointer is still in use.</li></ul><p>Vitte does not implement ownership types, borrow checking, destructors, or lifetime parameters. These are engineering rules the compiler cannot enforce.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>List the invariants required before an arena can satisfy an aligned request.</li><li data-exercise>Explain why checking <code>request &lt;= capacity - used</code> after validating <code>used &lt;= capacity</code> avoids an addition-overflow hazard.</li><li data-exercise>Describe what can happen to an alias after successful owner reallocation and after arena reset.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Capacity and used position must be valid; requested size and alignment must be valid; padding and final position must not overflow; backing storage must be alive and correctly aligned. <strong>2.</strong> The subtraction is performed only after establishing a nonnegative remaining capacity, so the final comparison does not need to form a potentially overflowing sum. <strong>3.</strong> Reallocation may move storage; reset may permit reuse of the same region for other objects. In both cases an old pointer may become stale or refer to changed data.</p></details>
+<form class="quiz" data-quiz data-correct="a"><fieldset><legend>What does a successful allocator status prove?</legend><label><input type="radio" name="q14" value="a" data-feedback="Correct: the status has the contract assigned by that procedure only.">Only the documented operation-specific success condition.</label><label><input type="radio" name="q14" value="b" data-feedback="Raw pointers do not carry bounds or lifetime proofs.">That every returned pointer is safe forever.</label><label><input type="radio" name="q14" value="c" data-feedback="Vitte has no automatic deallocation or ownership checker.">That the runtime will free the storage automatically.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Allocators rely on explicit storage, capacity, alignment, and lifetime invariants. Reset and reallocation can invalidate aliases. Continue with <a href="{{ '/cours/15-modelisation/' | relative_url }}">Data layout and representation</a> and consult the <a href="{{ '/language/memory/' | relative_url }}">memory reference</a>.</p></section>

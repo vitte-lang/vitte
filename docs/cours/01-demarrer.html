@@ -1,7 +1,45 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/01-demarrer/"
-redirect_url: "/guide/beginner/"
+title: Starting with Vitte
+description: Learn what the compiler does, create a first program, and check and run it from a terminal.
+permalink: /cours/01-demarrer/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 1
+chapter: "01"
+difficulty: Beginner
+duration: 35 minutes
+minutes: 35
+prerequisites: None; a terminal and a text editor are enough.
+lead: Programming starts by describing a precise sequence of operations. This lesson turns a small Vitte source file into a native program and explains what each tool in that path contributes.
+objectives: Identify source code, compiler, backend, and executable; create a .vit file; check, build, and run it; read the first compiler diagnostic.
+takeaway: A Vitte source file is text; the compiler and native toolchain transform accepted source into a host executable.
 ---
+<section><h2 id="programming">What programming means</h2>
+<p>A program is a set of instructions represented in a form a computer can execute. A language lets a person express those instructions with names, values, operations, and rules. The machine does not directly execute the text <code>println("Hello")</code>; a compiler must translate the source into a representation understood by the target machine and operating system.</p>
+<p>Vitte's checked-in frontend reads source, recognizes tokens, parses declarations and statements, checks types, and lowers supported constructs to QBE intermediate language. QBE produces assembly; native tools assemble and link the result with the Vitte runtime. Each stage can reject input or fail because a required host tool is unavailable.</p>
+<dl class="glossary-list"><dt>Source file</dt><dd>Human-readable text containing Vitte declarations and statements, conventionally saved with <code>.vit</code>.</dd><dt>Compiler</dt><dd>The program that checks source and drives translation. <code>vittec</code> is the native compiler executable; <code>vitte</code> provides the user-facing workflow.</dd><dt>Executable</dt><dd>A native file that the host operating system can load and start.</dd></dl>
+<div class="callout"><strong>Compiled does not mean platform-free</strong><p>A native executable depends on architecture, operating-system conventions, runtime objects, QBE, and a compatible C toolchain. A successful build on one host is not evidence that another target has been tested.</p></div></section>
+<section><h2 id="first-file">Your first source file</h2>
+<p>Create a text file named <code>hello.vit</code>. Use plain UTF-8 text. The <code>proc</code> declaration introduces a procedure named <code>main</code>; the indented line is its body. <code>println</code> writes one value followed by a line feed.</p>
+<pre data-validate="check"><code class="language-vit">proc main()
+    println("Hello from Vitte.")</code></pre>
+<ol><li><code>proc main()</code> declares a procedure with no parameters.</li><li>The next line is indented by four spaces, which places it in the procedure body.</li><li><code>println(...)</code> evaluates one expression and writes its value plus a line feed.</li></ol>
+<p>Compile and execute the file with the driver:</p><pre><code class="language-sh">vitte check hello.vit
+vitte run hello.vit</code></pre>
+<p><code>check</code> validates source without creating a retained executable. <code>run</code> builds a temporary native program and starts it. To keep the output file, use <code>vitte build hello.vit -o hello</code> on a host with QBE and a C toolchain.</p>
+<h3 id="separate-output">Two output procedures</h3><p><code>printn</code> writes without adding a line feed. <code>println</code> adds one. Each accepts exactly one expression; neither is a formatting function with a variable number of arguments.</p>
+<pre data-validate="check"><code class="language-vit">proc main()
+    printn("Compile ")
+    println("then run.")</code></pre><pre class="expected-output"><code>Compile then run.</code></pre></section>
+<section><h2 id="diagnostics">Understanding a first error</h2><p>When a command fails, keep the first diagnostic visible. It normally identifies a source location and a reason such as an unknown name, mismatched type, invalid token, or incorrect indentation. Fix the earliest cause first: later messages can be consequences of one malformed line.</p>
+<p>Use <code>vitte explain CODE</code> when a diagnostic includes a code supported by the installed compiler. A successful <code>vitte check</code> proves that the current checker accepts the source; it does not prove that the program's logic is correct.</p>
+<h3 id="mistakes">Common first-run mistakes</h3><ul><li>Saving rich-text formatting instead of plain source text.</li><li>Typing braces or a colon after <code>proc main()</code>; this grammar uses indentation and no block colon.</li><li>Running the command from a directory that does not contain the file.</li><li>Assuming the compiler alone supplies QBE, an assembler, and a native linker.</li></ul>
+<p><strong>Good practice:</strong> use one source file, one command at a time, and preserve the complete compiler output when reporting a failure.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change the greeting to your own message. Explain why the output still ends with a line feed.</li><li data-exercise>Run <code>vitte check</code> and <code>vitte run</code> separately. Record what each command does and whether it leaves a named executable.</li><li data-exercise>Remove one closing quote from the string. Predict whether the lexer, parser, or linker will complain, then check your prediction.</li></ol>
+<details class="exercise"><summary>Solution notes</summary><p><strong>1.</strong> <code>println</code> writes the value and then a line feed. <strong>2.</strong> <code>check</code> validates source only; <code>run</code> builds a temporary native executable and executes it. <strong>3.</strong> An unterminated string is a lexical/source error, before native linking. Exact wording may differ by compiler version.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>What does a successful <code>vitte check hello.vit</code> establish?</legend><label><input type="radio" name="q01" value="a" data-feedback="The check command does not retain or execute a native program.">That the program printed the expected line.</label><label><input type="radio" name="q01" value="b" data-feedback="Correct: source checks passed, but runtime behavior still needs execution and testing.">That the compiler accepted the source checks.</label><label><input type="radio" name="q01" value="c" data-feedback="A host check does not certify other architectures or operating systems.">That the program works on every supported architecture.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary and next steps</h2><p>A <code>.vit</code> file stores source; <code>vitte check</code> validates it; <code>vitte run</code> builds and executes a temporary native program. The next lesson examines the line and indentation rules that make this source parseable.</p><p>Read the <a href="{{ '/getting-started/' | relative_url }}">installation and getting-started guide</a>, then continue to <a href="{{ '/cours/02-syntaxe/' | relative_url }}">Reading Vitte source</a>. See the <a href="{{ '/language/grammar/' | relative_url }}">grammar specification</a>.</p></section>
