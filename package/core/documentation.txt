@@ -52,7 +52,6 @@ MODULE IMPORT GRAPH
   core::pool -> memory
   core::result -> no Core module imports
   core::slice -> no Core module imports
-  core::tests::core -> allocation, arithmetic, array, assert, atomic, bits, boolean, comparison, conversion, error, iterator, limits, memory, nullable, numeric, option, pointer, result, slice, types
   core::types -> no Core module imports
 
 3. SOURCE TREE
@@ -62,7 +61,7 @@ MODULE IMPORT GRAPH
   package/core/README.md           Package overview and build instructions
   package/core/documentation.txt   This reference
 
-The source audit found 24 `.vitl` modules, 1 `.vit` source files, and 3556 top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, module-level mutable declarations, and declarations in test programs. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.
+The source audit found 24 `.vitl` modules, 1 `.vit` source files, and 3555 top-level declarations. The reference below includes procedures, foreign procedures, structures and their fields, type declarations, constants, module-level mutable declarations, and declarations in test programs. Signature text is copied from the checked-in source line to avoid silently normalizing Vitte syntax.
 
 4. TYPE AND VALUE MODEL
 Core uses the compiler's built-in scalar types (including `Bool`, signed and unsigned integers, floating-point values, and `size`) and declares the structures shown in the API reference. Generic parameters are written with the grammar used by the source, for example `NumericResult<T>`. Nullability is explicit in pointer types such as `*u8?`; it is not a guarantee that every operation accepts null.
@@ -97,12 +96,17 @@ Archive integrity is SHA-256. Official Core releases also require Ed25519 verifi
 No universal asymptotic complexity guarantee is declared for the module as a whole. Scalar operations are normally constant-time; algorithms that traverse a caller-provided count depend on that count. Consult each implementation before relying on tighter time or space bounds. The package does not claim cryptographic constant-time behavior.
 
 12. MODULE-BY-MODULE API REFERENCE
+The recursive audit covers 24 `.vitl` library modules (3555 declarations) and 1 `.vit` test programs (1 declarations). The following API records cover every `.vitl` declaration. Test-local symbols are documented in the separate test-symbol section below.
+RECURSIVE TEST SOURCES
+  package/core/tests/core.vit imports allocation, arithmetic, array, assert, atomic, bits, boolean, comparison, conversion, error, iterator, limits, memory, nullable, numeric, option, pointer, result, slice, types
 
 12.1 MODULE core::algorithm
 PURPOSE: Generic and typed algorithms, ordering, searching, extrema, and aggregate operations.
 SOURCE: package/core/algorithm.vitl
 IMPORTS: none
 DECLARATIONS: 106
+DECLARATION PROFILE: const 4, proc 102
+DECLARATION NAMES: ALGORITHM_NOT_FOUND, ALGORITHM_LESS, ALGORITHM_EQUAL, ALGORITHM_GREATER, algorithm_compare_i32, algorithm_compare_i64, algorithm_compare_u32, algorithm_compare_u64, algorithm_min_i32, algorithm_min_i64, algorithm_min_u32, algorithm_min_u64, algorithm_max_i32, algorithm_max_i64, algorithm_max_u32, algorithm_max_u64, algorithm_clamp_i32, algorithm_clamp_i64
 
 SYMBOL ALGORITHM_NOT_FOUND
 KIND: const
@@ -1837,6 +1841,8 @@ PURPOSE: Status-bearing allocation convenience procedures over Core memory primi
 SOURCE: package/core/allocation.vitl
 IMPORTS: core::memory
 DECLARATIONS: 12
+DECLARATION PROFILE: const 4, proc 7, struct 1
+DECLARATION NAMES: ALLOCATION_OK, ALLOCATION_INVALID_SIZE, ALLOCATION_OUT_OF_MEMORY, ALLOCATION_INVALID_ALIGNMENT, Allocation, allocation_bytes, allocation_zeroed, allocation_aligned, allocation_resize, allocation_release, allocation_release_aligned, allocation_is_ok
 EXAMPLES (module scope; use the exact procedure signatures below):
   Simple: mut raw: *u8? = null
   Intermediate: const status: i32 = allocation_zeroed(4, 1, &mut raw)
@@ -2003,6 +2009,8 @@ PURPOSE: Allocator interfaces and concrete allocation strategies for caller-mana
 SOURCE: package/core/allocator.vitl
 IMPORTS: none
 DECLARATIONS: 208
+DECLARATION PROFILE: const 51, proc 142, struct 15
+DECLARATION NAMES: ALLOCATOR_OK, ALLOCATOR_ERROR, ALLOCATOR_OUT_OF_MEMORY, ALLOCATOR_INVALID_SIZE, ALLOCATOR_INVALID_ALIGNMENT, ALLOCATOR_INVALID_ARGUMENT, ALLOCATOR_INVALID_STATE, ALLOCATOR_OVERFLOW, ALLOCATOR_INVALID_BLOCK, ALLOCATOR_DOUBLE_FREE, ALLOCATOR_UNSUPPORTED, ALLOCATOR_INVALID_CHECKPOINT, ALLOCATOR_LIMIT_REACHED, ALLOCATOR_BUSY, ALLOCATOR_NOT_FOUND, ALLOCATOR_CORRUPTED, ALLOCATOR_KIND_UNKNOWN, ALLOCATOR_KIND_SYSTEM
 
 SYMBOL ALLOCATOR_OK
 KIND: const
@@ -4960,6 +4968,8 @@ PURPOSE: Arena allocation, reset, alignment, capacity, and lifetime operations.
 SOURCE: package/core/arena.vitl
 IMPORTS: core::allocator
 DECLARATIONS: 193
+DECLARATION PROFILE: const 34, proc 147, struct 12
+DECLARATION NAMES: ARENA_OK, ARENA_ERROR, ARENA_OUT_OF_MEMORY, ARENA_INVALID_SIZE, ARENA_INVALID_ALIGNMENT, ARENA_INVALID_ARGUMENT, ARENA_INVALID_STATE, ARENA_OVERFLOW, ARENA_INVALID_CHECKPOINT, ARENA_INVALID_BLOCK, ARENA_CLOSED, ARENA_LIMIT_REACHED, ARENA_CORRUPTED, ARENA_INSUFFICIENT_CAPACITY, ARENA_UNSUPPORTED, ARENA_I64_MAX, ARENA_TINY_CAPACITY, ARENA_SMALL_CAPACITY
 
 SYMBOL ARENA_OK
 KIND: const
@@ -7960,6 +7970,8 @@ PURPOSE: Checked and saturating arithmetic helpers for integer and floating-poin
 SOURCE: package/core/arithmetic.vitl
 IMPORTS: none
 DECLARATIONS: 267
+DECLARATION PROFILE: const 11, proc 254, struct 2
+DECLARATION NAMES: ARITH_I32_MAX, ARITH_I32_MIN, ARITH_I64_MAX, ARITH_I64_MIN, ARITH_U32_MAX, ARITH_OK, ARITH_OVERFLOW, ARITH_UNDERFLOW, ARITH_DIVISION_BY_ZERO, ARITH_INVALID_ARGUMENT, ARITH_DOMAIN_ERROR, ArithmeticResult, ArithmeticDivRem, arithmetic_add_i32, arithmetic_sub_i32, arithmetic_mul_i32, arithmetic_div_i32, arithmetic_mod_i32
 
 SYMBOL ARITH_I32_MAX
 KIND: const
@@ -12122,6 +12134,8 @@ PURPOSE: Fixed-array lengths, element operations, traversal, aggregation, and so
 SOURCE: package/core/array.vitl
 IMPORTS: core::arithmetic, core::numeric
 DECLARATIONS: 48
+DECLARATION PROFILE: proc 48
+DECLARATION NAMES: core_length_i32_4, core_sum_i32_4, core_contains_i32_4, core_reverse_i32_4, core_rotate_left_i32_4, core_rotate_right_i32_4, core_equal_i32_4, core_index_i32_4, core_count_i32_4, core_min_element_i32_4, core_max_element_i32_4, core_is_sorted_i32_4, core_sort_i32_4, core_sum_i32_2x3, core_transpose_i32_2x3, core_equal_i32_2x3, core_array_length_i32, core_array_index_i32
 EXAMPLES (module scope; use the exact procedure signatures below):
   Simple: const count: size = core_array_length_i32(values)
   Intermediate: core_array_sort_stable_i32(values, count)
@@ -12392,6 +12406,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:92
 SIGNATURE: proc core_array_index_i32(values: i32[], length: size, value: i32) -> size
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Returns length when value is absent or length is
+  invalid.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12409,6 +12426,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:102
 SIGNATURE: proc core_array_contains_i32(values: i32[], length: size, value: i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length returns false.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12426,6 +12445,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:112
 SIGNATURE: proc core_array_count_i32(values: i32[], length: size, value: i32) -> size
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length returns zero.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12443,6 +12464,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:124
 SIGNATURE: proc core_array_equal_i32(left: i32[], left_length: size, right: i32[], right_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Lengths must match and fit both slices; otherwise
+  returns false.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12461,6 +12485,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:139
 SIGNATURE: proc core_array_try_get_i32(values: i32[], length: size, index: size, output: *i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(1), O(1) extra space. Returns false without touching output for an
+  invalid index/length; output must be non-null.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12479,6 +12506,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:146
 SIGNATURE: proc core_array_try_set_i32(values: i32[], length: size, index: size, value: i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(1), O(1) extra space. Returns false without writing for an invalid index.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12497,6 +12526,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:154
 SIGNATURE: proc core_array_sum_i32(values: i32[], length: size) -> i32
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length returns zero; arithmetic wraps at i32
+  width. Use core_array_try_sum_i32 to detect invalid length and overflow.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12513,6 +12545,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:165
 SIGNATURE: proc core_array_try_sum_i32(values: i32[], length: size, output: *i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. False reports an invalid length or i32 overflow;
+  output must be non-null and remains unchanged on failure.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12530,6 +12565,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:180
 SIGNATURE: proc core_array_try_min_i32(values: i32[], length: size, output: *i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. False denotes an empty input or invalid length;
+  output must be non-null and remains unchanged on failure.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12547,6 +12585,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:192
 SIGNATURE: proc core_array_is_sorted_i32(values: i32[], length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length returns false.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12563,6 +12603,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:205
 SIGNATURE: proc core_array_binary_search_i32(values: i32[], length: size, value: i32) -> size
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(log n), O(1) extra space. Input must be sorted; length is the miss or
+  invalid-length sentinel.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12580,6 +12623,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:222
 SIGNATURE: proc core_array_reverse_range_i32(values: i32[], length: size, start: size, end: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(end - start), O(1) extra space. Range uses an exclusive end; invalid
+  ranges return false without touching the slice.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12598,6 +12644,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:238
 SIGNATURE: proc core_array_reverse_i32(values: i32[], length: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length leaves the slice unchanged.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12614,6 +12662,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:246
 SIGNATURE: proc core_array_rotate_left_i32(values: i32[], length: size, amount: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Rotation amount is reduced modulo length; invalid
+  length leaves the slice unchanged.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12631,6 +12682,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:258
 SIGNATURE: proc core_array_rotate_right_i32(values: i32[], length: size, amount: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid length leaves the slice unchanged.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12648,6 +12701,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:268
 SIGNATURE: proc core_array_sort_stable_i32(values: i32[], length: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  Stable insertion sort: O(n^2) worst case, O(n) best case, O(1) extra space.
+  Invalid length leaves the slice unchanged.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12664,6 +12720,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:283
 SIGNATURE: proc core_array_sift_down_i32(values: i32[], length: size, root_index: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(log n), O(1) extra space. Invalid length/root is a no-op.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12681,6 +12739,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:299
 SIGNATURE: proc core_array_sort_i32(values: i32[], length: size)
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  Unstable heap sort: O(n log n), O(1) extra space. Invalid length is a no-op.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12697,6 +12757,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:316
 SIGNATURE: proc core_array_copy_i32(source: i32[], source_length: size, destination: i32[], destination_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Invalid capacities return false. Source and
+  destination must not overlap.
 PARAMETERS:
   source: i32[].
   source_length: size.
@@ -12715,6 +12778,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:330
 SIGNATURE: proc core_array_move_i32(source: i32[], source_length: size, destination: i32[], destination_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Behaves like memmove for element-aligned overlap;
+  invalid length/capacity returns false.
 PARAMETERS:
   source: i32[].
   source_length: size.
@@ -12733,6 +12799,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:357
 SIGNATURE: proc core_array_extract_i32(source: i32[], source_length: size, start: size, count: size, destination: i32[], destination_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(count), O(1) extra space. Copies [start, start + count) into destination.
+  Invalid ranges return false; source and destination must not overlap.
 PARAMETERS:
   source: i32[].
   source_length: size.
@@ -12753,6 +12822,8 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:374
 SIGNATURE: proc core_array_concat_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(left + right), O(1) extra space. Destination must not overlap either input.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12773,6 +12844,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:394
 SIGNATURE: proc core_array_merge_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(left + right), O(1) extra space. Inputs must be sorted; output must be
+  large enough and must not overlap either input.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12793,6 +12867,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:428
 SIGNATURE: proc core_array_set_union_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(left + right), O(1) extra space. Produces sorted unique output; input and
+  output buffers must be distinct. output_length must be non-null.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12814,6 +12891,10 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:441
 SIGNATURE: proc core_array_set_intersection_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(left + right), O(1) extra space. Inputs must be sorted and unique.
+  Output capacity must cover min(left_length, right_length); buffers must not
+  overlap.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12835,6 +12916,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:469
 SIGNATURE: proc core_array_set_difference_sorted_i32(left: i32[], left_length: size, right: i32[], right_length: size, destination: i32[], destination_length: size, output_length: *size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(left + right), O(1) extra space. Inputs must be sorted and unique.
+  Output capacity must cover left_length; buffers must not overlap.
 PARAMETERS:
   left: i32[].
   left_length: size.
@@ -12856,6 +12940,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:496
 SIGNATURE: proc core_array_filter_not_equal_i32(values: i32[], length: size, value: i32) -> size
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Removes value in place and returns the new logical
+  length; an invalid length returns zero and leaves the slice unchanged.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12873,6 +12960,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:509
 SIGNATURE: proc core_array_try_add_i32_in_place(values: i32[], length: size, delta: i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Adds a scalar to every element, failing atomically
+  if any addition would overflow or length is invalid.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12890,6 +12980,10 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:524
 SIGNATURE: proc core_array_deduplicate_sorted_i32(values: i32[], length: size) -> size
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n), O(1) extra space. Removes adjacent duplicates from sorted input and
+  returns the new logical length; elements after it are unspecified. Invalid
+  length returns zero. Input must be sorted.
 PARAMETERS:
   values: i32[].
   length: size.
@@ -12906,6 +13000,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:539
 SIGNATURE: proc core_matrix_sum_i32(data: i32[], data_length: size, rows: size, columns: size, output: *i32) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(rows * columns), O(1) extra space. False reports a short buffer, invalid
+  shape, or i32 addition overflow. output must be non-null.
 PARAMETERS:
   data: i32[].
   data_length: size.
@@ -12925,6 +13022,9 @@ KIND: proc
 SOURCE LOCATION: package/core/array.vitl:557
 SIGNATURE: proc core_matrix_transpose_square_i32(data: i32[], data_length: size, dimension: size) -> Bool
 DESCRIPTION: Procedure implemented by the array module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  O(n^2), O(1) extra space. Only square matrices are transposed in place;
+  invalid dimensions or buffers return false without modification.
 PARAMETERS:
   data: i32[].
   data_length: size.
@@ -12942,6 +13042,8 @@ PURPOSE: Assertions and validation procedures used to express runtime invariants
 SOURCE: package/core/assert.vitl
 IMPORTS: none
 DECLARATIONS: 127
+DECLARATION PROFILE: proc 127
+DECLARATION NAMES: vitte_core_abort, assert_fail, assert_condition, core_assert, assert_msg, assert_true, assert_false, assert_eq_bool, assert_ne_bool, assert_eq_i32, assert_ne_i32, assert_lt_i32, assert_le_i32, assert_gt_i32, assert_ge_i32, assert_zero_i32, assert_nonzero_i32, assert_positive_i32
 
 SYMBOL vitte_core_abort
 KIND: foreign procedure
@@ -14938,6 +15040,8 @@ PURPOSE: Atomic integer operations and their foreign runtime declarations.
 SOURCE: package/core/atomic.vitl
 IMPORTS: none
 DECLARATIONS: 33
+DECLARATION PROFILE: const 5, proc 25, struct 3
+DECLARATION NAMES: ATOMIC_OK, ATOMIC_ERROR, ATOMIC_INVALID_ARGUMENT, ATOMIC_NULL_POINTER, ATOMIC_UNSUPPORTED, Atomic, AtomicI32, AtomicI64, vitte_atomic_i32_load, vitte_atomic_i32_store, vitte_atomic_i32_exchange, vitte_atomic_i32_compare_exchange, vitte_atomic_i32_fetch_add, vitte_atomic_i32_fetch_sub, vitte_atomic_i64_load, vitte_atomic_i64_store, vitte_atomic_i64_exchange, vitte_atomic_i64_compare_exchange
 
 SYMBOL ATOMIC_OK
 KIND: const
@@ -15441,6 +15545,8 @@ PURPOSE: Bit tests, mutations, population counts, and rotations for 32-bit unsig
 SOURCE: package/core/bits.vitl
 IMPORTS: none
 DECLARATIONS: 9
+DECLARATION PROFILE: const 2, proc 7
+DECLARATION NAMES: BITS_U32_WIDTH, BITS_U32_TOP, bits_u32_test, bits_u32_set, bits_u32_clear, bits_u32_toggle, bits_u32_population_count, bits_u32_rotate_left, bits_u32_rotate_right
 
 SYMBOL BITS_U32_WIDTH
 KIND: const
@@ -15577,6 +15683,8 @@ PURPOSE: Boolean predicates, logical operations, comparisons, and selection help
 SOURCE: package/core/boolean.vitl
 IMPORTS: none
 DECLARATIONS: 119
+DECLARATION PROFILE: const 2, proc 116, struct 1
+DECLARATION NAMES: BOOL_TRUE, BOOL_FALSE, bool_not, bool_and, bool_or, bool_xor, bool_nand, bool_nor, bool_xnor, bool_implies, bool_not_implies, bool_converse_implies, bool_converse_not_implies, bool_equivalent, bool_contradiction, bool_tautology, bool_eq, bool_ne
 EXAMPLES (module scope; use the exact procedure signatures below):
   Simple: const enabled: Bool = bool_and(true, not false)
   Intermediate: if bool_is_true(enabled)
@@ -17489,6 +17597,8 @@ PURPOSE: Typed comparison, ordering, equality, and range predicates.
 SOURCE: package/core/comparison.vitl
 IMPORTS: none
 DECLARATIONS: 317
+DECLARATION PROFILE: const 5, proc 311, struct 1
+DECLARATION NAMES: COMPARISON_LESS, COMPARISON_EQUAL, COMPARISON_GREATER, COMPARISON_UNORDERED, COMPARISON_INVALID, ComparisonResult, comparison_is_less, comparison_is_equal, comparison_is_greater, comparison_is_unordered, comparison_is_valid, comparison_is_not_equal, comparison_is_less_equal, comparison_is_greater_equal, comparison_reverse, comparison_normalize, comparison_then, comparison_then3
 
 SYMBOL COMPARISON_LESS
 KIND: const
@@ -22781,6 +22891,8 @@ PURPOSE: Explicit checked and unchecked conversions between supported numeric ty
 SOURCE: package/core/conversion.vitl
 IMPORTS: none
 DECLARATIONS: 238
+DECLARATION PROFILE: const 22, proc 208, struct 8
+DECLARATION NAMES: CONVERSION_OK, CONVERSION_OVERFLOW, CONVERSION_UNDERFLOW, CONVERSION_INVALID, CONVERSION_PRECISION_LOSS, CONVERSION_NEGATIVE, CONVERSION_OUT_OF_RANGE, CONVERSION_NOT_FINITE, CONVERSION_INVALID_BASE, CONVERSION_INVALID_DIGIT, CONVERSION_EMPTY, CONVERSION_I32_MIN, CONVERSION_I32_MAX, CONVERSION_I64_MIN, CONVERSION_I64_MAX, CONVERSION_U32_MIN, CONVERSION_U32_MAX, CONVERSION_U64_MIN
 
 SYMBOL CONVERSION_OK
 KIND: const
@@ -23276,6 +23388,9 @@ KIND: proc
 SOURCE LOCATION: package/core/conversion.vitl:159
 SIGNATURE: proc conversion_i64_to_f64_exact(value: i64) -> f64
 DESCRIPTION: Procedure implemented by the conversion module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  These helpers receive integers whose magnitude is at most 2^53, so every
+  intermediate integer is exactly representable as binary64.
 PARAMETERS:
   value: i64.
 RETURN: f64.
@@ -23306,6 +23421,10 @@ KIND: proc
 SOURCE LOCATION: package/core/conversion.vitl:193
 SIGNATURE: proc conversion_i64_to_f64(value: i64) -> f64
 DESCRIPTION: Procedure implemented by the conversion module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  Round an integer to binary64 using guard bits and ties-to-even. Summing all
+  set bits directly can double-round, so discard low bits in integer space
+  before converting the at-most-53-bit significand.
 PARAMETERS:
   value: i64.
 RETURN: f64.
@@ -24290,6 +24409,10 @@ KIND: proc
 SOURCE LOCATION: package/core/conversion.vitl:646
 SIGNATURE: proc conversion_u64_to_u32_checked(value: u64, output: *u32) -> i32
 DESCRIPTION: Procedure implemented by the conversion module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
+SOURCE COMMENTS:
+  Checked integer conversions used by binary codecs. The type checker has no
+  implicit narrowing or sign-changing conversions; these routines validate the
+  range first, then rebuild the destination value from bits without casts.
 PARAMETERS:
   value: u64.
   output: *u32. Caller-provided pointer; its mutability/nullability is part of the type.
@@ -26251,6 +26374,8 @@ PURPOSE: Core error codes, names, classification, and utility procedures.
 SOURCE: package/core/error.vitl
 IMPORTS: none
 DECLARATIONS: 12
+DECLARATION PROFILE: const 7, proc 4, struct 1
+DECLARATION NAMES: ERROR_OK, ERROR_INVALID_ARGUMENT, ERROR_OUT_OF_BOUNDS, ERROR_OVERFLOW, ERROR_OUT_OF_MEMORY, ERROR_UNSUPPORTED, ERROR_IO, Error, error_is_ok, error_is_error, error_is_recoverable, error_name
 
 SYMBOL ERROR_OK
 KIND: const
@@ -26384,6 +26509,8 @@ PURPOSE: Stateful index-based iteration helpers over fixed arrays and slices.
 SOURCE: package/core/iterator.vitl
 IMPORTS: none
 DECLARATIONS: 6
+DECLARATION PROFILE: proc 4, struct 2
+DECLARATION NAMES: Iterator, IteratorI32, iterator_i32_reset, iterator_i32_has_next, iterator_i32_next, iterator_i32_skip
 
 SYMBOL Iterator
 KIND: struct
@@ -26482,6 +26609,8 @@ PURPOSE: Compile-time numeric limits, representations, and platform-independent 
 SOURCE: package/core/limits.vitl
 IMPORTS: none
 DECLARATIONS: 436
+DECLARATION PROFILE: const 221, proc 212, struct 3
+DECLARATION NAMES: LIMIT_BITS_PER_BYTE, LIMIT_FALSE, LIMIT_TRUE, LIMIT_SIGN_NEGATIVE, LIMIT_SIGN_ZERO, LIMIT_SIGN_POSITIVE, LIMIT_I8_MIN, LIMIT_I8_MAX, LIMIT_I8_BITS, LIMIT_I8_BYTES, LIMIT_I8_VALUE_BITS, LIMIT_I8_DECIMAL_DIGITS, LIMIT_I8_DECIMAL_LENGTH, LIMIT_U8_MIN, LIMIT_U8_MAX, LIMIT_U8_BITS, LIMIT_U8_BYTES, LIMIT_U8_VALUE_BITS
 
 SYMBOL LIMIT_BITS_PER_BYTE
 KIND: const
@@ -31584,6 +31713,8 @@ PURPOSE: Checked size arithmetic, copy, move, fill, compare, and memory status o
 SOURCE: package/core/memory.vitl
 IMPORTS: core::limits
 DECLARATIONS: 266
+DECLARATION PROFILE: const 37, proc 219, struct 10
+DECLARATION NAMES: MEMORY_OK, MEMORY_ERROR, MEMORY_INVALID_SIZE, MEMORY_INVALID_ALIGNMENT, MEMORY_OUT_OF_BOUNDS, MEMORY_OVERFLOW, MEMORY_OUT_OF_MEMORY, MEMORY_NULL_POINTER, MEMORY_INVALID_ARGUMENT, MEMORY_INSUFFICIENT_CAPACITY, MEMORY_OVERLAP, MEMORY_UNSUPPORTED, MEMORY_NOT_FOUND, MEMORY_BYTE_BITS, MEMORY_SIZE_I32, MEMORY_SIZE_I64, MEMORY_SIZE_U32, MEMORY_SIZE_U64
 
 SYMBOL MEMORY_OK
 KIND: const
@@ -35660,6 +35791,8 @@ PURPOSE: Nullable-value tests, fallbacks, and extraction helpers.
 SOURCE: package/core/nullable.vitl
 IMPORTS: none
 DECLARATIONS: 279
+DECLARATION PROFILE: const 15, proc 253, struct 11
+DECLARATION NAMES: vitte_core_abort, NULLABLE_OK, NULLABLE_ERROR, NULLABLE_EMPTY, NULLABLE_INVALID, NULLABLE_NULL_POINTER, NULLABLE_NONE, NULLABLE_SOME, Nullable, NullablePointer, NullableConstPointer, NullableI32, NullableI64, NullableU32, NullableU64, NullableF32, NullableF64, NullableBool
 
 SYMBOL vitte_core_abort
 KIND: foreign procedure
@@ -40113,6 +40246,8 @@ PURPOSE: Numeric constants, checked operations, statistics, and domain-sensitive
 SOURCE: package/core/numeric.vitl
 IMPORTS: core::conversion
 DECLARATIONS: 233
+DECLARATION PROFILE: const 37, proc 188, struct 8
+DECLARATION NAMES: NUMERIC_OK, NUMERIC_ERROR, NUMERIC_OVERFLOW, NUMERIC_UNDERFLOW, NUMERIC_DIVISION_BY_ZERO, NUMERIC_INVALID_ARGUMENT, NUMERIC_DOMAIN_ERROR, NUMERIC_EMPTY, NUMERIC_NOT_FINITE, NUMERIC_NO_CONVERGENCE, NUMERIC_I32_MAX, NUMERIC_I32_MIN, NUMERIC_I64_MAX, NUMERIC_I64_MIN, NUMERIC_PI, NUMERIC_TAU, NUMERIC_E, NUMERIC_PHI
 EXAMPLES (module scope; use the exact procedure signatures below):
   Simple: const tau_value: f64 = NUMERIC_TAU
   Intermediate: mut mean: f64 = 0.0
@@ -43508,6 +43643,8 @@ PURPOSE: Option-like presence/value helpers and extraction operations.
 SOURCE: package/core/option.vitl
 IMPORTS: none
 DECLARATIONS: 12
+DECLARATION PROFILE: proc 8, struct 4
+DECLARATION NAMES: Option, OptionI32, OptionI64, OptionString, option_is_some, option_is_none, option_i32_unwrap_or, option_i32_get, option_i64_unwrap_or, option_i64_get, option_string_unwrap_or, option_string_get
 
 SYMBOL Option
 KIND: struct
@@ -43690,6 +43827,8 @@ PURPOSE: Pointer identity, null checks, offsets, indexing, and typed pointer ope
 SOURCE: package/core/pointer.vitl
 IMPORTS: none
 DECLARATIONS: 319
+DECLARATION PROFILE: const 8, proc 302, struct 9
+DECLARATION NAMES: POINTER_OK, POINTER_ERROR, POINTER_NULL, POINTER_OUT_OF_BOUNDS, POINTER_INVALID_ARGUMENT, POINTER_OVERFLOW, POINTER_EMPTY, POINTER_NOT_FOUND, Pointer, ConstPointer, NullablePointer, NullableConstPointer, PointerPair, PointerRange, ConstPointerRange, PointerCursor, ConstPointerCursor, pointer_is_ok
 
 SYMBOL POINTER_OK
 KIND: const
@@ -48759,6 +48898,8 @@ PURPOSE: Fixed-capacity object-pool primitives and slot state operations.
 SOURCE: package/core/pool.vitl
 IMPORTS: core::memory
 DECLARATIONS: 6
+DECLARATION PROFILE: proc 6
+DECLARATION NAMES: pool_initialize, pool_acquire, pool_release_index, pool_used, pool_available, pool_reset
 
 SYMBOL pool_initialize
 KIND: proc
@@ -48866,6 +49007,8 @@ PURPOSE: Result-like success/error values and extraction helpers.
 SOURCE: package/core/result.vitl
 IMPORTS: none
 DECLARATIONS: 7
+DECLARATION PROFILE: proc 5, struct 2
+DECLARATION NAMES: Result, ResultI32, result_is_ok, result_is_error, result_i32_unwrap_or, result_i32_get, result_i32_error_or
 
 SYMBOL Result
 KIND: struct
@@ -48977,6 +49120,8 @@ PURPOSE: Length-aware operations over fixed arrays and caller-provided element c
 SOURCE: package/core/slice.vitl
 IMPORTS: none
 DECLARATIONS: 9
+DECLARATION PROFILE: proc 7, struct 2
+DECLARATION NAMES: Slice, ConstSlice, slice_i32_length, slice_i32_is_empty, slice_i32_is_valid, slice_i32_get, slice_i32_set, slice_i32_first, slice_i32_last
 
 SYMBOL Slice
 KIND: struct
@@ -49116,32 +49261,13 @@ COMPLEXITY: No independent asymptotic contract is stated here. Inspect the imple
 MEMORY: No ownership transfer is implied by the signature. Pointer-backed storage remains caller-managed unless the named allocation/release operation explicitly changes an owner pointer.
 PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.
 
-12.24 MODULE core::tests::core
-PURPOSE: Core source module.
-SOURCE: package/core/tests/core.vit
-IMPORTS: core::allocation, core::arithmetic, core::array, core::assert, core::atomic, core::bits, core::boolean, core::comparison, core::conversion, core::error, core::iterator, core::limits, core::memory, core::nullable, core::numeric, core::option, core::pointer, core::result, core::slice, core::types
-DECLARATIONS: 1
-
-SYMBOL main
-KIND: proc
-SOURCE LOCATION: package/core/tests/core.vit:22
-SIGNATURE: proc main()
-DESCRIPTION: Procedure implemented by the tests::core module. Its complete source signature is reproduced below; behavior follows the implementation and the preconditions documented for its pointer and count parameters.
-PARAMETERS:
-  None.
-RETURN: Unit.
-PRECONDITIONS: Pointer validity, mutability, alignment, count bounds, and value-domain requirements follow the parameter types and this procedure's source body. Do not pass an invalid non-null pointer or an extent larger than its backing storage.
-POSTCONDITIONS: The declared return value is the only guaranteed result. Output parameters must be treated as unspecified on failure unless the implementation explicitly writes them before returning.
-ERRORS AND EDGE CASES: Follow the procedure's boolean/status result and the error constants declared in this module. Zero counts, overflow boundaries, null values, and invalid domains are handled only where the implementation checks them.
-COMPLEXITY: No independent asymptotic contract is stated here. Inspect the implementation's loops and calls before depending on a bound.
-MEMORY: No ownership transfer is implied by the signature. Pointer-backed storage remains caller-managed unless the named allocation/release operation explicitly changes an owner pointer.
-PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.
-
-12.25 MODULE core::types
+12.24 MODULE core::types
 PURPOSE: Core type aliases, classification, identity, and layout-related helpers.
 SOURCE: package/core/types.vitl
 IMPORTS: none
 DECLARATIONS: 293
+DECLARATION PROFILE: const 62, proc 216, struct 15
+DECLARATION NAMES: TYPE_UNKNOWN, TYPE_UNIT, TYPE_BOOL, TYPE_I32, TYPE_I64, TYPE_U32, TYPE_U64, TYPE_F32, TYPE_F64, TYPE_STRING, TYPE_POINTER, TYPE_CONST_POINTER, TYPE_NULLABLE_POINTER, TYPE_NULLABLE_CONST_POINTER, TYPE_ARRAY, TYPE_STRUCT, TYPE_GENERIC, TYPE_PROCEDURE
 
 SYMBOL TYPE_UNKNOWN
 KIND: const
@@ -53155,22 +53281,115 @@ COMPLEXITY: No independent asymptotic contract is stated here. Inspect the imple
 MEMORY: No ownership transfer is implied by the signature. Pointer-backed storage remains caller-managed unless the named allocation/release operation explicitly changes an owner pointer.
 PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.
 
+12A. TEST PROGRAM SYMBOLS
+The following procedures and declarations belong to Core's `.vit` test programs. They are test-local and are not package APIs. Each declaration and its source region is included for complete source-tree coverage.
+
+TEST SYMBOL main
+KIND: proc
+SOURCE LOCATION: package/core/tests/core.vit:22
+SIGNATURE: proc main()
+TEST IMPLEMENTATION (verbatim source lines):
+      mut values: i32[4] = [4, 1, 3, 2]
+      mut total: i32 = 0
+      mut added: i32 = -1
+      mut mean: f64 = 0.0
+      mut bytes: i64 = 0
+      mut scalar: i32 = 42
+      mut first: i32 = 0
+      mut position: size = 0
+      mut bit_result: u32 = 0
+      mut atomic_value: i32 = 1
+      mut previous: i32 = 0
+      mut expected: i32 = 3
+      mut raw: *u8? = null
+
+      core_assert(core_array_length_i32(values) == 4)
+      core_assert(slice_i32_length(values) == 4 and slice_i32_first(values, 4, &mut first) and first == 4)
+      core_assert(not slice_i32_get(values, 4, 4, &mut first) and first == 4)
+      core_assert(iterator_i32_next(values, 4, &mut position, &mut first) and first == 4 and position == 1)
+      core_assert(not iterator_i32_skip(values, 4, &mut position, 4) and position == 1)
+      core_assert(core_array_sum_i32(values, 4) == 10)
+      core_array_sort_stable_i32(values, 4)
+      core_assert(values[0] == 1 and values[3] == 4)
+      core_assert(core_array_try_sum_i32(values, 4, &mut total) and total == 10)
+
+      core_assert(arithmetic_checked_add_i32(20, 22, &mut added) and added == 42)
+      core_assert(not arithmetic_checked_add_i32(LIMIT_I32_MAX, 1, &mut added))
+      core_assert(added == 42)
+      core_assert(comparison_i32(3, 2) == 1)
+      core_assert(bool_not(false))
+      core_assert(type_identity_i32(42) == 42)
+      core_assert(nullable_i32_or(false, 0, 42) == 42)
+      core_assert(option_i32_unwrap_or(false, 7, 42) == 42)
+      core_assert(not option_i32_get(false, 7, &mut added) and added == 42)
+      core_assert(result_i32_get(true, 7, &mut added) and added == 7)
+      core_assert(result_i32_error_or(false, ERROR_OVERFLOW, ERROR_OK) == ERROR_OVERFLOW)
+      core_assert(error_name(ERROR_OVERFLOW) == "overflow")
+
+      core_assert(conversion_i32_to_f64(-17) == -17.0)
+      core_assert(conversion_i64_to_f64(LIMIT_I64_MIN) == -9223372036854775808.0)
+      core_assert(conversion_i64_to_f64(9007199254740993) == 9007199254740992.0)
+      core_assert(conversion_i64_to_f64(2896840468278447841) == 2896840468278447616.0)
+      core_assert(conversion_i64_to_f64(-2896840468278447841) == -2896840468278447616.0)
+      core_assert(conversion_i64_to_f64(9223372036854775806) == 9223372036854775808.0)
+      core_assert(conversion_u64_to_f64(12345678901234567890) == 12345678901234567168.0)
+      core_assert(conversion_u64_to_f64(18014398509481989) == 18014398509481988.0)
+      core_assert(conversion_u64_to_f64(18446744073709551615) == 18446744073709551616.0)
+
+      const samples: f64[3] = [1.0, 2.0, 3.0]
+      core_assert(numeric_f64_mean(&samples[0], 3, &mut mean) == NUMERIC_OK and mean == 2.0)
+      core_assert(memory_size_add(40, 2, &mut bytes) == MEMORY_OK and bytes == 42)
+      core_assert(*pointer_identity_i32(&mut scalar) == 42)
+
+      core_assert(bits_u32_set(0, 31, &mut bit_result) and bit_result == 2147483648)
+      core_assert(bits_u32_population_count(bit_result) == 1)
+      core_assert(bits_u32_rotate_left(bit_result, 1) == 1)
+      core_assert(bits_u32_rotate_right(1, 1) == 2147483648)
+      core_assert(not bits_u32_set(0, 32, &mut bit_result) and bit_result == 2147483648)
+
+      core_assert(allocation_bytes(0, &mut raw) == ALLOCATION_INVALID_SIZE and raw == null)
+      core_assert(allocation_zeroed(4, 1, &mut raw) == ALLOCATION_OK and raw != null)
+      core_assert(allocation_release(&mut raw) == ALLOCATION_OK and raw == null)
+
+      core_assert(atomic_i32_fetch_add(&mut atomic_value, 2, &mut previous) == ATOMIC_OK)
+      core_assert(previous == 1 and atomic_value == 3)
+      core_assert(atomic_i32_compare_exchange(&mut atomic_value, &mut expected, 4) == ATOMIC_OK)
+      core_assert(atomic_value == 4 and expected == 3)
+      expected = 9
+      core_assert(atomic_i32_compare_exchange(&mut atomic_value, &mut expected, 8) == ATOMIC_OK)
+      core_assert(atomic_value == 4 and expected == 4)
+      core_assert(atomic_i32_load(&atomic_value, &mut previous) == ATOMIC_OK and previous == 4)
+
+      mut atomic_wide: i64 = 10
+      mut previous_wide: i64 = 0
+      core_assert(atomic_i64_fetch_sub(&mut atomic_wide, 3, &mut previous_wide) == ATOMIC_OK)
+      core_assert(previous_wide == 10 and atomic_wide == 7)
+
+      println("core-ok")
+
+TEST SYMBOL INDEX
+  main — test source tests/core.vit — proc — package/core/tests/core.vit:22
+
 13. PRACTICAL EXAMPLES
 
 Simple — use a scalar helper:
+EXPECTED STDOUT (JSON): "Core is available\n"
     #import <core/boolean>
     proc main()
         if bool_not(false)
             println("Core is available")
 
 Intermediate — use output storage and check status before reading it:
+EXPECTED STDOUT (JSON): ""
     #import <core/arithmetic>
+    #import <core/assert>
     proc main()
         mut value: i32 = 0
         if arithmetic_checked_add_i32(20, 22, &mut value)
             core_assert(value == 42)
 
 Advanced — compose imported algorithms, explicit storage, and status checks:
+EXPECTED STDOUT (JSON): ""
     #import <core/array>
     #import <core/assert>
     proc main()
@@ -55298,7 +55517,6 @@ Advanced — compose imported algorithms, explicit storage, and status checks:
   limits_validate_integer_constants — core::limits — proc — package/core/limits.vitl:1495
   limits_validate_unicode_constants — core::limits — proc — package/core/limits.vitl:1547
   LinearAllocator — core::allocator — struct — package/core/allocator.vitl:116
-  main — core::tests::core — proc — package/core/tests/core.vit:22
   memory_align_down — core::memory — proc — package/core/memory.vitl:458
   memory_align_up — core::memory — proc — package/core/memory.vitl:448
   MEMORY_ALIGNMENT_1024 — core::memory — const — package/core/memory.vitl:128

@@ -129,5 +129,132 @@
     });
   });
 
+  const learningKey = "vitte-learning-tools-v1";
+  const validCourseUrl = (value) => typeof value === "string" && /^\/cours\/[A-Za-z0-9/_-]+\/?$/.test(value);
+
+  function readLearningState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(learningKey) || "{}");
+      const history = Array.isArray(saved.history)
+        ? saved.history.filter((item) => item && validCourseUrl(item.url) && typeof item.title === "string").slice(0, 20)
+        : [];
+      const favorites = Array.isArray(saved.favorites)
+        ? [...new Set(saved.favorites.filter(validCourseUrl))]
+        : [];
+      return { history, favorites };
+    } catch (_) {
+      return { history: [], favorites: [] };
+    }
+  }
+
+  function saveLearningState(next) {
+    try {
+      localStorage.setItem(learningKey, JSON.stringify(next));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function renderLearningLists(saved) {
+    const historyList = document.querySelector("[data-learning-history]");
+    const favoritesList = document.querySelector("[data-learning-favorites]");
+    const historyEmpty = document.querySelector("[data-history-empty]");
+    const favoritesEmpty = document.querySelector("[data-favorites-empty]");
+    const makeEntry = (item) => {
+      const row = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = item.url;
+      link.textContent = item.title || item.url;
+      row.append(link);
+      return row;
+    };
+    if (historyList) {
+      historyList.replaceChildren(...saved.history.map(makeEntry));
+      if (historyEmpty) historyEmpty.hidden = saved.history.length > 0;
+    }
+    if (favoritesList) {
+      const favoriteItems = saved.favorites.map((url) =>
+        saved.history.find((item) => item.url === url) || { url, title: url }
+      );
+      favoritesList.replaceChildren(...favoriteItems.map(makeEntry));
+      if (favoritesEmpty) favoritesEmpty.hidden = favoriteItems.length > 0;
+    }
+  }
+
+  let learningState = readLearningState();
+  const currentLesson = document.querySelector(".lesson[data-lesson]");
+  if (currentLesson && validCourseUrl(currentLesson.dataset.lesson)) {
+    const heading = currentLesson.querySelector(".lesson-header h1");
+    const visit = {
+      url: currentLesson.dataset.lesson,
+      title: heading ? heading.textContent.trim() : document.title,
+      course: currentLesson.dataset.course || ""
+    };
+    learningState.history = [visit, ...learningState.history.filter((item) => item.url !== visit.url)].slice(0, 20);
+    saveLearningState(learningState);
+  }
+
+  const favoriteButton = document.querySelector("[data-toggle-favorite]");
+  const favoriteStatus = document.querySelector("[data-favorite-status]");
+  function updateFavoriteButton() {
+    if (!favoriteButton) return;
+    const selected = learningState.favorites.includes(favoriteButton.dataset.lesson || "");
+    favoriteButton.setAttribute("aria-pressed", String(selected));
+    favoriteButton.textContent = selected ? "Remove this lesson from favorites" : "Save this lesson to favorites";
+  }
+
+  if (favoriteButton) {
+    favoriteButton.addEventListener("click", () => {
+      const url = favoriteButton.dataset.lesson || "";
+      if (!validCourseUrl(url)) return;
+      const exists = learningState.favorites.includes(url);
+      learningState.favorites = exists
+        ? learningState.favorites.filter((item) => item !== url)
+        : [...learningState.favorites, url];
+      const saved = saveLearningState(learningState);
+      updateFavoriteButton();
+      renderLearningLists(learningState);
+      if (favoriteStatus) favoriteStatus.textContent = saved ? "Favorites saved in this browser." : "Favorites could not be saved because browser storage is unavailable.";
+    });
+  }
+  updateFavoriteButton();
+  renderLearningLists(learningState);
+
+  const difficultyFilter = document.querySelector('[data-course-filter="difficulty"]');
+  const packageFilter = document.querySelector('[data-course-filter="package"]');
+  const filterStatus = document.querySelector("[data-course-filter-status]");
+  const courseCards = Array.from(document.querySelectorAll("[data-course-summary]"));
+  function updateCourseFilters() {
+    if (!courseCards.length) return;
+    const difficulty = difficultyFilter ? difficultyFilter.value : "all";
+    const packageName = packageFilter ? packageFilter.value : "all";
+    let visible = 0;
+    const visibleCourses = new Set();
+    courseCards.forEach((card) => {
+      const matches = (difficulty === "all" || card.dataset.difficulty === difficulty)
+        && (packageName === "all" || card.dataset.package === packageName);
+      card.hidden = !matches;
+      if (matches) {
+        visible += 1;
+        visibleCourses.add(card.dataset.course || "");
+      }
+    });
+    document.querySelectorAll("[data-course-section]").forEach((section) => {
+      section.hidden = !visibleCourses.has(section.dataset.courseSection || "");
+    });
+    if (filterStatus) filterStatus.textContent = `Showing ${visible} of ${courseCards.length} learning paths.`;
+  }
+  if (difficultyFilter) difficultyFilter.addEventListener("change", updateCourseFilters);
+  if (packageFilter) packageFilter.addEventListener("change", updateCourseFilters);
+  updateCourseFilters();
+
+  window.addEventListener("storage", (event) => {
+    if (event.key !== learningKey) return;
+    learningState = readLearningState();
+    updateFavoriteButton();
+    renderLearningLists(learningState);
+  });
+
   updateProgress();
 })();

@@ -4,15 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
+
+from vitte_source_index import source_inventory as index_source_inventory
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "package/core"
 OUTPUT = CORE / "documentation.txt"
-DECLARATION = re.compile(r"^(?P<extern>extern\s+)?(?P<kind>proc|struct|type|enum|const|mut|interface)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\b")
-IMPORT = re.compile(r"^\s*#import\s*<core/([^>]+)>")
 PARAMETER = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$")
 
 MODULES = {
@@ -85,34 +86,8 @@ def split_parameters(value: str) -> list[str]:
 
 
 def source_inventory(path: Path) -> tuple[list[dict], list[str]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    source_path = path.relative_to(CORE).as_posix()
-    module = path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::")
-    symbols: list[dict] = []
-    imports: list[str] = []
-    for number, line in enumerate(lines, 1):
-        imported = IMPORT.match(line)
-        if imported:
-            imports.append(imported.group(1).replace("/", "::"))
-        if line[:1].isspace():
-            continue
-        match = DECLARATION.match(line)
-        if not match:
-            continue
-        kind = match.group("kind")
-        exact = line.strip()
-        fields = []
-        if kind == "struct":
-            cursor = number
-            while cursor < len(lines) and lines[cursor][:1].isspace():
-                field = lines[cursor].strip().rstrip(",")
-                if field and not field.startswith("#"):
-                    fields.append(field)
-                cursor += 1
-        symbols.append({"module": module, "source": source_path, "name": match.group("name"), "kind": kind,
-                        "extern": bool(match.group("extern")), "line": number,
-                        "signature": exact, "fields": fields, "body": lines[number: min(len(lines), number + 80)]})
-    return symbols, sorted(set(imports))
+    symbols, imports = index_source_inventory(path, CORE)
+    return symbols, [value.removeprefix("core/").replace("/", "::") for value in imports]
 
 
 def procedure_details(symbol: dict) -> tuple[list[tuple[str, str]], str]:
@@ -150,8 +125,12 @@ def symbol_description(symbol: dict) -> str:
 
 def render() -> str:
     files = sorted(path for path in CORE.rglob("*") if path.is_file() and path.suffix in (".vitl", ".vit"))
-    inventories = {path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::"): source_inventory(path) for path in files}
+    api_files = [path for path in files if path.suffix == ".vitl"]
+    test_files = [path for path in files if path.suffix == ".vit"]
+    inventories = {path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::"): source_inventory(path) for path in api_files}
+    test_inventories = {path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::"): source_inventory(path) for path in test_files}
     symbols = [symbol for name in sorted(inventories) for symbol in inventories[name][0]]
+    test_symbols = [symbol for name in sorted(test_inventories) for symbol in test_inventories[name][0]]
     lines = [
         "VITTE CORE PACKAGE — TECHNICAL REFERENCE",
         "Document format: UTF-8 plain text",
@@ -232,15 +211,25 @@ def render() -> str:
         "No universal asymptotic complexity guarantee is declared for the module as a whole. Scalar operations are normally constant-time; algorithms that traverse a caller-provided count depend on that count. Consult each implementation before relying on tighter time or space bounds. The package does not claim cryptographic constant-time behavior.",
         "",
         "12. MODULE-BY-MODULE API REFERENCE",
+        f"The recursive audit covers {len(api_files)} `.vitl` library modules ({len(symbols)} declarations) and {len(test_files)} `.vit` test programs ({len(test_symbols)} declarations). The following API records cover every `.vitl` declaration. Test-local symbols are documented in the separate test-symbol section below.",
+        "RECURSIVE TEST SOURCES",
+        *["  package/core/" + path.relative_to(CORE).as_posix() + " imports " +
+          (", ".join(test_inventories[path.relative_to(CORE).with_suffix("").as_posix().replace("/", "::")][1]) or "no explicit modules")
+          for path in test_files],
     ))
     for name in sorted(inventories):
         symbols_for_module, imports = inventories[name]
         source = symbols_for_module[0]["source"] if symbols_for_module else name.replace("::", "/") + ".vitl"
+        kind_counts: dict[str, int] = {}
+        for item in symbols_for_module:
+            kind_counts[item["kind"]] = kind_counts.get(item["kind"], 0) + 1
         lines.extend(("", f"12.{len([n for n in sorted(inventories) if n < name]) + 1} MODULE core::{name}",
                       f"PURPOSE: {MODULES.get(name, 'Core source module.')}",
                       "SOURCE: package/core/" + source,
                       "IMPORTS: " + (", ".join("core::" + value for value in imports) if imports else "none"),
-                      f"DECLARATIONS: {len(symbols_for_module)}"))
+                      f"DECLARATIONS: {len(symbols_for_module)}",
+                      "DECLARATION PROFILE: " + (", ".join(f"{kind} {count}" for kind, count in sorted(kind_counts.items())) or "none"),
+                      "DECLARATION NAMES: " + (", ".join(item["name"] for item in symbols_for_module[:18]) or "none")))
         if name in MODULE_EXAMPLES:
             simple, intermediate, advanced = MODULE_EXAMPLES[name]
             lines.extend(("EXAMPLES (module scope; use the exact procedure signatures below):",
@@ -252,6 +241,9 @@ def render() -> str:
                           f"SOURCE LOCATION: package/core/{symbol['source']}:{symbol['line']}",
                           f"SIGNATURE: {symbol['signature']}",
                           "DESCRIPTION: " + symbol_description(symbol)))
+            if symbol["comments"]:
+                lines.append("SOURCE COMMENTS:")
+                lines.extend("  " + comment for comment in symbol["comments"])
             if symbol["kind"] == "proc":
                 parameters, return_type = procedure_details(symbol)
                 lines.append("PARAMETERS:")
@@ -279,17 +271,33 @@ def render() -> str:
             else:
                 lines.append("DETAIL: The exact source declaration is included in SIGNATURE; interpretation is governed by current Vitte grammar and compiler type rules.")
             lines.append("PORTABILITY: This is a source-level declaration. Any architecture or operating-system dependency must be validated in the compiler/runtime implementation; no additional target support is implied by this entry.")
+    lines.extend(("", "12A. TEST PROGRAM SYMBOLS", "The following procedures and declarations belong to Core's `.vit` test programs. They are test-local and are not package APIs. Each declaration and its source region is included for complete source-tree coverage."))
+    for symbol in test_symbols:
+        lines.extend(("", f"TEST SYMBOL {symbol['name']}", f"KIND: {'foreign procedure' if symbol['extern'] else symbol['kind']}",
+                      f"SOURCE LOCATION: package/core/{symbol['source']}:{symbol['line']}",
+                      f"SIGNATURE: {symbol['signature']}"))
+        if symbol["comments"]:
+            lines.append("SOURCE COMMENTS:")
+            lines.extend("  " + comment for comment in symbol["comments"])
+        lines.append("TEST IMPLEMENTATION (verbatim source lines):")
+        lines.extend("  " + line for line in symbol["body"])
+    lines.extend(("", "TEST SYMBOL INDEX"))
+    for symbol in sorted(test_symbols, key=lambda item: (item["name"].casefold(), item["source"])):
+        lines.append(f"  {symbol['name']} — test source {symbol['source']} — {symbol['kind']} — package/core/{symbol['source']}:{symbol['line']}")
     lines.extend(("", "13. PRACTICAL EXAMPLES", ""))
     lines.extend((
         "Simple — use a scalar helper:",
+        "EXPECTED STDOUT (JSON): " + json.dumps("Core is available\n"),
         "    #import <core/boolean>",
         "    proc main()\n        if bool_not(false)\n            println(\"Core is available\")",
         "",
         "Intermediate — use output storage and check status before reading it:",
-        "    #import <core/arithmetic>",
+        "EXPECTED STDOUT (JSON): " + json.dumps(""),
+        "    #import <core/arithmetic>\n    #import <core/assert>",
         "    proc main()\n        mut value: i32 = 0\n        if arithmetic_checked_add_i32(20, 22, &mut value)\n            core_assert(value == 42)",
         "",
         "Advanced — compose imported algorithms, explicit storage, and status checks:",
+        "EXPECTED STDOUT (JSON): " + json.dumps(""),
         "    #import <core/array>\n    #import <core/assert>",
         "    proc main()\n        mut values: i32[4] = [4, 1, 3, 2]\n        core_array_sort_stable_i32(values, 4)\n        mut total: i32 = 0\n        core_assert(core_array_try_sum_i32(values, 4, &mut total) and total == 10)",
         "",

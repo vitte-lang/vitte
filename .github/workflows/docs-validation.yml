@@ -1,0 +1,97 @@
+name: Documentation and course validation
+
+on:
+  push:
+    paths:
+      - ".github/workflows/docs-validation.yml"
+      - "docs/**"
+      - "package/**/*.vit"
+      - "package/**/*.vitl"
+      - "package/**/documentation.txt"
+      - "scripts/generate_core_documentation.py"
+      - "scripts/generate_package_documentation.py"
+      - "scripts/generate_site_docs.py"
+      - "scripts/site_audit.py"
+      - "scripts/validate_course_docs.py"
+      - "scripts/validate_package_documentation_examples.py"
+      - "scripts/vitte_source_index.py"
+      - "tests/test_vitte_source_index.py"
+      - "syntax/grammar.ebnf"
+      - "Makefile"
+  pull_request:
+    paths:
+      - ".github/workflows/docs-validation.yml"
+      - "docs/**"
+      - "package/**/*.vit"
+      - "package/**/*.vitl"
+      - "package/**/documentation.txt"
+      - "scripts/generate_core_documentation.py"
+      - "scripts/generate_package_documentation.py"
+      - "scripts/generate_site_docs.py"
+      - "scripts/site_audit.py"
+      - "scripts/validate_course_docs.py"
+      - "scripts/validate_package_documentation_examples.py"
+      - "scripts/vitte_source_index.py"
+      - "tests/test_vitte_source_index.py"
+      - "syntax/grammar.ebnf"
+      - "Makefile"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Audit references, examples, and rendered site
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      VITTE_ROOT: ${{ github.workspace }}
+      VITTE_PATH: ${{ github.workspace }}/package
+      VITTEC: ${{ github.workspace }}/.bin/vittec
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install QBE and Jekyll
+        run: |
+          brew install qbe
+          gem install bigdecimal --no-document
+          gem install jekyll --no-document
+
+      - name: Build the compiler
+        run: |
+          set -euo pipefail
+          make clean
+          make
+
+      - name: Test the recursive source index
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s tests -p 'test_vitte_source_index.py' -v
+
+      - name: Check generated package references and site index
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 scripts/generate_package_documentation.py --all --check
+          python3 scripts/generate_site_docs.py --check
+          python3 scripts/validate_package_documentation_examples.py
+
+      - name: Validate lessons and Vitte examples
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 scripts/validate_course_docs.py
+          git diff --exit-code -- docs/_data/education_coverage.json
+
+      - name: Build and audit the rendered site
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/vitte-site"
+          jekyll build --source docs --destination "$site"
+          python3 scripts/site_audit.py --site "$site" --no-examples

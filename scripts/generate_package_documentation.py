@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import re
 from pathlib import Path
 
+from vitte_source_index import source_inventory
+
 
 ROOT = Path(__file__).resolve().parents[1]
-DECLARATION = re.compile(
-    r"^(?P<extern>extern\s+)?(?P<kind>proc|struct|type|enum|const|mut|interface)\s+"
-    r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)\b"
-)
-IMPORT = re.compile(r"^\s*#import\s*<([^>]+)>")
 PARAMETER = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$")
 PACKAGES = {
     "core": "Vitte Core",
@@ -42,50 +40,29 @@ def split_parameters(value: str) -> list[str]:
     return parts
 
 
-def inventory(package_root: Path) -> tuple[list[dict], dict[str, list[str]], list[Path]]:
+def inventory(package_root: Path) -> tuple[list[dict], dict[str, list[str]], list[Path], list[dict], dict[str, list[str]]]:
     files = sorted(path for path in package_root.rglob("*")
                    if path.is_file() and path.suffix in (".vitl", ".vit")
                    and not path.is_symlink())
     symbols: list[dict] = []
+    test_symbols: list[dict] = []
+    test_imports: dict[str, list[str]] = {}
     imports: dict[str, list[str]] = {}
-    for path in files:
-        relative = path.relative_to(package_root).as_posix()
-        module = relative.rsplit(".", 1)[0].replace("/", "::")
-        lines = path.read_text(encoding="utf-8").splitlines()
-        imports[module] = sorted({match.group(1) for line in lines
-                                  if (match := IMPORT.match(line))})
-        declarations: list[tuple[int, re.Match]] = []
-        for number, line in enumerate(lines, 1):
-            if line[:1].isspace():
-                continue
-            match = DECLARATION.match(line)
-            if match:
-                declarations.append((number, match))
-        for position, (number, match) in enumerate(declarations):
-            end = declarations[position + 1][0] - 1 if position + 1 < len(declarations) else len(lines)
-            body = lines[number:end]
-            fields = []
-            if match.group("kind") == "struct":
-                cursor = number
-                while cursor < len(lines) and lines[cursor][:1].isspace():
-                    value = lines[cursor].strip()
-                    if value and not value.startswith("#") and not value.startswith("//"):
-                        fields.append(value.rstrip(","))
-                    cursor += 1
-            symbols.append({
-                "package": package_root.name,
-                "module": module,
-                "source": relative,
-                "name": match.group("name"),
-                "kind": match.group("kind"),
-                "extern": bool(match.group("extern")),
-                "line": number,
-                "end": end,
-                "signature": lines[number - 1].strip(),
-                "fields": fields,
-                "body": body,
-            })
-    return symbols, imports, files
+    api_files = [path for path in files if path.suffix == ".vitl"]
+    for path in api_files:
+        declarations, module_imports = source_inventory(path, package_root)
+        module = path.relative_to(package_root).with_suffix("").as_posix().replace("/", "::")
+        imports[module] = module_imports
+        for symbol in declarations:
+            symbol["package"] = package_root.name
+            symbols.append(symbol)
+    for path in (item for item in files if item.suffix == ".vit"):
+        declarations, module_imports = source_inventory(path, package_root)
+        test_imports[path.relative_to(package_root).as_posix()] = module_imports
+        for symbol in declarations:
+            symbol["package"] = package_root.name
+            test_symbols.append(symbol)
+    return symbols, imports, files, test_symbols, test_imports
 
 
 def procedure_details(symbol: dict) -> tuple[list[tuple[str, str]], str]:
@@ -156,7 +133,7 @@ def source_excerpt(symbol: dict) -> list[str]:
 
 def render(package: str) -> str:
     root = ROOT / "package" / package
-    symbols, imports, files = inventory(root)
+    symbols, imports, files, test_symbols, test_imports = inventory(root)
     modules = sorted(imports)
     manifest = root / "vitte.toml"
     version = "unknown"
@@ -209,7 +186,11 @@ def render(package: str) -> str:
     for path in files:
         lines.append("  " + path.relative_to(root).as_posix())
     lines.extend((
-        f"The source audit found {len(files)} .vit/.vitl files, {len(modules)} source modules, and {len(symbols)} top-level declarations. Each declaration appears once in the API reference and once in the index. Structure fields are reproduced as part of the owning structure record. No declaration was filtered by name, presumed visibility, or implementation status.",
+        f"The source audit found {len(files)} .vit/.vitl files, {len(modules)} library modules, {len(symbols)} library declarations, and {len(test_symbols)} test-program declarations. Every top-level declaration in every recursive source file is classified and documented: `.vitl` declarations are library APIs; `.vit` declarations are test support and are kept in a separate section.",
+        "Library API records and test-program records are deliberately distinguished. This avoids presenting a test entry point as an installable package API while retaining complete source-symbol coverage.",
+        "TEST SOURCES",
+        *["  " + path + " imports " + (", ".join(test_imports[path]) or "no explicit modules")
+          for path in test_imports],
         "",
         "4. TYPE AND VALUE MODEL",
         "Exact scalar, pointer, array, generic, and structure types are copied from source signatures. A structure's fields and a constant's initializer are reproduced verbatim. This document does not promise ABI layout, generic monomorphization, implicit conversion, or ownership semantics beyond those established by the compiler and source implementation.",
@@ -231,6 +212,9 @@ def render(package: str) -> str:
     for number, module in enumerate(modules, 1):
         module_symbols = [item for item in symbols if item["module"] == module]
         source = module.replace("::", "/") + (".vit" if module.startswith("tests::") else ".vitl")
+        kind_counts: dict[str, int] = {}
+        for item in module_symbols:
+            kind_counts[item["kind"]] = kind_counts.get(item["kind"], 0) + 1
         lines.extend((
             "",
             f"9.{number} MODULE {package}::{module}",
@@ -238,6 +222,8 @@ def render(package: str) -> str:
             "PURPOSE: " + module_description(module),
             "IMPORTS: " + (", ".join(imports[module]) if imports[module] else "none"),
             f"TOP-LEVEL DECLARATIONS: {len(module_symbols)}",
+            "DECLARATION PROFILE: " + (", ".join(f"{kind} {count}" for kind, count in sorted(kind_counts.items())) or "none"),
+            "DECLARATION NAMES: " + (", ".join(item["name"] for item in module_symbols[:18]) or "none"),
         ))
     if package == "io":
         readme = root / "README.md"
@@ -247,25 +233,26 @@ def render(package: str) -> str:
     lines.extend((
         "",
         "10. PRACTICAL EXAMPLES",
-        "The examples below use symbols present in this source tree. Their compilation is subject to the release compiler check; the documentation generator does not silently report an example as validated.",
+        "The examples below use declarations present in this source tree. Their expected stdout is recorded as a JSON string. Documentation validation runs all nine package examples and compares exact stdout; a passing run is evidence for the compiler/runtime host used by that workflow only.",
         "",
     ))
     if package == "io":
         examples = [
-            ("Simple", "#import <io/buffer>\nproc main()\n    println(buffer_is_empty(0))"),
-            ("Intermediate", "#import <io/buffer>\nproc main()\n    mut length: i32 = 0\n    mut bytes: u32[4] = [0, 0, 0, 0]\n    const status: i32 = buffer_append_byte(&mut bytes[0], 4, &mut length, 65)\n    println(status)"),
-            ("Advanced", "#import <io/binary>\nproc main()\n    mut bytes: u32[8] = [0, 0, 0, 0, 0, 0, 0, 0]\n    const status: i32 = binary_write_u32(&mut bytes[0], 8, 0, BINARY_ENDIAN_BIG, 305419896)\n    println(status)"),
+            ("Simple", "#import <io/buffer>\nproc main()\n    println(buffer_is_empty(0))", "true\n"),
+            ("Intermediate", "#import <io/buffer>\nproc main()\n    mut length: i32 = 0\n    mut bytes: u32[4] = [0, 0, 0, 0]\n    const status: i32 = buffer_append_byte(&mut bytes[0], 4, &mut length, 65)\n    println(status)", "0\n"),
+            ("Advanced", "#import <io/binary>\nproc main()\n    mut bytes: u32[8] = [0, 0, 0, 0, 0, 0, 0, 0]\n    const status: i32 = binary_write_u32(&mut bytes[0], 8, 0, BINARY_ENDIAN_BIG, 305419896)\n    println(status)", "0\n"),
         ]
     elif package == "math":
         examples = [
-            ("Simple", "#import <math/absolute>\nproc main()\n    println(math_abs_f64(-3.0))"),
-            ("Intermediate", "#import <math/arithmetic>\nproc main()\n    const sum: i32 = math_arithmetic_add_i32(20, 22)\n    println(sum)"),
-            ("Advanced", "#import <math/vector>\nproc main()\n    const distance: f64 = math_vector_abs(-3.0)\n    const bounded: f64 = math_vector_min(distance, math_vector_max(1.0, 2.0))\n    println(bounded)"),
+            ("Simple", "#import <math/absolute>\nproc main()\n    println(math_abs_f64(-3.0))", "3\n"),
+            ("Intermediate", "#import <math/arithmetic>\nproc main()\n    const sum: i32 = math_arithmetic_add_i32(20, 22)\n    println(sum)", "42\n"),
+            ("Advanced", "#import <math/vector>\nproc main()\n    const distance: f64 = math_vector_abs(-3.0)\n    const bounded: f64 = math_vector_min(distance, math_vector_max(1.0, 2.0))\n    println(bounded)", "2\n"),
         ]
     else:
         examples = []
-    for level, example in examples:
-        lines.extend((level + " example:", *["    " + item for item in example.splitlines()], ""))
+    for level, example, expected_stdout in examples:
+        lines.extend((level + " example:", "EXPECTED STDOUT (JSON): " + json.dumps(expected_stdout),
+                      *["    " + item for item in example.splitlines()], ""))
     lines.extend((
         "11. PORTABILITY AND SECURITY",
         "Source-only distribution avoids shipping architecture-specific package binaries. It does not prove that the compiler, C runtime, operating-system calls, linker, or foreign symbols are available on every target. Platform support is claimed only when a target is explicitly listed in the manifest and passes the release validation gate; source portability alone is not target validation.",
@@ -283,6 +270,9 @@ def render(package: str) -> str:
             f"SOURCE LOCATION: package/{package}/{symbol['source']}:{symbol['line']}",
             "EXACT DECLARATION: " + symbol["signature"],
         ))
+        if symbol["comments"]:
+            lines.append("SOURCE COMMENTS:")
+            lines.extend("  " + comment for comment in symbol["comments"])
         if symbol["kind"] == "proc":
             parameters, result = procedure_details(symbol)
             lines.append("PARAMETERS:")
@@ -313,6 +303,18 @@ def render(package: str) -> str:
             lines.extend(("DESCRIPTION: Type-level declaration; the source declaration and following implementation are shown exactly.",
                           "CONTRACT: No additional representation, variance, layout, or conversion guarantee is inferred."))
         lines.extend(source_excerpt(symbol))
+    lines.extend(("", "12A. TEST PROGRAM SYMBOLS", "The following declarations are defined in `.vit` test programs. They are test-local implementation details, not package imports. Their complete source bodies are included so the recursive symbol audit also covers tests."))
+    for symbol in test_symbols:
+        lines.extend(("", f"TEST SYMBOL {symbol['name']}", f"KIND: {'foreign procedure' if symbol['extern'] else symbol['kind']}",
+                      f"SOURCE LOCATION: package/{package}/{symbol['source']}:{symbol['line']}",
+                      "EXACT DECLARATION: " + symbol["signature"]))
+        if symbol["comments"]:
+            lines.append("SOURCE COMMENTS:")
+            lines.extend("  " + comment for comment in symbol["comments"])
+        lines.extend(source_excerpt(symbol))
+    lines.extend(("", "TEST SYMBOL INDEX"))
+    for symbol in sorted(test_symbols, key=lambda item: (item["name"].casefold(), item["source"])):
+        lines.append(f"  {symbol['name']} — test source {symbol['source']} — {symbol['kind']} — package/{package}/{symbol['source']}:{symbol['line']}")
     lines.extend(("", "13. ALPHABETICAL SYMBOL INDEX"))
     for symbol in sorted(symbols, key=lambda item: (item["name"].casefold(), item["module"], item["source"])):
         lines.append(f"  {symbol['name']} — {package}::{symbol['module']} — {symbol['kind']} — package/{package}/{symbol['source']}:{symbol['line']}")

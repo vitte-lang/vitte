@@ -16,20 +16,12 @@ import sys
 import tomllib
 from pathlib import Path
 
+from vitte_source_index import source_inventory
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 PACKAGES = ("core", "io", "math")
-SYMBOL_LINE = re.compile(
-    r"^(?P<name>.+?) — (?P<kind>.+?) — (?P<module>.+?) — "
-    r"package/(?P<package>[^/]+)/(?P<source>.+\.vitl):(?P<line>[0-9]+)$"
-)
-SYMBOL_LINE_CURRENT = re.compile(
-    r"^(?P<name>.+?) — (?P<qualified>[^ ]+::[^ ]+) — (?P<kind>.+?) — "
-    r"package/(?P<package>[^/]+)/(?P<source>.+\.vitl):(?P<line>[0-9]+)$"
-)
-
-
 class GlossaryIndexer(HTMLParser):
     """Extract glossary terms and definitions into searchable page records."""
 
@@ -94,9 +86,18 @@ def read_front_matter(path: Path) -> dict[str, str]:
     return fields
 
 
+def configured_repository_url() -> str:
+    config = (DOCS / "_config.yml").read_text(encoding="utf-8")
+    match = re.search(r"(?m)^  url:\s*['\"]([^'\"]+)['\"]\s*$", config)
+    if not match:
+        raise RuntimeError("docs/_config.yml does not define repository.url")
+    return match.group(1).rstrip("/")
+
+
 def expected_outputs() -> dict[Path, bytes]:
     package_records = []
     symbol_records = []
+    repository_url = configured_repository_url()
     published: dict[str, list[str]] = {}
     index_path = DOCS / "api/v1/packages/index.json"
     if index_path.exists():
@@ -111,31 +112,33 @@ def expected_outputs() -> dict[Path, bytes]:
             raise RuntimeError(f"missing source manual or manifest for package {name}")
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
         package = manifest.get("package", {})
-        modules = sorted(path.stem for path in package_root.glob("*.vitl"))
+        module_paths = sorted(path for path in package_root.rglob("*.vitl") if not path.is_symlink())
+        test_paths = sorted(path for path in package_root.rglob("*.vit") if not path.is_symlink())
+        module_records = [(path, *source_inventory(path, package_root)) for path in module_paths]
+        test_records = [(path, *source_inventory(path, package_root)) for path in test_paths]
+        modules = [path.relative_to(package_root).with_suffix("").as_posix().replace("/", "::")
+                   for path in module_paths]
         text = manual.read_text(encoding="utf-8")
-        index_start = re.search(
-            r"(?im)^\s*\d+\.\s+ALPHABETICAL (?:SYMBOL )?INDEX\s*$", text
-        )
-        if not index_start:
-            raise RuntimeError(f"no alphabetical symbol index found in {manual}")
-        count = 0
-        for line in text[index_start.end() :].splitlines():
-            match = SYMBOL_LINE.fullmatch(line.strip())
-            current_format = False
-            if not match:
-                match = SYMBOL_LINE_CURRENT.fullmatch(line.strip())
-                current_format = bool(match)
-            if not match:
-                continue
-            data = match.groupdict()
-            if data["package"] != name:
-                continue
-            module = data["qualified"] if current_format else data["module"]
-            kind = data["kind"]
-            symbol_records.append([data["name"], kind, module, name])
-            count += 1
+        package_symbols = [symbol for _, declarations, _ in module_records for symbol in declarations]
+        package_test_symbols = [symbol for _, declarations, _ in test_records for symbol in declarations]
+        count = len(package_symbols)
         if not count:
-            raise RuntimeError(f"no symbols indexed for package {name}")
+            raise RuntimeError(f"no source declarations indexed for package {name}")
+        for symbol in package_symbols:
+            kind = "foreign procedure" if symbol["extern"] else symbol["kind"]
+            source_path = symbol["source"]
+            symbol_records.append({
+                "name": symbol["name"],
+                "kind": kind,
+                "category": symbol["kind"],
+                "package": name,
+                "module": f"{name}::{symbol['module']}",
+                "signature": symbol["signature"],
+                "source": source_path,
+                "line": symbol["line"],
+                "sourceUrl": f"{repository_url}/blob/main/package/{name}/{source_path}#L{symbol['line']}",
+                "url": f"/packages/{name}/documentation.txt",
+            })
         package_records.append(
             {
                 "name": name,
@@ -147,6 +150,7 @@ def expected_outputs() -> dict[Path, bytes]:
                 "modules": modules,
                 "moduleCount": len(modules),
                 "symbolCount": count,
+                "testSymbolCount": len(package_test_symbols),
                 "publishedVersions": published.get(name, []),
                 "manual": f"/packages/{name}/documentation.txt",
             }

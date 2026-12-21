@@ -108,6 +108,8 @@
   const input = document.querySelector("#site-search");
   const resultList = document.querySelector("[data-search-results]");
   const status = document.querySelector("[data-search-status]");
+  const packageFilter = document.querySelector("#site-package-filter");
+  const kindFilter = document.querySelector("#site-kind-filter");
   let searchIndex;
   let searchPromise;
   const openSearch = () => {
@@ -133,27 +135,37 @@
         if (!response.ok) throw new Error("Search data is unavailable");
         return response.json();
       }).then((data) => {
-        const symbols = (data.symbols || []).map(([name, kind, module, packageName]) => ({
-          name, kind, module, package: packageName, url: `/packages/${packageName}/documentation.txt`
-        }));
+        const symbols = (data.symbols || []).map((entry) => {
+          if (Array.isArray(entry)) {
+            const [name, kind, module, packageName] = entry;
+            return { name, kind, module, package: packageName, url: `/packages/${packageName}/documentation.txt` };
+          }
+          return entry;
+        });
         searchIndex = [...(data.pages || []), ...symbols];
         return searchIndex;
       });
     }
     return searchPromise;
   }
-  input?.addEventListener("input", async () => {
+  async function updateSearchResults() {
+    if (!input || !resultList || !status) return;
     const query = input.value.trim().toLocaleLowerCase();
+    const packageName = packageFilter ? packageFilter.value : "all";
+    const declarationKind = kindFilter ? kindFilter.value : "all";
+    const filtering = packageName !== "all" || declarationKind !== "all";
     resultList.replaceChildren();
-    if (query.length < 2) { status.textContent = "Type at least two characters."; return; }
+    if (query.length < 2 && !filtering) { status.textContent = "Type at least two characters or choose an API filter."; return; }
     status.textContent = "Searching pages and package symbols…";
     try {
       const records = await loadIndex();
       const terms = query.split(/\s+/).filter(Boolean);
       const ranked = [];
       for (const record of records) {
+        if (packageName !== "all" && record.package !== packageName) continue;
+        if (declarationKind !== "all" && record.category !== declarationKind) continue;
         const name = (record.name || "").toLocaleLowerCase();
-        const haystack = `${name} ${record.package || ""} ${record.module || ""} ${record.description || ""} ${record.kind || ""}`.toLocaleLowerCase();
+        const haystack = `${name} ${record.package || ""} ${record.module || ""} ${record.description || ""} ${record.kind || ""} ${record.category || ""} ${record.signature || ""} ${record.source || ""}`.toLocaleLowerCase();
         if (!terms.every((term) => haystack.includes(term))) continue;
         let score = name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : 3;
         if (record.kind === "page") score += 1;
@@ -167,9 +179,10 @@
         const link = document.createElement("a");
         link.href = record.url || "/";
         link.textContent = record.name || "Untitled";
+        if (record.signature) link.title = record.signature;
         if (record.kind !== "page") {
           const meta = document.createElement("small");
-          meta.textContent = `${record.package} / ${record.module} · ${record.kind} · full reference`;
+          meta.textContent = `${record.package} / ${record.module} · ${record.kind} · ${record.signature || "full reference"}`;
           link.append(meta);
         } else if (record.description) {
           const meta = document.createElement("small");
@@ -177,13 +190,23 @@
           link.append(meta);
         }
         item.append(link);
+        if (record.sourceUrl) {
+          const sourceLink = document.createElement("a");
+          sourceLink.className = "search-source-link";
+          sourceLink.href = record.sourceUrl;
+          sourceLink.textContent = "Source";
+          item.append(sourceLink);
+        }
         resultList.append(item);
       }
       if (!hits.length) status.textContent = "No matching pages or package symbols.";
     } catch (error) {
       status.textContent = error.message || "Search could not be loaded.";
     }
-  });
+  }
+  input?.addEventListener("input", updateSearchResults);
+  packageFilter?.addEventListener("change", updateSearchResults);
+  kindFilter?.addEventListener("change", updateSearchResults);
 
   function escapeHtml(value) {
     return value.replace(/[&<>"']/g, (character) => ({
