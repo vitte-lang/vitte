@@ -28,7 +28,7 @@ The extension reads the nearest compiler-supported `vitte.toml` for project scop
 
 The extension targets the compiler's current `.vit` and `.vitl` syntax. Its TextMate grammar, keyword facts, reserved words, primitive types, import completion and compiler package names are checked or generated from the Vitte checkout. Current imports use `#import <path>`, comments start with `#`, and code blocks use indentation.
 
-The editor provides syntax and semantic highlighting, snippets, bounded source-derived completion, signature help, hover, document and workspace symbols, definition and reference navigation, symbol rename, inlay hints for supported cases, CodeLens, folding, selection ranges, document links, compiler diagnostics, and explicit formatting. The **Vitte: Show Capabilities** command displays the feature evidence and limitations shipped with the extension.
+The editor provides syntax and semantic highlighting, snippets, bounded completion with compiler-backed inferred member completion for checkable snapshots, signature help, hover, document and workspace symbols, definition and reference navigation, symbol rename, inlay hints for supported cases, CodeLens, folding, selection ranges, document links, compiler diagnostics, and explicit formatting. The **Vitte: Show Capabilities** command displays the feature evidence and limitations shipped with the extension.
 
 Compiler diagnostics come from the selected Vitte CLI and include structured codes and source ranges when that compiler version supports the extension's JSON diagnostics contract. Unsaved buffers are checked from temporary source snapshots; the original file is not overwritten.
 
