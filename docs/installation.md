@@ -25,7 +25,7 @@ The compiler version is `1.0_12.2026`. It is not a SemVer string. Package versio
 
 ## Install with Homebrew
 
-The [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte) builds the pinned compiler source for the native Homebrew host on macOS ARM64 or x86_64 and Linux AArch64 or x86_64. This is a per-host native build, not a Universal 2 binary, and it is separate from the macOS `.pkg` listed above.
+The [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte) builds the pinned compiler source for a native Homebrew host. The formula maps macOS ARM64 and x86_64, and Linux AArch64 and x86_64; check the tap's [compatibility record](https://github.com/vitte-lang/homebrew-vitte/blob/main/docs/compatibility.md) for completed validation on each architecture. This is a per-host native build, not a Universal 2 binary, and it is separate from the macOS `.pkg` listed above.
 
 ```sh
 brew tap vitte-lang/vitte
