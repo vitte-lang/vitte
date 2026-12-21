@@ -1,34 +1,32 @@
 ---
-title: IO package
-description: Source audit and technical reference for the 20 Vitte IO modules; no registry release is published.
-permalink: /packages/io/
+title: IO source audit
+description: Source-tree inventory and technical notes for the published Vitte IO package.
+permalink: /packages/io/source-audit/
 section: Packages
 section_url: /packages/
 ---
 
-# IO
+# IO source audit
 
-**Source manifest version:** `0.1.0` · **Release status:** no official registry release · **License:** GPL-3.0-only
+**Source version:** `0.1.0` · **Registry release:** `0.1.0` · **License:** GPL-3.0-only
 
-IO contains 20 `.vitl` modules for descriptor operations, streams, buffers, text, binary data, formatting, and terminal functionality. The source manifest depends on Core `^1.0.0`. The package does not have a published archive, release digest, signature, or installable registry version in the current official registry. Do not treat `vitte install io` as available there.
+The official registry publishes IO as a signed source archive. Its manifest declares Core `^1.0.0` as a dependency and records 20 source modules. It is not a precompiled library. The registry manifest leaves its platform and architecture lists empty, so it does not publish a platform support matrix.
 
-## Validation and source state
+## Source inventory
 
-The current compiler check passes for **20 of 20 modules**, and both package tests pass on the current macOS ARM64 checkout. This validates the source tree against this compiler/toolchain run; it does not certify other operating systems or architectures, nor does it create a registry release.
-
-`buffered_writer.vitl` is present. `BufferedWriter` tracks its descriptor, pending byte count, and lifecycle state while the caller owns the backing byte slice. The `buffered_writer` package test checks writes and flushes through an OS pipe. Use the generated module list below and the full manual for exact declarations and behavior.
-
-## Modules
+The checkout contains 20 `.vitl` modules covering descriptor operations, streams, buffers, text, binary data, formatting, and terminal functionality. `buffered_writer.vitl` is present and `BufferedWriter` uses caller-owned backing storage.
 
 {% assign io = site.data.package-docs | where: 'name', 'io' | first %}
 {% for module in io.modules %}
 - `{{ module }}`
 {% endfor %}
 
-## Installation
+The list describes files in this checkout. It is not a module-by-module test report or a claim that every OS-specific operation works on every system.
 
-`io` has no official archive in the live package registry. The multi-package syntax `vitte install core io math` is implemented, but this request cannot currently resolve `io` or `math` from the official registry because neither has a published release. A source checkout can import package modules through `VITTE_PATH`, subject to compiler validation.
+## Installation and compilation
+
+Install the published source release with `vitte install io`. The package manager verifies and extracts the source archive; the consuming compiler then compiles imported modules. Use an import such as `#import <io/stream>` only when that module exists in the installed release.
 
 ## Complete documentation
 
-Read the complete [IO technical manual]({{ '/packages/io/documentation.txt' | relative_url }}). It is copied byte-for-byte from `package/io/documentation.txt`; the generated symbol search indexes {{ io.symbolCount }} entries. The source version history is recorded in `package/io/CHANGELOG.txt` and currently marks `0.1.0` as unreleased.
+Read the complete [IO technical manual]({{ '/packages/io/documentation.txt' | relative_url }}). The generated index contains {{ io.symbolCount }} symbol records. Release metadata and integrity information are available from the [official IO package page]({{ '/packages/io/' | relative_url }}).

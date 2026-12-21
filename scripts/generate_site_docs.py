@@ -9,6 +9,7 @@ manual so the website can search declarations without reformatting their text.
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 import re
 import sys
@@ -27,6 +28,51 @@ SYMBOL_LINE_CURRENT = re.compile(
     r"^(?P<name>.+?) — (?P<qualified>[^ ]+::[^ ]+) — (?P<kind>.+?) — "
     r"package/(?P<package>[^/]+)/(?P<source>.+\.vitl):(?P<line>[0-9]+)$"
 )
+
+
+class GlossaryIndexer(HTMLParser):
+    """Extract glossary terms and definitions into searchable page records."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.records: list[dict[str, str]] = []
+        self._term = ""
+        self._term_id = ""
+        self._parts: list[str] = []
+        self._capture: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {key: value or "" for key, value in attrs}
+        if tag == "dt":
+            self._capture = "term"
+            self._term_id = values.get("id", "")
+            self._parts = []
+        elif tag == "dd":
+            self._capture = "definition"
+            self._parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "dt" and self._capture == "term":
+            self._term = " ".join("".join(self._parts).split())
+            self._capture = None
+        elif tag == "dd" and self._capture == "definition":
+            definition = " ".join("".join(self._parts).split())
+            if self._term and definition:
+                self.records.append(
+                    {
+                        "name": self._term,
+                        "kind": "page",
+                        "package": "",
+                        "module": "",
+                        "description": definition,
+                        "url": f"/glossary/#{self._term_id}" if self._term_id else "/glossary/",
+                    }
+                )
+            self._capture = None
+
+    def handle_data(self, data: str) -> None:
+        if self._capture:
+            self._parts.append(data)
 
 
 def read_front_matter(path: Path) -> dict[str, str]:
@@ -116,7 +162,9 @@ def expected_outputs() -> dict[Path, bytes]:
     ).encode("utf-8")
 
     page_records = []
-    page_paths = set(DOCS.rglob("*.md")) | {DOCS / "index.html"}
+    # Jekyll pages can be Markdown or HTML. Include authored HTML pages too so
+    # course lessons and glossary entries appear in the same site search index.
+    page_paths = set(DOCS.rglob("*.md")) | set(DOCS.rglob("*.html"))
     for path in sorted(page_paths):
         if "offline-site" in path.parts or path.name == "README.md":
             continue
@@ -135,6 +183,10 @@ def expected_outputs() -> dict[Path, bytes]:
                 "url": permalink,
             }
         )
+        if path == DOCS / "glossary.html":
+            glossary = GlossaryIndexer()
+            glossary.feed(path.read_text(encoding="utf-8"))
+            page_records.extend(glossary.records)
     search_index = {"pages": page_records, "symbols": symbol_records}
     outputs[DOCS / "search-index.json"] = (
         json.dumps(search_index, ensure_ascii=False, separators=(",", ":")) + "\n"

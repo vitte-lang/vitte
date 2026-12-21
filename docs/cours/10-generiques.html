@@ -1,7 +1,40 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/10-generiques/"
-redirect_url: "/guide/intermediate/"
+title: Core and constrained generic structures
+description: Use concrete Core array and Boolean procedures and understand the compiler's limited generic-structure support.
+permalink: /cours/10-generiques/
+section: Learn
+section_url: /courses/
+course: intermediate
+course_name: Intermediate course
+course_order: 3
+chapter: "10"
+difficulty: Intermediate
+duration: 40 minutes
+minutes: 40
+prerequisites: Modules and imports; fixed arrays.
+lead: Core provides concrete, source-level procedures. The compiler accepts one type parameter on a structure, but it does not implement generic procedures or a complete generic container system.
+objectives: Import concrete Core modules; inspect a real function signature; explain the current type-parameter boundary; choose concrete APIs safely.
+takeaway: A generic-looking name does not imply generic procedure support in the language.
 ---
+<section><h2 id="core-source">Core is compiled source</h2><p>Core is a package of <code>.vitl</code> modules, not a built-in namespace. Install a release in a project or provide the package root to <code>VITTE_PATH</code>, then import the exact module. For an array of four <code>i32</code> values, the checked-in module declares <code>core_sum_i32_4(values: i32[4]) -&gt; i32</code>. Its concrete type makes the accepted shape explicit.</p>
+<pre data-validate="check"><code class="language-vit">#import &lt;core/array&gt;
+
+proc main()
+    const values = [2, 4, 6, 8]
+    println(core_sum_i32_4(values))</code></pre><p>The function accepts one fixed-size array by value and returns its sum. This is not a dynamic vector operation; the array length is part of the type and the imported source implementation handles the calculation.</p>
+<pre data-validate="check"><code class="language-vit">#import &lt;core/boolean&gt;
+
+proc main()
+    println(bool_not(false))</code></pre><p>The imported Boolean procedure is available by simple identifier. Search the <a href="{{ '/packages/core/documentation.txt' | relative_url }}">Core manual</a> for exact signatures and per-module contracts; do not infer an API from another standard library.</p></section>
+<section><h2 id="generic-boundary">What “generic structure” currently means</h2><p>The grammar allows one structure type parameter: <code>struct Box&lt;T&gt;</code>. The checker substitutes that parameter in the declared fields. It does not implement generic procedures, multiple structure parameters, trait bounds, type inference for generic calls, or structure literal construction. As a result, a type declaration can be accepted while a convenient instance-creation form is still unavailable.</p>
+<pre data-validate="check"><code class="language-vit">struct Box&lt;T&gt;
+    value: T
+
+proc box_value(box: Box&lt;i32&gt;) -&gt; i32
+    return box.value</code></pre><p>This checks a generic structure declaration and a concrete use in a parameter type. It does not demonstrate constructing a <code>Box&lt;i32&gt;</code> value. For reusable algorithms, use the concrete Core procedures that exist or write separate typed procedures until the language supports generic procedures.</p></section>
+<section><h2 id="limits">API selection and cost model</h2><p>Read the signature before calling a library routine. Check whether it takes a fixed array by value, a slice plus an explicit length, or a pointer and output parameter. For slice or pointer operations, the caller must keep the actual backing extent consistent with the supplied length. Core does not add ownership or bounds guarantees beyond each implementation.</p><p>Scalar Boolean functions are constant-size operations. Array traversals generally scale with the supplied element count; sorting has a different cost from a single comparison. The manual's implementation details and test coverage are more reliable than assumptions based on a familiar function name.</p><ul><li>Import the narrowest module that supplies what you use.</li><li>Prefer the most specific declared signature over a cast-heavy workaround.</li><li>Validate the package version and compiler compatibility from the registry metadata.</li><li>Remember that imported source is compiled with the consumer.</li></ul></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change the Core array example to values <code>[1, 1, 2, 3]</code>. Predict the result and explain why the length still matches the function signature.</li><li data-exercise>Try to describe a generic procedure <code>identity&lt;T&gt;</code>. Explain why a structure type parameter does not make that procedure legal.</li><li data-exercise>Compare a fixed-array procedure with a slice-plus-length procedure in the Core manual. State the bounds obligation for the second.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> The sum is 7, and both the literal and the parameter contain four <code>i32</code> elements. <strong>2.</strong> The grammar and checker do not implement generic procedures; a type parameter on a structure is a narrower supported feature. <strong>3.</strong> The caller must pass a length within initialized backing storage and keep the storage alive and accessible for the call.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>Which generic feature is implemented?</legend><label><input type="radio" name="q10" value="a" data-feedback="The compiler does not implement generic procedures.">Procedures can infer any type parameter.</label><label><input type="radio" name="q10" value="b" data-feedback="Correct: a structure may declare one type parameter with substituted field types.">A structure can declare one type parameter.</label><label><input type="radio" name="q10" value="c" data-feedback="No trait-bound syntax is implemented in the current grammar.">Generic structures can declare trait bounds.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Core APIs are real Vitte source declarations with concrete signatures. The compiler accepts one type parameter on a structure but not generic procedures or structure literals. Continue to <a href="{{ '/cours/11-qualite/' | relative_url }}">Diagnostics, tests, and defensive code</a>; use the <a href="{{ '/packages/core/documentation.txt' | relative_url }}">Core reference</a>.</p></section>

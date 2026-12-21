@@ -1,7 +1,39 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/05-procedures/"
-redirect_url: "/guide/beginner/"
+title: Procedures and decomposition
+description: Declare and call procedures, pass typed parameters, return values, and divide work into reusable units.
+permalink: /cours/05-procedures/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 5
+chapter: "05"
+difficulty: Beginner
+duration: 40 minutes
+minutes: 40
+prerequisites: Values, bindings, and expressions.
+lead: Procedures name a piece of work and make its inputs and result explicit. Decomposition makes a program easier to test and explain.
+objectives: Read a procedure signature; distinguish parameter from argument; declare typed inputs and results; understand Unit and local scope; recognize recursive calls.
+takeaway: Parameters and return annotations form a checked boundary between a procedure and its caller.
 ---
+<section><h2 id="procedure-parts">Procedure declarations and calls</h2><p>A declaration starts with <code>proc</code>, then a name and a parameter list. Every parameter has a type. A procedure that returns a value writes <code>-&gt; Type</code> after the closing parenthesis and uses <code>return</code> to deliver a value. If there is no return annotation, the result type is <code>Unit</code>.</p><p>A parameter is the name and type in the declaration; an argument is the expression supplied by the call. Local bindings declared inside a procedure are not visible to its caller.</p>
+<pre data-validate="check"><code class="language-vit">proc double(value: i32) -&gt; i32
+    return value * 2
+
+proc main()
+    const answer = double(21)
+    println(answer)</code></pre><ol><li>The signature states that <code>double</code> accepts one <code>i32</code>.</li><li>The arrow promises an <code>i32</code> result.</li><li><code>value</code> is local to the procedure; it is not the same binding as a caller's variable.</li><li>The call supplies the argument <code>21</code>, and its result initializes <code>answer</code>.</li></ol></section>
+<section><h2 id="design">Designing small procedures</h2><p>A useful procedure has a clear job, concrete input types, and an explicit result when callers need a value. Split work along meaningful boundaries: a calculation, a range check, or a formatting decision. Do not create a procedure for every single expression if the extra name makes the flow harder to follow.</p><p>The compiler does not infer a procedure's return type. It checks each return against the declared type. Parameters are passed by value according to the current lowering; pointer parameters are needed when a procedure must mutate caller storage.</p>
+<pre data-validate="check"><code class="language-vit">proc factorial(value: i32) -&gt; i32
+    if value &lt;= 1
+        return 1
+    return value * factorial(value - 1)
+
+proc main()
+    println(factorial(5))</code></pre><p>The base condition stops recursion at one or below. Each other call reduces the argument. This example is pedagogical, not a robust general factorial implementation: negative inputs are mapped to one, and larger results can overflow the chosen integer type.</p></section>
+<section><h2 id="scope">Scope, lifetime, and mistakes</h2><p>A local name is usable only in its declared procedure and nested lexical region. The compiler checks references to names, but it does not offer general nested procedure declarations or closure capture. Global declarations use <code>const</code> or <code>mut</code> at top level; avoid mutable global state when a value can be passed explicitly.</p><ul><li>Forgetting a parameter type causes a declaration error.</li><li>Returning an expression of the wrong type causes a type diagnostic.</li><li>Using a local after its procedure returns is impossible by name; keeping a pointer to its storage beyond its lifetime is still a caller safety hazard.</li><li>Recursion needs a base case and can exhaust the native call stack if depth is unbounded.</li></ul><p><strong>Best practice:</strong> use verbs for actions and nouns for returned values, keep parameter lists focused, and document preconditions where the type system cannot express them.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Change <code>double</code> to return three times its argument and update the expected result for 21.</li><li data-exercise>Write <code>is_nonnegative(value: i32) -&gt; Bool</code> and use it in <code>main</code>.</li><li data-exercise>For <code>factorial(5)</code>, list the nested calls until the base case and then the unwind values.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Return <code>value * 3</code>; the result is 63. <strong>2.</strong> Return <code>value &gt;= 0</code>, then call the procedure and print the Boolean. <strong>3.</strong> Calls are 5, 4, 3, 2, 1; returns unwind as 1, 2, 6, 24, 120. This illustrates stack depth as well as result calculation.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>What must a value-returning procedure declare?</legend><label><input type="radio" name="q05" value="a" data-feedback="Parameter names do not declare a procedure's result type.">Only the parameter list.</label><label><input type="radio" name="q05" value="b" data-feedback="Correct: the arrow names the result type and returns must agree with it.">A result annotation after <code>-&gt;</code>.</label><label><input type="radio" name="q05" value="c" data-feedback="Vitte does not infer procedure result types from return statements.">Nothing; the result type is inferred.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Procedures give names to typed computations. Parameters are required to have types; non-Unit results use an explicit arrow annotation. Continue with <a href="{{ '/cours/06-controle/' | relative_url }}">Decisions and repetition</a>, then review <a href="{{ '/language/reference/' | relative_url }}">declarations and statements</a>.</p></section>

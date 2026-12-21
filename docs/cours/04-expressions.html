@@ -1,7 +1,3851 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/04-expressions/"
-redirect_url: "/guide/beginner/"
+title: Expressions and operators
+description: A comprehensive introduction to Vitte expressions, arithmetic operators, unary operators, integer division, remainder, comparisons, Boolean logic, operator precedence, assignment, compound assignment, numeric conversions, evaluation, type compatibility, overflow, and expression design.
+permalink: /cours/04-expressions/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 4
+chapter: "04"
+difficulty: Beginner
+duration: 180 minutes
+minutes: 180
+prerequisites: Values, bindings, and types; static typing; scalar types; mutable and immutable bindings; explicit numeric conversions.
+lead: Expressions are the computational foundation of Vitte programs. They combine values, bindings, operators, and procedure results to produce new typed values. Understanding expression structure, precedence, compatibility, and evaluation is essential for writing correct and predictable software.
+objectives: Understand expressions and operands; distinguish expressions from statements; use unary and binary arithmetic operators; understand integer division and remainder; apply operator precedence; use parentheses; compare compatible values; construct Boolean expressions; understand truth tables; distinguish assignment from equality; use compound assignment; recognize type incompatibilities; understand evaluation and representation risks; identify arithmetic errors; design readable expressions; interpret compiler diagnostics.
+takeaway: Every valid expression has a type and a meaning. Operator precedence determines grouping, static typing determines compatibility, and numeric representation determines which results can be represented safely.
 ---
+
+<section>
+    <h2 id="introduction">1. Introduction</h2>
+
+    <p>
+        A program rarely manipulates isolated values without performing
+        operations on them. Most programs calculate quantities, compare
+        information, evaluate conditions, transform data, and maintain
+        changing state.
+    </p>
+
+    <p>
+        These operations are represented using expressions.
+        An expression describes a computation that produces a value.
+        The resulting value may be stored in a binding, passed to a
+        procedure, compared with another value, or used as part of a
+        larger expression.
+    </p>
+
+    <p>
+        Expressions are fundamental to mathematical calculations,
+        application development, system programming, algorithms,
+        memory management, and native software development.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const result: i32 = 20 + 22
+    println(result)</code></pre>
+
+    <p>
+        The expression <code>20 + 22</code> combines two integer
+        literals using the addition operator. Its result initializes
+        the immutable binding named <code>result</code>.
+    </p>
+
+    <div class="callout">
+        <strong>Fundamental principle</strong>
+        <p>
+            Expressions produce values. Operators describe computations.
+            Operands provide the values on which those computations act.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="expression-anatomy">2. Anatomy of an expression</h2>
+
+    <p>
+        An expression may contain literals, identifiers, operators,
+        parentheses, procedure calls, and other nested expressions.
+    </p>
+
+    <pre><code class="language-text">left_operand operator right_operand</code></pre>
+
+    <p>
+        Consider the following arithmetic expression:
+    </p>
+
+    <pre><code class="language-vit">12 + 30</code></pre>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Component</th>
+                <th scope="col">Example</th>
+                <th scope="col">Meaning</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Left operand</td>
+                <td><code>12</code></td>
+                <td>The value on the left side.</td>
+            </tr>
+            <tr>
+                <td>Operator</td>
+                <td><code>+</code></td>
+                <td>The requested computation.</td>
+            </tr>
+            <tr>
+                <td>Right operand</td>
+                <td><code>30</code></td>
+                <td>The value on the right side.</td>
+            </tr>
+            <tr>
+                <td>Result</td>
+                <td><code>42</code></td>
+                <td>The value produced by evaluation.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        An operand may itself be another expression. This allows
+        simple computations to be combined into more complex ones.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const result = (10 + 15) * 2
+    println(result)</code></pre>
+</section>
+
+<section>
+    <h2 id="expressions-statements">3. Expressions and statements</h2>
+
+    <p>
+        Expressions and statements are related but distinct
+        syntactic concepts.
+    </p>
+
+    <p>
+        An expression computes or represents a value. A statement
+        performs an action within the execution of a program.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Source fragment</th>
+                <th scope="col">Category</th>
+                <th scope="col">Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>42</code></td>
+                <td>Expression</td>
+                <td>Represents an integer value.</td>
+            </tr>
+            <tr>
+                <td><code>10 + 20</code></td>
+                <td>Expression</td>
+                <td>Computes a sum.</td>
+            </tr>
+            <tr>
+                <td><code>age &gt;= 18</code></td>
+                <td>Expression</td>
+                <td>Produces a Boolean value.</td>
+            </tr>
+            <tr>
+                <td><code>not ready</code></td>
+                <td>Expression</td>
+                <td>Negates a Boolean value.</td>
+            </tr>
+            <tr>
+                <td><code>mut count: i32 = 0</code></td>
+                <td>Declaration</td>
+                <td>Introduces a mutable binding.</td>
+            </tr>
+            <tr>
+                <td><code>count = 10</code></td>
+                <td>Assignment statement</td>
+                <td>Updates an existing binding.</td>
+            </tr>
+            <tr>
+                <td><code>count += 1</code></td>
+                <td>Compound-assignment statement</td>
+                <td>Updates a binding using arithmetic.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="callout warning">
+        <strong>Assignment is not a value-producing expression</strong>
+        <p>
+            In Vitte, assignment updates a mutable place.
+            It is not an expression that produces an assignable result.
+            Do not assume that assignment can be nested inside
+            another expression.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="operator-categories">4. Categories of operators</h2>
+
+    <p>
+        Operators can be classified according to their purpose
+        and the number of operands they require.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Category</th>
+                <th scope="col">Operators</th>
+                <th scope="col">Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Unary arithmetic</td>
+                <td><code>+</code>, <code>-</code></td>
+                <td>Operate on one numeric operand.</td>
+            </tr>
+            <tr>
+                <td>Binary arithmetic</td>
+                <td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code></td>
+                <td>Perform numeric calculations.</td>
+            </tr>
+            <tr>
+                <td>Equality</td>
+                <td><code>==</code>, <code>!=</code></td>
+                <td>Compare values for equality or inequality.</td>
+            </tr>
+            <tr>
+                <td>Ordering</td>
+                <td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td>
+                <td>Compare relative numeric order.</td>
+            </tr>
+            <tr>
+                <td>Boolean logic</td>
+                <td><code>and</code>, <code>or</code>, <code>not</code></td>
+                <td>Combine or negate Boolean values.</td>
+            </tr>
+            <tr>
+                <td>Explicit conversion</td>
+                <td><code>as</code></td>
+                <td>Request a supported type conversion.</td>
+            </tr>
+            <tr>
+                <td>Assignment</td>
+                <td><code>=</code></td>
+                <td>Replace the value of a mutable place.</td>
+            </tr>
+            <tr>
+                <td>Compound assignment</td>
+                <td><code>+=</code></td>
+                <td>Combine arithmetic with an update.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        This chapter focuses on the operator forms established by
+        the current language documentation. Consult the complete
+        grammar for additional supported forms.
+    </p>
+</section>
+
+<section>
+    <h2 id="unary-operators">5. Unary arithmetic operators</h2>
+
+    <p>
+        A unary operator operates on exactly one operand.
+        Unary plus and unary minus are arithmetic operators.
+    </p>
+
+    <h3 id="unary-plus">Unary plus</h3>
+
+    <p>
+        Unary plus expresses the positive arithmetic form
+        of a numeric operand.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = +15
+    println(value)</code></pre>
+
+    <h3 id="unary-minus">Unary minus</h3>
+
+    <p>
+        Unary minus requests arithmetic negation.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 15
+    const negative: i32 = -value
+    println(negative)</code></pre>
+
+    <p>
+        The mathematical negation of 15 is -15.
+        Negation does not modify the original immutable binding.
+    </p>
+
+    <h3 id="unary-binary-minus">Unary minus versus subtraction</h3>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression</th>
+                <th scope="col">Operator form</th>
+                <th scope="col">Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>-5</code></td><td>Unary</td><td>-5</td></tr>
+            <tr><td><code>10 - 5</code></td><td>Binary</td><td>5</td></tr>
+            <tr><td><code>-(10 + 5)</code></td><td>Unary</td><td>-15</td></tr>
+        </tbody>
+    </table>
+
+    <div class="callout warning">
+        <strong>Negation and numeric limits</strong>
+        <p>
+            The minimum value of a signed integer type may have
+            no representable positive counterpart in that same type.
+            Do not assume every negation is mathematically representable.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="arithmetic">6. Binary arithmetic expressions</h2>
+
+    <p>
+        A binary arithmetic operator combines two numeric operands.
+        The operands must satisfy the compiler's type compatibility
+        requirements.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Operator</th>
+                <th scope="col">Name</th>
+                <th scope="col">Example</th>
+                <th scope="col">Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>+</code></td><td>Addition</td><td>10 + 5</td><td>15</td></tr>
+            <tr><td><code>-</code></td><td>Subtraction</td><td>10 - 5</td><td>5</td></tr>
+            <tr><td><code>*</code></td><td>Multiplication</td><td>10 * 5</td><td>50</td></tr>
+            <tr><td><code>/</code></td><td>Division</td><td>10 / 5</td><td>2</td></tr>
+            <tr><td><code>%</code></td><td>Remainder</td><td>12 % 5</td><td>2</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const a: i32 = 10
+    const b: i32 = 5
+
+    println(a + b)
+    println(a - b)
+    println(a * b)
+    println(a / b)
+    println(12 % b)</code></pre>
+
+    <p>
+        Each arithmetic expression produces a result independently.
+        The immutable operands remain unchanged.
+    </p>
+</section>
+
+<section>
+    <h2 id="addition">7. Addition</h2>
+
+    <p>
+        Addition combines numeric quantities into a sum.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 100
+    const second: i32 = 50
+    const total: i32 = first + second
+
+    println(total)</code></pre>
+
+    <h3>Practical applications</h3>
+
+    <ul>
+        <li>Combining quantities.</li>
+        <li>Calculating total prices.</li>
+        <li>Accumulating measurements.</li>
+        <li>Updating counters.</li>
+        <li>Calculating relative positions.</li>
+    </ul>
+
+    <h3>Adding several values</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 10
+    const second: i32 = 20
+    const third: i32 = 30
+    const fourth: i32 = 40
+
+    const total = first + second + third + fourth
+
+    println(total)</code></pre>
+
+    <p>
+        The mathematical result is 100. In programs with larger
+        values, the representability of intermediate results must
+        also be considered.
+    </p>
+</section>
+
+<section>
+    <h2 id="subtraction">8. Subtraction</h2>
+
+    <p>
+        Subtraction computes the difference between two numeric
+        quantities.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const initial: i32 = 100
+    const removed: i32 = 25
+    const remaining = initial - removed
+
+    println(remaining)</code></pre>
+
+    <p>
+        Subtraction is sensitive to operand order.
+        Reversing the operands generally changes the result.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(10 - 3)
+    println(3 - 10)</code></pre>
+
+    <p>
+        Signed integer types can represent negative differences
+        when the result remains within their supported range.
+    </p>
+
+    <div class="callout warning">
+        <strong>Unsigned subtraction</strong>
+        <p>
+            Subtracting a larger unsigned quantity from a smaller
+            one produces a negative mathematical result, which
+            cannot be represented directly by an unsigned type.
+            Validate the operands before performing such operations.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="multiplication">9. Multiplication</h2>
+
+    <p>
+        Multiplication computes the product of two numeric operands.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const unit_price: i32 = 500
+    const quantity: i32 = 3
+    const total = unit_price * quantity
+
+    println(total)</code></pre>
+
+    <h3>Geometric calculations</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const width: i32 = 8
+    const height: i32 = 6
+    const area = width * height
+
+    println(area)</code></pre>
+
+    <h3>Multiplication and range</h3>
+
+    <p>
+        Multiplication can exceed a numeric representation much
+        more rapidly than ordinary addition.
+    </p>
+
+    <p>
+        Two operands may individually fit in their declared type
+        while their product does not.
+    </p>
+
+    <p>
+        For example, 50,000 and 50,000 both fit in
+        <code>i32</code>, but their mathematical product is
+        2,500,000,000, which exceeds the maximum signed
+        32-bit integer.
+    </p>
+
+    <p>
+        Select a sufficiently wide representation before performing
+        the multiplication when the result requires it.
+    </p>
+</section>
+
+<section>
+    <h2 id="division">10. Division</h2>
+
+    <p>
+        Division computes a quotient from a numerator and
+        a denominator.
+    </p>
+
+    <pre><code class="language-text">numerator / denominator</code></pre>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const numerator: i32 = 20
+    const denominator: i32 = 4
+    const quotient = numerator / denominator
+
+    println(quotient)</code></pre>
+
+    <p>
+        The numerator represents the quantity being divided.
+        The denominator represents the divisor.
+    </p>
+
+    <h3 id="integer-division">Integer division</h3>
+
+    <p>
+        Integer division produces an integer result rather
+        than a fractional floating-point value.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(10 / 3)
+    println(17 / 7)
+    println(3 / 10)</code></pre>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression</th>
+                <th scope="col">Mathematical quotient</th>
+                <th scope="col">Integer result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>10 / 3</code></td><td>3.333...</td><td>3</td></tr>
+            <tr><td><code>17 / 7</code></td><td>2.428...</td><td>2</td></tr>
+            <tr><td><code>3 / 10</code></td><td>0.3</td><td>0</td></tr>
+            <tr><td><code>20 / 4</code></td><td>5</td><td>5</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        These examples use positive operands. The exact rounding
+        and remainder behavior for negative operands must follow
+        the documented compiler semantics.
+    </p>
+
+    <h3 id="floating-division">Floating-point division</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const numerator: f64 = 5.0
+    const denominator: f64 = 2.0
+    const quotient = numerator / denominator
+
+    println(quotient)</code></pre>
+
+    <p>
+        Floating-point division can represent fractional results,
+        subject to the precision and range of the floating-point type.
+    </p>
+</section>
+
+<section>
+    <h2 id="division-by-zero">11. Division by zero</h2>
+
+    <p>
+        Integer division by zero does not produce a valid
+        mathematical quotient.
+    </p>
+
+    <pre><code class="language-vit">proc main()
+    const result = 10 / 0
+    println(result)</code></pre>
+
+    <p>
+        This example is intentionally invalid. Division by zero
+        is rejected during constant evaluation.
+    </p>
+
+    <p>
+        A denominator obtained during program execution must
+        be validated before an integer division is performed.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const denominator: i32 = 5
+    const valid: Bool = denominator != 0
+
+    println(valid)</code></pre>
+
+    <p>
+        The expression above determines whether the denominator
+        is nonzero. It does not itself prevent a subsequent
+        division from executing.
+    </p>
+
+    <p>
+        Conditional statements, introduced later in this course,
+        allow programs to execute an operation only when the
+        necessary conditions are satisfied.
+    </p>
+
+    <div class="callout warning">
+        <strong>Checking is not the same as guarding</strong>
+        <p>
+            Calculating a Boolean validity flag is insufficient
+            unless program control flow actually uses that flag
+            to prevent invalid arithmetic.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="remainder">12. The remainder operator</h2>
+
+    <p>
+        The remainder operator <code>%</code> determines the
+        remaining integer quantity associated with division.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 17
+    const divisor: i32 = 5
+    const remainder = value % divisor
+
+    println(remainder)</code></pre>
+
+    <p>
+        Seventeen contains three complete groups of five,
+        leaving a remainder of two.
+    </p>
+
+    <pre><code class="language-text">17 = 3 * 5 + 2</code></pre>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression</th>
+                <th scope="col">Quotient</th>
+                <th scope="col">Remainder</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>10 % 3</code></td><td>3</td><td>1</td></tr>
+            <tr><td><code>17 % 5</code></td><td>3</td><td>2</td></tr>
+            <tr><td><code>20 % 4</code></td><td>5</td><td>0</td></tr>
+            <tr><td><code>7 % 10</code></td><td>0</td><td>7</td></tr>
+            <tr><td><code>100 % 9</code></td><td>11</td><td>1</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        Remainder operations are useful for divisibility tests,
+        grouping, cyclic calculations, time decomposition,
+        and integer algorithms.
+    </p>
+</section>
+
+<section>
+    <h2 id="even-odd">13. Determining even and odd integers</h2>
+
+    <p>
+        An integer is even when it is divisible by two without
+        a remainder.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 10
+    const second: i32 = 11
+
+    const first_even = first % 2 == 0
+    const second_even = second % 2 == 0
+
+    println(first_even)
+    println(second_even)</code></pre>
+
+    <p>
+        The remainder expression is evaluated before the equality
+        comparison because arithmetic operators bind more tightly
+        than comparison operators.
+    </p>
+
+    <p>
+        The final result is a Boolean value rather than an integer.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 15
+    const odd = value % 2 != 0
+
+    println(odd)</code></pre>
+</section>
+
+<section>
+    <h2 id="time-decomposition">14. Practical remainder calculations</h2>
+
+    <p>
+        Division and remainder can decompose a quantity into
+        several units.
+    </p>
+
+    <p>
+        For example, a duration expressed in seconds can be
+        converted into hours, minutes, and remaining seconds.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const total_seconds: i32 = 3661
+
+    const hours = total_seconds / 3600
+    const remaining = total_seconds % 3600
+    const minutes = remaining / 60
+    const seconds = remaining % 60
+
+    println(hours)
+    println(minutes)
+    println(seconds)</code></pre>
+
+    <h3>Step-by-step evaluation</h3>
+
+    <ol>
+        <li>Divide 3661 by 3600 to obtain one complete hour.</li>
+        <li>Calculate the remainder, which is 61 seconds.</li>
+        <li>Divide 61 by 60 to obtain one complete minute.</li>
+        <li>Calculate the remaining second.</li>
+    </ol>
+
+    <p>
+        This technique is useful for representing time, file sizes,
+        grouped quantities, and other non-negative measurements.
+    </p>
+</section>
+
+<section>
+    <h2 id="precedence">15. Operator precedence</h2>
+
+    <p>
+        Operator precedence determines how operators are grouped
+        when an expression contains several different operators.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const result = 2 + 3 * 4
+    println(result)</code></pre>
+
+    <p>
+        Multiplication binds more tightly than addition.
+        The expression is grouped as:
+    </p>
+
+    <pre><code class="language-text">2 + (3 * 4)
+2 + 12
+14</code></pre>
+
+    <p>
+        Precedence is a grammatical property. It determines
+        expression structure rather than providing a general
+        guarantee about the temporal evaluation order of every
+        operand or procedure call.
+    </p>
+</section>
+
+<section>
+    <h2 id="precedence-table">16. Operator precedence reference</h2>
+
+    <p>
+        The following table summarizes the precedence groups
+        documented for the expressions introduced in this chapter.
+        Higher groups bind more tightly than lower groups.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Priority</th>
+                <th scope="col">Operators</th>
+                <th scope="col">Category</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Explicit grouping</td>
+                <td><code>(...)</code></td>
+                <td>Parenthesized expression.</td>
+            </tr>
+            <tr>
+                <td>High</td>
+                <td><code>not</code></td>
+                <td>Unary Boolean negation.</td>
+            </tr>
+            <tr>
+                <td>Multiplicative</td>
+                <td><code>*</code>, <code>/</code>, <code>%</code></td>
+                <td>Multiplication, division, remainder.</td>
+            </tr>
+            <tr>
+                <td>Additive</td>
+                <td><code>+</code>, <code>-</code></td>
+                <td>Addition and subtraction.</td>
+            </tr>
+            <tr>
+                <td>Comparison</td>
+                <td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td>
+                <td>Equality and ordering.</td>
+            </tr>
+            <tr>
+                <td>Logical conjunction</td>
+                <td><code>and</code></td>
+                <td>Boolean conjunction.</td>
+            </tr>
+            <tr>
+                <td>Low</td>
+                <td><code>or</code></td>
+                <td>Boolean disjunction.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        Unary arithmetic operators operate on one operand.
+        Their complete interaction with casts and other prefix
+        forms is specified by the current grammar.
+    </p>
+
+    <p>
+        Assignment is not included in this expression precedence
+        table because assignment is a statement.
+    </p>
+
+    <div class="callout">
+        <strong>Prefer explicit grouping</strong>
+        <p>
+            Parentheses communicate the intended structure directly.
+            They are especially useful when combining arithmetic,
+            comparisons, conversions, and Boolean operators.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="parentheses">17. Parentheses and explicit grouping</h2>
+
+    <p>
+        Parentheses allow a programmer to specify how an
+        expression should be grouped.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first = 2 + 3 * 4
+    const second = (2 + 3) * 4
+
+    println(first)
+    println(second)</code></pre>
+
+    <p>
+        Both expressions contain the same numeric literals
+        and arithmetic operators. Their grouping differs,
+        producing different results.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression</th>
+                <th scope="col">Grouping</th>
+                <th scope="col">Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>2 + 3 * 4</code></td><td>2 + (3 * 4)</td><td>14</td></tr>
+            <tr><td><code>(2 + 3) * 4</code></td><td>(2 + 3) * 4</td><td>20</td></tr>
+            <tr><td><code>10 + 20 / 2</code></td><td>10 + (20 / 2)</td><td>20</td></tr>
+            <tr><td><code>(10 + 20) / 2</code></td><td>(10 + 20) / 2</td><td>15</td></tr>
+        </tbody>
+    </table>
+</section>
+
+<section>
+    <h2 id="nested-expressions">18. Nested expressions</h2>
+
+    <p>
+        Expressions may contain several levels of nested
+        parenthesized computations.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const result = ((10 + 5) * 2) + (20 / 2)
+    println(result)</code></pre>
+
+    <h3>Evaluation structure</h3>
+
+    <pre><code class="language-text">((10 + 5) * 2) + (20 / 2)
+(15 * 2) + 10
+30 + 10
+40</code></pre>
+
+    <p>
+        The following conceptual tree illustrates the
+        hierarchical structure of the expression.
+    </p>
+
+    <pre><code class="language-text">             +
+           /   \
+          *     /
+         / \   / \
+        +   2 20  2
+       / \
+      10  5</code></pre>
+
+    <p>
+        The root represents the final addition. Its two
+        operands are themselves arithmetic expressions.
+    </p>
+
+    <p>
+        Compilers commonly represent such structures using
+        an abstract syntax tree. The precise internal structure
+        depends on the compiler implementation.
+    </p>
+</section>
+
+<section>
+    <h2 id="associativity">19. Understanding associativity</h2>
+
+    <p>
+        Precedence determines the relationship between operators
+        from different precedence groups.
+    </p>
+
+    <p>
+        Associativity determines how repeated operators at the
+        same precedence level are grouped.
+    </p>
+
+    <p>
+        This distinction is particularly important for subtraction
+        and division because their mathematical results depend
+        on grouping.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first = (20 - 5) - 3
+    const second = 20 - (5 - 3)
+
+    println(first)
+    println(second)</code></pre>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first = (100 / 10) / 2
+    const second = 100 / (10 / 2)
+
+    println(first)
+    println(second)</code></pre>
+
+    <p>
+        Explicit parentheses avoid depending on an assumed
+        associativity rule. Consult the grammar for the exact
+        grouping of unparenthesized operator sequences.
+    </p>
+</section>
+
+<section>
+    <h2 id="mathematical-properties">20. Mathematical properties and machine arithmetic</h2>
+
+    <p>
+        Mathematical arithmetic has several familiar properties,
+        including commutativity, associativity, and distributivity.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Property</th>
+                <th scope="col">Mathematical example</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Commutativity of addition</td>
+                <td><code>a + b = b + a</code></td>
+            </tr>
+            <tr>
+                <td>Commutativity of multiplication</td>
+                <td><code>a * b = b * a</code></td>
+            </tr>
+            <tr>
+                <td>Associativity of addition</td>
+                <td><code>(a + b) + c = a + (b + c)</code></td>
+            </tr>
+            <tr>
+                <td>Distributivity</td>
+                <td><code>a * (b + c) = a * b + a * c</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        These equalities describe mathematical relationships,
+        not unconditional guarantees for finite machine arithmetic.
+    </p>
+
+    <p>
+        Integer range limitations, floating-point rounding,
+        and intermediate computations can affect whether
+        a mathematical transformation preserves program behavior.
+    </p>
+
+    <div class="callout warning">
+        <strong>Mathematical equivalence is not always computational equivalence</strong>
+        <p>
+            Two mathematically equivalent expressions may encounter
+            different intermediate range or precision limitations.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="comparisons">21. Comparison operators</h2>
+
+    <p>
+        Comparison operators examine compatible values and
+        produce a result of type <code>Bool</code>.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Operator</th>
+                <th scope="col">Meaning</th>
+                <th scope="col">Example</th>
+                <th scope="col">Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>==</code></td><td>Equal to</td><td>5 == 5</td><td>true</td></tr>
+            <tr><td><code>!=</code></td><td>Not equal to</td><td>5 != 3</td><td>true</td></tr>
+            <tr><td><code>&lt;</code></td><td>Less than</td><td>3 &lt; 5</td><td>true</td></tr>
+            <tr><td><code>&lt;=</code></td><td>Less than or equal to</td><td>5 &lt;= 5</td><td>true</td></tr>
+            <tr><td><code>&gt;</code></td><td>Greater than</td><td>7 &gt; 5</td><td>true</td></tr>
+            <tr><td><code>&gt;=</code></td><td>Greater than or equal to</td><td>3 &gt;= 5</td><td>false</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 10
+    const second: i32 = 20
+
+    println(first &lt; second)
+    println(first != second)
+    println(first == second)</code></pre>
+
+    <p>
+        Comparison does not modify either operand.
+        It produces a separate logical result.
+    </p>
+</section>
+
+<section>
+    <h2 id="equality">22. Equality and inequality</h2>
+
+    <p>
+        Equality determines whether two compatible values
+        satisfy the equality relation defined for their types.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 42
+    const second: i32 = 42
+    const third: i32 = 10
+
+    println(first == second)
+    println(first == third)</code></pre>
+
+    <p>
+        Inequality tests the corresponding unequal relationship.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(10 != 20)
+    println(10 != 10)</code></pre>
+
+    <div class="callout warning">
+        <strong>Equality is not assignment</strong>
+        <p>
+            Use <code>==</code> to compare values.
+            Use <code>=</code> to assign a value to a mutable place.
+        </p>
+    </div>
+
+    <p>
+        Do not assume that equality for strings, pointers,
+        structures, or other composite types has the same
+        semantics as integer equality. Consult the applicable
+        type and language reference.
+    </p>
+</section>
+
+<section>
+    <h2 id="ordering">23. Ordering comparisons</h2>
+
+    <p>
+        Ordering comparisons determine the relative position
+        of compatible values within an ordered domain.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 18
+
+    println(value &gt; 10)
+    println(value &gt;= 18)
+    println(value &lt; 18)
+    println(value &lt;= 18)</code></pre>
+
+    <p>
+        The distinction between strict and inclusive comparison
+        is important when checking boundaries.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression</th>
+                <th scope="col">Includes boundary?</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>value &gt; 18</code></td><td>No</td></tr>
+            <tr><td><code>value &gt;= 18</code></td><td>Yes</td></tr>
+            <tr><td><code>value &lt; 18</code></td><td>No</td></tr>
+            <tr><td><code>value &lt;= 18</code></td><td>Yes</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        An incorrect inclusive or exclusive comparison can
+        introduce an off-by-one error.
+    </p>
+</section>
+
+<section>
+    <h2 id="boolean-logic">24. Introduction to Boolean logic</h2>
+
+    <p>
+        Boolean logic describes computations involving logical
+        values rather than general numeric quantities.
+    </p>
+
+    <p>
+        Vitte represents logical values using the
+        <code>Bool</code> type and the literals
+        <code>true</code> and <code>false</code>.
+    </p>
+
+    <p>The Boolean operators introduced in this chapter are:</p>
+
+    <ul>
+        <li><code>and</code>: logical conjunction.</li>
+        <li><code>or</code>: logical disjunction.</li>
+        <li><code>not</code>: logical negation.</li>
+    </ul>
+
+    <p>
+        Boolean expressions are used to represent decisions,
+        validity checks, resource availability, permissions,
+        and program state.
+    </p>
+</section>
+
+<section>
+    <h2 id="logical-and">25. Logical conjunction: and</h2>
+
+    <p>
+        The <code>and</code> operator produces true when both
+        Boolean operands are true.
+    </p>
+
+    <table>
+        <caption>Truth table for logical conjunction</caption>
+        <thead>
+            <tr>
+                <th scope="col">A</th>
+                <th scope="col">B</th>
+                <th scope="col">A and B</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>false</td><td>false</td><td>false</td></tr>
+            <tr><td>false</td><td>true</td><td>false</td></tr>
+            <tr><td>true</td><td>false</td><td>false</td></tr>
+            <tr><td>true</td><td>true</td><td>true</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(false and false)
+    println(false and true)
+    println(true and false)
+    println(true and true)</code></pre>
+
+    <h3>Practical example</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 20
+    const has_ticket: Bool = true
+
+    const adult = age &gt;= 18
+    const may_enter = adult and has_ticket
+
+    println(may_enter)</code></pre>
+
+    <p>
+        Both requirements must be satisfied for the final
+        logical result to be true.
+    </p>
+</section>
+
+<section>
+    <h2 id="logical-or">26. Logical disjunction: or</h2>
+
+    <p>
+        The <code>or</code> operator produces true when at
+        least one Boolean operand is true.
+    </p>
+
+    <table>
+        <caption>Truth table for logical disjunction</caption>
+        <thead>
+            <tr>
+                <th scope="col">A</th>
+                <th scope="col">B</th>
+                <th scope="col">A or B</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>false</td><td>false</td><td>false</td></tr>
+            <tr><td>false</td><td>true</td><td>true</td></tr>
+            <tr><td>true</td><td>false</td><td>true</td></tr>
+            <tr><td>true</td><td>true</td><td>true</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(false or false)
+    println(false or true)
+    println(true or false)
+    println(true or true)</code></pre>
+
+    <h3>Practical example</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const has_card: Bool = false
+    const has_pass: Bool = true
+
+    const has_access = has_card or has_pass
+
+    println(has_access)</code></pre>
+
+    <p>
+        Either accepted credential is sufficient for the
+        logical access condition represented by this expression.
+    </p>
+</section>
+
+<section>
+    <h2 id="logical-not">27. Logical negation: not</h2>
+
+    <p>
+        The unary <code>not</code> operator reverses a Boolean
+        value.
+    </p>
+
+    <table>
+        <caption>Truth table for logical negation</caption>
+        <thead>
+            <tr>
+                <th scope="col">A</th>
+                <th scope="col">not A</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>false</td><td>true</td></tr>
+            <tr><td>true</td><td>false</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(not true)
+    println(not false)</code></pre>
+
+    <h3>Negating a comparison</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 15
+    const minor = not (age &gt;= 18)
+
+    println(minor)</code></pre>
+
+    <p>
+        Parentheses ensure that the comparison produces a
+        Boolean operand before negation is applied.
+    </p>
+
+    <div class="callout warning">
+        <strong>Negate the complete condition</strong>
+        <p>
+            Write <code>not (age &gt;= 18)</code> rather than
+            relying on an assumed grouping of
+            <code>not age &gt;= 18</code>.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="boolean-precedence">28. Boolean operator precedence</h2>
+
+    <p>
+        Boolean operators have their own relative precedence.
+        Logical negation binds more tightly than conjunction,
+        and conjunction binds more tightly than disjunction.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first = true or false and false
+    const second = (true or false) and false
+
+    println(first)
+    println(second)</code></pre>
+
+    <h3>First expression</h3>
+
+    <pre><code class="language-text">true or (false and false)
+true or false
+true</code></pre>
+
+    <h3>Second expression</h3>
+
+    <pre><code class="language-text">(true or false) and false
+true and false
+false</code></pre>
+
+    <p>
+        Parentheses make the intended Boolean policy easier
+        to understand, particularly when several requirements
+        and alternatives are combined.
+    </p>
+</section>
+
+<section>
+    <h2 id="boolean-algebra">29. Fundamental Boolean identities</h2>
+
+    <p>
+        Boolean algebra provides identities that describe
+        relationships between logical expressions.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Identity</th>
+                <th scope="col">Equivalent value expression</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>A and true</code></td><td>A</td></tr>
+            <tr><td><code>A and false</code></td><td>false</td></tr>
+            <tr><td><code>A or true</code></td><td>true</td></tr>
+            <tr><td><code>A or false</code></td><td>A</td></tr>
+            <tr><td><code>A and A</code></td><td>A</td></tr>
+            <tr><td><code>A or A</code></td><td>A</td></tr>
+            <tr><td><code>not (not A)</code></td><td>A</td></tr>
+            <tr><td><code>A and (not A)</code></td><td>false</td></tr>
+            <tr><td><code>A or (not A)</code></td><td>true</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const ready: Bool = true
+
+    println(ready and true)
+    println(ready and (not ready))
+    println(ready or (not ready))</code></pre>
+
+    <p>
+        These identities describe Boolean values. Replacing
+        arbitrary procedure calls or expressions with side effects
+        requires additional knowledge of evaluation semantics.
+    </p>
+</section>
+
+<section>
+    <h2 id="de-morgan">30. De Morgan's laws</h2>
+
+    <p>
+        De Morgan's laws describe how logical negation interacts
+        with conjunction and disjunction.
+    </p>
+
+    <pre><code class="language-text">not (A and B)
+is logically equivalent to
+(not A) or (not B)
+
+not (A or B)
+is logically equivalent to
+(not A) and (not B)</code></pre>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const a: Bool = true
+    const b: Bool = false
+
+    println(not (a and b))
+    println((not a) or (not b))
+
+    println(not (a or b))
+    println((not a) and (not b))</code></pre>
+
+    <p>
+        These transformations are useful when simplifying
+        validation conditions or expressing the failure of
+        a combined requirement.
+    </p>
+
+    <p>
+        They establish equivalence of Boolean results.
+        They do not independently establish equivalence of
+        side effects or evaluation order.
+    </p>
+</section>
+
+<section>
+    <h2 id="exclusive-or">31. Expressing exclusive disjunction</h2>
+
+    <p>
+        Exclusive disjunction describes a condition that is
+        true when exactly one of two Boolean values is true.
+    </p>
+
+    <p>
+        It can be expressed using the documented Boolean
+        operators without requiring an additional operator.
+    </p>
+
+    <pre><code class="language-vit">(a and (not b)) or ((not a) and b)</code></pre>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">A</th>
+                <th scope="col">B</th>
+                <th scope="col">Exactly one is true</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>false</td><td>false</td><td>false</td></tr>
+            <tr><td>false</td><td>true</td><td>true</td></tr>
+            <tr><td>true</td><td>false</td><td>true</td></tr>
+            <tr><td>true</td><td>true</td><td>false</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: Bool = true
+    const second: Bool = false
+
+    const exclusive = (first and (not second)) or ((not first) and second)
+
+    println(exclusive)</code></pre>
+</section>
+
+<section>
+    <h2 id="range-checks">32. Checking numeric ranges</h2>
+
+    <p>
+        Range checks determine whether a numeric value belongs
+        to an accepted interval.
+    </p>
+
+    <h3>Inclusive range</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 50
+    const valid = value &gt;= 0 and value &lt;= 100
+
+    println(valid)</code></pre>
+
+    <p>
+        Both zero and one hundred belong to this interval.
+    </p>
+
+    <h3>Half-open range</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 9
+    const second: i32 = 10
+
+    println(first &gt;= 0 and first &lt; 10)
+    println(second &gt;= 0 and second &lt; 10)</code></pre>
+
+    <p>
+        The interval includes zero but excludes ten.
+        Half-open intervals are particularly useful when
+        representing collection indexes.
+    </p>
+
+    <h3>Outside a range</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 120
+    const outside = value &lt; 0 or value &gt; 100
+
+    println(outside)</code></pre>
+
+    <p>
+        The value is outside the inclusive interval because
+        it exceeds the maximum permitted value.
+    </p>
+</section>
+
+<section>
+    <h2 id="boundary-testing">33. Boundary testing</h2>
+
+    <p>
+        A condition should be tested at its boundaries,
+        not only with ordinary values.
+    </p>
+
+    <p>
+        Consider a valid interval from zero through one hundred.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Input</th>
+                <th scope="col">Expected validity</th>
+                <th scope="col">Reason</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>-1</td><td>false</td><td>Below minimum.</td></tr>
+            <tr><td>0</td><td>true</td><td>Inclusive minimum.</td></tr>
+            <tr><td>1</td><td>true</td><td>Inside range.</td></tr>
+            <tr><td>50</td><td>true</td><td>Inside range.</td></tr>
+            <tr><td>99</td><td>true</td><td>Inside range.</td></tr>
+            <tr><td>100</td><td>true</td><td>Inclusive maximum.</td></tr>
+            <tr><td>101</td><td>false</td><td>Above maximum.</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const a: i32 = -1
+    const b: i32 = 0
+    const c: i32 = 100
+    const d: i32 = 101
+
+    println(a &gt;= 0 and a &lt;= 100)
+    println(b &gt;= 0 and b &lt;= 100)
+    println(c &gt;= 0 and c &lt;= 100)
+    println(d &gt;= 0 and d &lt;= 100)</code></pre>
+
+    <p>
+        Boundary tests help detect incorrect comparison operators
+        and off-by-one errors.
+    </p>
+</section>
+
+<section>
+    <h2 id="boolean-types">34. Boolean operands and strict typing</h2>
+
+    <p>
+        Vitte requires Boolean operands for logical operators.
+        Numeric values are not implicitly interpreted as logical
+        truth values.
+    </p>
+
+    <pre><code class="language-vit">proc main()
+    const value: i32 = 42
+    const result = value and true
+    println(result)</code></pre>
+
+    <p>
+        This example is intentionally invalid. The integer
+        operand does not satisfy the Boolean operator's
+        type requirements.
+    </p>
+
+    <p>
+        An explicit comparison can produce the required
+        Boolean value.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 42
+    const result = (value != 0) and true
+
+    println(result)</code></pre>
+
+    <p>
+        This distinction prevents numeric values from silently
+        acquiring an unrelated logical interpretation.
+    </p>
+</section>
+
+<section>
+    <h2 id="evaluation-order">35. Grouping and evaluation order</h2>
+
+    <p>
+        Operator precedence determines the grammatical structure
+        of an expression. Evaluation order determines when
+        individual computations are performed during execution.
+    </p>
+
+    <p>
+        These concepts must not be confused.
+    </p>
+
+    <p>
+        When expressions contain only ordinary literals and
+        immutable scalar values, the distinction is often
+        not observable.
+    </p>
+
+    <p>
+        It becomes important when expressions contain procedure
+        calls, memory accesses, or other computations with
+        observable effects.
+    </p>
+
+    <div class="callout warning">
+        <strong>Do not assume undocumented evaluation guarantees</strong>
+        <p>
+            Parentheses establish grouping. They do not necessarily
+            establish the relative execution order of independent
+            operand computations.
+        </p>
+    </div>
+
+    <p>
+        When execution order is important, prefer separate
+        statements and named intermediate results.
+    </p>
+</section>
+
+<section>
+    <h2 id="short-circuit">36. Short-circuit evaluation</h2>
+
+    <p>
+        Some programming languages implement Boolean conjunction
+        and disjunction using short-circuit evaluation.
+    </p>
+
+    <p>
+        Short-circuit evaluation means that the second operand
+        may not need to be evaluated when the first operand
+        already determines the Boolean result.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Expression structure</th>
+                <th scope="col">Known logical result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>false and B</code></td><td>false</td></tr>
+            <tr><td><code>true or B</code></td><td>true</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        The truth table alone does not establish whether the
+        compiler evaluates the second operand.
+    </p>
+
+    <p>
+        The current compiler implementation and language reference
+        must establish the actual evaluation guarantees before
+        programmers rely on this behavior.
+    </p>
+
+    <div class="callout warning">
+        <strong>Safety-critical conditions</strong>
+        <p>
+            Do not rely on an unverified short-circuit guarantee
+            to prevent division by zero, invalid pointer access,
+            or another potentially invalid operation.
+            Use explicit control flow when necessary.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="assignment">37. Assignment statements</h2>
+
+    <p>
+        Assignment replaces the current value associated with
+        an existing mutable place.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut value: i32 = 10
+    println(value)
+
+    value = 20
+    println(value)</code></pre>
+
+    <p>
+        The first statement initializes the mutable binding.
+        The later assignment replaces its value.
+    </p>
+
+    <h3>Assignment using an expression</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut value: i32 = 10
+
+    value = value + 15
+
+    println(value)</code></pre>
+
+    <p>
+        The right-hand expression computes a new value.
+        That result is assigned to the mutable destination.
+    </p>
+
+    <p>
+        The destination's static type remains unchanged.
+    </p>
+</section>
+
+<section>
+    <h2 id="compound-assignment">38. Compound assignment</h2>
+
+    <p>
+        Compound assignment combines a computation with
+        an update of a mutable destination.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut count: i32 = 10
+
+    count += 5
+
+    println(count)</code></pre>
+
+    <p>
+        For this simple local binding, the operation produces
+        the same arithmetic update as:
+    </p>
+
+    <pre><code class="language-vit">count = count + 5</code></pre>
+
+    <h3>Repeated updates</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut count: i32 = 0
+
+    count += 2
+    count += 3
+    count += 5
+
+    println(count)</code></pre>
+
+    <p>
+        Each statement updates the value established by
+        the preceding statement.
+    </p>
+
+    <div class="callout warning">
+        <strong>Compound assignment requires mutability</strong>
+        <p>
+            A compound assignment cannot update an immutable
+            binding declared with <code>const</code>.
+        </p>
+    </div>
+
+    <p>
+        Consult the current grammar for the complete set of
+        supported compound-assignment operators.
+    </p>
+</section>
+
+<section>
+    <h2 id="assignment-equality">39. Assignment versus equality</h2>
+
+    <p>
+        The assignment operator and equality operator have
+        different meanings.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Form</th>
+                <th scope="col">Purpose</th>
+                <th scope="col">Produces a value?</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>value = 10</code></td>
+                <td>Updates a mutable destination.</td>
+                <td>No.</td>
+            </tr>
+            <tr>
+                <td><code>value == 10</code></td>
+                <td>Tests equality.</td>
+                <td>Yes, a Bool.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut value: i32 = 10
+
+    println(value == 10)
+
+    value = 20
+
+    println(value == 10)</code></pre>
+
+    <p>
+        Equality observes the current value without modifying it.
+        Assignment changes the value.
+    </p>
+</section>
+
+<section>
+    <h2 id="type-compatibility">40. Expression types and compatibility</h2>
+
+    <p>
+        Every valid expression is checked according to
+        the language's type system.
+    </p>
+
+    <p>
+        An operator cannot necessarily be applied to every
+        combination of operands.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 10
+    const second: i32 = 20
+    const result: i32 = first + second
+
+    println(result)</code></pre>
+
+    <p>
+        Both operands have compatible signed integer types.
+    </p>
+
+    <h3>Incompatible operands</h3>
+
+    <pre><code class="language-vit">proc main()
+    const first: String = "Vitte"
+    const second: i32 = 20
+
+    const result = first + second</code></pre>
+
+    <p>
+        This example is intentionally invalid.
+        The addition operator does not automatically convert
+        the integer into textual information.
+    </p>
+
+    <p>
+        Parsing an expression successfully does not establish
+        that its operand types are semantically compatible.
+    </p>
+</section>
+
+<section>
+    <h2 id="signed-unsigned">41. Signed and unsigned operands</h2>
+
+    <p>
+        Signed and unsigned integer types represent different
+        mathematical domains.
+    </p>
+
+    <pre><code class="language-vit">proc main()
+    const signed_value: i32 = 10
+    const unsigned_value: u32 = 20
+
+    const result = signed_value + unsigned_value</code></pre>
+
+    <p>
+        This example demonstrates an incompatible numeric
+        combination under the documented signedness rules.
+    </p>
+
+    <p>
+        Equal representation widths do not make signed and
+        unsigned operands automatically interchangeable.
+    </p>
+
+    <h3>Using a common representation</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const signed_value: i32 = 10
+    const unsigned_value: u32 = 20
+
+    const first: i64 = signed_value as i64
+    const second: i64 = unsigned_value as i64
+
+    const result = first + second
+
+    println(result)</code></pre>
+
+    <p>
+        A signed 64-bit integer can represent the complete
+        mathematical ranges of both signed and unsigned
+        32-bit integers.
+    </p>
+
+    <p>
+        The chosen common representation must also be wide
+        enough for the resulting arithmetic operation.
+    </p>
+</section>
+
+<section>
+    <h2 id="numeric-conversions">42. Explicit conversions in expressions</h2>
+
+    <p>
+        The <code>as</code> operator requests a supported
+        explicit conversion.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const original: i32 = 42
+    const converted: i64 = original as i64
+
+    println(converted)</code></pre>
+
+    <p>
+        A cast produces a value with the requested destination
+        type. It does not modify the original binding.
+    </p>
+
+    <h3>Conversion before arithmetic</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: i32 = 50000
+    const second: i32 = 50000
+
+    const wide_first: i64 = first as i64
+    const wide_second: i64 = second as i64
+
+    const product: i64 = wide_first * wide_second
+
+    println(product)</code></pre>
+
+    <p>
+        Converting the operands before multiplication ensures
+        that the computation uses a representation capable
+        of storing the mathematical result.
+    </p>
+
+    <p>
+        Converting only the final result may be too late
+        if the preceding arithmetic operation has already
+        exceeded its representation range.
+    </p>
+</section>
+
+<section>
+    <h2 id="integer-floating-conversion">43. Integer and floating-point calculations</h2>
+
+    <p>
+        Integer arithmetic and floating-point arithmetic
+        provide different computational representations.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const integer_result = 5 / 2
+
+    const numerator: f64 = 5.0
+    const denominator: f64 = 2.0
+    const floating_result = numerator / denominator
+
+    println(integer_result)
+    println(floating_result)</code></pre>
+
+    <p>
+        The first calculation uses integer arithmetic.
+        The second calculation uses floating-point arithmetic.
+    </p>
+
+    <h3>Converting before division</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const numerator: i32 = 5
+    const denominator: i32 = 2
+
+    const first: f64 = numerator as f64
+    const second: f64 = denominator as f64
+
+    const result = first / second
+
+    println(result)</code></pre>
+
+    <p>
+        Converting after integer division would not recover
+        fractional information discarded by the integer computation.
+    </p>
+</section>
+
+<section>
+    <h2 id="floating-point-precision">44. Floating-point precision</h2>
+
+    <p>
+        Floating-point arithmetic represents finite approximations
+        of real numbers.
+    </p>
+
+    <p>
+        Many decimal fractions cannot be represented exactly
+        using a binary floating-point representation.
+    </p>
+
+    <p>
+        This limitation can affect addition, subtraction,
+        multiplication, division, and comparisons.
+    </p>
+
+    <h3>Exact binary fractions</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: f64 = 0.5
+    const second: f64 = 0.25
+    const result = first + second
+
+    println(result)</code></pre>
+
+    <p>
+        Fractions such as one half and one quarter have
+        exact finite binary representations.
+    </p>
+
+    <h3>Decimal approximation</h3>
+
+    <p>
+        Values such as 0.1 generally require approximation.
+        Repeated calculations may accumulate rounding differences.
+    </p>
+
+    <p>
+        Do not assume that mathematically equal decimal
+        expressions always produce exactly equal floating-point
+        representations.
+    </p>
+
+    <div class="callout warning">
+        <strong>Choose a representation appropriate to the domain</strong>
+        <p>
+            Exact monetary accounting may be better represented
+            using integer minor units with explicit range and
+            rounding rules.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="overflow">45. Arithmetic overflow</h2>
+
+    <p>
+        Arithmetic overflow occurs when a mathematical result
+        exceeds the representable range of its destination
+        numeric type.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Mathematical operation</th>
+                <th scope="col">Result</th>
+                <th scope="col">Representable?</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>i8</code></td><td>127 + 1</td><td>128</td><td>No</td></tr>
+            <tr><td><code>u8</code></td><td>255 + 1</td><td>256</td><td>No</td></tr>
+            <tr><td><code>i16</code></td><td>30000 + 10000</td><td>40000</td><td>No</td></tr>
+            <tr><td><code>i32</code></td><td>50000 * 50000</td><td>2500000000</td><td>No</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        These are mathematical examples of range violations,
+        not promises about the exact runtime behavior of
+        overflowing Vitte operations.
+    </p>
+
+    <p>
+        The language does not establish a universal runtime
+        overflow-checking contract.
+    </p>
+
+    <h3>Preventing range violations</h3>
+
+    <ul>
+        <li>Choose a sufficiently wide numeric type.</li>
+        <li>Establish the permitted input domain.</li>
+        <li>Validate operands before arithmetic.</li>
+        <li>Consider intermediate results.</li>
+        <li>Use documented checked operations when available.</li>
+        <li>Test minimum and maximum permitted values.</li>
+    </ul>
+</section>
+
+<section>
+    <h2 id="underflow">46. Integer underflow and negative range violations</h2>
+
+    <p>
+        A mathematical integer result may fall below the
+        minimum representable value of its numeric type.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Operation</th>
+                <th scope="col">Mathematical result</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>u8</code></td><td>0 - 1</td><td>-1</td></tr>
+            <tr><td><code>u32</code></td><td>10 - 20</td><td>-10</td></tr>
+            <tr><td><code>i8</code></td><td>-128 - 1</td><td>-129</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        For unsigned subtraction, comparing the operands
+        can establish whether the mathematical difference
+        is non-negative.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const available: u32 = 10
+    const requested: u32 = 20
+
+    const enough = available &gt;= requested
+
+    println(enough)</code></pre>
+
+    <p>
+        The result indicates that subtraction would not
+        represent a valid non-negative remaining quantity.
+    </p>
+
+    <p>
+        The subtraction must be guarded by appropriate
+        control flow before execution.
+    </p>
+</section>
+
+<section>
+    <h2 id="signed-division-overflow">47. Exceptional signed integer division</h2>
+
+    <p>
+        Signed integer division has an important range-related
+        exceptional case.
+    </p>
+
+    <p>
+        The minimum signed integer divided by negative one
+        produces a mathematical result that may exceed
+        the maximum value of the same signed type.
+    </p>
+
+    <pre><code class="language-text">i32 minimum: -2147483648
+i32 maximum:  2147483647
+
+Mathematical calculation:
+
+-2147483648 / -1 = 2147483648</code></pre>
+
+    <p>
+        The mathematical result cannot be represented as
+        a signed 32-bit integer.
+    </p>
+
+    <p>
+        The documented constant evaluator rejects this
+        exceptional signed division.
+    </p>
+
+    <p>
+        Runtime calculations must account for both invalid
+        denominators and unrepresentable signed quotients.
+    </p>
+</section>
+
+<section>
+    <h2 id="constant-evaluation">48. Constant evaluation</h2>
+
+    <p>
+        Some expressions contain values that are known
+        during compilation.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const result = (10 + 15) * 2
+    println(result)</code></pre>
+
+    <p>
+        The arithmetic result can be determined from the
+        source literals without external runtime input.
+    </p>
+
+    <p>
+        A compiler may evaluate eligible constant expressions
+        during compilation, allowing selected invalid
+        operations to be diagnosed before execution.
+    </p>
+
+    <p>
+        This does not imply that every expression assigned
+        to a <code>const</code> binding is necessarily
+        evaluated during compilation.
+    </p>
+
+    <div class="callout">
+        <strong>Binding immutability and constant evaluation are distinct</strong>
+        <p>
+            An immutable binding cannot be reassigned.
+            Compile-time evaluation concerns when and how
+            an expression's value can be determined.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="compiler-pipeline">49. How the compiler processes expressions</h2>
+
+    <p>
+        Before a Vitte expression becomes native machine
+        instructions, it passes through several conceptual
+        compilation stages.
+    </p>
+
+    <pre><code class="language-text">Source expression
+        |
+        v
+Lexical analysis
+        |
+        v
+Syntactic analysis
+        |
+        v
+Expression representation
+        |
+        v
+Semantic and type checking
+        |
+        v
+Intermediate representation
+        |
+        v
+QBE backend
+        |
+        v
+Native compilation</code></pre>
+
+    <h3>Lexical analysis</h3>
+
+    <p>
+        The lexer recognizes tokens such as identifiers,
+        numeric literals, operators, and parentheses.
+    </p>
+
+    <h3>Syntactic analysis</h3>
+
+    <p>
+        The parser determines whether the token sequence
+        follows the language grammar and constructs an
+        expression representation.
+    </p>
+
+    <h3>Semantic analysis</h3>
+
+    <p>
+        Semantic checking determines whether the operands
+        and operators form a meaningful typed computation.
+    </p>
+
+    <h3>Intermediate representation</h3>
+
+    <p>
+        Valid computations are translated into a representation
+        suitable for subsequent compilation stages.
+    </p>
+
+    <h3>Native code generation</h3>
+
+    <p>
+        The backend participates in translating the program
+        into target-specific native instructions.
+    </p>
+
+    <p>
+        This overview describes the conceptual compilation
+        process. Internal data structures and exact stage
+        boundaries are covered in the compiler documentation.
+    </p>
+</section>
+
+<section>
+    <h2 id="readable-expressions">50. Designing readable expressions</h2>
+
+    <p>
+        An expression should communicate the computation
+        clearly to both the compiler and human readers.
+    </p>
+
+    <p>
+        Long expressions may be syntactically valid while
+        remaining difficult to review and maintain.
+    </p>
+
+    <h3>Compact calculation</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const total = (2500 * 3) - 1000
+    println(total)</code></pre>
+
+    <h3>Named intermediate calculations</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const unit_price: i64 = 2500
+    const quantity: i64 = 3
+    const discount: i64 = 1000
+
+    const subtotal = unit_price * quantity
+    const total = subtotal - discount
+
+    println(total)</code></pre>
+
+    <p>
+        The second version communicates the domain meaning
+        of each operand and intermediate result.
+    </p>
+
+    <p>
+        Named intermediate values are particularly useful
+        when calculations involve units, validation rules,
+        or important representation boundaries.
+    </p>
+</section>
+
+<section>
+    <h2 id="units">51. Expressions and measurement units</h2>
+
+    <p>
+        Static numeric typing does not necessarily distinguish
+        the physical or domain units represented by a value.
+    </p>
+
+    <p>
+        Two values may both have type <code>i32</code> while
+        representing unrelated quantities such as seconds
+        and meters.
+    </p>
+
+    <p>
+        Meaningful binding names help document the expected units.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const minutes: i32 = 60
+    const seconds_per_minute: i32 = 60
+
+    const total_seconds = minutes * seconds_per_minute
+
+    println(total_seconds)</code></pre>
+
+    <p>
+        The binding names communicate the intended conversion.
+        The arithmetic type checker alone does not establish
+        dimensional correctness.
+    </p>
+</section>
+
+<section>
+    <h2 id="practical-average">52. Practical example: calculating an average</h2>
+
+    <p>
+        An arithmetic average is calculated by dividing
+        the sum of measurements by their count.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const first: f64 = 10.0
+    const second: f64 = 15.0
+    const third: f64 = 20.0
+
+    const total = first + second + third
+    const average = total / 3.0
+
+    println(average)</code></pre>
+
+    <p>
+        Floating-point operands allow the result to contain
+        a fractional component when necessary.
+    </p>
+
+    <p>
+        A general averaging algorithm must additionally
+        ensure that the number of measurements is nonzero
+        and that intermediate sums remain representable.
+    </p>
+</section>
+
+<section>
+    <h2 id="practical-temperature">53. Practical example: temperature conversion</h2>
+
+    <p>
+        Temperature conversion combines multiplication,
+        division, and addition.
+    </p>
+
+    <p>
+        To convert Celsius to Fahrenheit, multiply the
+        Celsius temperature by nine fifths and add 32.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const celsius: f64 = 25.0
+
+    const fahrenheit = (celsius * 9.0 / 5.0) + 32.0
+
+    println(fahrenheit)</code></pre>
+
+    <p>
+        Floating-point operands avoid the loss of fractional
+        information associated with integer division.
+    </p>
+</section>
+
+<section>
+    <h2 id="practical-inventory">54. Practical example: inventory calculations</h2>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const initial_stock: i32 = 100
+    const received: i32 = 50
+    const sold: i32 = 25
+
+    const current_stock = initial_stock + received - sold
+
+    const available = current_stock &gt; 0
+    const low_stock = current_stock &lt;= 10
+
+    println(current_stock)
+    println(available)
+    println(low_stock)</code></pre>
+
+    <p>
+        The arithmetic expression calculates the remaining
+        inventory. Comparison expressions then derive
+        logical information from the calculated quantity.
+    </p>
+
+    <p>
+        A production inventory system must validate transaction
+        quantities and prevent invalid negative stock or
+        arithmetic range violations.
+    </p>
+</section>
+
+<section>
+    <h2 id="practical-validation">55. Practical example: combined validation</h2>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 25
+    const score: i32 = 80
+    const registered: Bool = true
+
+    const valid_age = age &gt;= 18
+    const valid_score = score &gt;= 0 and score &lt;= 100
+    const passed = score &gt;= 60
+
+    const eligible = valid_age and valid_score and passed and registered
+
+    println(eligible)</code></pre>
+
+    <p>
+        This example separates several independent validation
+        requirements into named Boolean expressions.
+    </p>
+
+    <p>
+        The final expression combines the requirements
+        into a single eligibility result.
+    </p>
+</section>
+
+<section>
+    <h2 id="errors">56. Common expression errors</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Mistake</th>
+                <th scope="col">Problem</th>
+                <th scope="col">Remedy</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Incorrect precedence assumptions</td>
+                <td>Unexpected expression grouping.</td>
+                <td>Use explicit parentheses.</td>
+            </tr>
+            <tr>
+                <td>Using <code>=</code> for equality</td>
+                <td>Assignment and comparison are confused.</td>
+                <td>Use <code>==</code>.</td>
+            </tr>
+            <tr>
+                <td>Adding a string to an integer</td>
+                <td>Incompatible operand types.</td>
+                <td>Use an appropriate documented conversion or formatting operation.</td>
+            </tr>
+            <tr>
+                <td>Combining an integer with <code>and</code></td>
+                <td>Boolean operands are required.</td>
+                <td>Produce a Bool using a comparison.</td>
+            </tr>
+            <tr>
+                <td>Mixing signed and unsigned integers</td>
+                <td>Incompatible numeric representations.</td>
+                <td>Select a common representation.</td>
+            </tr>
+            <tr>
+                <td>Dividing by zero</td>
+                <td>Invalid integer arithmetic.</td>
+                <td>Validate and guard the denominator.</td>
+            </tr>
+            <tr>
+                <td>Updating a const binding</td>
+                <td>Immutable destination.</td>
+                <td>Use mut when reassignment is required.</td>
+            </tr>
+            <tr>
+                <td>Expecting fractional integer division</td>
+                <td>Integer result representation.</td>
+                <td>Use compatible floating-point operands.</td>
+            </tr>
+            <tr>
+                <td>Converting after overflowing arithmetic</td>
+                <td>Information may already have been lost.</td>
+                <td>Widen operands before computation.</td>
+            </tr>
+            <tr>
+                <td>Assuming casts validate ranges</td>
+                <td>Unchecked conversion.</td>
+                <td>Validate the destination range explicitly.</td>
+            </tr>
+            <tr>
+                <td>Assuming undocumented short-circuit behavior</td>
+                <td>Potentially invalid operand evaluation.</td>
+                <td>Verify semantics or use explicit control flow.</td>
+            </tr>
+        </tbody>
+    </table>
+</section>
+
+<section>
+    <h2 id="diagnostics">57. Understanding expression diagnostics</h2>
+
+    <p>
+        Compiler diagnostics provide information about
+        expressions that cannot be accepted by the current
+        compilation process.
+    </p>
+
+    <p>
+        A diagnostic may concern lexical syntax, grammatical
+        structure, type compatibility, mutability, or constant
+        evaluation.
+    </p>
+
+    <h3>Systematic debugging procedure</h3>
+
+    <ol>
+        <li>Locate the reported expression.</li>
+        <li>Identify every operator.</li>
+        <li>Identify each operand.</li>
+        <li>Determine each operand's static type.</li>
+        <li>Determine the intended grouping.</li>
+        <li>Check operator compatibility.</li>
+        <li>Check the destination type.</li>
+        <li>Check numeric representation limits.</li>
+        <li>Check whether assignment requires mutability.</li>
+        <li>Separate complex computations into smaller expressions.</li>
+        <li>Compile the corrected program again.</li>
+    </ol>
+
+    <p>
+        Do not assume that every expression diagnostic
+        can be corrected by adding a cast.
+    </p>
+</section>
+
+<section>
+    <h2 id="compilation">58. Compiling and testing expressions</h2>
+
+    <p>
+        Save a complete example in a file named
+        <code>expressions.vit</code>.
+    </p>
+
+    <h3>Check the source</h3>
+
+    <pre><code class="language-bash">vitte check expressions.vit</code></pre>
+
+    <h3>Build the executable</h3>
+
+    <pre><code class="language-bash">vitte build expressions.vit</code></pre>
+
+    <h3>Execute the program</h3>
+
+    <pre><code class="language-bash">vitte run expressions.vit</code></pre>
+
+    <p>
+        Compare the actual output with the expected mathematical
+        or logical result.
+    </p>
+
+    <p>
+        Test ordinary values, boundary values, and intentionally
+        invalid source examples separately.
+    </p>
+
+    <p>
+        Consult the command-line reference for options specific
+        to your installed compiler version.
+    </p>
+</section>
+
+<section>
+    <h2 id="best-practices">59. Expression design best practices</h2>
+
+    <ul>
+        <li>Use parentheses to communicate intended grouping.</li>
+        <li>Prefer compatible numeric representations.</li>
+        <li>Distinguish assignment from equality.</li>
+        <li>Use meaningful names for intermediate results.</li>
+        <li>Keep arithmetic and validation logically separate.</li>
+        <li>Validate denominators before division.</li>
+        <li>Consider exceptional signed division.</li>
+        <li>Validate numeric ranges before narrowing.</li>
+        <li>Widen operands before potentially large calculations.</li>
+        <li>Use floating-point types when fractional results are required.</li>
+        <li>Account for floating-point precision limitations.</li>
+        <li>Use Boolean operands with logical operators.</li>
+        <li>Test inclusive and exclusive boundaries.</li>
+        <li>Avoid unnecessary mutation.</li>
+        <li>Do not assume undocumented evaluation guarantees.</li>
+        <li>Keep observable side effects out of unnecessarily complex expressions.</li>
+        <li>Consult the current language reference.</li>
+        <li>Compile and execute representative examples.</li>
+    </ul>
+</section>
+
+<section>
+    <h2 id="practice">60. Practical exercises</h2>
+
+    <h3 id="exercise-arithmetic">Level 1 — Basic arithmetic</h3>
+
+    <ol>
+        <li data-exercise>Calculate <code>12 + 8</code>.</li>
+        <li data-exercise>Calculate <code>30 - 17</code>.</li>
+        <li data-exercise>Calculate <code>7 * 9</code>.</li>
+        <li data-exercise>Calculate <code>100 / 4</code>.</li>
+        <li data-exercise>Calculate <code>17 / 5</code> using integer arithmetic.</li>
+        <li data-exercise>Calculate <code>17 % 5</code>.</li>
+        <li data-exercise>Calculate <code>100 % 9</code>.</li>
+        <li data-exercise>Negate the integer 42.</li>
+        <li data-exercise>Calculate the area of a rectangle measuring 12 by 8.</li>
+        <li data-exercise>Calculate the total price of four items costing 250 cents each.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 1 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    println(12 + 8)
+    println(30 - 17)
+    println(7 * 9)
+    println(100 / 4)
+    println(17 / 5)
+    println(17 % 5)
+    println(100 % 9)
+    println(-42)
+    println(12 * 8)
+    println(4 * 250)</code></pre>
+
+        <p>
+            The division of 17 by 5 produces the integer
+            quotient 3 and the remainder 2.
+        </p>
+    </details>
+
+    <h3 id="exercise-precedence">Level 2 — Precedence and grouping</h3>
+
+    <ol start="11">
+        <li data-exercise>Predict <code>2 + 3 * 4</code>.</li>
+        <li data-exercise>Predict <code>(2 + 3) * 4</code>.</li>
+        <li data-exercise>Predict <code>10 + 20 / 2</code>.</li>
+        <li data-exercise>Predict <code>(10 + 20) / 2</code>.</li>
+        <li data-exercise>Predict <code>5 * 4 + 3 * 2</code>.</li>
+        <li data-exercise>Predict <code>100 - (20 + 30)</code>.</li>
+        <li data-exercise>Predict <code>(100 - 20) + 30</code>.</li>
+        <li data-exercise>Predict <code>((5 + 5) * 3) - 10</code>.</li>
+        <li data-exercise>Predict <code>20 + 17 % 5</code>.</li>
+        <li data-exercise>Explain why precedence and associativity are different concepts.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 2 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    println(2 + 3 * 4)
+    println((2 + 3) * 4)
+    println(10 + 20 / 2)
+    println((10 + 20) / 2)
+    println(5 * 4 + 3 * 2)
+    println(100 - (20 + 30))
+    println((100 - 20) + 30)
+    println(((5 + 5) * 3) - 10)
+    println(20 + 17 % 5)</code></pre>
+
+        <p>
+            Precedence determines grouping between different
+            operator levels. Associativity determines grouping
+            between operators at the same level.
+        </p>
+    </details>
+
+    <h3 id="exercise-comparisons">Level 3 — Comparisons</h3>
+
+    <ol start="21">
+        <li data-exercise>Predict <code>10 == 10</code>.</li>
+        <li data-exercise>Predict <code>10 != 10</code>.</li>
+        <li data-exercise>Predict <code>5 &lt; 10</code>.</li>
+        <li data-exercise>Predict <code>5 &gt; 10</code>.</li>
+        <li data-exercise>Predict <code>18 &gt;= 18</code>.</li>
+        <li data-exercise>Predict <code>18 &gt; 18</code>.</li>
+        <li data-exercise>Predict <code>100 &lt;= 100</code>.</li>
+        <li data-exercise>Write an expression testing whether a number is negative.</li>
+        <li data-exercise>Write an expression testing whether a number is nonzero.</li>
+        <li data-exercise>Explain the difference between equality and assignment.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 3 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    println(10 == 10)
+    println(10 != 10)
+    println(5 &lt; 10)
+    println(5 &gt; 10)
+    println(18 &gt;= 18)
+    println(18 &gt; 18)
+    println(100 &lt;= 100)
+
+    const value: i32 = -5
+
+    println(value &lt; 0)
+    println(value != 0)</code></pre>
+
+        <p>
+            Equality produces a Boolean result.
+            Assignment updates a mutable destination.
+        </p>
+    </details>
+
+    <h3 id="exercise-boolean">Level 4 — Boolean logic</h3>
+
+    <ol start="31">
+        <li data-exercise>Predict <code>true and false</code>.</li>
+        <li data-exercise>Predict <code>true or false</code>.</li>
+        <li data-exercise>Predict <code>not true</code>.</li>
+        <li data-exercise>Predict <code>not false</code>.</li>
+        <li data-exercise>Predict <code>true and true</code>.</li>
+        <li data-exercise>Predict <code>false or false</code>.</li>
+        <li data-exercise>Predict <code>true or false and false</code>.</li>
+        <li data-exercise>Predict <code>(true or false) and false</code>.</li>
+        <li data-exercise>Predict <code>not (true and false)</code>.</li>
+        <li data-exercise>Predict <code>not (true or false)</code>.</li>
+        <li data-exercise>Write a condition requiring two Boolean values to be true.</li>
+        <li data-exercise>Write a condition requiring at least one of two Boolean values to be true.</li>
+        <li data-exercise>Express exclusive disjunction using and, or, and not.</li>
+        <li data-exercise>Explain De Morgan's laws.</li>
+        <li data-exercise>Explain why an integer cannot directly replace a Bool operand.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 4 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    println(true and false)
+    println(true or false)
+    println(not true)
+    println(not false)
+    println(true and true)
+    println(false or false)
+    println(true or false and false)
+    println((true or false) and false)
+    println(not (true and false))
+    println(not (true or false))</code></pre>
+
+        <p><strong>41.</strong> Use <code>a and b</code>.</p>
+        <p><strong>42.</strong> Use <code>a or b</code>.</p>
+        <p><strong>43.</strong> Use <code>(a and (not b)) or ((not a) and b)</code>.</p>
+        <p><strong>44.</strong> Negating conjunction produces the disjunction of the negated operands. Negating disjunction produces their conjunction.</p>
+        <p><strong>45.</strong> Logical operators require Boolean operands. Numeric values are not implicitly truthy.</p>
+    </details>
+
+    <h3 id="exercise-mutation">Level 5 — Assignment and mutation</h3>
+
+    <ol start="46">
+        <li data-exercise>Declare a mutable integer initialized to zero.</li>
+        <li data-exercise>Assign 20 to the binding.</li>
+        <li data-exercise>Add five using compound assignment.</li>
+        <li data-exercise>Subtract ten using an ordinary assignment expression on the right-hand side.</li>
+        <li data-exercise>Multiply the current value by two using assignment.</li>
+        <li data-exercise>Print the final value.</li>
+        <li data-exercise>Explain why replacing mut with const makes the updates invalid.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 5 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    mut value: i32 = 0
+
+    value = 20
+    value += 5
+    value = value - 10
+    value = value * 2
+
+    println(value)</code></pre>
+
+        <p>
+            The updates require a mutable destination.
+            An immutable binding cannot be assigned again.
+        </p>
+    </details>
+
+    <h3 id="exercise-validation">Level 6 — Range validation</h3>
+
+    <ol start="53">
+        <li data-exercise>Check whether a value belongs to the inclusive interval from 0 to 255.</li>
+        <li data-exercise>Check whether a value belongs to the half-open interval from 0 to 100.</li>
+        <li data-exercise>Check whether a value is outside the interval from 10 to 20 inclusive.</li>
+        <li data-exercise>Check whether an integer is even.</li>
+        <li data-exercise>Check whether an integer is odd.</li>
+        <li data-exercise>Check whether a denominator is nonzero.</li>
+        <li data-exercise>Explain why a validity flag alone does not prevent an invalid operation.</li>
+        <li data-exercise>Explain why boundary testing is necessary.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 6 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const value: i32 = 42
+
+    println(value &gt;= 0 and value &lt;= 255)
+    println(value &gt;= 0 and value &lt; 100)
+    println(value &lt; 10 or value &gt; 20)
+    println(value % 2 == 0)
+    println(value % 2 != 0)
+    println(value != 0)</code></pre>
+
+        <p>
+            A validity flag must be used by appropriate control
+            flow to prevent an invalid operation.
+            Boundary tests reveal incorrect inclusive and
+            exclusive comparisons.
+        </p>
+    </details>
+
+    <h3 id="exercise-types">Level 7 — Types and conversions</h3>
+
+    <ol start="61">
+        <li data-exercise>Explain why String and i32 cannot be added directly.</li>
+        <li data-exercise>Explain why i32 and u32 are not automatically compatible.</li>
+        <li data-exercise>Convert compatible 32-bit operands to i64 before addition.</li>
+        <li data-exercise>Calculate 50000 multiplied by 50000 using i64 operands.</li>
+        <li data-exercise>Calculate 5 divided by 2 using integer arithmetic.</li>
+        <li data-exercise>Calculate 5 divided by 2 using f64 arithmetic.</li>
+        <li data-exercise>Explain why widening after an overflowing operation may be insufficient.</li>
+        <li data-exercise>Explain why narrowing casts require range validation.</li>
+        <li data-exercise>Explain why floating-point calculations may contain rounding differences.</li>
+        <li data-exercise>Explain why the minimum signed integer divided by negative one is exceptional.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 7 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const a: i32 = 10
+    const b: u32 = 20
+
+    const wide_a: i64 = a as i64
+    const wide_b: i64 = b as i64
+
+    println(wide_a + wide_b)
+
+    const first: i64 = 50000
+    const second: i64 = 50000
+
+    println(first * second)
+    println(5 / 2)
+    println(5.0 / 2.0)</code></pre>
+
+        <p>
+            Static typing prevents incompatible operands from
+            being silently combined. Widening before arithmetic
+            can prevent intermediate range violations.
+        </p>
+
+        <p>
+            Narrowing may discard information, and floating-point
+            representations may approximate decimal quantities.
+        </p>
+
+        <p>
+            The minimum signed integer may have no representable
+            positive counterpart in its own type.
+        </p>
+    </details>
+
+    <h3 id="exercise-debugging">Level 8 — Debugging and reasoning</h3>
+
+    <ol start="71">
+        <li data-exercise>Correct an expression using an integer with and.</li>
+        <li data-exercise>Correct an attempted assignment to a const binding.</li>
+        <li data-exercise>Explain why <code>10 / 0</code> is invalid.</li>
+        <li data-exercise>Explain why a successfully parsed expression may fail semantic analysis.</li>
+        <li data-exercise>Explain why parentheses do not establish every operand evaluation-order guarantee.</li>
+        <li data-exercise>Explain why a truth table does not prove short-circuit evaluation.</li>
+        <li data-exercise>Rewrite a complex price calculation using named intermediate bindings.</li>
+        <li data-exercise>Identify the boundary error in <code>value &lt; 100</code> when 100 must be accepted.</li>
+        <li data-exercise>Explain the difference between a const binding and compile-time constant evaluation.</li>
+        <li data-exercise>Describe a systematic procedure for investigating a type-related expression diagnostic.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 8 solutions</summary>
+
+        <ol start="71">
+            <li>Convert the numeric condition into a Bool using an explicit comparison.</li>
+            <li>Use mut when reassignment is necessary.</li>
+            <li>Integer division by zero has no valid mathematical quotient.</li>
+            <li>Grammar acceptance does not establish operand type compatibility.</li>
+            <li>Parentheses determine grouping, not every temporal evaluation guarantee.</li>
+            <li>A truth table describes logical results rather than execution behavior.</li>
+            <li>Declare named values for quantity, unit price, subtotal, discount, and total.</li>
+            <li>Use <code>value &lt;= 100</code>.</li>
+            <li>Immutability concerns reassignment; constant evaluation concerns computation during compilation.</li>
+            <li>Inspect the source location, operators, operand types, grouping, destination type, and numeric ranges.</li>
+        </ol>
+    </details>
+</section>
+
+<section>
+    <h2 id="quiz">61. Interactive knowledge assessment</h2>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>1. What does an expression produce?</legend>
+            <label><input type="radio" name="q04-01" value="a" data-feedback="An expression does not necessarily create a binding.">A new binding.</label>
+            <label><input type="radio" name="q04-01" value="b" data-feedback="Correct. An expression computes or represents a value.">A value.</label>
+            <label><input type="radio" name="q04-01" value="c" data-feedback="Expressions do not necessarily modify state.">A mutable variable.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>2. What is the result of 2 + 3 * 4?</legend>
+            <label><input type="radio" name="q04-02" value="a" data-feedback="20 requires explicit grouping of the addition.">20</label>
+            <label><input type="radio" name="q04-02" value="b" data-feedback="Evaluate multiplication before addition.">24</label>
+            <label><input type="radio" name="q04-02" value="c" data-feedback="Correct. Multiplication binds more tightly than addition.">14</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>3. What is the result of (2 + 3) * 4?</legend>
+            <label><input type="radio" name="q04-03" value="a" data-feedback="Correct. Parentheses group the addition first.">20</label>
+            <label><input type="radio" name="q04-03" value="b" data-feedback="14 is the result without the parentheses.">14</label>
+            <label><input type="radio" name="q04-03" value="c" data-feedback="The grouped sum is five.">9</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>4. What is the integer result of 17 / 5?</legend>
+            <label><input type="radio" name="q04-04" value="a" data-feedback="3.4 is the mathematical fractional quotient.">3.4</label>
+            <label><input type="radio" name="q04-04" value="b" data-feedback="Correct. The integer quotient is three.">3</label>
+            <label><input type="radio" name="q04-04" value="c" data-feedback="Two is the remainder.">2</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>5. What is the result of 17 % 5?</legend>
+            <label><input type="radio" name="q04-05" value="a" data-feedback="Three is the quotient.">3</label>
+            <label><input type="radio" name="q04-05" value="b" data-feedback="Five is the divisor.">5</label>
+            <label><input type="radio" name="q04-05" value="c" data-feedback="Correct. The remainder is two.">2</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>6. Which operator tests equality?</legend>
+            <label><input type="radio" name="q04-06" value="a" data-feedback="Correct. Double equals compares compatible values.">==</label>
+            <label><input type="radio" name="q04-06" value="b" data-feedback="Single equals performs assignment.">=</label>
+            <label><input type="radio" name="q04-06" value="c" data-feedback="This operator tests inequality.">!=</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>7. What type does an integer comparison produce?</legend>
+            <label><input type="radio" name="q04-07" value="a" data-feedback="The operands may be integers, but the result is logical.">i32</label>
+            <label><input type="radio" name="q04-07" value="b" data-feedback="Correct. Comparison produces a Boolean value.">Bool</label>
+            <label><input type="radio" name="q04-07" value="c" data-feedback="A comparison does not produce textual information.">String</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>8. What is the result of true and false?</legend>
+            <label><input type="radio" name="q04-08" value="a" data-feedback="Both operands must be true.">true</label>
+            <label><input type="radio" name="q04-08" value="b" data-feedback="Boolean operators produce Bool values.">1</label>
+            <label><input type="radio" name="q04-08" value="c" data-feedback="Correct. One operand is false.">false</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>9. What is the result of true or false?</legend>
+            <label><input type="radio" name="q04-09" value="a" data-feedback="Correct. At least one operand is true.">true</label>
+            <label><input type="radio" name="q04-09" value="b" data-feedback="Logical disjunction requires only one true operand.">false</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>10. What is the result of not true?</legend>
+            <label><input type="radio" name="q04-10" value="a" data-feedback="Negation reverses the logical value.">true</label>
+            <label><input type="radio" name="q04-10" value="b" data-feedback="Correct. Negating true produces false.">false</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>11. Which binds more tightly: and or or?</legend>
+            <label><input type="radio" name="q04-11" value="a" data-feedback="Correct. Conjunction has higher precedence.">and</label>
+            <label><input type="radio" name="q04-11" value="b" data-feedback="Disjunction has lower precedence.">or</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>12. Which expression accepts values from zero through nine?</legend>
+            <label><input type="radio" name="q04-12" value="a" data-feedback="This expression also accepts ten.">value &gt;= 0 and value &lt;= 10</label>
+            <label><input type="radio" name="q04-12" value="b" data-feedback="This expression excludes zero.">value &gt; 0 and value &lt; 10</label>
+            <label><input type="radio" name="q04-12" value="c" data-feedback="Correct. The lower boundary is inclusive and the upper boundary is exclusive.">value &gt;= 0 and value &lt; 10</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>13. Can an integer be used directly with and?</legend>
+            <label><input type="radio" name="q04-13" value="a" data-feedback="Vitte does not implicitly treat integers as truth values.">Yes.</label>
+            <label><input type="radio" name="q04-13" value="b" data-feedback="Correct. Logical operators require Bool operands.">No.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>14. What does count += 5 require?</legend>
+            <label><input type="radio" name="q04-14" value="a" data-feedback="Correct. The destination must be mutable and the arithmetic must be type-compatible.">A mutable compatible destination.</label>
+            <label><input type="radio" name="q04-14" value="b" data-feedback="An immutable binding cannot be updated.">A const binding.</label>
+            <label><input type="radio" name="q04-14" value="c" data-feedback="Compound assignment is not restricted to floating-point values.">An f64 binding only.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>15. What is the appropriate way to prevent invalid integer division?</legend>
+            <label><input type="radio" name="q04-15" value="a" data-feedback="Parentheses cannot make division by zero valid.">Add parentheses.</label>
+            <label><input type="radio" name="q04-15" value="b" data-feedback="A validity flag alone does not prevent execution.">Calculate a flag and ignore it.</label>
+            <label><input type="radio" name="q04-15" value="c" data-feedback="Correct. Validate the operands and guard execution.">Validate and guard the operation.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>16. Are all integer arithmetic operations universally checked for overflow at runtime?</legend>
+            <label><input type="radio" name="q04-16" value="a" data-feedback="The language does not promise universal runtime overflow checking.">Yes.</label>
+            <label><input type="radio" name="q04-16" value="b" data-feedback="Correct. Establish numeric bounds before potentially overflowing operations.">No.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>17. When should operands be widened to prevent an intermediate range violation?</legend>
+            <label><input type="radio" name="q04-17" value="a" data-feedback="Correct. Widen before performing the potentially overflowing computation.">Before arithmetic.</label>
+            <label><input type="radio" name="q04-17" value="b" data-feedback="The preceding computation may already have lost information.">Only after arithmetic.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>18. What does a Boolean truth table establish?</legend>
+            <label><input type="radio" name="q04-18" value="a" data-feedback="Truth tables do not establish processor instruction order.">Machine instruction order.</label>
+            <label><input type="radio" name="q04-18" value="b" data-feedback="Short-circuit behavior requires an evaluation guarantee.">Short-circuit execution guarantees.</label>
+            <label><input type="radio" name="q04-18" value="c" data-feedback="Correct. A truth table describes the logical result for each input combination.">Logical results.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>19. Does a successful parse prove that operand types are compatible?</legend>
+            <label><input type="radio" name="q04-19" value="a" data-feedback="Parsing checks grammatical structure rather than every semantic requirement.">Yes.</label>
+            <label><input type="radio" name="q04-19" value="b" data-feedback="Correct. Semantic analysis must establish type compatibility.">No.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>20. Which practice improves the readability of complex calculations?</legend>
+            <label><input type="radio" name="q04-20" value="a" data-feedback="Correct. Named intermediate results communicate domain meaning.">Use descriptive intermediate bindings.</label>
+            <label><input type="radio" name="q04-20" value="b" data-feedback="Removing grouping can make the intended calculation less clear.">Remove every parenthesis.</label>
+            <label><input type="radio" name="q04-20" value="c" data-feedback="Unnecessary casts can conceal representation problems.">Cast every operand indiscriminately.</label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+</section>
+
+<section>
+    <h2 id="projects">62. Practical projects</h2>
+
+    <h3 id="project-invoice">Project 1 — Invoice calculator</h3>
+
+    <p>
+        Create a program that calculates an invoice using
+        integer monetary units.
+    </p>
+
+    <h4>Requirements</h4>
+
+    <ol>
+        <li>Store two product names.</li>
+        <li>Store their unit prices in cents.</li>
+        <li>Store their quantities.</li>
+        <li>Calculate each product subtotal.</li>
+        <li>Calculate the combined subtotal.</li>
+        <li>Calculate a percentage discount.</li>
+        <li>Calculate the discounted total.</li>
+        <li>Determine whether the total fits within a budget.</li>
+        <li>Print all important results.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const first_name: String = "Keyboard"
+    const first_price: i64 = 2500
+    const first_quantity: i64 = 2
+
+    const second_name: String = "Mouse"
+    const second_price: i64 = 1500
+    const second_quantity: i64 = 1
+
+    const first_subtotal = first_price * first_quantity
+    const second_subtotal = second_price * second_quantity
+
+    const subtotal = first_subtotal + second_subtotal
+    const discount_percent: i64 = 10
+
+    const discount = (subtotal * discount_percent) / 100
+    const total = subtotal - discount
+
+    const budget: i64 = 6000
+    const affordable = total &lt;= budget
+
+    println(first_name)
+    println(first_subtotal)
+
+    println(second_name)
+    println(second_subtotal)
+
+    println(subtotal)
+    println(discount)
+    println(total)
+    println(affordable)</code></pre>
+
+        <p>
+            All monetary values use integer cents.
+            The percentage calculation uses integer division.
+        </p>
+
+        <p>
+            A production implementation must define its rounding
+            policy and validate multiplication ranges before
+            computing percentage amounts.
+        </p>
+    </details>
+
+    <h3 id="project-duration">Project 2 — Duration converter</h3>
+
+    <p>
+        Convert a duration expressed in seconds into days,
+        hours, minutes, and seconds.
+    </p>
+
+    <h4>Requirements</h4>
+
+    <ol>
+        <li>Store a non-negative duration.</li>
+        <li>Calculate complete days.</li>
+        <li>Calculate the remaining hours.</li>
+        <li>Calculate the remaining minutes.</li>
+        <li>Calculate the remaining seconds.</li>
+        <li>Reconstruct the original duration.</li>
+        <li>Verify the reconstruction using equality.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const total_seconds: i64 = 90061
+
+    const days = total_seconds / 86400
+    const after_days = total_seconds % 86400
+
+    const hours = after_days / 3600
+    const after_hours = after_days % 3600
+
+    const minutes = after_hours / 60
+    const seconds = after_hours % 60
+
+    const reconstructed = days * 86400 + hours * 3600 + minutes * 60 + seconds
+
+    const valid = reconstructed == total_seconds
+
+    println(days)
+    println(hours)
+    println(minutes)
+    println(seconds)
+    println(reconstructed)
+    println(valid)</code></pre>
+
+        <p>
+            Division determines complete units.
+            Remainder determines the quantity available
+            for decomposition into smaller units.
+        </p>
+    </details>
+
+    <h3 id="project-storage">Project 3 — Storage capacity report</h3>
+
+    <p>
+        Represent a storage device using integer byte quantities.
+        Calculate available space, used capacity, and
+        capacity-related Boolean conditions.
+    </p>
+
+    <h4>Requirements</h4>
+
+    <ol>
+        <li>Store total capacity in bytes.</li>
+        <li>Store used capacity in bytes.</li>
+        <li>Calculate remaining capacity.</li>
+        <li>Calculate the integer percentage of used capacity.</li>
+        <li>Determine whether at least 20 percent remains free.</li>
+        <li>Determine whether a proposed file fits.</li>
+        <li>Print the calculated report.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const capacity: i64 = 1000000
+    const used: i64 = 750000
+    const file_size: i64 = 200000
+
+    const available = capacity - used
+    const used_percent = (used * 100) / capacity
+
+    const enough_free = available &gt;= capacity / 5
+    const file_fits = file_size &lt;= available
+
+    println(capacity)
+    println(used)
+    println(available)
+    println(used_percent)
+    println(enough_free)
+    println(file_fits)</code></pre>
+
+        <p>
+            The example uses fixed positive capacity values.
+            A general implementation must validate capacity,
+            used space, file size, and arithmetic bounds.
+        </p>
+
+        <p>
+            For arbitrary capacities, integer rounding must
+            also be considered when expressing percentage thresholds.
+        </p>
+    </details>
+
+    <h3 id="project-access">Project 4 — Access condition model</h3>
+
+    <p>
+        Construct a simplified Boolean model of access requirements.
+        This project illustrates logical expressions rather
+        than a production authentication system.
+    </p>
+
+    <h4>Requirements</h4>
+
+    <ol>
+        <li>Represent whether an account is active.</li>
+        <li>Represent whether the account is suspended.</li>
+        <li>Represent two accepted credential conditions.</li>
+        <li>Require at least one accepted credential.</li>
+        <li>Require an active account.</li>
+        <li>Reject suspended accounts.</li>
+        <li>Print each intermediate condition.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const active: Bool = true
+    const suspended: Bool = false
+
+    const credential_a: Bool = true
+    const credential_b: Bool = false
+
+    const credential_valid = credential_a or credential_b
+    const account_valid = active and (not suspended)
+
+    const access_allowed = credential_valid and account_valid
+
+    println(credential_valid)
+    println(account_valid)
+    println(access_allowed)</code></pre>
+
+        <p>
+            Each Boolean binding describes one independent
+            part of the modeled access policy.
+        </p>
+
+        <p>
+            Real authentication and authorization require
+            additional security mechanisms, trusted identity
+            verification, and explicit enforcement.
+        </p>
+    </details>
+
+    <h3 id="project-academic">Project 5 — Academic results calculator</h3>
+
+    <p>
+        Calculate the average of three grades and determine
+        whether the results satisfy several academic conditions.
+    </p>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const first: f64 = 12.0
+    const second: f64 = 15.0
+    const third: f64 = 18.0
+
+    const first_valid = first &gt;= 0.0 and first &lt;= 20.0
+    const second_valid = second &gt;= 0.0 and second &lt;= 20.0
+    const third_valid = third &gt;= 0.0 and third &lt;= 20.0
+
+    const valid_grades = first_valid and second_valid and third_valid
+
+    const average = (first + second + third) / 3.0
+    const passed = valid_grades and average &gt;= 10.0
+    const distinction = valid_grades and average &gt;= 14.0
+
+    println(average)
+    println(valid_grades)
+    println(passed)
+    println(distinction)</code></pre>
+
+        <p>
+            The program distinguishes valid input ranges
+            from academic classification conditions.
+        </p>
+
+        <p>
+            A more general implementation would obtain grades
+            from external input and handle invalid data through
+            explicit control flow.
+        </p>
+    </details>
+</section>
+
+<section>
+    <h2 id="final-examination">63. Final chapter examination</h2>
+
+    <p>
+        Complete the following assessment without consulting
+        the solutions or running the expressions first.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Assessment category</th>
+                <th scope="col">Points</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>Arithmetic calculations</td><td>20</td></tr>
+            <tr><td>Precedence and grouping</td><td>20</td></tr>
+            <tr><td>Boolean reasoning</td><td>20</td></tr>
+            <tr><td>Types and numeric safety</td><td>20</td></tr>
+            <tr><td>Practical implementation</td><td>20</td></tr>
+            <tr><td><strong>Total</strong></td><td><strong>100</strong></td></tr>
+        </tbody>
+    </table>
+
+    <h3>Part A — Arithmetic</h3>
+
+    <ol>
+        <li data-exercise>Calculate <code>25 + 17</code>.</li>
+        <li data-exercise>Calculate <code>144 / 12</code>.</li>
+        <li data-exercise>Calculate <code>100 % 7</code>.</li>
+        <li data-exercise>Calculate <code>9 * 8 - 12</code>.</li>
+    </ol>
+
+    <h3>Part B — Precedence</h3>
+
+    <ol start="5">
+        <li data-exercise>Calculate <code>10 + 5 * 3</code>.</li>
+        <li data-exercise>Calculate <code>(10 + 5) * 3</code>.</li>
+        <li data-exercise>Calculate <code>100 - (20 + 10) * 2</code>.</li>
+        <li data-exercise>Explain how parentheses affect expression structure.</li>
+    </ol>
+
+    <h3>Part C — Boolean reasoning</h3>
+
+    <ol start="9">
+        <li data-exercise>Evaluate <code>true and (not false)</code>.</li>
+        <li data-exercise>Evaluate <code>false or (true and false)</code>.</li>
+        <li data-exercise>Write an inclusive range check from 10 through 50.</li>
+        <li data-exercise>Express the negation of <code>a and b</code> using De Morgan's law.</li>
+    </ol>
+
+    <h3>Part D — Type and numeric safety</h3>
+
+    <ol start="13">
+        <li data-exercise>Explain why signed and unsigned operands require compatibility checking.</li>
+        <li data-exercise>Explain why integer division by zero is invalid.</li>
+        <li data-exercise>Explain why a wider destination alone may not prevent intermediate overflow.</li>
+        <li data-exercise>Explain why floating-point calculations may lose precision.</li>
+    </ol>
+
+    <h3>Part E — Practical implementation</h3>
+
+    <p data-exercise>
+        Write a program representing a rectangular room with
+        a width of 8 meters and a length of 12 meters.
+        Calculate its area, calculate its perimeter, determine
+        whether the area is at least 80 square meters, and
+        print the results.
+    </p>
+
+    <details class="exercise">
+        <summary>Final examination corrections</summary>
+
+        <h4>Part A</h4>
+        <ol>
+            <li>42</li>
+            <li>12</li>
+            <li>2</li>
+            <li>60</li>
+        </ol>
+
+        <h4>Part B</h4>
+        <ol start="5">
+            <li>25</li>
+            <li>45</li>
+            <li>40</li>
+            <li>Parentheses explicitly determine grouping.</li>
+        </ol>
+
+        <h4>Part C</h4>
+        <ol start="9">
+            <li>true</li>
+            <li>false</li>
+            <li><code>value &gt;= 10 and value &lt;= 50</code></li>
+            <li><code>(not a) or (not b)</code></li>
+        </ol>
+
+        <h4>Part D</h4>
+        <ol start="13">
+            <li>Signed and unsigned types represent different mathematical ranges.</li>
+            <li>Integer division by zero has no valid quotient.</li>
+            <li>The intermediate computation may already exceed its own representation range.</li>
+            <li>Finite binary floating-point representations cannot exactly represent every real number.</li>
+        </ol>
+
+        <h4>Part E</h4>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const width: i32 = 8
+    const length: i32 = 12
+
+    const area = width * length
+    const perimeter = 2 * (width + length)
+
+    const sufficient_area = area &gt;= 80
+
+    println(area)
+    println(perimeter)
+    println(sufficient_area)</code></pre>
+    </details>
+</section>
+
+<section>
+    <h2 id="glossary">64. Technical glossary</h2>
+
+    <dl>
+        <dt>Expression</dt>
+        <dd>A source-language construct that computes or represents a value.</dd>
+
+        <dt>Statement</dt>
+        <dd>A source-language construct that performs an action.</dd>
+
+        <dt>Operand</dt>
+        <dd>A value or expression supplied to an operator.</dd>
+
+        <dt>Operator</dt>
+        <dd>A grammatical construct representing a computation or operation.</dd>
+
+        <dt>Unary operator</dt>
+        <dd>An operator requiring one operand.</dd>
+
+        <dt>Binary operator</dt>
+        <dd>An operator requiring two operands.</dd>
+
+        <dt>Addition</dt>
+        <dd>An arithmetic operation producing a sum.</dd>
+
+        <dt>Subtraction</dt>
+        <dd>An arithmetic operation producing a difference.</dd>
+
+        <dt>Multiplication</dt>
+        <dd>An arithmetic operation producing a product.</dd>
+
+        <dt>Division</dt>
+        <dd>An arithmetic operation producing a quotient.</dd>
+
+        <dt>Remainder</dt>
+        <dd>The remaining integer quantity associated with division.</dd>
+
+        <dt>Numerator</dt>
+        <dd>The quantity being divided.</dd>
+
+        <dt>Denominator</dt>
+        <dd>The divisor in a division operation.</dd>
+
+        <dt>Precedence</dt>
+        <dd>The relative grammatical binding strength of operators.</dd>
+
+        <dt>Associativity</dt>
+        <dd>The grouping rule for operators at the same precedence level.</dd>
+
+        <dt>Grouping</dt>
+        <dd>The hierarchical organization of an expression.</dd>
+
+        <dt>Comparison</dt>
+        <dd>An operation examining a relationship between compatible values.</dd>
+
+        <dt>Equality</dt>
+        <dd>A relation testing whether values are equal according to their type semantics.</dd>
+
+        <dt>Conjunction</dt>
+        <dd>The Boolean operation represented by and.</dd>
+
+        <dt>Disjunction</dt>
+        <dd>The Boolean operation represented by or.</dd>
+
+        <dt>Negation</dt>
+        <dd>An operation reversing a numeric sign or Boolean value, depending on context.</dd>
+
+        <dt>Truth table</dt>
+        <dd>A table describing logical results for combinations of Boolean inputs.</dd>
+
+        <dt>Short-circuit evaluation</dt>
+        <dd>An evaluation strategy that may omit an operand when the result is already determined.</dd>
+
+        <dt>Assignment</dt>
+        <dd>A statement updating an existing mutable place.</dd>
+
+        <dt>Compound assignment</dt>
+        <dd>A statement combining an operation with an update.</dd>
+
+        <dt>Type compatibility</dt>
+        <dd>The rules determining whether values can participate in a typed operation.</dd>
+
+        <dt>Explicit conversion</dt>
+        <dd>A requested conversion to a supported destination type.</dd>
+
+        <dt>Widening</dt>
+        <dd>Conversion to a representation with greater available range or precision.</dd>
+
+        <dt>Narrowing</dt>
+        <dd>Conversion to a representation with reduced available range or precision.</dd>
+
+        <dt>Overflow</dt>
+        <dd>A mathematical result exceeding a numeric representation's maximum.</dd>
+
+        <dt>Integer underflow</dt>
+        <dd>A mathematical result falling below the minimum representable integer value.</dd>
+
+        <dt>Precision</dt>
+        <dd>The amount of numerical information preserved by a representation.</dd>
+
+        <dt>Boundary condition</dt>
+        <dd>A condition involving a minimum, maximum, or transition point.</dd>
+
+        <dt>Off-by-one error</dt>
+        <dd>An error caused by an incorrect inclusive or exclusive boundary.</dd>
+
+        <dt>Constant evaluation</dt>
+        <dd>Evaluation of eligible expressions during compilation.</dd>
+
+        <dt>Abstract syntax tree</dt>
+        <dd>A hierarchical representation of source-language structure.</dd>
+
+        <dt>Intermediate representation</dt>
+        <dd>A compiler representation used between source analysis and code generation.</dd>
+
+        <dt>Side effect</dt>
+        <dd>An observable effect beyond the production of an expression value.</dd>
+
+        <dt>Diagnostic</dt>
+        <dd>A compiler message reporting a detected issue or relevant condition.</dd>
+    </dl>
+</section>
+
+<section>
+    <h2 id="completion">65. Chapter completion checklist</h2>
+
+    <p>
+        Before continuing to the next chapter, verify that
+        you can explain and apply the following concepts.
+    </p>
+
+    <ul>
+        <li>Expressions and statements.</li>
+        <li>Operands and operators.</li>
+        <li>Unary arithmetic operators.</li>
+        <li>Binary arithmetic operators.</li>
+        <li>Addition and subtraction.</li>
+        <li>Multiplication and division.</li>
+        <li>Integer quotient and remainder.</li>
+        <li>Floating-point division.</li>
+        <li>Division by zero.</li>
+        <li>Operator precedence.</li>
+        <li>Explicit grouping.</li>
+        <li>Associativity.</li>
+        <li>Nested expressions.</li>
+        <li>Equality and inequality.</li>
+        <li>Ordering comparisons.</li>
+        <li>Boolean conjunction.</li>
+        <li>Boolean disjunction.</li>
+        <li>Boolean negation.</li>
+        <li>Truth tables.</li>
+        <li>Boolean operator precedence.</li>
+        <li>De Morgan's laws.</li>
+        <li>Exclusive disjunction.</li>
+        <li>Range validation.</li>
+        <li>Boundary testing.</li>
+        <li>Strict Boolean typing.</li>
+        <li>Grouping versus evaluation order.</li>
+        <li>Short-circuit evaluation as a separate semantic property.</li>
+        <li>Assignment and compound assignment.</li>
+        <li>Numeric type compatibility.</li>
+        <li>Signed and unsigned operands.</li>
+        <li>Explicit numeric conversions.</li>
+        <li>Widening before arithmetic.</li>
+        <li>Floating-point precision limitations.</li>
+        <li>Arithmetic overflow and range violations.</li>
+        <li>Exceptional signed division.</li>
+        <li>Constant evaluation.</li>
+        <li>Expression-related compiler diagnostics.</li>
+        <li>Readable intermediate calculations.</li>
+    </ul>
+
+    <p>
+        Complete the exercises, interactive assessment,
+        practical projects, and final examination before
+        proceeding to the next chapter.
+    </p>
+</section>
+
+<section>
+    <h2 id="summary">66. Summary and references</h2>
+
+    <p>
+        Expressions are the computational foundation of Vitte.
+        They combine values and operators to produce typed
+        results that can participate in larger computations.
+    </p>
+
+    <p>
+        Arithmetic operators calculate numeric quantities.
+        Comparison operators produce Boolean results.
+        Boolean operators combine and negate logical values.
+    </p>
+
+    <p>
+        Operator precedence determines grammatical grouping.
+        Parentheses make intended grouping explicit.
+        Associativity concerns operators at the same
+        precedence level.
+    </p>
+
+    <p>
+        Static type checking establishes whether operands
+        satisfy the requirements of an operation.
+        Assignment updates mutable places but does not
+        produce a value as an expression.
+    </p>
+
+    <p>
+        Correct arithmetic requires more than syntactically
+        valid expressions. Programmers must also consider
+        numeric range, intermediate results, conversion
+        behavior, denominator validity, and floating-point
+        precision.
+    </p>
+
+    <div class="callout">
+        <strong>Key takeaway</strong>
+        <p>
+            Write expressions whose grouping, types, units,
+            and intended mathematical meaning are clear.
+            Validate numeric assumptions before executing
+            operations that depend on them.
+        </p>
+    </div>
+
+    <h3>Related documentation</h3>
+
+    <ul>
+        <li>
+            <a href="{{ '/cours/03-valeurs-types/' | relative_url }}">
+                Chapter 03 — Values, bindings, and types
+            </a>
+        </li>
+        <li>
+            <a href="{{ '/language/types/' | relative_url }}">
+                Type-system reference
+            </a>
+        </li>
+        <li>
+            <a href="{{ '/language/reference/' | relative_url }}">
+                Complete language reference
+            </a>
+        </li>
+        <li>
+            <a href="{{ '/courses/' | relative_url }}">
+                Course index
+            </a>
+        </li>
+    </ul>
+
+    <h3>Next chapter</h3>
+
+    <p>
+        Continue with
+        <a href="{{ '/cours/05-procedures/' | relative_url }}">
+            Chapter 05 — Procedures and decomposition
+        </a>
+        to learn how computations can be organized into
+        reusable procedures, how arguments and results
+        communicate information, and how larger programs
+        can be decomposed into smaller responsibilities.
+    </p>
+</section>

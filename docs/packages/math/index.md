@@ -1,32 +1,32 @@
 ---
-title: Math package
-description: Source audit and technical reference for the 53 Vitte Math modules; no registry release is published.
-permalink: /packages/math/
+title: Math source audit
+description: Source-tree inventory and technical notes for the published Vitte Math package.
+permalink: /packages/math/source-audit/
 section: Packages
 section_url: /packages/
 ---
 
-# Math
+# Math source audit
 
-**Source manifest version:** `0.1.0` · **Release status:** no official registry release · **License:** GPL-3.0-only
+**Source version:** `0.1.0` · **Registry release:** `0.1.0` · **License:** GPL-3.0-only
 
-Math contains 53 `.vitl` modules for arithmetic, approximation, algebra, geometry, numerical analysis, statistics, and transforms. Its source manifest depends on Core `^1.0.0`. The official registry does not currently list a Math archive, so this source version is not an installable published release.
+The official registry publishes Math as a signed source archive. Its manifest declares Core `^1.0.0` as a dependency and records 53 source modules. It is not a precompiled library. The registry manifest leaves its platform and architecture lists empty, so it does not publish a platform support matrix.
 
-## Validation and source state
+## Source inventory
 
-The current compiler check passes for **53 of 53 modules**, and the Math package test passes on the current macOS ARM64 checkout. These results validate this source tree against this compiler/toolchain run; they do not certify other operating systems or architectures, and they do not create an official registry release.
-
-## Modules
+The checkout contains 53 `.vitl` modules covering arithmetic, approximation, algebra, geometry, numerical analysis, statistics, and transforms.
 
 {% assign math = site.data.package-docs | where: 'name', 'math' | first %}
 {% for module in math.modules %}
 - `{{ module }}`
 {% endfor %}
 
-## Installation
+The list describes files in this checkout. It is not a module-by-module test report or a claim that every operation is portable across architectures.
 
-There is no official `math` release in the current registry. Although the CLI accepts `vitte install core io math` as a multi-package request, it cannot install Math from the official registry while no compatible release exists. In a source checkout, module lookup can use the repository's `package/` tree through `VITTE_PATH`; each module still needs to pass the compiler's checks.
+## Installation and compilation
+
+Install the published source release with `vitte install math`. The package manager verifies and extracts the source archive; the consuming compiler then compiles imported modules. For example, the source tree contains the `arithmetic` module at `#import <math/arithmetic>`.
 
 ## Complete documentation
 
-Read the complete [Math technical manual]({{ '/packages/math/documentation.txt' | relative_url }}). The generated site index contains {{ math.symbolCount }} records from its source manual. The source version history marks `0.1.0` as unreleased in `package/math/CHANGELOG.txt`.
+Read the complete [Math technical manual]({{ '/packages/math/documentation.txt' | relative_url }}). The generated index contains {{ math.symbolCount }} symbol records. Release metadata and integrity information are available from the [official Math package page]({{ '/packages/math/' | relative_url }}).

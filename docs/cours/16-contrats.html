@@ -1,7 +1,35 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/16-contrats/"
-redirect_url: "/guide/advanced/"
+title: Native interfaces and contracts
+description: Declare external procedures, link native inputs, and design explicit ABI, pointer, ownership, and error contracts.
+permalink: /cours/16-contrats/
+section: Learn
+section_url: /courses/
+course: advanced
+course_name: Advanced course
+course_order: 3
+chapter: "16"
+difficulty: Advanced
+duration: 45 minutes
+minutes: 45
+prerequisites: Data layout and representation; pointers.
+lead: The FFI connects Vitte code to native symbols. The compiler checks a Vitte declaration, not whether the C implementation obeys its ABI and memory promises.
+objectives: Write extern proc declarations; distinguish compile checking from linking; describe ABI, ownership, and thread-safety obligations; design a narrow wrapper.
+takeaway: FFI correctness depends on agreement between both sides of the boundary, and that agreement must be validated on the target.
 ---
+<section><h2 id="foreign-declaration">External procedure declarations</h2><p><code>extern proc</code> declares a procedure supplied by a native link input or runtime. The declared Vitte parameter and result types must match the native symbol's ABI. A source check can verify that the call matches the Vitte declaration, but it does not inspect a C header or prove that the linked implementation has the same signature.</p>
+<pre data-validate="check"><code class="language-vit">extern proc host_sum(left: i32, right: i32) -&gt; i32
+
+proc combined() -&gt; i32
+    return host_sum(20, 22)</code></pre><p>This can be checked without resolving or executing <code>host_sum</code>. To build a program that calls it, provide a matching object or C source with <code>--link-file PATH</code>, or use the appropriate <code>-L</code> and <code>-l</code> options for a library.</p>
+<pre data-validate="check"><code class="language-vit">extern proc host_scale(value: f64) -&gt; f64
+
+proc main()
+    const scaled: f64 = host_scale(1.5)
+    println(scaled)</code></pre><p>This second example demonstrates a complete Vitte source file for checking. It cannot run until a native implementation of <code>host_scale</code> is linked. The native object must export a compatible symbol and follow the platform's floating-point calling convention.</p></section>
+<section><h2 id="contract">Boundary contract</h2><p>Document argument ownership, output ownership, valid ranges, nullability, alignment, lifetime, error signaling, and thread safety. The native side may mutate memory, retain a pointer, call back, or return an invalid address; Vitte cannot prove those behaviors correct. Do not pass an internal aggregate such as <code>String</code> across C unless a wrapper defines the representation explicitly.</p><p>Prefer a narrow C shim that uses fixed-width scalars and pointer-plus-length pairs. Validate lengths before pointer arithmetic. State whether zero length permits a null pointer and whether errors preserve output values.</p><div class="callout warning"><strong>ABI names vary by platform</strong><p>Calling convention, symbol decoration, object format, linker search path, and runtime are platform-specific. A successful Darwin test does not certify ELF or PE/COFF compatibility.</p></div></section>
+<section><h2 id="build">Build and verification sequence</h2><ol><li>Compile the Vitte source with <code>vitte check</code>.</li><li>Compile the native implementation for the same architecture and ABI.</li><li>Link it with <code>vitte build source.vit --link-file shim.o</code> or the matching library options.</li><li>Inspect the exported symbol and native binary format with host tools.</li><li>Run integration tests on every target claimed by the project.</li></ol><p>Static and shared library build options exist, but target mappings are not complete cross-platform support. Consult the current <a href="{{ '/compatibility/' | relative_url }}">compatibility matrix</a>.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>List the native facts the compiler cannot verify from <code>extern proc host_sum(...)</code>.</li><li data-exercise>Design a pointer-plus-length signature for a read-only byte buffer and define valid behavior for zero length.</li><li data-exercise>Explain why checking the Vitte call alone does not prove that the external symbol is present.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Symbol presence, native parameter layout, calling convention, lifetime and ownership, valid pointer extent, error convention, and thread safety. <strong>2.</strong> For example, take <code>*const u8</code> plus a byte count and explicitly define whether null with zero count is permitted; check the count against actual storage. <strong>3.</strong> <code>vitte check</code> performs source-level validation; native symbol resolution occurs in the assembler/linker stage when build inputs are provided.</p></details>
+<form class="quiz" data-quiz data-correct="b"><fieldset><legend>What does <code>vitte check</code> prove for an extern call?</legend><label><input type="radio" name="q16" value="a" data-feedback="The check phase does not link the native symbol.">That the native function is linked and executable.</label><label><input type="radio" name="q16" value="b" data-feedback="Correct: source uses the Vitte declaration consistently; native ABI and symbol presence remain separate checks.">That the Vitte source call matches its declared signature.</label><label><input type="radio" name="q16" value="c" data-feedback="The checker cannot prove pointer lifetime or ownership in native code.">That all native pointers remain valid for the call.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>External declarations describe native symbols but do not validate their implementation. Match the ABI, link explicitly, and test the concrete target. Continue with <a href="{{ '/cours/17-modules/' | relative_url }}">Reusable modules and build boundaries</a>; read the <a href="{{ '/compiler/interop/' | relative_url }}">C interoperability reference</a>.</p></section>

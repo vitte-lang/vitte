@@ -1,7 +1,39 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/02-syntaxe/"
-redirect_url: "/guide/beginner/"
+title: Reading Vitte source
+description: Understand significant indentation, declarations, comments, line endings, and source-file conventions.
+permalink: /cours/02-syntaxe/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 2
+chapter: "02"
+difficulty: Beginner
+duration: 30 minutes
+minutes: 30
+prerequisites: Starting with Vitte.
+lead: Vitte uses visible line structure and four-space block indentation. Learn to read that structure before adding more statements.
+objectives: Recognize declarations and statements; identify block boundaries; distinguish comments from imports; explain how a parser uses indentation.
+takeaway: A block starts on the next indented line, and its end is shown by returning to the earlier indentation level.
 ---
+<section><h2 id="source-units">Lines, statements, and source units</h2><p>The current frontend reads a program as top-level declarations separated by line breaks. A procedure declaration is compound: its header ends at a newline and its body begins at a greater indentation. Simple statements such as bindings, assignments, calls, output, and <code>return</code> end at the logical line break.</p><p>The lexer suppresses physical newlines inside parentheses and square brackets. This permits multi-line calls and array expressions without semicolons. Semicolons are not statement terminators in this grammar.</p><dl class="glossary-list"><dt>Indentation level</dt><dd>The number of leading spaces used to identify a nested block.</dd><dt>Logical newline</dt><dd>A newline token that terminates a source statement; newlines inside parentheses or brackets are suppressed.</dd><dt>Comment</dt><dd>Text beginning with <code>#</code>, except for the special <code>#import</code> directive.</dd></dl></section>
+<section><h2 id="blocks">How indentation defines a block</h2><p>Use four spaces per documented indentation level. The parser sees an increase when a compound header is followed by a more indented line and a decrease when source returns to a previous level. A tab is recognized as horizontal whitespace by the lexer, but mixing tabs and spaces makes structure harder to reason about; use spaces consistently.</p>
+<pre data-validate="check"><code class="language-vit">proc main()
+    # The body begins one level below the procedure header.
+    mut step: i32 = 0
+    while step &lt; 2
+        println(step)
+        step += 1</code></pre>
+<ol><li>The comment does not produce a syntax token.</li><li><code>mut step: i32 = 0</code> declares a mutable initialized local.</li><li>The loop body is nested one level deeper than its header.</li><li>The assignment is inside the loop, so the condition eventually becomes false.</li></ol>
+<h3 id="comments-imports">Comments and imports</h3><p>A line beginning with <code>#import</code> followed by a word boundary is a module directive and must contain a path in angle brackets. Other leading <code>#</code> text is a comment. A module path is not a quoted string.</p>
+<pre data-validate="check"><code class="language-vit">#import &lt;core/boolean&gt;
+
+proc main()
+    const enabled = bool_not(false)
+    println(enabled)</code></pre><p>Run it with <code>vitte run file.vit</code> after installing Core in a project, or with the package directory on <code>VITTE_PATH</code> in a source checkout. Imported procedures are called by simple identifier; there is no qualified <code>core::boolean::name</code> syntax.</p></section>
+<section><h2 id="mistakes">Mistakes and diagnostics</h2><ul><li><strong>Colon after a header:</strong> <code>if ready:</code> is not the block form; write <code>if ready</code> then indent its body.</li><li><strong>Braces:</strong> they are not block delimiters in this frontend.</li><li><strong>Inconsistent indentation:</strong> an indentation width that does not return to a previous level may cause an indentation or parser diagnostic.</li><li><strong>Unresolvable import:</strong> a syntactically valid directive can still fail module resolution.</li></ul><p>The exact diagnostic depends on whether the lexer, parser, or module resolver detects the issue. Read the reported source location and inspect the nearest preceding compound header. Set the editor to insert four spaces and keep each simple statement on one logical line.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Rewrite a procedure containing a while loop and one output statement using the required nested indentation.</li><li data-exercise>Move <code>step += 1</code> out of the loop. Explain why the program no longer terminates when it starts below two.</li><li data-exercise>Explain why <code>#import &lt;core/boolean&gt;</code> is not an ordinary comment.</li></ol><details class="exercise"><summary>Detailed corrections</summary><p><strong>1.</strong> Put the procedure header at column zero, indent the loop body four spaces, and indent the output a further four spaces. Add no brace or colon. <strong>2.</strong> Without the in-body update the loop tests the same value repeatedly. <strong>3.</strong> The lexer treats the exact import introducer as a directive; it requires a path and the resolver must find its module.</p></details>
+<form class="quiz" data-quiz data-correct="c"><fieldset><legend>What closes a nested Vitte block?</legend><label><input type="radio" name="q02" value="a" data-feedback="The current grammar does not use a closing brace for blocks.">A closing brace.</label><label><input type="radio" name="q02" value="b" data-feedback="A colon does not close or open a block in this grammar.">A colon after the last statement.</label><label><input type="radio" name="q02" value="c" data-feedback="Correct: source returns to a previous indentation level or ends.">A dedent to a previous level or the end of source.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="summary">Summary</h2><p>Vitte uses line-terminated simple statements and indentation-delimited compound bodies. Comments start with <code>#</code>; <code>#import &lt;path&gt;</code> is a separate directive. Continue with <a href="{{ '/cours/03-valeurs-types/' | relative_url }}">Values, bindings, and types</a> and consult the <a href="{{ '/language/grammar/' | relative_url }}">grammar</a>.</p></section>

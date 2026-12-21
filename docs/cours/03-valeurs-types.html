@@ -1,7 +1,2305 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/03-valeurs-types/"
-redirect_url: "/guide/beginner/"
+title: Values, bindings, and types
+description: A comprehensive introduction to Vitte values, static typing, mutable and immutable bindings, scalar types, literals, initialization, inference, assignment, numeric representations, explicit conversions, and type safety.
+permalink: /cours/03-valeurs-types/
+section: Learn
+section_url: /courses/
+course: beginner
+course_name: Beginner course
+course_order: 3
+chapter: "03"
+difficulty: Beginner
+duration: 150 minutes
+minutes: 150
+prerequisites: Reading Vitte source, understanding procedures, compiling and running a basic program.
+lead: Values and types form the foundation of every Vitte program. This chapter explains how values are represented, how names are associated with values, how static typing works, and how to manipulate data while respecting initialization, mutability, and numeric range constraints.
+objectives: Understand values and bindings; distinguish const from mut; recognize every built-in scalar type; understand signed and unsigned integers; explain numeric representations; use explicit type annotations; understand initializer inference; recognize initialization risks; perform assignments; understand numeric compatibility; perform explicit conversions; identify overflow and precision risks; interpret type-related diagnostics.
+takeaway: A binding has a name, a static type, a value, and a mutability policy. These properties must be understood independently. Explicit conversions do not automatically guarantee numeric safety.
 ---
+
+<section>
+    <h2 id="introduction">1. Introduction</h2>
+
+    <p>
+        Every computer program manipulates information. This information
+        may represent a person's name, an age, a mathematical result,
+        a file size, a memory address, a temperature, or the state of
+        an application.
+    </p>
+
+    <p>
+        Programming languages provide abstractions that allow developers
+        to represent this information without manually manipulating
+        individual machine instructions.
+    </p>
+
+    <p>
+        In Vitte, information is represented using values. Each value
+        has a type that determines its interpretation and the operations
+        that may be performed on it.
+    </p>
+
+    <p>
+        Understanding values, bindings, and types is essential before
+        studying expressions, procedures, arrays, structures, pointers,
+        algorithms, or memory management.
+    </p>
+
+    <div class="callout">
+        <strong>Fundamental principle</strong>
+        <p>
+            A value represents information. A type describes that
+            information. A binding associates a name with it.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="values">2. Understanding values</h2>
+
+    <p>
+        A value is an individual piece of information manipulated
+        by a program.
+    </p>
+
+    <p>Examples of values include:</p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Value</th>
+                <th scope="col">Meaning</th>
+                <th scope="col">Category</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>42</code></td>
+                <td>An integer quantity</td>
+                <td>Integer</td>
+            </tr>
+            <tr>
+                <td><code>-15</code></td>
+                <td>A negative quantity</td>
+                <td>Signed integer</td>
+            </tr>
+            <tr>
+                <td><code>3.14</code></td>
+                <td>A fractional approximation</td>
+                <td>Floating point</td>
+            </tr>
+            <tr>
+                <td><code>true</code></td>
+                <td>A logical state</td>
+                <td>Boolean</td>
+            </tr>
+            <tr>
+                <td><code>false</code></td>
+                <td>A logical state</td>
+                <td>Boolean</td>
+            </tr>
+            <tr>
+                <td><code>"Vitte"</code></td>
+                <td>Textual information</td>
+                <td>String</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        Values written directly in source code are called literals.
+        A literal provides a concrete value to the compiler.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    println(42)
+    println(true)
+    println("Vitte")</code></pre>
+
+    <p>
+        This program passes three literal values directly to
+        <code>println</code>. No named binding is required.
+    </p>
+</section>
+
+<section>
+    <h2 id="bindings">3. Understanding bindings</h2>
+
+    <p>
+        A binding associates an identifier with a value. Identifiers
+        allow programmers to refer to information using meaningful
+        names instead of repeatedly writing literal values.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 25
+    println(age)</code></pre>
+
+    <p>This declaration contains four important components:</p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Component</th>
+                <th scope="col">Example</th>
+                <th scope="col">Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Binding keyword</td>
+                <td><code>const</code></td>
+                <td>Defines the mutability policy.</td>
+            </tr>
+            <tr>
+                <td>Identifier</td>
+                <td><code>age</code></td>
+                <td>Provides a name for the value.</td>
+            </tr>
+            <tr>
+                <td>Type annotation</td>
+                <td><code>i32</code></td>
+                <td>Specifies the static type.</td>
+            </tr>
+            <tr>
+                <td>Initializer</td>
+                <td><code>25</code></td>
+                <td>Provides the initial value.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3 id="binding-syntax">General declaration syntax</h3>
+
+    <pre><code class="language-text">const identifier: Type = expression
+mut identifier: Type = expression
+const identifier = expression
+mut identifier = expression
+mut identifier: Type</code></pre>
+
+    <p>
+        The last form declares a mutable binding without an explicit
+        initializer. It must not be read before a valid value has
+        been written.
+    </p>
+</section>
+
+<section>
+    <h2 id="identifiers">4. Identifiers and naming conventions</h2>
+
+    <p>
+        An identifier is a name used to refer to a declared entity.
+        Meaningful identifiers improve readability and reduce mistakes.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 29
+    const temperature: f64 = 21.5
+    const username: String = "Mira"
+    const is_ready: Bool = true</code></pre>
+
+    <p>
+        Prefer names that describe the purpose of the stored value.
+        Avoid names that provide no useful information outside a
+        very small mathematical expression.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Unclear name</th>
+                <th scope="col">Descriptive name</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>x</code></td><td><code>temperature</code></td></tr>
+            <tr><td><code>n</code></td><td><code>item_count</code></td></tr>
+            <tr><td><code>s</code></td><td><code>username</code></td></tr>
+            <tr><td><code>b</code></td><td><code>is_ready</code></td></tr>
+            <tr><td><code>v</code></td><td><code>total_price</code></td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        The names used throughout this course follow a readable
+        lowercase naming convention with underscores where useful.
+        This is a recommended style rather than an additional
+        language feature.
+    </p>
+</section>
+
+<section>
+    <h2 id="const">5. Immutable bindings with const</h2>
+
+    <p>
+        The <code>const</code> keyword declares a binding that
+        cannot be assigned again after initialization.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const maximum: i32 = 100
+    println(maximum)</code></pre>
+
+    <p>
+        The identifier <code>maximum</code> refers to its initialized
+        value throughout the applicable scope.
+    </p>
+
+    <h3 id="const-invalid-assignment">Invalid reassignment</h3>
+
+    <pre data-validate="reject" data-diagnostic="E0401"><code class="language-vit">proc main()
+    const maximum: i32 = 100
+    maximum = 200</code></pre>
+
+    <p>
+        This example is intentionally invalid. The compiler must
+        reject the assignment because the binding is immutable.
+    </p>
+
+    <h3 id="const-benefits">Why prefer immutable bindings?</h3>
+
+    <ul>
+        <li>They communicate that a value should remain unchanged.</li>
+        <li>They reduce accidental assignments.</li>
+        <li>They make program behavior easier to understand.</li>
+        <li>They simplify reasoning about local state.</li>
+        <li>They help document programmer intent.</li>
+    </ul>
+
+    <div class="callout warning">
+        <strong>Binding immutability is not deep immutability</strong>
+        <p>
+            An immutable binding does not necessarily make every
+            object or memory location reachable through that binding
+            immutable. Pointer-based memory access must be understood
+            separately.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="mut">6. Mutable bindings with mut</h2>
+
+    <p>
+        The <code>mut</code> keyword declares a binding whose value
+        may be replaced after initialization.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut counter: i32 = 10
+    println(counter)
+
+    counter = 20
+    println(counter)
+
+    counter = 30
+    println(counter)</code></pre>
+
+    <p>
+        Although the value changes, the declared type remains
+        <code>i32</code>. Mutability does not disable static typing.
+    </p>
+
+    <h3 id="mutability-comparison">Comparison of const and mut</h3>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Property</th>
+                <th scope="col">const</th>
+                <th scope="col">mut</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Initial value</td>
+                <td>Required</td>
+                <td>May be omitted with an explicit type</td>
+            </tr>
+            <tr>
+                <td>Reassignment</td>
+                <td>Forbidden</td>
+                <td>Allowed</td>
+            </tr>
+            <tr>
+                <td>Static type checking</td>
+                <td>Enabled</td>
+                <td>Enabled</td>
+            </tr>
+            <tr>
+                <td>Type inference</td>
+                <td>Available with an initializer</td>
+                <td>Available with an initializer</td>
+            </tr>
+            <tr>
+                <td>Automatic heap allocation</td>
+                <td>Not implied</td>
+                <td>Not implied</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        Use <code>const</code> by default when reassignment is
+        unnecessary. Use <code>mut</code> when the program needs
+        to maintain changing state.
+    </p>
+</section>
+
+<section>
+    <h2 id="assignment">7. Assignment and compound assignment</h2>
+
+    <p>
+        Assignment replaces the current value of a mutable binding
+        with the result of an expression.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut value: i32 = 10
+    value = value + 5
+    println(value)
+
+    value += 5
+    println(value)</code></pre>
+
+    <p>
+        In this example, <code>value += 5</code> performs the same
+        arithmetic update as <code>value = value + 5</code>.
+    </p>
+
+    <p>
+        Compound assignment requires a mutable destination and
+        compatible operand types.
+    </p>
+
+    <div class="callout">
+        <strong>Declaration versus assignment</strong>
+        <p>
+            A declaration introduces a binding. An assignment changes
+            the value of an existing mutable binding. These operations
+            have different semantic requirements.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="static-typing">8. Understanding static typing</h2>
+
+    <p>
+        Vitte is a statically typed programming language. The compiler
+        determines and checks the types of expressions and bindings
+        during compilation.
+    </p>
+
+    <p>
+        Static typing allows many programming errors to be detected
+        before the executable is generated.
+    </p>
+
+    <pre data-validate="reject" data-diagnostic="E0401"><code class="language-vit">proc main()
+    mut count: i32 = 10
+    count = "Hello"</code></pre>
+
+    <p>
+        This example is intentionally invalid. A string cannot be
+        assigned directly to an integer binding.
+    </p>
+
+    <p>
+        Static typing does not mean that every possible runtime error
+        is detected. Invalid memory accesses, arithmetic overflow,
+        and other runtime problems require additional care.
+    </p>
+</section>
+
+<section>
+    <h2 id="types">9. Complete built-in scalar type overview</h2>
+
+    <p>
+        Vitte provides several built-in types for representing
+        logical values, numeric quantities, text, and machine-related
+        information.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Category</th>
+                <th scope="col">Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>Bool</code></td><td>Boolean</td><td>Logical states.</td></tr>
+            <tr><td><code>i8</code></td><td>Signed integer</td><td>8-bit integer.</td></tr>
+            <tr><td><code>i16</code></td><td>Signed integer</td><td>16-bit integer.</td></tr>
+            <tr><td><code>i32</code></td><td>Signed integer</td><td>32-bit integer.</td></tr>
+            <tr><td><code>i64</code></td><td>Signed integer</td><td>64-bit integer.</td></tr>
+            <tr><td><code>u8</code></td><td>Unsigned integer</td><td>8-bit non-negative integer.</td></tr>
+            <tr><td><code>u16</code></td><td>Unsigned integer</td><td>16-bit non-negative integer.</td></tr>
+            <tr><td><code>u32</code></td><td>Unsigned integer</td><td>32-bit non-negative integer.</td></tr>
+            <tr><td><code>u64</code></td><td>Unsigned integer</td><td>64-bit non-negative integer.</td></tr>
+            <tr><td><code>int</code></td><td>Signed integer</td><td>Compiler-defined integer type.</td></tr>
+            <tr><td><code>uint</code></td><td>Unsigned integer</td><td>Compiler-defined unsigned type.</td></tr>
+            <tr><td><code>f32</code></td><td>Floating point</td><td>32-bit floating-point value.</td></tr>
+            <tr><td><code>f64</code></td><td>Floating point</td><td>64-bit floating-point value.</td></tr>
+            <tr><td><code>rune</code></td><td>Character-related</td><td>Character or code-point representation.</td></tr>
+            <tr><td><code>size</code></td><td>Machine-related</td><td>Size-related quantities.</td></tr>
+            <tr><td><code>uintptr</code></td><td>Machine-related</td><td>Pointer-related integer representation.</td></tr>
+            <tr><td><code>String</code></td><td>Text</td><td>Textual information.</td></tr>
+            <tr><td><code>Unit</code></td><td>Unit</td><td>Absence of a meaningful result value.</td></tr>
+        </tbody>
+    </table>
+
+    <div class="callout warning">
+        <strong>Exact type names matter</strong>
+        <p>
+            The current frontend does not provide separate
+            <code>Char</code>, <code>usize</code>, or
+            <code>isize</code> spellings.
+            Use the names documented by the current language reference.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="integer-representation">10. Bits, bytes, and integer representation</h2>
+
+    <p>
+        Computers represent information using binary digits called
+        bits. A bit can represent either zero or one.
+    </p>
+
+    <p>
+        Eight bits form a byte. An integer containing more bits
+        can represent a larger number of distinct values.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Width</th>
+                <th scope="col">Bytes</th>
+                <th scope="col">Distinct bit patterns</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>8 bits</td><td>1</td><td>256</td></tr>
+            <tr><td>16 bits</td><td>2</td><td>65,536</td></tr>
+            <tr><td>32 bits</td><td>4</td><td>4,294,967,296</td></tr>
+            <tr><td>64 bits</td><td>8</td><td>18,446,744,073,709,551,616</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        These figures describe integer representation widths.
+        Actual memory consumption may additionally depend on
+        alignment, surrounding structures, and compiler decisions.
+    </p>
+
+    <h3 id="binary-example">Binary representation example</h3>
+
+    <pre><code class="language-text">Decimal   Binary
+0         00000000
+1         00000001
+2         00000010
+3         00000011
+4         00000100
+8         00001000
+16        00010000
+255       11111111</code></pre>
+
+    <p>
+        An unsigned 8-bit integer can represent every integer
+        from zero through 255.
+    </p>
+</section>
+
+<section>
+    <h2 id="signed-integers">11. Signed integer types</h2>
+
+    <p>
+        Signed integer types represent negative values, zero,
+        and positive values.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Minimum</th>
+                <th scope="col">Maximum</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>i8</code></td>
+                <td>-128</td>
+                <td>127</td>
+            </tr>
+            <tr>
+                <td><code>i16</code></td>
+                <td>-32,768</td>
+                <td>32,767</td>
+            </tr>
+            <tr>
+                <td><code>i32</code></td>
+                <td>-2,147,483,648</td>
+                <td>2,147,483,647</td>
+            </tr>
+            <tr>
+                <td><code>i64</code></td>
+                <td>-9,223,372,036,854,775,808</td>
+                <td>9,223,372,036,854,775,807</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const negative: i32 = -10
+    const zero: i32 = 0
+    const positive: i32 = 100
+
+    println(negative)
+    println(zero)
+    println(positive)</code></pre>
+
+    <h3 id="signed-use-cases">Typical use cases</h3>
+
+    <ul>
+        <li>Temperatures below and above zero.</li>
+        <li>Account balances.</li>
+        <li>Relative positions.</li>
+        <li>Mathematical differences.</li>
+        <li>Signed measurements.</li>
+    </ul>
+
+    <p>
+        For ordinary beginner programs, <code>i32</code> is often
+        a convenient starting point when its range is sufficient.
+    </p>
+</section>
+
+<section>
+    <h2 id="unsigned-integers">12. Unsigned integer types</h2>
+
+    <p>
+        Unsigned integer types represent zero and positive
+        integer values. They cannot represent negative values
+        as mathematical unsigned integers.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Minimum</th>
+                <th scope="col">Maximum</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><code>u8</code></td><td>0</td><td>255</td></tr>
+            <tr><td><code>u16</code></td><td>0</td><td>65,535</td></tr>
+            <tr><td><code>u32</code></td><td>0</td><td>4,294,967,295</td></tr>
+            <tr><td><code>u64</code></td><td>0</td><td>18,446,744,073,709,551,615</td></tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const byte_value: u8 = 255
+    const capacity: u32 = 1000
+
+    println(byte_value)
+    println(capacity)</code></pre>
+
+    <h3 id="unsigned-use-cases">Typical use cases</h3>
+
+    <ul>
+        <li>Binary data.</li>
+        <li>Non-negative counters.</li>
+        <li>Bit masks.</li>
+        <li>Protocol fields.</li>
+        <li>Fixed-width binary representations.</li>
+    </ul>
+
+    <div class="callout warning">
+        <strong>Unsigned does not mean automatically safe</strong>
+        <p>
+            An unsigned type does not guarantee that subtraction,
+            addition, or conversion will produce the intended
+            mathematical result. Range constraints remain important.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="integer-selection">13. Choosing an integer type</h2>
+
+    <p>
+        Choosing a type requires understanding the domain of the
+        information being represented.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Information</th>
+                <th scope="col">Possible type</th>
+                <th scope="col">Reason</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td>Color channel</td><td><code>u8</code></td><td>Range from 0 to 255.</td></tr>
+            <tr><td>Small signed measurement</td><td><code>i16</code></td><td>Allows negative values.</td></tr>
+            <tr><td>General counter</td><td><code>i32</code></td><td>Convenient general-purpose range.</td></tr>
+            <tr><td>Large signed quantity</td><td><code>i64</code></td><td>Large signed range.</td></tr>
+            <tr><td>Large non-negative quantity</td><td><code>u64</code></td><td>Large unsigned range.</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        Do not select the smallest possible type merely to reduce
+        memory usage. Correctness, interoperability, arithmetic
+        behavior, and future input ranges must also be considered.
+    </p>
+</section>
+
+<section>
+    <h2 id="floating-point">14. Floating-point types</h2>
+
+    <p>
+        Floating-point types represent approximations of real
+        numbers, including fractional quantities.
+    </p>
+
+    <p>Vitte provides two floating-point types:</p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Width</th>
+                <th scope="col">Typical decimal precision</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>f32</code></td>
+                <td>32 bits</td>
+                <td>Approximately 6–7 significant digits</td>
+            </tr>
+            <tr>
+                <td><code>f64</code></td>
+                <td>64 bits</td>
+                <td>Approximately 15–16 significant digits</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const small: f32 = 1.5
+    const precise: f64 = 2.5
+
+    println(small)
+    println(precise)</code></pre>
+
+    <p>
+        Floating-point values are useful for scientific calculations,
+        measurements, geometry, statistics, and mathematical models.
+    </p>
+
+    <h3 id="floating-precision">Floating-point precision</h3>
+
+    <p>
+        Many decimal fractions cannot be represented exactly using
+        binary floating-point arithmetic.
+    </p>
+
+    <p>
+        For example, the decimal value 0.1 generally requires an
+        approximation in binary floating-point representation.
+        Repeated calculations may accumulate rounding differences.
+    </p>
+
+    <div class="callout warning">
+        <strong>Financial calculations</strong>
+        <p>
+            When exact decimal accounting is required, consider
+            representing monetary amounts using integer units such
+            as cents, with explicit range and rounding policies.
+            Do not assume floating-point arithmetic is exact.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="booleans">15. Boolean values</h2>
+
+    <p>
+        The <code>Bool</code> type represents logical information.
+        Its two literal values are <code>true</code> and
+        <code>false</code>.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const is_ready: Bool = true
+    const is_finished: Bool = false
+
+    println(is_ready)
+    println(is_finished)</code></pre>
+
+    <p>Boolean values commonly represent:</p>
+
+    <ul>
+        <li>Whether a condition is satisfied.</li>
+        <li>Whether an operation succeeded.</li>
+        <li>Whether a feature is enabled.</li>
+        <li>Whether a resource is available.</li>
+        <li>Whether a process has completed.</li>
+    </ul>
+
+    <p>
+        Boolean expressions and conditional statements are
+        introduced in subsequent chapters.
+    </p>
+
+    <div class="callout warning">
+        <strong>Case-sensitive spelling</strong>
+        <p>
+            The type is written <code>Bool</code>, not
+            <code>bool</code>.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="strings">16. String values</h2>
+
+    <p>
+        The <code>String</code> type represents textual information.
+        String literals are written between double quotation marks.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const language: String = "Vitte"
+    const message: String = "Hello world"
+
+    println(language)
+    println(message)</code></pre>
+
+    <h3 id="empty-strings">Empty strings</h3>
+
+    <p>
+        An empty string contains no textual characters. It is
+        represented using two consecutive double quotation marks.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const empty: String = ""
+    println(empty)</code></pre>
+
+    <h3 id="string-representation">String representation</h3>
+
+    <p>
+        A string is a language-level representation of text.
+        Its internal memory layout, encoding guarantees, ownership
+        conventions, and native interoperability must be understood
+        using the current runtime and language reference.
+    </p>
+
+    <p>
+        Do not assume that the number of bytes occupied by a string
+        is always equal to the number of visible characters.
+    </p>
+
+    <h3 id="string-escapes">Escape sequences</h3>
+
+    <p>
+        Escape sequences allow supported special characters to
+        appear inside string literals. Their exact accepted forms
+        are defined by the current lexical grammar.
+    </p>
+
+    <p>
+        Consult the string literal reference before using an escape
+        sequence borrowed from another programming language.
+    </p>
+</section>
+
+<section>
+    <h2 id="rune">17. Rune values</h2>
+
+    <p>
+        The <code>rune</code> type is intended for character-related
+        numeric representation.
+    </p>
+
+    <p>
+        A character, a Unicode code point, a byte, and a visible
+        grapheme are not necessarily equivalent concepts.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Concept</th>
+                <th scope="col">Meaning</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Byte</td>
+                <td>A unit containing eight bits.</td>
+            </tr>
+            <tr>
+                <td>Code point</td>
+                <td>A numerical identifier in a character standard.</td>
+            </tr>
+            <tr>
+                <td>Encoding</td>
+                <td>A representation of textual data using code units.</td>
+            </tr>
+            <tr>
+                <td>Grapheme</td>
+                <td>A user-perceived textual character.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        The exact accepted rune literals, conversions, and
+        representation guarantees must follow the current frontend
+        and runtime implementation.
+    </p>
+</section>
+
+<section>
+    <h2 id="machine-types">18. Machine-related types</h2>
+
+    <h3 id="int-uint">int and uint</h3>
+
+    <p>
+        The <code>int</code> and <code>uint</code> types provide
+        signed and unsigned integer representations defined by
+        the compiler.
+    </p>
+
+    <p>
+        Do not assume their widths are identical across every
+        target unless the current language specification guarantees
+        that property.
+    </p>
+
+    <h3 id="size">size</h3>
+
+    <p>
+        The <code>size</code> type represents size-related
+        quantities. It is relevant when working with memory,
+        buffers, collections, and native interfaces.
+    </p>
+
+    <h3 id="uintptr">uintptr</h3>
+
+    <p>
+        The <code>uintptr</code> type is an integer representation
+        associated with pointer-related operations.
+    </p>
+
+    <p>
+        An integer representation of an address must not be treated
+        as proof that the corresponding memory location is valid,
+        accessible, correctly aligned, or owned by the program.
+    </p>
+
+    <div class="callout">
+        <strong>Advanced topic</strong>
+        <p>
+            Machine-related types become particularly important
+            when studying pointers, memory allocation, native
+            interoperability, and platform-specific ABIs.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="unit">19. The Unit type</h2>
+
+    <p>
+        The <code>Unit</code> type represents the absence of a
+        meaningful result value.
+    </p>
+
+    <p>
+        It is relevant to procedures whose purpose is to perform
+        an action rather than return a useful result.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc greet()
+    println("Hello")
+
+proc main()
+    greet()</code></pre>
+
+    <p>
+        The procedure performs an observable action by printing
+        text. The caller does not need a numerical or textual
+        result from that procedure.
+    </p>
+
+    <p>
+        Procedure signatures and return values are covered in
+        greater detail in the procedures chapter.
+    </p>
+</section>
+
+<section>
+    <h2 id="literals">20. Literal values and default types</h2>
+
+    <p>
+        A literal is a value represented directly in source code.
+        The compiler interprets literals according to lexical rules,
+        semantic rules, and any applicable contextual type.
+    </p>
+
+    <h3 id="integer-literals">Integer literals</h3>
+
+    <p>
+        Without a narrower contextual type, integer literals
+        select a signed representation when possible.
+        The compiler considers <code>i32</code> before
+        <code>i64</code>. A sufficiently large positive value
+        can require <code>u64</code>.
+    </p>
+
+    <p>
+        Integer literals outside supported ranges are rejected.
+    </p>
+
+    <h3 id="float-literals">Floating-point literals</h3>
+
+    <p>
+        Floating-point literals default to <code>f64</code>
+        when no narrower contextual type applies.
+    </p>
+
+    <h3 id="literal-examples">Examples</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const number = 42
+    const ratio = 1.5
+    const ready = true
+    const language = "Vitte"
+
+    println(number)
+    println(ratio)
+    println(ready)
+    println(language)</code></pre>
+
+    <div class="callout warning">
+        <strong>Numeric separators</strong>
+        <p>
+            Numeric separators are not part of the current
+            literal grammar. Do not copy separator syntax from
+            other programming languages.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="inference">21. Type inference</h2>
+
+    <p>
+        Type inference allows the compiler to determine a binding's
+        type from its initializer when an explicit annotation
+        is omitted.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut count = 42
+    println(count)
+
+    count += 1
+    println(count)</code></pre>
+
+    <p>
+        The compiler determines the type of <code>count</code>
+        during compilation. The binding does not become dynamically
+        typed merely because its annotation was omitted.
+    </p>
+
+    <h3 id="inference-comparison">Explicit and inferred declarations</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const explicit_count: i32 = 42
+    const inferred_count = 42
+
+    const explicit_ratio: f64 = 1.5
+    const inferred_ratio = 1.5</code></pre>
+
+    <p>
+        Explicit annotations communicate the intended type directly.
+        Inference reduces repetition when the initializer already
+        makes the intended type clear.
+    </p>
+
+    <h3 id="annotation-guidelines">When to prefer explicit annotations</h3>
+
+    <ul>
+        <li>When a particular integer width is required.</li>
+        <li>When signedness matters.</li>
+        <li>When documenting a native interface.</li>
+        <li>When working with binary data.</li>
+        <li>When the initializer's default type is unsuitable.</li>
+        <li>When documenting an important representation boundary.</li>
+    </ul>
+</section>
+
+<section>
+    <h2 id="initialization">22. Initialization</h2>
+
+    <p>
+        Initialization establishes the first value associated
+        with a binding.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut result: i32
+    result = 25
+    println(result)</code></pre>
+
+    <p>
+        The declaration provides the type, and the subsequent
+        assignment establishes the value before it is read.
+    </p>
+
+    <h3 id="uninitialized-values">Uninitialized values</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut result: i32
+    println(result)</code></pre>
+
+    <p>
+        This example demonstrates an unsafe initialization pattern.
+        A binding without an initializer is not guaranteed to
+        contain zero or another meaningful value.
+    </p>
+
+    <p>
+        Do not execute this example as a demonstration of a
+        predictable result.
+    </p>
+
+    <div class="callout warning">
+        <strong>Always initialize before reading</strong>
+        <p>
+            The absence of a compiler diagnostic does not establish
+            that an uninitialized read is valid. Initialize bindings
+            explicitly whenever possible.
+        </p>
+    </div>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    mut result: i32 = 0
+    println(result)</code></pre>
+</section>
+
+<section>
+    <h2 id="compatibility">23. Type compatibility</h2>
+
+    <p>
+        Type compatibility determines whether a value may be used
+        in a particular context without an explicit conversion.
+    </p>
+
+    <p>
+        Vitte does not automatically reconcile every numeric
+        representation. Signedness, width, and numeric category
+        are important semantic properties.
+    </p>
+
+    <h3 id="signed-widening">Signed integer widening</h3>
+
+    <p>
+        Compatible widening within signed integer types is
+        permitted by the current checker.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const narrow: i32 = 42
+    const wide: i64 = narrow
+    println(wide)</code></pre>
+
+    <h3 id="floating-widening">Floating-point widening</h3>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const narrow: f32 = 1.5
+    const wide: f64 = narrow
+    println(wide)</code></pre>
+
+    <p>
+        Widening an existing floating-point value does not recover
+        precision that was already lost in its narrower representation.
+    </p>
+
+    <h3 id="signedness">Signedness compatibility</h3>
+
+    <pre data-validate="reject" data-diagnostic="E0401"><code class="language-vit">proc main()
+    const signed_value: i32 = 42
+    const unsigned_value: u32 = signed_value</code></pre>
+
+    <p>
+        This example is intentionally invalid according to the
+        documented signedness compatibility rules.
+        Equal bit widths do not make signed and unsigned types
+        interchangeable.
+    </p>
+</section>
+
+<section>
+    <h2 id="conversions">24. Explicit numeric conversions</h2>
+
+    <p>
+        An explicit conversion requests that a value be converted
+        to another supported numeric type.
+    </p>
+
+    <p>The general syntax is:</p>
+
+    <pre><code class="language-text">expression as Type</code></pre>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const original: i32 = 42
+    const converted: i64 = original as i64
+    println(converted)</code></pre>
+
+    <p>
+        The original binding retains its original type. The cast
+        produces a value with the requested destination type.
+    </p>
+
+    <h3 id="conversion-categories">Conversion categories</h3>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Conversion</th>
+                <th scope="col">Potential concern</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Signed integer widening</td>
+                <td>Usually preserves representable integer values.</td>
+            </tr>
+            <tr>
+                <td>Integer narrowing</td>
+                <td>May discard information.</td>
+            </tr>
+            <tr>
+                <td>Signed to unsigned</td>
+                <td>Negative values require particular care.</td>
+            </tr>
+            <tr>
+                <td>Unsigned to signed</td>
+                <td>Large values may exceed the signed range.</td>
+            </tr>
+            <tr>
+                <td>Integer to floating point</td>
+                <td>May lose integer precision.</td>
+            </tr>
+            <tr>
+                <td>Floating point to integer</td>
+                <td>Fractional information and range require care.</td>
+            </tr>
+            <tr>
+                <td>Floating-point narrowing</td>
+                <td>May lose precision or exceed the destination range.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        This table describes general numeric conversion concerns.
+        The exact supported conversion combinations and exceptional
+        behavior are defined by the current compiler implementation.
+    </p>
+</section>
+
+<section>
+    <h2 id="narrowing">25. Narrowing and information loss</h2>
+
+    <p>
+        Narrowing converts a value to a representation with a
+        smaller available range or reduced precision.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const safe_value: u8 = 42 as u8
+    const narrowed: u8 = 258 as u8
+
+    println(safe_value)
+    println(narrowed)</code></pre>
+
+    <p>
+        The second result demonstrates the low-width representation
+        produced by the documented compiler build.
+    </p>
+
+    <pre><code class="language-text">258 = 256 + 2
+
+16-bit representation:
+00000001 00000010
+
+Low eight bits:
+00000010
+
+Result:
+2</code></pre>
+
+    <p>
+        This is not a successful preservation of the mathematical
+        value 258. Information has been discarded.
+    </p>
+
+    <div class="callout warning">
+        <strong>A cast is not validation</strong>
+        <p>
+            The expression <code>value as u8</code> does not
+            automatically reject every value outside the range
+            from zero through 255.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="overflow">26. Integer overflow and underflow</h2>
+
+    <p>
+        Integer overflow occurs when a mathematical result exceeds
+        the maximum representable value of its destination type.
+    </p>
+
+    <p>
+        Underflow, in the integer context, describes a mathematical
+        result below the minimum representable value.
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Expression</th>
+                <th scope="col">Mathematical result</th>
+                <th scope="col">Representable?</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>u8</code></td>
+                <td>255 + 1</td>
+                <td>256</td>
+                <td>No</td>
+            </tr>
+            <tr>
+                <td><code>u8</code></td>
+                <td>0 - 1</td>
+                <td>-1</td>
+                <td>No</td>
+            </tr>
+            <tr>
+                <td><code>i8</code></td>
+                <td>127 + 1</td>
+                <td>128</td>
+                <td>No</td>
+            </tr>
+            <tr>
+                <td><code>i8</code></td>
+                <td>-128 - 1</td>
+                <td>-129</td>
+                <td>No</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>
+        These examples describe mathematical range violations,
+        not guaranteed runtime results.
+    </p>
+
+    <p>
+        Constant evaluation rejects selected invalid operations,
+        but the current language does not promise universal
+        runtime overflow checking.
+    </p>
+
+    <p>
+        Establish input bounds before performing arithmetic when
+        correctness depends on representable ranges.
+    </p>
+</section>
+
+<section>
+    <h2 id="memory">27. Types and memory</h2>
+
+    <p>
+        A type provides information that the compiler can use
+        when determining how a value should be represented and
+        manipulated.
+    </p>
+
+    <p>
+        Fixed-width numeric types specify their representation
+        widths. This does not imply that every local binding
+        necessarily occupies a distinct memory location.
+    </p>
+
+    <p>
+        A compiler may keep values in processor registers,
+        eliminate unused values, or replace constant expressions
+        with precomputed results.
+    </p>
+
+    <p>
+        Vitte's native compilation pipeline and QBE backend
+        participate in translating typed operations into
+        executable machine instructions.
+    </p>
+
+    <div class="callout">
+        <strong>Important distinction</strong>
+        <p>
+            Source-level bindings describe program semantics.
+            Registers, stack locations, and other storage decisions
+            belong to the implementation and compilation process.
+        </p>
+    </div>
+</section>
+
+<section>
+    <h2 id="scope">28. Introduction to scope</h2>
+
+    <p>
+        Scope determines the region of a program in which a
+        declared identifier may be referenced.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc first()
+    const value: i32 = 10
+    println(value)
+
+proc second()
+    const value: i32 = 20
+    println(value)
+
+proc main()
+    first()
+    second()</code></pre>
+
+    <p>
+        The two procedures declare independent local bindings.
+        Using the same identifier in these separate procedure
+        scopes does not make them the same binding.
+    </p>
+
+    <p>
+        Scope, storage duration, and object lifetime are related
+        but distinct concepts. They will be studied in later
+        chapters.
+    </p>
+</section>
+
+<section>
+    <h2 id="complete-example">29. Complete practical example</h2>
+
+    <p>
+        The following program models basic product information
+        using several different scalar types.
+    </p>
+
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const product: String = "Keyboard"
+    const price_cents: i64 = 2500
+    const quantity: i64 = 3
+    const available: Bool = true
+
+    const total_cents: i64 = price_cents * quantity
+
+    println(product)
+    println(price_cents)
+    println(quantity)
+    println(total_cents)
+    println(available)</code></pre>
+
+    <h3 id="example-explanation">Detailed explanation</h3>
+
+    <ol>
+        <li>
+            <code>product</code> stores the product name.
+        </li>
+        <li>
+            <code>price_cents</code> represents the unit price
+            using integer cents.
+        </li>
+        <li>
+            <code>quantity</code> represents the number of products.
+        </li>
+        <li>
+            <code>available</code> represents a logical state.
+        </li>
+        <li>
+            <code>total_cents</code> stores the multiplication result.
+        </li>
+        <li>
+            Each value is printed independently.
+        </li>
+    </ol>
+
+    <p>
+        The example uses compatible signed integer types for
+        multiplication. A production application must additionally
+        validate quantities and establish arithmetic range limits.
+    </p>
+</section>
+
+<section>
+    <h2 id="compilation">30. Compiling and running examples</h2>
+
+    <p>
+        Save a complete example in a file named
+        <code>values.vit</code>.
+    </p>
+
+    <p>Check the source:</p>
+
+    <pre><code class="language-bash">vitte check values.vit</code></pre>
+
+    <p>Build the program:</p>
+
+    <pre><code class="language-bash">vitte build values.vit</code></pre>
+
+    <p>Run the program:</p>
+
+    <pre><code class="language-bash">vitte run values.vit</code></pre>
+
+    <p>
+        Use the current command-line reference if your installed
+        compiler version requires additional options.
+    </p>
+</section>
+
+<section>
+    <h2 id="mistakes">31. Common mistakes and remedies</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Mistake</th>
+                <th scope="col">Cause</th>
+                <th scope="col">Remedy</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Using <code>bool</code></td>
+                <td>Incorrect type spelling.</td>
+                <td>Use <code>Bool</code>.</td>
+            </tr>
+            <tr>
+                <td>Assigning to <code>const</code></td>
+                <td>Immutable binding.</td>
+                <td>Use <code>mut</code> when reassignment is necessary.</td>
+            </tr>
+            <tr>
+                <td>Reading an uninitialized binding</td>
+                <td>No established initial value.</td>
+                <td>Initialize before reading.</td>
+            </tr>
+            <tr>
+                <td>Mixing signed and unsigned values</td>
+                <td>Incompatible numeric representations.</td>
+                <td>Choose a shared type after validating ranges.</td>
+            </tr>
+            <tr>
+                <td>Narrowing a large integer</td>
+                <td>Destination range is insufficient.</td>
+                <td>Validate before conversion.</td>
+            </tr>
+            <tr>
+                <td>Expecting exact floating-point arithmetic</td>
+                <td>Binary representation and rounding.</td>
+                <td>Choose an appropriate numeric representation.</td>
+            </tr>
+            <tr>
+                <td>Assuming mut disables type checking</td>
+                <td>Confusion between type and mutability.</td>
+                <td>Respect the binding's static type.</td>
+            </tr>
+            <tr>
+                <td>Assuming casts validate input</td>
+                <td>Confusion between conversion and validation.</td>
+                <td>Check the destination range explicitly.</td>
+            </tr>
+        </tbody>
+    </table>
+</section>
+
+<section>
+    <h2 id="diagnostics">32. Understanding compiler diagnostics</h2>
+
+    <p>
+        A compiler diagnostic communicates information about
+        a problem detected during compilation.
+    </p>
+
+    <p>
+        Type-related diagnostics commonly concern incompatible
+        expressions, invalid assignments, unsupported conversions,
+        unknown type names, or values outside representable ranges.
+    </p>
+
+    <h3 id="diagnostic-method">A systematic debugging method</h3>
+
+    <ol>
+        <li>Locate the reported source line.</li>
+        <li>Identify the affected binding.</li>
+        <li>Determine its declared or inferred type.</li>
+        <li>Determine the type of the supplied expression.</li>
+        <li>Check whether reassignment is permitted.</li>
+        <li>Check the applicable compatibility rules.</li>
+        <li>Check whether the value fits the destination range.</li>
+        <li>Correct the underlying problem.</li>
+        <li>Compile the program again.</li>
+    </ol>
+
+    <p>
+        Avoid adding casts indiscriminately merely to silence
+        compiler diagnostics. A diagnostic may reveal an important
+        design error.
+    </p>
+</section>
+
+<section>
+    <h2 id="best-practices">33. Best practices</h2>
+
+    <ul>
+        <li>Prefer immutable bindings when possible.</li>
+        <li>Use descriptive identifiers.</li>
+        <li>Initialize bindings explicitly.</li>
+        <li>Choose types according to the represented information.</li>
+        <li>Use explicit annotations at important boundaries.</li>
+        <li>Do not assume equal widths imply type compatibility.</li>
+        <li>Validate numeric ranges before narrowing.</li>
+        <li>Avoid unnecessary conversions.</li>
+        <li>Understand floating-point precision limitations.</li>
+        <li>Do not assume universal runtime overflow checking.</li>
+        <li>Consult the current language reference for machine-related types.</li>
+        <li>Test boundary values, not only ordinary inputs.</li>
+    </ul>
+</section>
+
+<section>
+    <h2 id="practice">34. Practical exercises</h2>
+
+    <h3 id="exercise-basic">Level 1 — Fundamental knowledge</h3>
+
+    <ol>
+        <li data-exercise>
+            Declare an immutable integer named <code>age</code>
+            with the value 25.
+        </li>
+        <li data-exercise>
+            Declare a mutable integer named <code>counter</code>
+            initialized to zero.
+        </li>
+        <li data-exercise>
+            Assign the value 10 to the mutable counter.
+        </li>
+        <li data-exercise>
+            Declare a Boolean named <code>is_ready</code>.
+        </li>
+        <li data-exercise>
+            Declare a string containing your first name.
+        </li>
+        <li data-exercise>
+            Declare an <code>f64</code> representing a temperature.
+        </li>
+        <li data-exercise>
+            Declare an inferred integer binding.
+        </li>
+        <li data-exercise>
+            Explain the difference between a value and a binding.
+        </li>
+        <li data-exercise>
+            Explain the difference between <code>const</code>
+            and <code>mut</code>.
+        </li>
+        <li data-exercise>
+            Explain why mutability does not change a binding's type.
+        </li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 1 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const age: i32 = 25
+    mut counter: i32 = 0
+    counter = 10
+
+    const is_ready: Bool = true
+    const name: String = "Mira"
+    const temperature: f64 = 21.5
+    const inferred = 42
+
+    println(age)
+    println(counter)
+    println(is_ready)
+    println(name)
+    println(temperature)
+    println(inferred)</code></pre>
+
+        <p>
+            A value represents information. A binding associates
+            a name with information. A mutable binding may be
+            assigned again, while an immutable binding may not.
+            Both remain subject to static type checking.
+        </p>
+    </details>
+
+    <h3 id="exercise-types">Level 2 — Numeric representations</h3>
+
+    <ol start="11">
+        <li data-exercise>
+            Give the minimum and maximum values of <code>i8</code>.
+        </li>
+        <li data-exercise>
+            Give the minimum and maximum values of <code>u8</code>.
+        </li>
+        <li data-exercise>
+            Determine whether 300 fits in <code>u8</code>.
+        </li>
+        <li data-exercise>
+            Determine whether -20 fits in <code>u16</code>.
+        </li>
+        <li data-exercise>
+            Determine whether 100,000 fits in <code>i16</code>.
+        </li>
+        <li data-exercise>
+            Choose a type for a color channel from 0 through 255.
+        </li>
+        <li data-exercise>
+            Choose a type for temperatures below zero.
+        </li>
+        <li data-exercise>
+            Explain the precision difference between
+            <code>f32</code> and <code>f64</code>.
+        </li>
+        <li data-exercise>
+            Explain why an unsigned integer is not automatically
+            protected against arithmetic errors.
+        </li>
+        <li data-exercise>
+            Explain why the number of bits does not completely
+            determine a binding's actual storage location.
+        </li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 2 solutions</summary>
+
+        <ol start="11">
+            <li><code>i8</code> ranges from -128 through 127.</li>
+            <li><code>u8</code> ranges from 0 through 255.</li>
+            <li>No. The maximum is 255.</li>
+            <li>No. Unsigned values cannot represent -20 mathematically.</li>
+            <li>No. The maximum is 32,767.</li>
+            <li><code>u8</code> provides the required range.</li>
+            <li>A suitable signed integer or floating-point type.</li>
+            <li><code>f64</code> generally preserves more significant digits.</li>
+            <li>Arithmetic can still exceed the available range.</li>
+            <li>The compiler may use registers, memory, or optimized representations.</li>
+        </ol>
+    </details>
+
+    <h3 id="exercise-conversions">Level 3 — Conversion and compatibility</h3>
+
+    <ol start="21">
+        <li data-exercise>
+            Convert an <code>i32</code> value of 42 to
+            <code>i64</code>.
+        </li>
+        <li data-exercise>
+            Convert the integer 100 to <code>u8</code>.
+        </li>
+        <li data-exercise>
+            Explain the danger of converting 258 to
+            <code>u8</code>.
+        </li>
+        <li data-exercise>
+            Explain why <code>i32</code> and <code>u32</code>
+            are not interchangeable.
+        </li>
+        <li data-exercise>
+            Explain why widening an <code>f32</code> value to
+            <code>f64</code> cannot recover previously lost precision.
+        </li>
+        <li data-exercise>
+            Identify the risks of converting negative integers
+            to unsigned types.
+        </li>
+        <li data-exercise>
+            Explain why explicit conversion is not input validation.
+        </li>
+        <li data-exercise>
+            Explain the difference between widening and narrowing.
+        </li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 3 solutions</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const original: i32 = 42
+    const wide: i64 = original as i64
+    const small: u8 = 100 as u8
+
+    println(wide)
+    println(small)</code></pre>
+
+        <p>
+            The value 258 exceeds the destination range of
+            <code>u8</code>. A narrowing conversion can discard
+            information.
+        </p>
+
+        <p>
+            Signed and unsigned representations have different
+            mathematical domains even when their widths are equal.
+        </p>
+
+        <p>
+            Widening increases the available representation range
+            or precision, but cannot reconstruct information that
+            has already been lost.
+        </p>
+
+        <p>
+            Explicit conversions request a representation change.
+            They do not automatically establish that the conversion
+            preserves the intended mathematical value.
+        </p>
+    </details>
+
+    <h3 id="exercise-debugging">Level 4 — Debugging</h3>
+
+    <ol start="29">
+        <li data-exercise>
+            Identify the problem in a program that assigns a
+            second value to a <code>const</code> binding.
+        </li>
+        <li data-exercise>
+            Correct a declaration using the type <code>bool</code>.
+        </li>
+        <li data-exercise>
+            Correct a program that reads an uninitialized integer.
+        </li>
+        <li data-exercise>
+            Identify the problem with assigning a string to
+            an integer binding.
+        </li>
+        <li data-exercise>
+            Explain why using a cast to silence every type
+            diagnostic is a poor debugging strategy.
+        </li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Level 4 solutions</summary>
+
+        <p>
+            Use <code>mut</code> when reassignment is necessary,
+            write the correct type name <code>Bool</code>,
+            initialize values before reading them, and preserve
+            compatible types during assignment.
+        </p>
+
+        <p>
+            A cast should express an intentional representation
+            change, not conceal an unresolved design problem.
+        </p>
+    </details>
+</section>
+
+<section>
+    <h2 id="quiz">35. Knowledge assessment</h2>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>1. What does a binding associate with a value?</legend>
+            <label>
+                <input type="radio" name="q03-01" value="a"
+                    data-feedback="A binding does not necessarily correspond to a fixed memory address.">
+                A permanent memory address.
+            </label>
+            <label>
+                <input type="radio" name="q03-01" value="b"
+                    data-feedback="Correct. A binding associates an identifier with a value.">
+                An identifier.
+            </label>
+            <label>
+                <input type="radio" name="q03-01" value="c"
+                    data-feedback="A binding does not create a processor instruction directly.">
+                A processor instruction.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>2. What does mut permit?</legend>
+            <label>
+                <input type="radio" name="q03-02" value="a"
+                    data-feedback="Correct. The binding may be assigned again.">
+                Reassignment.
+            </label>
+            <label>
+                <input type="radio" name="q03-02" value="b"
+                    data-feedback="Mutability does not disable type checking.">
+                Arbitrary type changes.
+            </label>
+            <label>
+                <input type="radio" name="q03-02" value="c"
+                    data-feedback="Mutability does not imply heap allocation.">
+                Automatic heap allocation.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>3. What is the maximum value of u8?</legend>
+            <label>
+                <input type="radio" name="q03-03" value="a"
+                    data-feedback="127 is the maximum signed i8 value.">
+                127
+            </label>
+            <label>
+                <input type="radio" name="q03-03" value="b"
+                    data-feedback="256 is the number of distinct representations, not the maximum value.">
+                256
+            </label>
+            <label>
+                <input type="radio" name="q03-03" value="c"
+                    data-feedback="Correct. An unsigned eight-bit integer ranges from 0 through 255.">
+                255
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>4. Which type represents logical values?</legend>
+            <label>
+                <input type="radio" name="q03-04" value="a"
+                    data-feedback="The current frontend does not use this spelling.">
+                bool
+            </label>
+            <label>
+                <input type="radio" name="q03-04" value="b"
+                    data-feedback="Correct. Bool represents true and false.">
+                Bool
+            </label>
+            <label>
+                <input type="radio" name="q03-04" value="c"
+                    data-feedback="String represents textual information.">
+                String
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>5. Does an inferred binding have a static type?</legend>
+            <label>
+                <input type="radio" name="q03-05" value="a"
+                    data-feedback="Correct. The compiler determines its type from the initializer.">
+                Yes.
+            </label>
+            <label>
+                <input type="radio" name="q03-05" value="b"
+                    data-feedback="Type inference does not introduce dynamic typing.">
+                No.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>6. Which floating-point type normally provides greater precision?</legend>
+            <label>
+                <input type="radio" name="q03-06" value="a"
+                    data-feedback="f32 uses a narrower representation.">
+                f32
+            </label>
+            <label>
+                <input type="radio" name="q03-06" value="b"
+                    data-feedback="Correct. f64 generally provides greater precision.">
+                f64
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>7. What does an explicit numeric cast guarantee?</legend>
+            <label>
+                <input type="radio" name="q03-07" value="a"
+                    data-feedback="A narrowing conversion may lose information.">
+                Preservation of every mathematical value.
+            </label>
+            <label>
+                <input type="radio" name="q03-07" value="b"
+                    data-feedback="The documented cast operation does not provide universal range validation.">
+                Automatic range validation.
+            </label>
+            <label>
+                <input type="radio" name="q03-07" value="c"
+                    data-feedback="Correct. A valid cast requests conversion to the destination type.">
+                A requested conversion to a supported destination type.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="b">
+        <fieldset>
+            <legend>8. Is an uninitialized mutable integer guaranteed to contain zero?</legend>
+            <label>
+                <input type="radio" name="q03-08" value="a"
+                    data-feedback="The language does not provide this general guarantee.">
+                Yes.
+            </label>
+            <label>
+                <input type="radio" name="q03-08" value="b"
+                    data-feedback="Correct. Initialize the binding before reading it.">
+                No.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="a">
+        <fieldset>
+            <legend>9. Can i32 represent negative integers?</legend>
+            <label>
+                <input type="radio" name="q03-09" value="a"
+                    data-feedback="Correct. i32 is a signed integer type.">
+                Yes.
+            </label>
+            <label>
+                <input type="radio" name="q03-09" value="b"
+                    data-feedback="Signed integer types can represent negative values.">
+                No.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+
+    <form class="quiz" data-quiz data-correct="c">
+        <fieldset>
+            <legend>10. What is the safest general response to a type mismatch?</legend>
+            <label>
+                <input type="radio" name="q03-10" value="a"
+                    data-feedback="Changing mutability does not resolve incompatible types.">
+                Replace const with mut.
+            </label>
+            <label>
+                <input type="radio" name="q03-10" value="b"
+                    data-feedback="Unnecessary casts can conceal representation errors.">
+                Add casts everywhere.
+            </label>
+            <label>
+                <input type="radio" name="q03-10" value="c"
+                    data-feedback="Correct. Understand the source and destination types before correcting the program.">
+                Inspect the types and correct the underlying incompatibility.
+            </label>
+        </fieldset>
+        <button class="icon-button" type="submit">Check answer</button>
+        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
+    </form>
+</section>
+
+<section>
+    <h2 id="final-project">36. Final chapter project</h2>
+
+    <h3>Personal information and budget report</h3>
+
+    <p>
+        Create a complete program that represents a person's
+        information and a simple monthly budget using typed
+        immutable and mutable bindings.
+    </p>
+
+    <h3>Requirements</h3>
+
+    <ol>
+        <li>Store a name using <code>String</code>.</li>
+        <li>Store an age using <code>i32</code>.</li>
+        <li>Store monthly income using integer cents.</li>
+        <li>Store three expenses using compatible integer types.</li>
+        <li>Calculate total expenses.</li>
+        <li>Calculate the remaining balance.</li>
+        <li>Store a logical account status.</li>
+        <li>Maintain a mutable transaction counter.</li>
+        <li>Print every relevant result.</li>
+    </ol>
+
+    <details class="exercise">
+        <summary>Complete project solution</summary>
+
+        <pre data-validate="check"><code class="language-vit">proc main()
+    const name: String = "Mira"
+    const age: i32 = 29
+    const income: i64 = 150000
+
+    const housing: i64 = 60000
+    const food: i64 = 20000
+    const transport: i64 = 5000
+
+    const expenses: i64 = housing + food + transport
+    const balance: i64 = income - expenses
+    const account_active: Bool = true
+
+    mut transactions: i32 = 0
+    transactions += 1
+    transactions += 1
+    transactions += 1
+
+    println(name)
+    println(age)
+    println(income)
+    println(expenses)
+    println(balance)
+    println(account_active)
+    println(transactions)</code></pre>
+
+        <p>
+            All monetary values are represented using integer
+            cents. The program avoids unnecessary floating-point
+            approximations.
+        </p>
+
+        <p>
+            The transaction counter is mutable because its value
+            changes. The other bindings are immutable because
+            they do not require reassignment in this example.
+        </p>
+
+        <p>
+            A production implementation would additionally validate
+            input, enforce numeric bounds, handle errors, and
+            maintain transaction records.
+        </p>
+    </details>
+</section>
+
+<section>
+    <h2 id="glossary">37. Technical glossary</h2>
+
+    <dl>
+        <dt>Value</dt>
+        <dd>An individual piece of information.</dd>
+
+        <dt>Binding</dt>
+        <dd>An association between an identifier and a value.</dd>
+
+        <dt>Identifier</dt>
+        <dd>A name used to reference a declared entity.</dd>
+
+        <dt>Type</dt>
+        <dd>A classification that describes a value and its permitted operations.</dd>
+
+        <dt>Static typing</dt>
+        <dd>Type determination and checking during compilation.</dd>
+
+        <dt>Mutability</dt>
+        <dd>The property that determines whether reassignment is permitted.</dd>
+
+        <dt>Initializer</dt>
+        <dd>An expression that establishes an initial value.</dd>
+
+        <dt>Assignment</dt>
+        <dd>An operation that changes an existing mutable binding.</dd>
+
+        <dt>Literal</dt>
+        <dd>A value written directly in source code.</dd>
+
+        <dt>Type annotation</dt>
+        <dd>An explicit declaration of a type.</dd>
+
+        <dt>Type inference</dt>
+        <dd>Compiler determination of a type without an explicit annotation.</dd>
+
+        <dt>Signed integer</dt>
+        <dd>An integer representation supporting negative and positive values.</dd>
+
+        <dt>Unsigned integer</dt>
+        <dd>An integer representation for non-negative values.</dd>
+
+        <dt>Floating point</dt>
+        <dd>A finite representation used to approximate real numbers.</dd>
+
+        <dt>Precision</dt>
+        <dd>The amount of numerical information preserved by a representation.</dd>
+
+        <dt>Range</dt>
+        <dd>The set of values representable by a type.</dd>
+
+        <dt>Conversion</dt>
+        <dd>An operation that changes a value's representation or type.</dd>
+
+        <dt>Widening</dt>
+        <dd>Conversion to a representation with greater available range or precision.</dd>
+
+        <dt>Narrowing</dt>
+        <dd>Conversion to a representation with reduced available range or precision.</dd>
+
+        <dt>Overflow</dt>
+        <dd>A mathematical result exceeding the maximum representable value.</dd>
+
+        <dt>Scope</dt>
+        <dd>The region in which an identifier may be referenced.</dd>
+
+        <dt>Diagnostic</dt>
+        <dd>A compiler message describing a detected problem or relevant condition.</dd>
+    </dl>
+</section>
+
+<section>
+    <h2 id="completion">38. Chapter completion checklist</h2>
+
+    <p>
+        Before continuing to the next chapter, verify that you
+        understand each of the following concepts.
+    </p>
+
+    <ul>
+        <li>Values and literal expressions.</li>
+        <li>Bindings and identifiers.</li>
+        <li>Immutable and mutable declarations.</li>
+        <li>Static typing.</li>
+        <li>Signed integer representations.</li>
+        <li>Unsigned integer representations.</li>
+        <li>Integer ranges.</li>
+        <li>Floating-point precision.</li>
+        <li>Boolean values.</li>
+        <li>String values.</li>
+        <li>Machine-related types.</li>
+        <li>Type annotations.</li>
+        <li>Type inference.</li>
+        <li>Initialization requirements.</li>
+        <li>Assignment compatibility.</li>
+        <li>Explicit numeric conversions.</li>
+        <li>Narrowing and information loss.</li>
+        <li>Overflow and range risks.</li>
+        <li>Basic compiler diagnostics.</li>
+        <li>Local binding scope.</li>
+    </ul>
+
+    <p>
+        Complete the practical exercises and the knowledge
+        assessment before proceeding.
+    </p>
+</section>
+
+<section>
+    <h2 id="summary">39. Summary and references</h2>
+
+    <p>
+        Vitte uses static typing to classify and validate values
+        during compilation. Bindings associate identifiers with
+        values and define whether reassignment is permitted.
+    </p>
+
+    <p>
+        The built-in type system provides fixed-width signed
+        and unsigned integers, floating-point values, Boolean
+        values, textual information, and machine-related types.
+    </p>
+
+    <p>
+        Type inference reduces unnecessary annotations without
+        introducing dynamic typing. Explicit annotations remain
+        valuable when documenting representation requirements.
+    </p>
+
+    <p>
+        Numeric conversions must be performed carefully.
+        An explicit cast does not guarantee that a mathematical
+        value fits its destination representation.
+    </p>
+
+    <p>
+        Initialization, range validation, type compatibility,
+        and appropriate representation choices are fundamental
+        responsibilities of a Vitte programmer.
+    </p>
+
+    <div class="callout">
+        <strong>Key takeaway</strong>
+        <p>
+            Choose types deliberately, initialize values before
+            reading them, prefer immutable bindings, and treat
+            every narrowing conversion as a potential source
+            of information loss.
+        </p>
+    </div>
+
+    <h3>Related documentation</h3>
+
+    <ul>
+        <li>
+            <a href="{{ '/language/types/' | relative_url }}">
+                Type-system reference
+            </a>
+        </li>
+        <li>
+            <a href="{{ '/language/reference/' | relative_url }}">
+                Complete language reference
+            </a>
+        </li>
+        <li>
+            <a href="{{ '/courses/' | relative_url }}">
+                Course index
+            </a>
+        </li>
+    </ul>
+
+    <h3>Next chapter</h3>
+
+    <p>
+        Continue with
+        <a href="{{ '/cours/04-expressions/' | relative_url }}">
+            Chapter 04 — Expressions and operators
+        </a>
+        to learn how values are combined, evaluated, compared,
+        and transformed into new values.
+    </p>
+</section>

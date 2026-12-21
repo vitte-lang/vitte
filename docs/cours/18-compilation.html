@@ -1,7 +1,38 @@
 ---
-layout: redirect
+layout: lesson
 lang: en
-title: Page moved
-permalink: "/cours/18-compilation/"
-redirect_url: "/guide/advanced/"
+title: Compiler pipeline, QBE, and portability
+description: Follow Vitte source through parsing, checking, QBE generation, native tools, and architecture-specific compatibility evidence.
+permalink: /cours/18-compilation/
+section: Learn
+section_url: /courses/
+course: advanced
+course_name: Advanced course
+course_order: 5
+chapter: "18"
+difficulty: Advanced
+duration: 50 minutes
+minutes: 50
+prerequisites: Data representation, FFI contracts, and package boundaries.
+lead: The compiler pipeline has several contracts. A source construct must pass each stage before it becomes a native executable.
+objectives: Trace a program through the actual C implementation; inspect emitted QBE IL; distinguish backend target names from end-to-end support; use host evidence for portability claims.
+takeaway: QBE support for a target family does not by itself prove that Vitte's frontend, runtime, ABI, linker, and installer work there.
 ---
+<section><h2 id="pipeline">The actual compilation pipeline</h2><p>The checked-in compiler is a C implementation. The lexer in <code>src/lex.c</code> reads source characters and emits tokens, including indentation and line boundaries. <code>src/parse.c</code> builds the syntax tree; its <code>parse()</code> entry delegates to the program parser. Semantic analysis in <code>src/check.c</code> resolves names and checks expression and declaration types. Code generation in <code>src/gen.c</code> lowers accepted constructs; <code>src/emit.c</code> writes the compiler's QBE intermediate-language representation. The driver and QBE integration in <code>src/main.c</code> and <code>src/qbe.c</code> coordinate the backend and native tools.</p><ol><li>Source loading establishes files and module inputs.</li><li>Lexing turns text into tokens and indentation structure.</li><li>Parsing builds declarations, expressions, and statements.</li><li>Checking resolves names and enforces supported type rules.</li><li>Generation and emission form QBE IL.</li><li>QBE emits assembly; host tools assemble and link the runtime and program.</li></ol><p>Each stage can have limits of its own. A parser accepting a form does not mean code generation or native linking supports it.</p>
+<pre data-validate="check"><code class="language-vit">proc sum_to_five() -&gt; i32
+    mut total: i32 = 0
+    for value in 1..5
+        total += value
+    return total
+
+proc main()
+    println(sum_to_five())</code></pre><p>Use <code>vitte emit-ir source.vit</code> to inspect QBE IL after source checks. The output is a backend artifact and can change with compiler implementation.</p></section>
+<section><h2 id="qbe">QBE and target names</h2><p>Vitte emits QBE IL rather than LLVM IR or Vitte bytecode. QBE understands target families including AMD64, ARM64, and RISC-V 64 in its own configurations. The integration has target names such as <code>amd64_sysv</code>, <code>amd64_apple</code>, <code>arm64</code>, and <code>rv64</code>. A target name indicates backend knowledge, not a fully validated platform package.</p><p>The Vitte driver must pair the QBE mode with target C compiler, assembler, linker, runtime objects, system libraries, and the correct ABI. A feature QBE supports may still be unimplemented in Vitte's parser, checker, or lowering. For example, backend knowledge of aggregates does not mean Vitte structure literals are available.</p>
+<pre data-validate="check"><code class="language-vit">proc main()
+    const message: String = "backend input"
+    println(message)</code></pre><p>This simple source can be emitted and linked through the current host pipeline. It makes no claim about another platform or about unsupported language constructs.</p></section>
+<section><h2 id="portability">Compatibility and formats</h2><p>Native executable containers include ELF on common Unix-like systems, Mach-O on Apple platforms, and PE/COFF on Windows. The presence of a container name or QBE target does not prove a complete Vitte target. The current documented Vitte target model is 64-bit; i386 and ARM32 are not configured as native backend targets. RISC-V 64 mappings and local emission likewise do not establish native installation or runtime support.</p><p>For every architecture, record actual build, test, link, and install evidence. A macOS Universal Binary requires both compatible Intel and ARM64 slices, merged and inspected; it cannot be claimed from an ARM64-only package. The <a href="{{ '/compatibility/' | relative_url }}">compatibility matrix</a> is the source for this checkout's observed evidence.</p></section>
+<section><h2 id="performance-security">Performance and security boundaries</h2><p>Start performance work with algorithmic cost, then measure on the actual executable and host. Inspect emitted IL and native assembly when the measurement shows a reason. Benchmark equivalent work, warm-up, input distribution, compiler version, target, and toolchain. Do not infer QBE optimization from source aesthetics.</p><p>Validate lengths before pointer arithmetic, prevent integer overflow before allocation-size calculations, and treat FFI as an unsafe trust boundary. Package hashes establish integrity relative to metadata; signatures establish authenticity only when the verification key is trusted. Neither replaces source review or runtime testing.</p></section>
+<section><h2 id="practice">Practice</h2><ol><li data-exercise>Map each pipeline stage to its current source file: lexing, parsing, semantic analysis, generation, and QBE emission.</li><li data-exercise>Explain why seeing an <code>arm64</code> QBE target does not prove a Vitte install works on ARM64 macOS.</li><li data-exercise>Design a reproducible benchmark record for a fixed-array search routine.</li></ol><details class="exercise"><summary>Corrections</summary><p><strong>1.</strong> Lexing: <code>src/lex.c</code>; parsing: <code>src/parse.c</code>; semantic checks: <code>src/check.c</code>; lowering: <code>src/gen.c</code>; QBE structure and serialization: <code>src/qbe.c</code> and <code>src/emit.c</code>. The driver is in <code>src/main.c</code>. <strong>2.</strong> Runtime, C compiler, assembler, linker, ABI integration, package scripts, and tests must also work. <strong>3.</strong> Record compiler revision, target triple, host, QBE/C compiler versions, exact input and size, warm-up/run counts, timing method, and summary statistics.</p></details>
+<form class="quiz" data-quiz data-correct="c"><fieldset><legend>What does a QBE target mapping establish?</legend><label><input type="radio" name="q18" value="a" data-feedback="The mapping does not certify the Vitte runtime or native linker path.">That the whole Vitte toolchain supports the operating system.</label><label><input type="radio" name="q18" value="b" data-feedback="The parser and code generator may still lack an accepted language feature.">That every parsed Vitte feature is lowered correctly.</label><label><input type="radio" name="q18" value="c" data-feedback="Correct: it only records a backend target choice or mapping.">That the backend has a corresponding target configuration.</label></fieldset><button class="icon-button" type="submit">Check answer</button><p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p></form></section>
+<section><h2 id="final-project">Advanced project and summary</h2><p>Choose one real feature boundary and build a verified probe: inspect a QBE dump, validate an external function using a C shim, or measure an array algorithm. State supported input, target, tool versions, result, and failure cases. Keep the source, compiler output, and native test evidence together.</p><p>The compiler pipeline is a chain of implementation stages, and portability is evidence about the complete chain. Return to the <a href="{{ '/courses/' | relative_url }}">course catalogue</a> or open the <a href="{{ '/compiler/' | relative_url }}">compiler architecture</a>, <a href="{{ '/backend/qbe/' | relative_url }}">QBE backend</a>, and <a href="{{ '/compatibility/' | relative_url }}">compatibility matrix</a>.</p></section>
