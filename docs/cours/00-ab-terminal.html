@@ -1,0 +1,66 @@
+---
+layout: lesson
+lang: en
+title: Using a terminal safely
+description: Understand commands, the shell, the working directory, and the first Vitte CLI workflow.
+permalink: /cours/absolute/03-terminal/
+section: Learn
+section_url: /courses/
+course: absolute-beginner
+course_name: Absolute Beginner course
+course_order: 3
+chapter: "02"
+difficulty: Absolute beginner
+duration: 50 minutes
+minutes: 50
+prerequisites: Computers, programs, and data; files, folders, and paths.
+lead: A terminal lets you ask the operating system to start a command. Learn to read each command before you press Enter, and use the Vitte driver one small step at a time.
+objectives: Explain the roles of terminal and shell; identify a command, argument, and option; inspect and change the working directory; run basic Vitte checks; recognize platform limits; use a safe troubleshooting sequence.
+takeaway: A terminal command acts in a working directory, so verify both the command and its target before executing it.
+---
+
+<section><h2 id="terminal-and-shell">Terminal, shell, and command</h2>
+<p>A <strong>terminal</strong> is an application that displays text input and output. A <strong>shell</strong> reads the line you type and starts a command. The shell is often the first program running inside a terminal window, but terminal and shell are not the same thing. A command may be a shell feature or the name of another program such as `vitte`.</p>
+<p>A command line commonly has a program name followed by arguments. An argument supplies a value such as a file name. An option changes the command's behavior and often begins with a hyphen.</p>
+<pre><code class="language-text">vitte check hello.vit
+|     |     |
+|     |     └── argument: source file to check
+|     └──────── subcommand: ask the driver to check source
+└────────────── command: start the Vitte driver</code></pre>
+<p>Spaces separate these parts. If a path contains spaces, quote the entire path according to the shell's quoting rules. The command line is not Vitte source; the shell processes it before the compiler sees a file.</p>
+<table><thead><tr><th>Word</th><th>Meaning</th><th>Example</th></tr></thead><tbody><tr><th scope="row">Command</th><td>The program or shell action to start.</td><td><code>vitte</code></td></tr><tr><th scope="row">Subcommand</th><td>The action requested from a command.</td><td><code>check</code>, <code>build</code>, or <code>run</code></td></tr><tr><th scope="row">Argument</th><td>A name or value consumed by the command.</td><td><code>hello.vit</code></td></tr><tr><th scope="row">Option</th><td>A switch or setting that alters behavior.</td><td><code>--version</code> or <code>--help</code></td></tr><tr><th scope="row">Exit status</th><td>A small result code reported when a command ends.</td><td>Zero commonly signals success; nonzero commonly signals failure.</td></tr></tbody></table></section>
+
+<section><h2 id="basic-navigation">Basic navigation</h2>
+<p>On macOS and Linux, common POSIX shell commands include `pwd` to print the working directory, `ls` to list entries, `cd name` to move into a child directory, and `cd ..` to move to its parent. `mkdir practice` creates a directory named `practice`. `cat notes.txt` displays a text file. In PowerShell, comparable navigation commands include `Get-Location`, `Get-ChildItem`, and `Set-Location`; those commands do not make the current Vitte driver a supported Windows shell tool.</p>
+<p>The driver's documented entry point is a POSIX shell script. The official download page currently lists a macOS ARM64 installer; platform details and source build requirements are recorded in the compatibility guide. This lesson uses POSIX examples for the supported package path and keeps generic file-navigation concepts separate from compiler availability.</p>
+<ol><li>Open the terminal application.</li><li>Display the current directory with <code>pwd</code>.</li><li>List the directory with <code>ls</code>.</li><li>Use <code>cd</code> to move to a directory you recognize.</li><li>Use <code>pwd</code> again to confirm where the next command will act.</li></ol>
+<p>Navigation changes the shell's working directory; it does not move or rename files. If you are not sure where you are, inspect the path instead of guessing.</p></section>
+
+<section><h2 id="first-vitte-commands">First Vitte commands</h2>
+<p>After installation, begin with read-only checks:</p><pre><code class="language-sh">vitte --version
+vitte --help
+vitte doctor</code></pre>
+<p><code>--version</code> prints the installed compiler version. <code>--help</code> lists commands. <code>doctor</code> checks locally discoverable toolchain components and performs a temporary compile-and-run smoke check. A successful result describes the current host and its tools, not every operating system.</p>
+<p>From the directory containing a source file, check it before building or running:</p><pre><code class="language-sh">vitte check hello.vit
+vitte run hello.vit</code></pre>
+<p><code>check</code> analyzes source without retaining a native executable. <code>run</code> builds a temporary program and starts it; QBE, a compatible C toolchain, and the hosted runtime are needed. If you want a named output file, use <code>vitte build hello.vit -o hello</code> where the host can complete a native link.</p>
+<h3 id="read-the-response">Read the response, not just the command</h3><p>A command normally prints diagnostic text and returns an exit status. Read the entire first message and its file location. If it says the file is missing, verify your path. If it reports invalid Vitte source, inspect the named line. If native tools are missing during a run, the source may still pass `check`; installing or configuring a backend tool is a separate step.</p>
+<table><thead><tr><th>Command</th><th>What it establishes</th><th>What it does not establish</th></tr></thead><tbody><tr><th scope="row"><code>vitte check file.vit</code></th><td>The frontend accepted the source under its current rules.</td><td>That the logic is correct or a native executable can be linked.</td></tr><tr><th scope="row"><code>vitte build file.vit</code></th><td>A native output was created if all build stages succeeded.</td><td>That the program produces the intended result.</td></tr><tr><th scope="row"><code>vitte run file.vit</code></th><td>The toolchain built and started a temporary program.</td><td>That it works on other platforms or all possible inputs.</td></tr></tbody></table></section>
+
+<section><h2 id="safe-command-habits">Safe command habits</h2>
+<ul><li>Read a command from left to right before pressing Enter.</li><li>Check `pwd` before creating, moving, or deleting files.</li><li>Start with inspection commands such as `pwd`, `ls`, or `vitte --help`.</li><li>Prefer a command that names one file over a broad command that changes many files.</li><li>Do not paste commands that use `sudo`, `rm -rf`, recursive deletion, or downloaded scripts unless you understand every part and have verified the target.</li><li>Keep commands and their output together when asking for help; exact diagnostics contain evidence.</li><li>Do not type a Vitte program directly into a shell prompt. Put it in a `.vit` source file and pass the file path to `vitte`.</li></ul>
+<p>Some terminal characters have special meaning to the shell: quotes group words, `*` can expand to several file names, and `$` can introduce a variable. This is why a line copied from documentation should be read, not treated as mysterious text. When a file name includes spaces, quote it, for example `vitte check "first program.vit"`.</p>
+<div class="callout"><strong>Stop on an unexpected path</strong><p>If a command is about to modify or remove something and the displayed path surprises you, cancel it before it runs. The current directory is part of the command's meaning.</p></div></section>
+
+<section><h2 id="common-errors">Common terminal errors</h2>
+<table><thead><tr><th>Message or symptom</th><th>Likely cause</th><th>Safe next action</th></tr></thead><tbody><tr><td><code>command not found</code></td><td>The command is not installed or is not on the shell's <code>PATH</code>.</td><td>Check the install instructions and run `vitte doctor` if the command is available by explicit path.</td></tr><tr><td>Cannot open a source file</td><td>Wrong current directory or path spelling.</td><td>Run `pwd` and `ls`, then use a verified path.</td></tr><tr><td>Unexpected Vitte token</td><td>The compiler opened the file but source syntax is invalid.</td><td>Read the file and line in the diagnostic; compare with the current grammar.</td></tr><tr><td>Check succeeds but run fails</td><td>A native backend or host tool is unavailable, or execution failed.</td><td>Read the first native tool error and inspect `vitte doctor` output.</td></tr></tbody></table>
+<p>Never assume the first command in a tutorial has succeeded just because the terminal returned to a prompt. Read its output and, when needed, check the exit status before moving on.</p></section>
+
+<section><h2 id="practice">Practice</h2>
+<ol><li data-exercise><strong>Guided.</strong> Label the command, subcommand, and file argument in <code>vitte check hello.vit</code>.</li><li data-exercise><strong>Independent.</strong> Write the four navigation actions that show the current directory, list it, enter a child called `practice`, and confirm the new current directory.</li><li data-exercise><strong>Increasing difficulty.</strong> A terminal reports that `hello.vit` is missing. Give a safe three-step investigation that does not edit the file.</li><li data-exercise><strong>Interpretation.</strong> Explain what a successful `vitte check` proves and why it does not prove that `vitte run` will work.</li></ol>
+<details class="exercise"><summary>Detailed corrections</summary><p><strong>1.</strong> `vitte` is the command, `check` is its subcommand, and `hello.vit` is the source-file argument. <strong>2.</strong> Run `pwd`, then `ls`, then `cd practice`, then `pwd`. The final path should end in the expected child directory. <strong>3.</strong> Read the path in the command; inspect `pwd`; use `ls` or another read-only listing to confirm the exact name and extension. Only then change to the correct directory or provide a corrected path. <strong>4.</strong> `check` means the frontend accepts the source. `run` additionally needs native code generation, assembler/linker support, runtime inputs, and successful process execution.</p></details>
+<div data-project><h3 id="mini-project">Mini-project: a safe first session</h3><p>Write a short terminal checklist for a new project. It must include verifying the current directory, creating or entering a project directory, checking the Vitte version, locating a source file, checking it, and distinguishing check from run. Do not include destructive commands.</p><details class="exercise"><summary>One possible checklist</summary><ol><li>Run `pwd` and confirm the intended parent folder.</li><li>Run `mkdir hello-project`, then `cd hello-project`, and confirm with `pwd`.</li><li>Run `vitte --version` and `vitte doctor`.</li><li>Use the editor to save `hello.vit` in this folder.</li><li>Run `ls` to verify the file name, then `vitte check hello.vit`.</li><li>Only after a successful check and available native tools, run `vitte run hello.vit`.</li></ol></details></div></section>
+
+<section><h2 id="summary">Summary, glossary, and next lesson</h2><p>A terminal displays text; a shell interprets commands. Commands act on a working directory and accept arguments and options. Inspect paths, use `check` before `run`, and distinguish source diagnostics from missing tools. The Vitte driver is POSIX-shell based and current platform support is limited; consult the compatibility page.</p>
+<dl class="glossary-list"><dt>Argument</dt><dd>A value supplied to a command, such as a source path.</dd><dt>Command-line interface (CLI)</dt><dd>A text-based way to start tools and provide instructions.</dd><dt>Shell</dt><dd>A program that reads command lines and starts commands.</dd><dt>Terminal</dt><dd>An application that displays a text session.</dd></dl>
+<p>References: the official <a href="{{ '/cli/' | relative_url }}">CLI reference</a>, <a href="{{ '/getting-started/' | relative_url }}">getting-started guide</a>, and <a href="{{ '/compatibility/' | relative_url }}">platform compatibility page</a>. Continue to <a href="{{ '/cours/absolute/04-binary-data/' | relative_url }}">Bits, bytes, and number representation</a>.</p></section>

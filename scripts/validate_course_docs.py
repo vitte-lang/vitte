@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Validate authored HTML course lessons and their Vitte examples.
 
-Course snippets opt in with data-validate="check|reject" on <pre>. Accepted
-examples are compiled; rejected examples must produce the declared diagnostic.
-The validator never executes lesson programs. It records coverage without
-treating a count target as proof of instructional quality.
+Course snippets opt in with data-validate="check|reject|run" on <pre>. Accepted
+examples are compiled; rejected examples must produce the declared diagnostic;
+run examples are built and executed with their declared stdout. Execution is
+limited to explicitly marked examples and has a timeout. Coverage counts are
+reported separately from instructional quality.
 """
 
 from __future__ import annotations
@@ -24,10 +25,18 @@ import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-TARGETS = {"beginner": 7, "intermediate": 6, "advanced": 5}
-EXERCISE_TARGET = 500
-QUIZ_TARGET = 600
-PROJECT_TARGET = 35
+TARGETS = {
+    "absolute-beginner": 50,
+    "beginner": 100,
+    "intermediate": 120,
+    "advanced": 150,
+    "expert": 100,
+}
+EXERCISE_TARGET = 5000
+QUIZ_TARGET = 3000
+PROJECT_TARGET = 100
+ASSESSMENT_TARGET = 50
+FINAL_EXAM_TARGET = 5
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 
@@ -56,6 +65,8 @@ class LessonParser(HTMLParser):
         self.exercise_count = 0
         self.quiz_count = 0
         self.project_count = 0
+        self.assessment_count = 0
+        self.final_exam_count = 0
         self._pre_attrs: dict[str, str] | None = None
         self._pre_is_vitte = False
         self._pre_data: list[str] = []
@@ -79,6 +90,10 @@ class LessonParser(HTMLParser):
             self.quiz_count += 1
         if "data-project" in values:
             self.project_count += 1
+        if "data-assessment" in values:
+            self.assessment_count += 1
+        if "data-final-exam" in values:
+            self.final_exam_count += 1
         if tag == "pre":
             if self._pre_attrs is not None:
                 self.errors.append("nested <pre> element")
@@ -188,32 +203,64 @@ def resolve_source_route(route: str, source: Path, routes: dict[str, Path]) -> t
 
 def validate_example(path: Path, record: dict[str, str], index: int, env: dict[str, str]) -> str | None:
     mode = record.get("data-validate", "").lower()
-    if mode not in {"check", "reject"}:
+    if mode not in {"check", "reject", "run"}:
         return f"example {index} has no supported data-validate mode"
     if not record.get("source", "").strip():
         return f"example {index} has empty source"
     diagnostic = record.get("data-diagnostic", "").strip()
     if mode == "reject" and not diagnostic:
         return f"example {index} is missing data-diagnostic for its expected compiler rejection"
+    expected_stdout = record.get("data-stdout")
+    if mode == "run" and expected_stdout is None:
+        return f"example {index} is missing data-stdout for its expected program output"
     with tempfile.TemporaryDirectory(prefix="vitte-course-") as temporary:
         source_path = Path(temporary) / "lesson.vit"
         source_path.write_text(record["source"] + "\n", encoding="utf-8")
         # Every argument is a literal. The temporary source is selected through
         # cwd, so lesson text cannot alter the process command or its options.
-        result = subprocess.run(
-            ["vitte", "--color", "never", "check", "lesson.vit"],
-            cwd=temporary,
-            env=env,
-            text=True,
-            capture_output=True,
-            shell=False,
-        )
+        example_env = env
+        if mode == "run":
+            # Native lesson programs receive only the toolchain paths they need,
+            # not credentials or unrelated variables from the validator process.
+            example_env = {
+                "PATH": env.get("PATH", os.defpath),
+                "VITTE_ROOT": str(ROOT),
+                "VITTE_PATH": str(ROOT / "package"),
+                "VITTEC": str(ROOT / ".bin" / "vittec"),
+                "TMPDIR": temporary,
+                "TMP": temporary,
+                "TEMP": temporary,
+                "LANG": "C",
+                "LC_ALL": "C",
+            }
+        command = ["vitte", "--color", "never", "run" if mode == "run" else "check", "lesson.vit"]
+        try:
+            result = subprocess.run(
+                command,
+                cwd=temporary,
+                env=example_env,
+                text=True,
+                capture_output=True,
+                shell=False,
+                timeout=20 if mode == "run" else 10,
+            )
+        except subprocess.TimeoutExpired:
+            return f"example {index} exceeded the {'20-second run' if mode == 'run' else '10-second check'} timeout"
         if mode == "reject":
             if result.returncode == 0:
                 return f"example {index} was expected to fail, but vitte check accepted it"
             combined = result.stdout + result.stderr
             if diagnostic not in combined:
                 return f"example {index} failed, but expected diagnostic {diagnostic!r} was absent"
+            return None
+        if mode == "run":
+            if result.returncode:
+                detail = (result.stdout + result.stderr).strip().replace("\n", " | ")
+                return f"example {index} did not run successfully: {detail}"
+            actual = result.stdout.replace("\r\n", "\n")
+            expected = (expected_stdout or "").replace("\r\n", "\n")
+            if actual != expected:
+                return f"example {index} stdout mismatch: expected {expected!r}, received {actual!r}"
             return None
         if result.returncode:
             detail = (result.stdout + result.stderr).strip().replace("\n", " | ")
@@ -234,6 +281,8 @@ def main() -> int:
     quiz_counts = {name: 0 for name in TARGETS}
     examples = 0
     projects = 0
+    assessments = 0
+    final_exams = 0
     failures: list[str] = []
     report_pages = []
     parsed_pages: dict[Path, LessonParser] = {}
@@ -258,6 +307,8 @@ def main() -> int:
         exercise_counts[level] += page.exercise_count
         quiz_counts[level] += page.quiz_count
         projects += page.project_count
+        assessments += page.assessment_count
+        final_exams += page.final_exam_count
         for index, record in enumerate(page.examples, 1):
             examples += 1
             error = validate_example(path, record, index, env)
@@ -278,6 +329,8 @@ def main() -> int:
         and sum(exercise_counts.values()) >= EXERCISE_TARGET
         and sum(quiz_counts.values()) >= QUIZ_TARGET
         and projects >= PROJECT_TARGET
+        and assessments >= ASSESSMENT_TARGET
+        and final_exams >= FINAL_EXAM_TARGET
     )
 
     source_routes = all_site_routes()
@@ -319,9 +372,13 @@ def main() -> int:
         "exerciseTarget": EXERCISE_TARGET,
         "quizTarget": QUIZ_TARGET,
         "projectTarget": PROJECT_TARGET,
+        "assessmentTarget": ASSESSMENT_TARGET,
+        "finalExamTarget": FINAL_EXAM_TARGET,
         "exercises": exercise_counts,
         "quizzes": quiz_counts,
         "projects": projects,
+        "assessments": assessments,
+        "finalExams": final_exams,
         "validatedVitteExamples": examples,
         "pages": report_pages,
         "failures": failures,
@@ -330,6 +387,8 @@ def main() -> int:
     for name in TARGETS:
         print(f"  {name}: {course_counts[name]}/{TARGETS[name]} lessons; {exercise_counts[name]} exercises; {quiz_counts[name]} quizzes")
     print(f"Projects: {projects}/{PROJECT_TARGET}")
+    print(f"Intermediate assessments: {assessments}/{ASSESSMENT_TARGET}")
+    print(f"Final examinations: {final_exams}/{FINAL_EXAM_TARGET}")
     print(f"Exercises: {sum(exercise_counts.values())}/{EXERCISE_TARGET}")
     print(f"Multiple-choice questions: {sum(quiz_counts.values())}/{QUIZ_TARGET}")
     print(f"Vitte examples validated: {examples}")

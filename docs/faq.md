@@ -26,11 +26,11 @@ No. Vitte has pointer null checks and some arithmetic/array bounds checks, but n
 
 ## Which packages can I install?
 
-Core `1.0.0` and JSON `0.1.1` appear in the official registry. IO and Math have source manifests but no published versions. The current source checks pass Core 24/24, IO 20/20, and Math 53/53 modules; IO includes `buffered_writer.vitl`. Registry availability and source-tree presence are different states.
+The official registry currently lists Core `1.0.0`, IO `0.1.0`, JSON `0.1.1`, and Math `0.1.0`. Core, IO, and Math are source archives; IO and Math depend on Core and leave their own platform and architecture lists empty. Core declares macOS AArch64. These metadata fields are not a cross-platform test matrix. In this checkout, source validation covers Core 24/24, IO 20/20, and Math 53/53 modules; IO includes `buffered_writer.vitl`.
 
 ## Can I install Core, IO, and Math with one command?
 
-The CLI accepts `vitte install core io math` and the multi-package install path is tested. The current official registry does not contain IO or Math releases, so that exact request cannot resolve all three packages today. Install only names with compatible published versions.
+The CLI accepts `vitte install core io math`, and all three names currently have compatible compiler-version records in the official registry. The multi-package install path is tested. The releases are source archives, and the registry does not publish an IO or Math platform/architecture matrix; validate the complete native dependency chain on each target you intend to support.
 
 ## Why does `vitte build` need QBE and a C compiler?
 

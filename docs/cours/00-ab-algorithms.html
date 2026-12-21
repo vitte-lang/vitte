@@ -1,0 +1,82 @@
+---
+layout: lesson
+lang: en
+title: Algorithms and step-by-step reasoning
+description: Learn to describe a task as ordered steps, trace values, use decisions and repetition, and test a small Vitte algorithm.
+permalink: /cours/absolute/05-algorithms/
+section: Learn
+section_url: /courses/
+course: absolute-beginner
+course_name: Absolute Beginner course
+course_order: 5
+chapter: "04"
+difficulty: Absolute beginner
+duration: 55 minutes
+minutes: 55
+prerequisites: Bits, bytes, and number representation; basic terminal use.
+lead: An algorithm is a precise process for reaching a result. Learn to break a task into steps, trace changing values, and check a program's behavior with small examples.
+objectives: Define algorithm and state; express sequence, selection, and repetition; trace a simple loop; distinguish a correct trace from a correct program; test boundary cases; describe decomposition into procedures.
+takeaway: Make the state and the stopping condition visible, then test the algorithm with inputs that exercise ordinary and boundary behavior.
+---
+
+<section><h2 id="what-is-algorithm">What is an algorithm?</h2>
+<p>An <strong>algorithm</strong> is a finite, ordered set of instructions that solves a problem or produces a result. An algorithm must be precise enough that each step can be followed. “Make it look right” is not precise; “add one to the counter while it is less than four” can be checked step by step.</p>
+<p>Programming uses a small number of basic control ideas:</p><table><thead><tr><th>Idea</th><th>Question</th><th>Plain-language example</th></tr></thead><tbody><tr><th scope="row">Sequence</th><td>What happens next?</td><td>Read two numbers, then add them.</td></tr><tr><th scope="row">Selection</th><td>Which path should be followed?</td><td>If the total is zero, report an empty result; otherwise report a non-empty result.</td></tr><tr><th scope="row">Repetition</th><td>Which steps should be repeated?</td><td>Increase a counter until it reaches four.</td></tr><tr><th scope="row">Decomposition</th><td>Can a named subtask be handled separately?</td><td>Write one procedure to calculate a total and another to display it.</td></tr></tbody></table>
+<p>These are not Vitte-only concepts. They are ways to reason about a task before choosing any programming language. Vitte represents them with statements such as assignment, `if`, `while`, and procedure calls.</p></section>
+
+<section><h2 id="state-and-trace">State and tracing</h2>
+<p><strong>State</strong> is the information available at one point in a computation. A mutable binding can hold a changing value. A trace records the state after each important step. Tracing is especially useful when a result surprises you because it reveals the first step where your prediction and the program diverge.</p>
+<p>Suppose an algorithm starts with a counter of zero and a total of zero. Each repetition increments the counter and adds it to the total until the counter reaches four. The trace is:</p>
+<table><thead><tr><th>Repetition</th><th>Counter after increment</th><th>Total after addition</th><th>Condition for next repetition</th></tr></thead><tbody><tr><td>Start</td><td>0</td><td>0</td><td>0 &lt; 4 is true</td></tr><tr><td>1</td><td>1</td><td>1</td><td>1 &lt; 4 is true</td></tr><tr><td>2</td><td>2</td><td>3</td><td>2 &lt; 4 is true</td></tr><tr><td>3</td><td>3</td><td>6</td><td>3 &lt; 4 is true</td></tr><tr><td>4</td><td>4</td><td>10</td><td>4 &lt; 4 is false</td></tr></tbody></table>
+<p>The final total is 10. The condition is checked before each loop body begins. Because the counter changes during every repetition, the loop eventually stops. If the update were missing, the counter would remain zero and the condition would remain true forever.</p></section>
+
+<section><h2 id="program">Express the algorithm in Vitte</h2>
+<pre data-validate="run" data-stdout="10&#10;"><code class="language-vit">proc main()
+    mut counter = 0
+    mut total = 0
+    while counter &lt; 4
+        counter += 1
+        total += counter
+    println(total)</code></pre>
+<p>Read the program as a sequence:</p><ol><li><code>proc main()</code> declares the entry procedure.</li><li><code>mut counter = 0</code> and <code>mut total = 0</code> create mutable integer bindings whose initial values are inferred.</li><li><code>while counter &lt; 4</code> repeats the indented body while the comparison is true.</li><li><code>counter += 1</code> adds one to the counter.</li><li><code>total += counter</code> adds the new counter value to the running total.</li><li>When the counter reaches four, the comparison is false and the body is skipped.</li><li><code>println(total)</code> writes the final value and a newline.</li></ol>
+<p>Expected output:</p><pre class="expected-output"><code>10</code></pre>
+<p>The compiler can check that the names, types, operators, and statement structure are accepted. It cannot infer whether “sum the numbers from one through four” was your real requirement; that is a design question. A trace and a test make the intended behavior explicit.</p></section>
+
+<section><h2 id="conditions-and-loops">Decisions and repetition</h2>
+<p>A condition is an expression whose Boolean result selects a path. In Vitte, `if condition` runs its indented body when the condition is true, and `else` runs another body otherwise. A `while condition` repeats a body while that condition is true. Conditions must be designed so that all intended cases are handled and loops have a clear stopping rule.</p>
+<table><thead><tr><th>Question to ask</th><th>Why it matters</th><th>Example answer</th></tr></thead><tbody><tr><th scope="row">What starts the state?</th><td>Incorrect initialization changes every later result.</td><td>Counter and total both start at zero.</td></tr><tr><th scope="row">What is repeated?</th><td>Only the intended work should be inside the loop.</td><td>Increase counter and add it to total.</td></tr><tr><th scope="row">What changes?</th><td>A loop needs progress toward termination.</td><td>The counter increases on each pass.</td></tr><tr><th scope="row">When does it stop?</th><td>The boundary determines how many values are included.</td><td>Stop when counter is no longer less than four.</td></tr><tr><th scope="row">What should be reported?</th><td>The output should expose the computed result.</td><td>Print total after the loop finishes.</td></tr></tbody></table>
+<p>Do not add a loop before describing why repetition is needed. If a sequence contains only three fixed steps, three clear statements may be easier to verify. If the number of steps depends on data, a loop may express the task better.</p></section>
+
+<section><h2 id="decomposition">Break a problem into named tasks</h2>
+<p>Decomposition means splitting a larger problem into smaller responsibilities. A procedure gives a subtask a name, a parameter list, and optionally a result. A helpful procedure should be small enough to explain and test. In the next Beginner course, you will learn Vitte procedure signatures in depth.</p>
+<p>Before writing code, state the problem in ordinary language, identify the inputs, define the output, and list the rules. For example, “sum four consecutive positive integers starting at one” gives an initial value, a count, and an expected result. The output 10 can be computed independently as 1 + 2 + 3 + 4, which gives a simple cross-check.</p>
+<p>For a larger task, use a short design record:</p><pre><code class="language-text">Problem: add the first four positive integers.
+Input: no user input; the count is fixed at four.
+State: counter and total.
+Rule: add the next counter value to total.
+Stop: counter becomes four.
+Result: total is ten.</code></pre>
+<p>This is not source code. It is an explanation that can be reviewed before implementation. If any line is ambiguous, clarify the requirement before translating it into Vitte.</p></section>
+
+<section><h2 id="test-cases">Test ordinary and boundary cases</h2>
+<p>A single example can hide a mistake. Select cases that exercise ordinary behavior and boundaries. A loop designed to sum numbers may be tested with a count of zero, one, or several. The current program has a fixed count of four, so changing the constant or replacing it with input would create additional cases to test.</p>
+<ul><li><strong>Smallest case:</strong> zero repetitions should leave the total at zero if the algorithm supports zero.</li><li><strong>One repetition:</strong> the total should equal the first value.</li><li><strong>Ordinary case:</strong> four repetitions should yield ten.</li><li><strong>Boundary case:</strong> the loop should stop when the counter equals four, not after adding an unintended fifth value.</li></ul>
+<p>When a test fails, compare the actual output with a hand trace. Find the first transition where the state differs. This is more effective than changing the last line, because the visible wrong answer may have been caused earlier.</p>
+<div class="callout"><strong>Compiler acceptance and algorithm correctness are different</strong><p>A valid program can still compute the wrong result. The compiler checks language rules; a trace and tests check behavior against a requirement.</p></div></section>
+
+<section><h2 id="common-errors">Common errors</h2>
+<ul><li><strong>Forgetting to update the loop state:</strong> the condition can remain true indefinitely.</li><li><strong>Updating after the wrong operation:</strong> adding the old counter rather than the incremented counter changes the sum.</li><li><strong>Putting output inside the loop:</strong> the program prints partial totals instead of one final total.</li><li><strong>Using a vague stopping condition:</strong> `counter &lt; 4` includes 1, 2, 3, and 4 only because the counter is incremented first; changing the statement order changes the result.</li><li><strong>Trusting an unexplained result:</strong> calculate a small example independently before concluding the algorithm is correct.</li></ul>
+<p>If the compiler reports an unknown identifier, check spelling and declaration order. If it reports a type mismatch, inspect the value and expected type. If the program compiles but never returns, review the condition and the state changes that can make it false.</p></section>
+
+<section><h2 id="practice">Practice</h2>
+<ol><li data-exercise><strong>Guided trace.</strong> Starting at zero, add each counter value from one through three. Fill in the total after each step.</li><li data-exercise><strong>Independent design.</strong> Describe an algorithm that prints “small” when a value is less than five and “large” otherwise. Do not write code yet.</li><li data-exercise><strong>Increasing difficulty.</strong> In the program, move <code>counter += 1</code> after <code>total += counter</code>. Trace the result and explain the difference.</li><li data-exercise><strong>Debugging.</strong> Remove <code>counter += 1</code>. Identify the repeated state and explain why the loop does not reach its stopping condition.</li></ol>
+<details class="exercise"><summary>Detailed corrections</summary><p><strong>1.</strong> Totals are 1 after the first value, 3 after the second, and 6 after the third. <strong>2.</strong> Input: one value. Decision: compare it with five. Output: “small” for values below five and “large” for five or above. The boundary value five belongs to “large.” <strong>3.</strong> The first repetition adds zero, then the counter increments. The next adds one, then two, then three; the final total is six. The original adds the incremented values one through four and returns ten. <strong>4.</strong> The counter remains zero and the condition `0 &lt; 4` remains true; state never progresses, so the loop does not terminate.</p></details>
+<div data-project><h3 id="mini-project">Mini-project: trace a countdown</h3><p>Design a countdown from three to one. Write the initial state, the condition that permits another step, what the body prints, how the state changes, and the final state. Then compare your design with a Vitte program using a mutable integer and a <code>while</code> loop.</p><details class="exercise"><summary>One possible design</summary><pre data-validate="run" data-stdout="3&#10;2&#10;1&#10;"><code class="language-vit">proc main()
+    mut remaining = 3
+    while remaining &gt; 0
+        println(remaining)
+        remaining -= 1</code></pre><p>The state starts at three. The body prints the current value and subtracts one. The condition becomes false at zero. Expected lines are 3, 2, and 1. This program is a suitable compile-and-run check after the command-line lesson; it does not print zero because the condition is tested first.</p></details></div></section>
+
+<section><h2 id="summary">Summary, glossary, and next lesson</h2><p>An algorithm is a finite, precise process. Sequence, selection, repetition, and decomposition organize work. Tracing records state changes; conditions determine decisions and loop termination; tests compare behavior with requirements. A compiler can accept source even when its algorithm is wrong.</p>
+<dl class="glossary-list"><dt>Algorithm</dt><dd>A precise, finite sequence of steps for solving a problem.</dd><dt>Condition</dt><dd>An expression whose Boolean result controls a decision or loop.</dd><dt>Decomposition</dt><dd>Breaking a larger problem into smaller named responsibilities.</dd><dt>State</dt><dd>The values and information available at one point in a computation.</dd><dt>Trace</dt><dd>A record of state changes through selected program steps.</dd></dl>
+<p>References: the official <a href="{{ '/language/reference/' | relative_url }}">language reference</a> and <a href="{{ '/cours/06-controle/' | relative_url }}">Decisions and repetition</a>. Continue into the <a href="{{ '/courses/#beginner' | relative_url }}">Beginner course</a> to learn Vitte bindings and expressions.</p></section>

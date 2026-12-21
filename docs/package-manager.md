@@ -27,7 +27,7 @@ Package versions use SemVer 2.0.0, independently of the compiler version. Suppor
 
 ## Installation and verification
 
-`install` and `add` accept one or more `NAME[@CONSTRAINT]` arguments. The manager stages a multi-name request atomically and rolls back manifest and installed state if resolution fails. Archives are SHA-256 checked before extraction. Extraction rejects unsafe paths, links, special files, duplicates, and configured size/count violations. Official Core additionally requires trusted Ed25519 verification.
+`install` and `add` accept one or more `NAME[@CONSTRAINT]` arguments. The manager stages a multi-name request atomically and rolls back manifest and installed state if resolution fails. Archives are SHA-256 checked before extraction. Extraction rejects unsafe paths, links, special files, duplicates, and configured size/count violations. Releases from the official registry also require trusted Ed25519 verification.
 
 `verify NAME` checks installed file hashes and locked release integrity. `repair NAME` fetches the exact locked release, preserves edited or untracked content under `.vitte/orphaned-packages/`, and restores managed files. Removal deletes only unchanged managed files and preserves modified/untracked content.
 
@@ -37,7 +37,7 @@ The official registry root is `https://vitte-lang.org`; its JSON v1 index is `/a
 
 ## Published packages today
 
-The live index contains Core `1.0.0` and JSON `0.1.1`. Core has a signed source archive compatible with compiler `1.0_12.2026` on the declared macOS AArch64 target. JSON is an external record whose metadata reports compatibility with Vitte `0.1.1`. IO and Math have source manifests but no registry releases; the fact that their modules exist in this checkout does not make `vitte install io` or `vitte install math` satisfiable from the official registry.
+The live index contains Core `1.0.0`, IO `0.1.0`, JSON `0.1.1`, and Math `0.1.0`. Core, IO, and Math have signed source archives compatible with compiler `1.0_12.2026`; IO and Math depend on Core `^1.0.0`. Core declares macOS AArch64. IO and Math leave their platform and architecture arrays empty, so their manifests do not publish target support declarations. JSON is an external record whose metadata reports compatibility with Vitte `0.1.1`. A registry release entry establishes package availability, not end-to-end compiler, runtime, or OS support.
 
 ## Package authoring
 

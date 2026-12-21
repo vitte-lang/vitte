@@ -97,10 +97,12 @@ Le monolithe `math/math.vitl` a été réparti en `math/arithmetic.vitl`, `math/
 `make install` installs the compiler, command-line tools, hosted runtime sources,
 package manager, documentation, examples, and editor resources. It does not
 copy `.vitl` package sources. Use `vitte install NAME` to add a package with a
-compatible release from the configured registry. Core has a published release;
-IO and Math have no official registry release at present. The source checkout
-can still resolve `package/core`, `package/io`, and `package/math` through its
-module path.
+compatible release from the configured registry. The official registry lists
+Core `1.0.0`, IO `0.1.0`, and Math `0.1.0` as signed source releases. IO and
+Math depend on Core `^1.0.0`; their platform and architecture arrays are empty,
+while Core declares macOS AArch64. A registry release is not a precompiled
+library or proof of native portability. A source checkout can also resolve
+`package/core`, `package/io`, and `package/math` through its module path.
 
 The Linux and macOS installer verifier compiles and runs a package-free native
 program. Windows native compilation remains unsupported and has no validated
@@ -119,8 +121,9 @@ native installer payload.
   numeric limits, binary data, overlap, UTF-8 edge cases, time helpers, and PTY
   terminal sequences and dimensions.
 - Package builds currently create deterministic source archives. They do not
-  produce architecture-specific compiled library artifacts. IO and Math have
-  no published signed registry archives.
+  produce architecture-specific compiled library artifacts. IO and Math now
+  have published signed source archives; their registry manifests do not
+  declare platform or architecture support.
 
 Benchmark results are specific to their recorded host and workload. They do not
 replace measurements of application workloads. Native tests using UBSan do not

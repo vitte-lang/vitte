@@ -40,6 +40,6 @@ This actual payload does **not** meet the lean-installer requirement in this sit
 
 ## Separate package downloads
 
-Package archives are independent of compiler installers. Core `1.0.0` has a signed source archive in the Vitte static registry. JSON `0.1.1` points to an external GitHub release. IO `0.1.0` and Math `0.1.0` are source manifests without official registry downloads. Their missing archives, checksums, and signatures cannot be supplied as links.
+Package archives are independent of compiler installers. Core `1.0.0`, IO `0.1.0`, and Math `0.1.0` have signed source archives in the Vitte static registry; JSON `0.1.1` points to an external GitHub release. IO and Math leave platform and architecture declarations empty and depend on Core, whose manifest declares macOS AArch64. These are source releases, not precompiled packages or compiler installers. Use the [registry catalogue]({{ '/registry/' | relative_url }}) for manifests, digests, and archive links.
 
 Shoebill Editor, VFD-E, and Vittesh have no separate downloadable release asset verified by this site audit. Their source build or repository status is documented on the [Developer tools]({{ '/tools/' | relative_url }}) pages.

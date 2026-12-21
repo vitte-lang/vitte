@@ -1,0 +1,75 @@
+---
+layout: lesson
+lang: en
+title: Files, folders, and paths
+description: Learn how programs and projects are stored, how folders organize them, and how paths identify files.
+permalink: /cours/absolute/02-files-and-folders/
+section: Learn
+section_url: /courses/
+course: absolute-beginner
+course_name: Absolute Beginner course
+course_order: 2
+chapter: "01"
+difficulty: Absolute beginner
+duration: 40 minutes
+minutes: 40
+prerequisites: Computers, programs, and data.
+lead: A compiler can only work with files it can locate. This lesson teaches the vocabulary and habits needed to find source code without assuming prior terminal experience.
+objectives: Distinguish files from folders; recognize file names and extensions; read absolute and relative paths; understand a project directory; identify safe file operations; describe how Vitte source files are organized.
+takeaway: A path names a location in a directory tree, and a relative path is interpreted from a current location.
+---
+
+<section><h2 id="file-folder">File and folder</h2>
+<p>A <strong>file</strong> is a named collection of stored information. A text editor saves the characters of a Vitte program in a source file such as `hello.vit`. A <strong>folder</strong>, also called a directory, groups files and other folders. A folder may contain several projects, while one project folder commonly contains its source files and a manifest.</p>
+<p>The icons shown by a graphical file manager are a convenient view of this organization. The underlying idea is a tree: one folder contains child entries, and a child folder can contain more entries. A folder's location is determined by the folders above it and its own name.</p>
+<pre><code class="language-text">learning/
+└── first-program/
+    ├── hello.vit
+    └── notes.txt</code></pre>
+<p>Here, `learning` contains `first-program`; `first-program` contains two files. The drawing is only notation for a directory tree; the vertical lines and arrows are not names that you type into a path.</p>
+<table><thead><tr><th>Item</th><th>Example</th><th>Practical meaning</th></tr></thead><tbody><tr><th scope="row">File name</th><td><code>hello</code></td><td>The user-chosen part of a name.</td></tr><tr><th scope="row">Extension</th><td><code>.vit</code></td><td>A conventional suffix that hints at the file's purpose.</td></tr><tr><th scope="row">Directory</th><td><code>first-program</code></td><td>A named container in the file tree.</td></tr><tr><th scope="row">Project</th><td>A directory containing related source and project configuration.</td><td>A working unit that tools can build or inspect together.</td></tr></tbody></table></section>
+
+<section><h2 id="extensions">Names and extensions</h2>
+<p>In Vitte, `.vit` is the conventional extension for a program source file and `.vitl` for a library module. An extension is part of the name on many systems, even when the graphical interface hides it. Changing a file's extension does not translate its contents or make incompatible syntax valid. It only changes the name.</p>
+<p>Choose names that are easy to recognize. Prefer `temperature.vit` over a name such as `new2-final-really.vit`. Avoid relying on case differences such as `Main.vit` and `main.vit`; some file systems treat those as the same name. Avoid special punctuation and trailing spaces, especially in material that must work across different systems.</p>
+<p>Text files should be saved as plain text with UTF-8 encoding. A word processor may add formatting data that a compiler does not expect. If a compiler reports strange characters on the first line, check the file type and encoding in the editor rather than immediately changing the language code.</p></section>
+
+<section><h2 id="paths">How a path identifies a file</h2>
+<p>A <strong>path</strong> describes where an item is located. An absolute path begins at the file system's root. A relative path begins at a current directory chosen by the application or command. The exact root notation varies across operating systems, so use the examples below as models rather than assuming every machine uses one spelling.</p>
+<table><thead><tr><th>Path form</th><th>Example</th><th>Interpretation</th></tr></thead><tbody><tr><th scope="row">Relative path</th><td><code>hello.vit</code></td><td>A file named `hello.vit` in the current directory.</td></tr><tr><th scope="row">Relative child path</th><td><code>src/main.vit</code></td><td>`main.vit` inside a child folder named `src`.</td></tr><tr><th scope="row">Parent reference</th><td><code>../shared/info.txt</code></td><td>Move to the parent directory, then enter `shared`.</td></tr><tr><th scope="row">Absolute POSIX path</th><td><code>/Users/ava/learning/hello.vit</code></td><td>Start at `/`, then follow each directory component.</td></tr></tbody></table>
+<p>The current directory is sometimes called the working directory. When a command says `vitte check hello.vit`, the shell starts the command with a working directory; the driver searches for `hello.vit` relative to that directory. If the file exists elsewhere, the compiler may report that it cannot open the source. That is a path problem, not a syntax problem.</p>
+<h3 id="project-layout">A small Vitte project</h3><pre><code class="language-text">counter-project/
+├── vitte.toml
+└── src/
+    └── main.vit</code></pre>
+<p>`counter-project` is the project directory. `vitte.toml` is the project manifest used by the current driver. `src/main.vit` is a conventional location for source, but a single-file command can also check an explicitly named source. Do not assume that the folder name changes what the source code means.</p></section>
+
+<section><h2 id="safe-file-work">Safe file operations</h2>
+<p>Creating, renaming, copying, moving, and deleting are different operations. Create a new text file when you need a new source. Rename only when you intend to change its name. Copy when you need a separate version. Move when its location should change. Deletion removes the selected item and may be difficult to reverse.</p>
+<ul><li>Before deleting or moving, read the full selected path and file name.</li><li>Keep a copy of important work in a backup location or version-control repository.</li><li>Do not put a source file inside a compiler installation folder; use a project folder you own.</li><li>Do not run a command copied from a page until you understand the directory it will affect.</li><li>Use one folder per small project so that source, notes, and outputs stay together.</li></ul>
+<p>Compiled output and source are separate files. If you build an executable named `hello`, the source `hello.vit` remains the editable text. Deleting the executable does not delete the source; deleting the source does not necessarily remove an already built executable.</p></section>
+
+<section><h2 id="examples">Progressive examples</h2>
+<p><strong>Example 1: a filename.</strong> In `hello.vit`, `hello` is the file name and `.vit` is its extension. This tells a person which language source they are looking at; the compiler still reads the actual text.</p>
+<p><strong>Example 2: a relative path.</strong> If the working directory is `first-program`, then `src/main.vit` identifies the `main.vit` file below that folder. If the working directory is its parent `learning`, the same path refers to a different location and may not exist.</p>
+<p><strong>Example 3: a command and a path.</strong> From the directory containing `hello.vit`, run <code>vitte check hello.vit</code>. If you are elsewhere, first change to the project directory in the terminal or provide the correct path. The command's words are not part of the source file.</p>
+<p>Vitte does not infer a directory structure from the name of a variable, and `.vit` does not mean the file contains a compiled executable. Keep the distinction between the path, the source text, the command, and the output artifact clear.</p></section>
+
+<section><h2 id="errors">Common errors and how to diagnose them</h2>
+<table><thead><tr><th>Symptom</th><th>Likely layer</th><th>First check</th></tr></thead><tbody><tr><td>“No such file” or “cannot open source”</td><td>Path or file system</td><td>Confirm the working directory, spelling, and extension.</td></tr><tr><td>Unexpected symbols at the start of source</td><td>Encoding or file contents</td><td>Check that the editor saved plain UTF-8 text.</td></tr><tr><td>Vitte diagnostic points to a line in the file</td><td>Language source</td><td>Read the first diagnostic and inspect that exact line and its indentation.</td></tr><tr><td>Several commands use the wrong project</td><td>Working directory</td><td>Stop and confirm the current folder before building or deleting anything.</td></tr></tbody></table>
+<p>A diagnostic about an unknown name is different from a missing-file message. A missing-file message occurs before the compiler can analyze Vitte syntax. Do not “fix” a path error by renaming a variable or changing an operator; locate the intended file first.</p></section>
+
+<section><h2 id="practice">Practice</h2>
+<ol><li data-exercise><strong>Guided.</strong> In the tree above, write the relative path from `first-program` to `hello.vit` and to `notes.txt`.</li><li data-exercise><strong>Independent.</strong> A terminal is open in `learning`, and the program file is `first-program/hello.vit`. Give the path you would pass to `vitte check`.</li><li data-exercise><strong>Increasing difficulty.</strong> A compiler says `src/main.vit` cannot be found, but the editor shows `main.vit` in a `source` folder. List the mismatches you would inspect before changing code.</li><li data-exercise><strong>Professional practice.</strong> Design a directory layout for two small Vitte programs, each with a source file and a text note. Explain why unrelated programs should not share one ambiguous `main.vit` folder.</li></ol>
+<details class="exercise"><summary>Detailed corrections</summary><p><strong>1.</strong> Both files are directly inside `first-program`, so their relative paths are `hello.vit` and `notes.txt`. <strong>2.</strong> `first-program/hello.vit`. <strong>3.</strong> Check the requested directory `src` versus the actual `source`, check current directory, exact spelling and case, and the file extension. The compiler cannot parse a file it did not open. <strong>4.</strong> One possible layout is `projects/temperature/main.vit`, `projects/temperature/notes.txt`, `projects/countdown/main.vit`, and `projects/countdown/notes.txt`; each project directory provides an unambiguous working location.</p></details>
+<div data-project><h3 id="mini-project">Mini-project: create a source map</h3><p>Draw a directory tree for a folder named `practice` with two child folders, `greetings` and `numbers`. Put a `.vit` source and a `.txt` note in each child. Write the relative path from `practice` to every file and mark which file the compiler should check first.</p><details class="exercise"><summary>One possible solution</summary><pre><code class="language-text">practice/
+├── greetings/
+│   ├── hello.vit
+│   └── notes.txt
+└── numbers/
+    ├── total.vit
+    └── notes.txt</code></pre><p>From `practice`, the source paths are `greetings/hello.vit` and `numbers/total.vit`. Either is a valid first file; select the one whose program you want to inspect. The repeated note name is unambiguous because each note lives in a separate directory.</p></details></div></section>
+
+<section><h2 id="summary">Summary, glossary, and next lesson</h2><p>Files store information; folders organize files; paths identify locations. Relative paths depend on the working directory. Vitte program source commonly uses `.vit`, while library modules use `.vitl`. Keep source, notes, and build artifacts distinct and verify paths before running commands.</p>
+<dl class="glossary-list"><dt>Directory</dt><dd>A named container for files and child directories.</dd><dt>Extension</dt><dd>A suffix in a file name, often used as a convention for file type.</dd><dt>File</dt><dd>A named unit of stored information.</dd><dt>Path</dt><dd>A sequence of location components that identifies a file or directory.</dd><dt>Working directory</dt><dd>The directory from which a process interprets relative paths.</dd></dl>
+<p>References: the official <a href="{{ '/getting-started/' | relative_url }}">getting-started guide</a> and <a href="{{ '/cli/' | relative_url }}">command reference</a>. Continue to <a href="{{ '/cours/absolute/03-terminal/' | relative_url }}">Using a terminal safely</a>.</p></section>

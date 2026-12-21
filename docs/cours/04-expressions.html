@@ -76,7 +76,9 @@ takeaway: Every valid expression has a type and a meaning. Operator precedence d
         Consider the following arithmetic expression:
     </p>
 
-    <pre><code class="language-vit">12 + 30</code></pre>
+    <pre data-validate="run" data-stdout="42&#10;"><code class="language-vit">proc main()
+    const result: i32 = 12 + 30
+    println(result)</code></pre>
 
     <table>
         <thead>
@@ -545,10 +547,17 @@ takeaway: Every valid expression has a type and a meaning. Operator precedence d
     </table>
 
     <p>
-        These examples use positive operands. The exact rounding
-        and remainder behavior for negative operands must follow
-        the documented compiler semantics.
+        For signed integer operands, the current compiler truncates
+        division toward zero and gives the remainder the dividend's
+        sign when the remainder is nonzero. This is demonstrated by
+        <code>-7 / 3 == -2</code>, <code>-7 % 3 == -1</code>,
+        <code>7 / -3 == -2</code>, and <code>7 % -3 == 1</code>.
     </p>
+    <pre data-validate="run" data-stdout="-2&#10;-1&#10;-2&#10;1&#10;"><code class="language-vit">proc main()
+    println(-7 / 3)
+    println(-7 % 3)
+    println(7 / -3)
+    println(7 % -3)</code></pre>
 
     <h3 id="floating-division">Floating-point division</h3>
 
@@ -573,13 +582,19 @@ takeaway: Every valid expression has a type and a meaning. Operator precedence d
         mathematical quotient.
     </p>
 
-    <pre><code class="language-vit">proc main()
-    const result = 10 / 0
-    println(result)</code></pre>
+    <pre data-validate="reject" data-diagnostic="division by zero"><code class="language-vit">const invalid_quotient: i32 = 10 / 0
+
+proc main()
+    println(invalid_quotient)</code></pre>
 
     <p>
-        This example is intentionally invalid. Division by zero
-        is rejected during constant evaluation.
+        This global initializer must be evaluated during compilation,
+        so the constant evaluator rejects division by zero. A local
+        immutable binding inside a procedure is not necessarily evaluated
+        at compile time: the current source checker accepts a local
+        <code>const result = 10 / 0</code> and the invalid operation remains
+        a runtime hazard. <code>const</code> guarantees no reassignment; it
+        does not mean every local initializer is a compile-time constant.
     </p>
 
     <p>
@@ -767,79 +782,21 @@ takeaway: Every valid expression has a type and a meaning. Operator precedence d
 
 <section>
     <h2 id="precedence-table">16. Operator precedence reference</h2>
-
-    <p>
-        The following table summarizes the precedence groups
-        documented for the expressions introduced in this chapter.
-        Higher groups bind more tightly than lower groups.
-    </p>
-
+    <p>These groups follow the current grammar from lower to higher binding strength. Parentheses explicitly override the default grouping.</p>
     <table>
-        <thead>
-            <tr>
-                <th scope="col">Priority</th>
-                <th scope="col">Operators</th>
-                <th scope="col">Category</th>
-            </tr>
-        </thead>
+        <thead><tr><th scope="col">Level</th><th scope="col">Forms</th><th scope="col">Meaning</th></tr></thead>
         <tbody>
-            <tr>
-                <td>Explicit grouping</td>
-                <td><code>(...)</code></td>
-                <td>Parenthesized expression.</td>
-            </tr>
-            <tr>
-                <td>High</td>
-                <td><code>not</code></td>
-                <td>Unary Boolean negation.</td>
-            </tr>
-            <tr>
-                <td>Multiplicative</td>
-                <td><code>*</code>, <code>/</code>, <code>%</code></td>
-                <td>Multiplication, division, remainder.</td>
-            </tr>
-            <tr>
-                <td>Additive</td>
-                <td><code>+</code>, <code>-</code></td>
-                <td>Addition and subtraction.</td>
-            </tr>
-            <tr>
-                <td>Comparison</td>
-                <td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td>
-                <td>Equality and ordering.</td>
-            </tr>
-            <tr>
-                <td>Logical conjunction</td>
-                <td><code>and</code></td>
-                <td>Boolean conjunction.</td>
-            </tr>
-            <tr>
-                <td>Low</td>
-                <td><code>or</code></td>
-                <td>Boolean disjunction.</td>
-            </tr>
+            <tr><td>1 · Lowest</td><td><code>or</code></td><td>Boolean disjunction.</td></tr>
+            <tr><td>2</td><td><code>and</code></td><td>Boolean conjunction.</td></tr>
+            <tr><td>3</td><td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>Equality and ordering comparisons.</td></tr>
+            <tr><td>4</td><td><code>+</code>, <code>-</code></td><td>Binary addition and subtraction.</td></tr>
+            <tr><td>5</td><td><code>*</code>, <code>/</code>, <code>%</code></td><td>Multiplication, division and remainder.</td></tr>
+            <tr><td>6</td><td>Unary <code>+</code>, <code>-</code>, <code>not</code>, address-of <code>&amp;</code> / <code>&amp;mut</code>, dereference <code>*</code></td><td>Prefix operations.</td></tr>
+            <tr><td>7</td><td><code>as Type</code></td><td>Explicit cast applied to a postfix expression.</td></tr>
+            <tr><td>8 · Highest</td><td>Procedure calls, indexing, field selection</td><td>Postfix operations.</td></tr>
         </tbody>
     </table>
-
-    <p>
-        Unary arithmetic operators operate on one operand.
-        Their complete interaction with casts and other prefix
-        forms is specified by the current grammar.
-    </p>
-
-    <p>
-        Assignment is not included in this expression precedence
-        table because assignment is a statement.
-    </p>
-
-    <div class="callout">
-        <strong>Prefer explicit grouping</strong>
-        <p>
-            Parentheses communicate the intended structure directly.
-            They are especially useful when combining arithmetic,
-            comparisons, conversions, and Boolean operators.
-        </p>
-    </div>
+    <p>Assignment (<code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>) is statement syntax and is not part of this expression table. The grammar does not expose exponentiation, bitwise operators or a general pointer-arithmetic operator.</p>
 </section>
 
 <section>
@@ -957,10 +914,18 @@ takeaway: Every valid expression has a type and a meaning. Operator precedence d
     println(first)
     println(second)</code></pre>
 
+    <pre data-validate="run" data-stdout="12&#10;"><code class="language-vit">proc main()
+    println(20 - 5 - 3)</code></pre>
+
     <p>
-        Explicit parentheses avoid depending on an assumed
-        associativity rule. Consult the grammar for the exact
-        grouping of unparenthesized operator sequences.
+        The parser builds repeated additive and multiplicative
+        operators from left to right: <code>20 - 5 - 3</code> groups
+        as <code>(20 - 5) - 3</code> and evaluates to 12. Parentheses
+        remain the clearest way to make non-default grouping visible.
+        The same parse-loop rule applies to repeated comparison,
+        conjunction and disjunction operators, although type checking
+        can reject a chain whose intermediate result is incompatible
+        with its next operand.
     </p>
 </section>
 
@@ -1444,7 +1409,11 @@ is logically equivalent to
         operators without requiring an additional operator.
     </p>
 
-    <pre><code class="language-vit">(a and (not b)) or ((not a) and b)</code></pre>
+    <pre data-validate="check"><code class="language-vit">proc main()
+    const a: Bool = true
+    const b: Bool = false
+    const exactly_one = (a and (not b)) or ((not a) and b)
+    println(exactly_one)</code></pre>
 
     <table>
         <thead>
@@ -1577,7 +1546,7 @@ is logically equivalent to
         truth values.
     </p>
 
-    <pre><code class="language-vit">proc main()
+    <pre data-validate="reject" data-diagnostic="Cannot promote"><code class="language-vit">proc main()
     const value: i32 = 42
     const result = value and true
     println(result)</code></pre>
@@ -1647,51 +1616,19 @@ is logically equivalent to
 
 <section>
     <h2 id="short-circuit">36. Short-circuit evaluation</h2>
+    <p>Short-circuit evaluation skips a Boolean right operand when the left operand already determines the result: <code>false and right</code> is false without evaluating <code>right</code>, and <code>true or right</code> is true without evaluating <code>right</code>.</p>
+    <p>The current compiler implements this by evaluating the left operand first and emitting a conditional branch before generating the right-hand expression.</p>
+    <pre data-validate="run" data-stdout="false&#10;true&#10;"><code class="language-vit">proc report() -&gt; Bool
+    println("right operand evaluated")
+    return true
 
-    <p>
-        Some programming languages implement Boolean conjunction
-        and disjunction using short-circuit evaluation.
-    </p>
-
-    <p>
-        Short-circuit evaluation means that the second operand
-        may not need to be evaluated when the first operand
-        already determines the Boolean result.
-    </p>
-
-    <table>
-        <thead>
-            <tr>
-                <th scope="col">Expression structure</th>
-                <th scope="col">Known logical result</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr><td><code>false and B</code></td><td>false</td></tr>
-            <tr><td><code>true or B</code></td><td>true</td></tr>
-        </tbody>
-    </table>
-
-    <p>
-        The truth table alone does not establish whether the
-        compiler evaluates the second operand.
-    </p>
-
-    <p>
-        The current compiler implementation and language reference
-        must establish the actual evaluation guarantees before
-        programmers rely on this behavior.
-    </p>
-
-    <div class="callout warning">
-        <strong>Safety-critical conditions</strong>
-        <p>
-            Do not rely on an unverified short-circuit guarantee
-            to prevent division by zero, invalid pointer access,
-            or another potentially invalid operation.
-            Use explicit control flow when necessary.
-        </p>
-    </div>
+proc main()
+    const conjunction = false and report()
+    const disjunction = true or report()
+    println(conjunction)
+    println(disjunction)</code></pre>
+    <p>Neither call to <code>report</code> runs: the first result is already false and the second is already true. Use explicit control flow when correctness depends on this behavior, and avoid placing unrelated effects in Boolean operands.</p>
+    <div class="callout warning"><strong>Keep guarded operations explicit</strong><p>Short-circuiting is implemented for these Boolean operators, but a separate <code>if</code> block often makes a safety precondition easier to audit. Keep the operation and its guard visibly connected.</p></div>
 </section>
 
 <section>
@@ -1753,7 +1690,10 @@ is logically equivalent to
         the same arithmetic update as:
     </p>
 
-    <pre><code class="language-vit">count = count + 5</code></pre>
+    <pre data-validate="run" data-stdout="15&#10;"><code class="language-vit">proc main()
+    mut count: i32 = 10
+    count = count + 5
+    println(count)</code></pre>
 
     <h3>Repeated updates</h3>
 
@@ -1856,7 +1796,7 @@ is logically equivalent to
 
     <h3>Incompatible operands</h3>
 
-    <pre><code class="language-vit">proc main()
+    <pre data-validate="reject" data-diagnostic="Cannot promote"><code class="language-vit">proc main()
     const first: String = "Vitte"
     const second: i32 = 20
 
@@ -1882,7 +1822,7 @@ is logically equivalent to
         mathematical domains.
     </p>
 
-    <pre><code class="language-vit">proc main()
+    <pre data-validate="reject" data-diagnostic="Cannot promote i32 and u32"><code class="language-vit">proc main()
     const signed_value: i32 = 10
     const unsigned_value: u32 = 20
 
@@ -1927,8 +1867,11 @@ is logically equivalent to
     <h2 id="numeric-conversions">42. Explicit conversions in expressions</h2>
 
     <p>
-        The <code>as</code> operator requests a supported
-        explicit conversion.
+        The <code>as</code> operator requests an explicit numeric
+        cast. The checker accepts numeric source and destination
+        types; it also accepts <code>null as *T</code> and
+        <code>null as *const T</code> to assign a pointer type to null.
+        It does not provide conversions between strings and numbers.
     </p>
 
     <pre data-validate="check"><code class="language-vit">proc main()
@@ -1941,6 +1884,18 @@ is logically equivalent to
         A cast produces a value with the requested destination
         type. It does not modify the original binding.
     </p>
+
+    <div class="callout warning">
+        <strong>A cast is not a checked conversion</strong>
+        <p>
+            The cast does not prove that the value fits the destination.
+            Narrowing an integer can discard high bits; converting a
+            floating value outside an integer destination's range follows
+            the generated target operation and is not a portable range
+            check. Validate the range first or use a Core conversion API
+            whose declared result explicitly reports status.
+        </p>
+    </div>
 
     <h3>Conversion before arithmetic</h3>
 
@@ -2976,226 +2931,9 @@ Native compilation</code></pre>
 </section>
 
 <section>
-    <h2 id="quiz">61. Interactive knowledge assessment</h2>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>1. What does an expression produce?</legend>
-            <label><input type="radio" name="q04-01" value="a" data-feedback="An expression does not necessarily create a binding.">A new binding.</label>
-            <label><input type="radio" name="q04-01" value="b" data-feedback="Correct. An expression computes or represents a value.">A value.</label>
-            <label><input type="radio" name="q04-01" value="c" data-feedback="Expressions do not necessarily modify state.">A mutable variable.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>2. What is the result of 2 + 3 * 4?</legend>
-            <label><input type="radio" name="q04-02" value="a" data-feedback="20 requires explicit grouping of the addition.">20</label>
-            <label><input type="radio" name="q04-02" value="b" data-feedback="Evaluate multiplication before addition.">24</label>
-            <label><input type="radio" name="q04-02" value="c" data-feedback="Correct. Multiplication binds more tightly than addition.">14</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>3. What is the result of (2 + 3) * 4?</legend>
-            <label><input type="radio" name="q04-03" value="a" data-feedback="Correct. Parentheses group the addition first.">20</label>
-            <label><input type="radio" name="q04-03" value="b" data-feedback="14 is the result without the parentheses.">14</label>
-            <label><input type="radio" name="q04-03" value="c" data-feedback="The grouped sum is five.">9</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>4. What is the integer result of 17 / 5?</legend>
-            <label><input type="radio" name="q04-04" value="a" data-feedback="3.4 is the mathematical fractional quotient.">3.4</label>
-            <label><input type="radio" name="q04-04" value="b" data-feedback="Correct. The integer quotient is three.">3</label>
-            <label><input type="radio" name="q04-04" value="c" data-feedback="Two is the remainder.">2</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>5. What is the result of 17 % 5?</legend>
-            <label><input type="radio" name="q04-05" value="a" data-feedback="Three is the quotient.">3</label>
-            <label><input type="radio" name="q04-05" value="b" data-feedback="Five is the divisor.">5</label>
-            <label><input type="radio" name="q04-05" value="c" data-feedback="Correct. The remainder is two.">2</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>6. Which operator tests equality?</legend>
-            <label><input type="radio" name="q04-06" value="a" data-feedback="Correct. Double equals compares compatible values.">==</label>
-            <label><input type="radio" name="q04-06" value="b" data-feedback="Single equals performs assignment.">=</label>
-            <label><input type="radio" name="q04-06" value="c" data-feedback="This operator tests inequality.">!=</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>7. What type does an integer comparison produce?</legend>
-            <label><input type="radio" name="q04-07" value="a" data-feedback="The operands may be integers, but the result is logical.">i32</label>
-            <label><input type="radio" name="q04-07" value="b" data-feedback="Correct. Comparison produces a Boolean value.">Bool</label>
-            <label><input type="radio" name="q04-07" value="c" data-feedback="A comparison does not produce textual information.">String</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>8. What is the result of true and false?</legend>
-            <label><input type="radio" name="q04-08" value="a" data-feedback="Both operands must be true.">true</label>
-            <label><input type="radio" name="q04-08" value="b" data-feedback="Boolean operators produce Bool values.">1</label>
-            <label><input type="radio" name="q04-08" value="c" data-feedback="Correct. One operand is false.">false</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>9. What is the result of true or false?</legend>
-            <label><input type="radio" name="q04-09" value="a" data-feedback="Correct. At least one operand is true.">true</label>
-            <label><input type="radio" name="q04-09" value="b" data-feedback="Logical disjunction requires only one true operand.">false</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>10. What is the result of not true?</legend>
-            <label><input type="radio" name="q04-10" value="a" data-feedback="Negation reverses the logical value.">true</label>
-            <label><input type="radio" name="q04-10" value="b" data-feedback="Correct. Negating true produces false.">false</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>11. Which binds more tightly: and or or?</legend>
-            <label><input type="radio" name="q04-11" value="a" data-feedback="Correct. Conjunction has higher precedence.">and</label>
-            <label><input type="radio" name="q04-11" value="b" data-feedback="Disjunction has lower precedence.">or</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>12. Which expression accepts values from zero through nine?</legend>
-            <label><input type="radio" name="q04-12" value="a" data-feedback="This expression also accepts ten.">value &gt;= 0 and value &lt;= 10</label>
-            <label><input type="radio" name="q04-12" value="b" data-feedback="This expression excludes zero.">value &gt; 0 and value &lt; 10</label>
-            <label><input type="radio" name="q04-12" value="c" data-feedback="Correct. The lower boundary is inclusive and the upper boundary is exclusive.">value &gt;= 0 and value &lt; 10</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>13. Can an integer be used directly with and?</legend>
-            <label><input type="radio" name="q04-13" value="a" data-feedback="Vitte does not implicitly treat integers as truth values.">Yes.</label>
-            <label><input type="radio" name="q04-13" value="b" data-feedback="Correct. Logical operators require Bool operands.">No.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>14. What does count += 5 require?</legend>
-            <label><input type="radio" name="q04-14" value="a" data-feedback="Correct. The destination must be mutable and the arithmetic must be type-compatible.">A mutable compatible destination.</label>
-            <label><input type="radio" name="q04-14" value="b" data-feedback="An immutable binding cannot be updated.">A const binding.</label>
-            <label><input type="radio" name="q04-14" value="c" data-feedback="Compound assignment is not restricted to floating-point values.">An f64 binding only.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>15. What is the appropriate way to prevent invalid integer division?</legend>
-            <label><input type="radio" name="q04-15" value="a" data-feedback="Parentheses cannot make division by zero valid.">Add parentheses.</label>
-            <label><input type="radio" name="q04-15" value="b" data-feedback="A validity flag alone does not prevent execution.">Calculate a flag and ignore it.</label>
-            <label><input type="radio" name="q04-15" value="c" data-feedback="Correct. Validate the operands and guard execution.">Validate and guard the operation.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>16. Are all integer arithmetic operations universally checked for overflow at runtime?</legend>
-            <label><input type="radio" name="q04-16" value="a" data-feedback="The language does not promise universal runtime overflow checking.">Yes.</label>
-            <label><input type="radio" name="q04-16" value="b" data-feedback="Correct. Establish numeric bounds before potentially overflowing operations.">No.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>17. When should operands be widened to prevent an intermediate range violation?</legend>
-            <label><input type="radio" name="q04-17" value="a" data-feedback="Correct. Widen before performing the potentially overflowing computation.">Before arithmetic.</label>
-            <label><input type="radio" name="q04-17" value="b" data-feedback="The preceding computation may already have lost information.">Only after arithmetic.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="c">
-        <fieldset>
-            <legend>18. What does a Boolean truth table establish?</legend>
-            <label><input type="radio" name="q04-18" value="a" data-feedback="Truth tables do not establish processor instruction order.">Machine instruction order.</label>
-            <label><input type="radio" name="q04-18" value="b" data-feedback="Short-circuit behavior requires an evaluation guarantee.">Short-circuit execution guarantees.</label>
-            <label><input type="radio" name="q04-18" value="c" data-feedback="Correct. A truth table describes the logical result for each input combination.">Logical results.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="b">
-        <fieldset>
-            <legend>19. Does a successful parse prove that operand types are compatible?</legend>
-            <label><input type="radio" name="q04-19" value="a" data-feedback="Parsing checks grammatical structure rather than every semantic requirement.">Yes.</label>
-            <label><input type="radio" name="q04-19" value="b" data-feedback="Correct. Semantic analysis must establish type compatibility.">No.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-
-    <form class="quiz" data-quiz data-correct="a">
-        <fieldset>
-            <legend>20. Which practice improves the readability of complex calculations?</legend>
-            <label><input type="radio" name="q04-20" value="a" data-feedback="Correct. Named intermediate results communicate domain meaning.">Use descriptive intermediate bindings.</label>
-            <label><input type="radio" name="q04-20" value="b" data-feedback="Removing grouping can make the intended calculation less clear.">Remove every parenthesis.</label>
-            <label><input type="radio" name="q04-20" value="c" data-feedback="Unnecessary casts can conceal representation problems.">Cast every operand indiscriminately.</label>
-        </fieldset>
-        <button class="icon-button" type="submit">Check answer</button>
-        <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
-    </form>
-</section>
-
-<section>
     <h2 id="projects">62. Practical projects</h2>
 
-    <h3 id="project-invoice">Project 1 — Invoice calculator</h3>
+    <h3 id="project-invoice" data-project>Project 1 — Invoice calculator</h3>
 
     <p>
         Create a program that calculates an invoice using
@@ -3263,7 +3001,7 @@ Native compilation</code></pre>
         </p>
     </details>
 
-    <h3 id="project-duration">Project 2 — Duration converter</h3>
+    <h3 id="project-duration" data-project>Project 2 — Duration converter</h3>
 
     <p>
         Convert a duration expressed in seconds into days,
@@ -3315,7 +3053,7 @@ Native compilation</code></pre>
         </p>
     </details>
 
-    <h3 id="project-storage">Project 3 — Storage capacity report</h3>
+    <h3 id="project-storage" data-project>Project 3 — Storage capacity report</h3>
 
     <p>
         Represent a storage device using integer byte quantities.
@@ -3368,7 +3106,7 @@ Native compilation</code></pre>
         </p>
     </details>
 
-    <h3 id="project-access">Project 4 — Access condition model</h3>
+    <h3 id="project-access" data-project>Project 4 — Access condition model</h3>
 
     <p>
         Construct a simplified Boolean model of access requirements.
@@ -3419,7 +3157,7 @@ Native compilation</code></pre>
         </p>
     </details>
 
-    <h3 id="project-academic">Project 5 — Academic results calculator</h3>
+    <h3 id="project-academic" data-project>Project 5 — Academic results calculator</h3>
 
     <p>
         Calculate the average of three grades and determine
@@ -3462,7 +3200,7 @@ Native compilation</code></pre>
     </details>
 </section>
 
-<section>
+<section data-final-exam>
     <h2 id="final-examination">63. Final chapter examination</h2>
 
     <p>

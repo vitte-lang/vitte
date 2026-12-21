@@ -19,9 +19,9 @@ The compiler version uses a project-specific format and is not SemVer. Do not co
 | Package | Version | Recorded date/status | Release evidence |
 | --- | ---: | --- | --- |
 | Core | `1.0.0` | Initial signed package release, 2026-12-20 | [Static registry manifest]({{ '/api/v1/packages/core/1.0.0/manifest.json' | relative_url }}) and [archive]({{ '/registry/releases/core-1.0.0.tar.gz' | relative_url }}). |
+| IO | `0.1.0` | Signed source archive listed in the official index | [Static registry manifest]({{ '/api/v1/packages/io/0.1.0/manifest.json' | relative_url }}) and [archive]({{ '/registry/releases/io-0.1.0.tar.gz' | relative_url }}). Platform and architecture arrays are empty. |
+| Math | `0.1.0` | Signed source archive listed in the official index | [Static registry manifest]({{ '/api/v1/packages/math/0.1.0/manifest.json' | relative_url }}) and [archive]({{ '/registry/releases/math-0.1.0.tar.gz' | relative_url }}). Platform and architecture arrays are empty. |
 | JSON | `0.1.1` | External registry record dated 2026-10-27 | [External release](https://github.com/Vitte-Foundation/json/releases/tag/v0.1.1); its compatibility metadata refers to Vitte `0.1.1`. |
-| IO | `0.1.0` | Unreleased source version | No registry version or archive. |
-| Math | `0.1.0` | Unreleased source version | No registry version or archive. |
 
 Each package has its own SemVer sequence. Registry entries are source archive releases; they are not compiler installers.
 

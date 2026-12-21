@@ -1,0 +1,69 @@
+---
+layout: lesson
+lang: en
+title: Bits, bytes, and number representation
+description: Explore binary digits, place value, bytes, hexadecimal notation, and Vitte integer literals.
+permalink: /cours/absolute/04-binary-data/
+section: Learn
+section_url: /courses/
+course: absolute-beginner
+course_name: Absolute Beginner course
+course_order: 4
+chapter: "03"
+difficulty: Absolute beginner
+duration: 50 minutes
+minutes: 50
+prerequisites: Computers, programs, and data; files, folders, and paths; using a terminal safely.
+lead: Computers represent information with states that software models as zeroes and ones. Place value turns those bits into numbers that people can reason about.
+objectives: Read binary place values; convert small binary values to decimal; recognize a byte and hexadecimal shorthand; distinguish representation from meaning; write supported binary, octal, decimal, and hexadecimal integer literals in Vitte.
+takeaway: A bit pattern has no single meaning by itself; a type and context determine how a program interprets the stored representation.
+---
+
+<section><h2 id="binary">Why binary is useful</h2>
+<p>A bit is a value with two possible states, written 0 and 1. Electronic circuits can reliably distinguish two states, so digital systems use bit patterns to represent information. The word “binary” means base two: each position can contain 0 or 1, and each position is worth a power of two.</p>
+<p>People commonly write ordinary whole numbers in decimal, base ten. Decimal has ten digits, from 0 through 9. Binary has only two digits, but the same place-value rule applies.</p>
+<table><thead><tr><th>Binary place</th><th>16</th><th>8</th><th>4</th><th>2</th><th>1</th></tr></thead><tbody><tr><th scope="row">Power of two</th><td>2<sup>4</sup></td><td>2<sup>3</sup></td><td>2<sup>2</sup></td><td>2<sup>1</sup></td><td>2<sup>0</sup></td></tr><tr><th scope="row">Example digits</th><td>0</td><td>1</td><td>1</td><td>0</td><td>1</td></tr><tr><th scope="row">Contribution</th><td>0</td><td>8</td><td>4</td><td>0</td><td>1</td></tr></tbody></table>
+<p>The binary number `01101` is therefore 8 + 4 + 1, or 13 in decimal. Leading zeroes do not change the numeric value: `1101` and `01101` represent the same number in ordinary unsigned place-value notation.</p></section>
+
+<section><h2 id="convert-values">Convert small values</h2>
+<h3 id="binary-to-decimal">Binary to decimal</h3><ol><li>Write the place values from right to left: 1, 2, 4, 8, 16, and so on.</li><li>Keep the place value for each digit that is 1.</li><li>Add those selected values.</li></ol>
+<p>For `10110`, the selected values are 16, 4, and 2. Their sum is 22.</p>
+<h3 id="decimal-to-binary">Decimal to binary</h3><p>For a small positive whole number, find powers of two that add to the value. To represent 22, choose 16, then 4, then 2. Mark those columns with 1 and the other columns with 0: `10110`.</p>
+<table><thead><tr><th>Decimal</th><th>Binary</th><th>Reason</th></tr></thead><tbody><tr><td>0</td><td>0</td><td>No place is selected.</td></tr><tr><td>5</td><td>101</td><td>4 + 1.</td></tr><tr><td>10</td><td>1010</td><td>8 + 2.</td></tr><tr><td>13</td><td>1101</td><td>8 + 4 + 1.</td></tr><tr><td>22</td><td>10110</td><td>16 + 4 + 2.</td></tr></tbody></table>
+<p>This method describes a mathematical value. A machine integer type also has a fixed width and a signedness rule. A bit pattern stored in an `i8` is not interchangeable with the same pattern stored in a `u8`; overflow and interpretation depend on the type and implementation. This lesson does not assume that integer overflow wraps or traps in every context. Consult the current language reference and test target-specific behavior where it matters.</p></section>
+
+<section><h2 id="byte-and-hex">Bytes and hexadecimal</h2>
+<p>A byte is eight bits. It can represent 256 distinct bit patterns, from `00000000` to `11111111`. In unsigned decimal notation those endpoints are 0 and 255. This is a count of patterns, not a promise that every byte in a program is an unsigned number; the program may treat the bits as text, part of an address, or another data form.</p>
+<p>Hexadecimal is base sixteen. It uses digits 0 through 9 and letters A through F, where A means ten, B eleven, up to F fifteen. Each hexadecimal digit corresponds to four binary bits, so two hex digits compactly describe one byte.</p>
+<table><thead><tr><th>Binary group</th><th>Hex digit</th><th>Decimal value</th></tr></thead><tbody><tr><td><code>0000</code></td><td><code>0</code></td><td>0</td></tr><tr><td><code>1001</code></td><td><code>9</code></td><td>9</td></tr><tr><td><code>1010</code></td><td><code>A</code></td><td>10</td></tr><tr><td><code>1111</code></td><td><code>F</code></td><td>15</td></tr><tr><td><code>1101 0110</code></td><td><code>D6</code></td><td>214</td></tr></tbody></table>
+<p>Hexadecimal is commonly used in diagnostics, memory inspection, file formats, and machine-code discussions because long binary sequences become shorter without losing information. It is not a different kind of hardware value; it is another way to write the same bit pattern.</p></section>
+
+<section><h2 id="text-encoding">Text is encoded data</h2>
+<p>A computer does not store a letter as a tiny picture. Text encoding assigns numbers to characters and represents those numbers as bytes. UTF-8 is a widely used encoding in which a character may use one or more bytes. A Vitte source file should be saved as plain UTF-8 text. The visible character and the sequence of stored bytes are related by the encoding rule.</p>
+<p>This distinction explains why a file can look correct in one editor but contain unexpected bytes due to a different encoding, a byte-order mark, or invisible control characters. It also explains why “one character” does not always mean “one byte.” Do not calculate string lengths in bytes unless the API and representation specifically define that unit.</p>
+<p>Values can also represent instructions or structured data rather than text. The processor fetches instruction encodings; an application might interpret a file header as fields; a compiler interprets source bytes as language tokens. Context supplies meaning.</p></section>
+
+<section><h2 id="vitte-literals">Integer literal bases in Vitte</h2>
+<p>The current Vitte grammar accepts decimal integer literals and prefixed binary, octal, and hexadecimal forms. The prefixes are `0b` or `0B`, `0o` or `0O`, and `0x` or `0X`. The source grammar does not allow digit separators such as underscores. A literal without a contextual annotation is inferred as `i32` when it fits, otherwise as `i64`; a type annotation can state the intended type explicitly.</p>
+<table><thead><tr><th>Base</th><th>Vitte spelling</th><th>Decimal value</th></tr></thead><tbody><tr><td>Decimal</td><td><code>13</code></td><td>13</td></tr><tr><td>Binary</td><td><code>0b1101</code></td><td>13</td></tr><tr><td>Octal</td><td><code>0o15</code></td><td>13</td></tr><tr><td>Hexadecimal</td><td><code>0xD</code></td><td>13</td></tr></tbody></table>
+<pre data-validate="run" data-stdout="true&#10;"><code class="language-vit">proc main()
+    const decimal: i32 = 13
+    const binary: i32 = 0b1101
+    const octal: i32 = 0o15
+    const hexadecimal: i32 = 0xD
+    println(decimal == binary and binary == octal and octal == hexadecimal)</code></pre>
+<p>Reading this example line by line:</p><ol><li>The procedure provides the program entry point.</li><li>Each immutable binding names the same mathematical value using a different base.</li><li>The `==` comparisons produce Boolean values.</li><li>The `and` operators combine those Boolean results.</li><li>`println` displays `true` when all four values are equal.</li></ol>
+<p>Expected output: <code>true</code>. This program demonstrates literal spelling and comparison; it does not inspect the machine's memory layout.</p></section>
+
+<section><h2 id="mistakes-and-good-practice">Mistakes and good practice</h2>
+<ul><li>Count binary places from the right, starting with 1, not from 0.</li><li>Remember that hexadecimal A through F represent values ten through fifteen.</li><li>Do not read `0b1101` as the decimal number eleven-zero-one; the prefix tells the compiler to use base two.</li><li>Do not infer a value's signedness from its bit pattern alone; inspect the type.</li><li>Use explicit integer types at boundaries where width matters, such as file formats and foreign interfaces.</li><li>Do not assume how overflow behaves from a mental arithmetic model. Check the current compiler behavior and define input bounds.</li></ul>
+<p>A common error is using a digit outside a base: `0b102` is invalid because binary permits only 0 and 1; `0o18` is invalid because octal permits 0 through 7. A compiler diagnostic should be treated as evidence about source acceptance. If a literal is rejected, verify its prefix and digits before changing unrelated code.</p></section>
+
+<section><h2 id="practice">Practice</h2>
+<ol><li data-exercise><strong>Guided.</strong> Convert binary `10011` to decimal using place values.</li><li data-exercise><strong>Independent.</strong> Write decimal 18 in binary and hexadecimal.</li><li data-exercise><strong>Increasing difficulty.</strong> Explain why `0b11111111` does not automatically mean “the character ÿ” or “the integer -1.”</li><li data-exercise><strong>Compiler practice.</strong> Change `0o15` in the example to `0o14`, run the program, and explain why the result becomes false.</li></ol>
+<details class="exercise"><summary>Detailed corrections</summary><p><strong>1.</strong> `10011` selects 16, 2, and 1, so it is 19. <strong>2.</strong> 18 is `10010` in binary and `0x12` in hexadecimal. <strong>3.</strong> A bit pattern has no universal meaning by itself. A character encoding, signedness, and integer width determine an interpretation; the same eight bits may participate in different values. <strong>4.</strong> `0o14` is decimal 12, while the other literals are 13, so at least one equality comparison is false and the combined Boolean expression prints `false`.</p></details>
+<div data-project><h3 id="mini-project">Mini-project: a representation card</h3><p>Choose a decimal number from 0 through 31. Record its binary form, a hexadecimal form, and the sum of its selected binary place values. Then write one sentence explaining why this number could be stored as data without itself being a text character.</p><details class="exercise"><summary>Example solution</summary><p>For decimal 22, binary is `10110`, hexadecimal is `0x16`, and the selected places are 16, 4, and 2; 16 + 4 + 2 = 22. Those bits represent a numeric value in this example. A text encoding would assign a character meaning by a separate encoding rule.</p></details></div></section>
+
+<section><h2 id="summary">Summary, glossary, and next lesson</h2><p>Binary uses powers of two; bytes group eight bits; hexadecimal compactly represents groups of four bits. Text, numbers, and instructions are encoded data whose meaning comes from context. Vitte accepts decimal, `0b` binary, `0o` octal, and `0x` hexadecimal integer literals.</p>
+<dl class="glossary-list"><dt>Base</dt><dd>The number of digit values used in a place-value system.</dd><dt>Binary</dt><dd>Base-two notation using the digits 0 and 1.</dd><dt>Bit</dt><dd>A single binary digit.</dd><dt>Byte</dt><dd>A group of eight bits.</dd><dt>Encoding</dt><dd>A rule for representing information using values such as bytes.</dd><dt>Hexadecimal</dt><dd>Base-sixteen notation using 0–9 and A–F.</dd></dl>
+<p>References: the official <a href="{{ '/language/grammar/' | relative_url }}">grammar specification</a>, <a href="{{ '/language/types/' | relative_url }}">type-system guide</a>, and <a href="{{ '/language/reference/' | relative_url }}">language reference</a>. Continue to <a href="{{ '/cours/absolute/05-algorithms/' | relative_url }}">Algorithms and step-by-step reasoning</a>.</p></section>

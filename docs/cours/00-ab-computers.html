@@ -1,0 +1,81 @@
+---
+layout: lesson
+lang: en
+title: Computers, programs, and data
+description: Build a first mental model of hardware, operating systems, programs, source code, compilers, and data.
+permalink: /cours/absolute/01-computers/
+section: Learn
+section_url: /courses/
+course: absolute-beginner
+course_name: Absolute Beginner course
+course_order: 1
+chapter: "01"
+difficulty: Absolute beginner
+duration: 45 minutes
+minutes: 45
+prerequisites: None. This lesson assumes no experience with computers or programming.
+lead: A computer is a system that stores information and follows instructions. Understanding the parts of that system makes programming vocabulary concrete.
+objectives: Identify processor, memory, storage, operating system, application, source code, compiler, and executable; describe the path from text to a running process; distinguish a program file from the data it uses.
+takeaway: A program is stored instructions; an operating system loads those instructions into a process, and the processor carries them out using data in memory.
+---
+
+<section><h2 id="start-with-a-task">Start with a task</h2>
+<p>Imagine asking a computer to display a greeting. A person sees a sentence and understands the request immediately. A computer needs the request represented as precise instructions, stored in a file, translated into a form its processor can execute, and started by the operating system. Programming is the work of expressing those instructions so that the machine's result matches the intended task.</p>
+<p>This lesson builds that picture without requiring any programming vocabulary. Later lessons will replace broad descriptions with Vitte source code and exact compiler commands.</p>
+<div class="callout"><strong>Three roles to keep separate</strong><p>A file stores information. A program is a set of instructions. A running process is one active execution of a program managed by the operating system.</p></div></section>
+
+<section><h2 id="hardware">The physical parts</h2>
+<p>Hardware is the physical equipment: chips, memory, storage devices, a display, keyboard, network adapter, and many other components. For a first programming model, three parts are especially useful.</p>
+<table><thead><tr><th>Part</th><th>Everyday role</th><th>What a programmer should remember</th></tr></thead><tbody>
+<tr><th scope="row">Processor (CPU)</th><td>Carries out machine instructions and performs arithmetic and logic.</td><td>It follows a sequence of low-level operations. It does not understand a human intention unless software has encoded that intention as instructions.</td></tr>
+<tr><th scope="row">Main memory (RAM)</th><td>Holds the instructions and data currently in use.</td><td>Memory is temporary working space. A program's variables and active state normally occupy memory while the process runs.</td></tr>
+<tr><th scope="row">Storage</th><td>Keeps files when applications close or power is removed.</td><td>Source files, installed programs, documents, and compiler outputs are stored as files. Storage is not the same thing as a variable in a running program.</td></tr>
+</tbody></table>
+<p>A useful analogy is a workshop. Storage is the shelf holding plans and materials; memory is the workbench with the items currently being used; the processor is the worker following the plan. The analogy has limits: a processor operates on encoded instructions, and modern computers have many layers of caches, processors, and devices. The simplified model is still sufficient to understand the first compile-and-run cycle.</p>
+<h3 id="bits-and-bytes">Bits and bytes</h3><p>Hardware represents information with physical states that software models as bits. A bit has two possible values, written 0 and 1. Groups of bits represent numbers, characters, instructions, and other data. A byte is a standard group of eight bits. The next lesson in this track studies binary representation in detail; for now, remember that text and numbers must ultimately be encoded as bits.</p></section>
+
+<section><h2 id="operating-system">The operating system coordinates the machine</h2>
+<p>An operating system (OS) is the software that manages hardware resources and provides services to applications. It organizes files and directories, starts and stops processes, allocates memory, handles input and output devices, and mediates access to resources. macOS, Linux distributions, and Windows are operating systems; a terminal program is an application that lets a person ask the OS to start commands.</p>
+<p>The OS does not decide what a Vitte program means. The compiler checks the Vitte language rules and creates a native executable. The OS then loads that executable and creates a process. The process receives memory and other resources and begins at its entry point. When it finishes, the OS collects its exit status and releases process resources.</p>
+<table><thead><tr><th>Term</th><th>Meaning</th><th>Example in this course</th></tr></thead><tbody>
+<tr><th scope="row">Application</th><td>A program a person starts to perform a task.</td><td>A text editor or terminal application.</td></tr>
+<tr><th scope="row">Process</th><td>An executing instance managed by the operating system.</td><td>One active run of a compiled Vitte program.</td></tr>
+<tr><th scope="row">Input</th><td>Information provided to a computation.</td><td>A number typed by a person or read from a file.</td></tr>
+<tr><th scope="row">Output</th><td>Information produced by a computation.</td><td>A line written to the terminal.</td></tr>
+</tbody></table>
+<p>A source file is not itself a running process. Opening a `.vit` file in an editor displays text. Asking the compiler to check it analyzes that text. Asking the driver to run it may compile and link a temporary native executable and then ask the OS to start a process.</p></section>
+
+<section><h2 id="from-text-to-process">From source text to a running program</h2>
+<p>Vitte programs commonly use the `.vit` file extension. A file named `hello.vit` contains source text. The C-based Vitte compiler reads the source, recognizes its tokens, builds and checks its program structure, and lowers accepted constructs to QBE intermediate language. QBE and the host's native tools then participate in producing an executable. The `vitte` command-line driver coordinates common commands such as `check`, `build`, and `run`.</p>
+<pre><code class="language-text">hello.vit (source text)
+    ↓ Vitte checks and lowers the source
+QBE intermediate language and native toolchain
+    ↓ assemble and link
+hello (native executable file)
+    ↓ operating system starts it
+process that performs the program's instructions</code></pre>
+<p>This drawing shows the common native path, not every internal compiler detail. A successful source check means that compiler checks accepted the program. It does not establish that the algorithm is correct, that every platform supports the program, or that a native executable was created.</p>
+<h3 id="a-first-program">A small Vitte program</h3>
+<pre data-validate="run" data-stdout="A program follows instructions.&#10;"><code class="language-vit">proc main()
+    println("A program follows instructions.")</code></pre>
+<p>Line by line:</p><ol><li><code>proc</code> introduces a procedure, the Vitte term for a named unit of code that can be called.</li><li><code>main</code> is the procedure the native program starts from.</li><li>The parentheses contain the parameter list; this procedure has no parameters.</li><li>Four leading spaces put the next line inside the procedure body.</li><li><code>println</code> writes one string expression and adds a line feed.</li></ol>
+<p>Expected terminal output:</p><pre class="expected-output"><code>A program follows instructions.</code></pre>
+<p>The command `vitte run hello.vit` checks, builds, and executes a temporary native program when QBE and a compatible C toolchain are available. If you have not installed Vitte yet, keep this example as a preview; the installation and first-run lesson explains how to reach this point.</p></section>
+
+<section><h2 id="data-and-instructions">Instructions and data are different</h2>
+<p>Instructions tell a processor what operations to perform. Data is the information those operations inspect or change. A calculator program may contain instructions to add two values; the values 12 and 30 are data for that operation. In Vitte, the expression `12 + 30` describes a computation and its operands are integer values. A `println` call can then display a result.</p>
+<p>The same bit pattern can be interpreted in different ways depending on its type and use. Text characters have an encoding; a signed integer has a numeric interpretation; an instruction has a processor-specific meaning. When reading an editor or a hex dump, do not assume that every group of bits is text or that every number is a memory address.</p>
+<p>Programs also have state: the values available at a particular moment. State may change during execution. Later lessons will introduce Vitte bindings, including `const` for a binding that cannot be reassigned and `mut` for a binding that can be changed. A value stored in a variable is data; the statements that read or update it are instructions.</p></section>
+
+<section><h2 id="common-confusions">Common confusions and good habits</h2>
+<ul><li><strong>“The computer understands my sentence.”</strong> The machine follows encoded operations. A programming language and compiler provide a structured way to translate a human-readable description into those operations.</li><li><strong>“The source file is the program that is running.”</strong> Source is text on storage. A run uses a compiled executable in a process.</li><li><strong>“RAM is permanent storage.”</strong> RAM is working memory. Save files to storage if they must remain after an application exits.</li><li><strong>“The compiler runs the program.”</strong> A compiler can check or translate source. The operating system starts the native process when a run command asks it to do so.</li><li><strong>“If it runs here, it runs everywhere.”</strong> Native executables depend on an architecture, operating-system conventions, runtime, and available toolchain.</li></ul>
+<p>When troubleshooting, identify which layer is involved: file contents, compiler diagnostics, missing build tools, operating-system launch, or program logic. Change one thing at a time and keep the first complete error message. This habit makes debugging far more effective than repeatedly changing unrelated settings.</p></section>
+
+<section><h2 id="practice">Practice</h2>
+<ol><li data-exercise><strong>Guided.</strong> Match a source file, editor, compiler, QBE, executable, operating system, and process to their roles. Then put them in the order used to start a native program.</li><li data-exercise><strong>Independent.</strong> Explain why closing an editor does not delete a saved source file, and why closing a running process normally releases its working memory.</li><li data-exercise><strong>Trace.</strong> For the program above, identify the instruction, the string data, the output operation, and the expected visible result.</li><li data-exercise><strong>Challenge.</strong> A program compiles successfully but fails to start because QBE is missing. Identify which step failed and name one fact that the successful compiler check still proves.</li></ol>
+<details class="exercise"><summary>Worked answers</summary><p><strong>1.</strong> The editor creates or changes source text; the source file stores it; the compiler checks and lowers it; QBE and native tools help produce the executable; the OS starts a process. <strong>2.</strong> The editor is a separate application. Saving writes text to storage. A process's temporary working memory is managed by the OS and is normally reclaimed when that process exits. <strong>3.</strong> The `println` call is an instruction in the program, the quoted sentence is string data, the call performs output, and the expected line is “A program follows instructions.” <strong>4.</strong> Native translation could not complete because a required backend tool was unavailable. The successful check still establishes that the Vitte frontend accepted the source under its current rules.</p></details>
+<div data-project><h3 id="mini-project">Mini-project: map a familiar task</h3><p>Choose a task such as displaying a document or calculating a total. Write four short statements naming its input, instructions, output, and the operating-system service it needs. Then draw the source-to-process path for a Vitte version of the task.</p><details class="exercise"><summary>One possible solution</summary><p>For a greeting program, the source file contains the `println` instruction and greeting text. The compiler checks and lowers that file. QBE and the host toolchain produce a native executable. The OS starts a process, which writes the greeting to the terminal using the runtime's output service. Other tasks may use different inputs or OS services, but the roles should remain distinct.</p></details></div></section>
+
+<section><h2 id="summary">Summary, glossary, and next lesson</h2><p>A computer combines hardware and software. The OS manages processes and resources. A Vitte source file is text; the compiler and native toolchain produce an executable; the OS starts it as a process. Programs operate on data and produce observable results.</p>
+<dl class="glossary-list"><dt>Bit</dt><dd>A value modeled as either 0 or 1.</dd><dt>Compiler</dt><dd>A program that analyzes source and translates accepted constructs.</dd><dt>Executable</dt><dd>A native file that an operating system can load as a program.</dd><dt>Operating system</dt><dd>System software that manages hardware and provides process, memory, and file services.</dd><dt>Process</dt><dd>An executing instance of a program, with state and resources managed by the OS.</dd><dt>Source code</dt><dd>Human-readable text written in a programming language.</dd></dl>
+<p>References: the official <a href="{{ '/getting-started/' | relative_url }}">getting-started guide</a>, <a href="{{ '/compiler/' | relative_url }}">compiler overview</a>, and <a href="{{ '/language/reference/' | relative_url }}">language reference</a>. Continue to <a href="{{ '/cours/absolute/02-files-and-folders/' | relative_url }}">Files, folders, and paths</a>.</p></section>

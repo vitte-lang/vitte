@@ -24,7 +24,7 @@ Use `configs/linux.mk` on Linux. `make check` writes per-suite reports under `.c
 
 ## Validate source packages
 
-Package modules are `.vitl` files. Run the package manager's check and tests for the package under change, then record the compiler version and platform. In this checkout, Core passes 24/24 modules and its package test, IO passes 20/20 modules and two package tests, and Math passes 53/53 modules and its package test on macOS ARM64. IO and Math do not yet have official registry releases.
+Package modules are `.vitl` files. Run the package manager's check and tests for the package under change, then record the compiler version and platform. In this checkout, Core passes 24/24 modules and its package test, IO passes 20/20 modules and two package tests, and Math passes 53/53 modules and its package test on macOS ARM64. The official registry lists signed source releases for Core `1.0.0`, IO `0.1.0`, and Math `0.1.0`; IO and Math leave platform and architecture declarations empty, so the recorded macOS result must not be generalized to other targets.
 
 ## Keep documentation synchronized
 

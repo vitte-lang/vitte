@@ -55,7 +55,7 @@ make PREFIX="$HOME/.local" BINDIR="$HOME/.local/bin" install
 
 Ensure `$HOME/.local/bin` is on `PATH`. Use the same `PREFIX` and `BINDIR` values for the `uninstall` target. Consult `installer/README.md` in the repository for platform-specific installers, dependency handling, rollback behavior, and the exact tested distribution list.
 
-The compiler installer does not copy package `.vitl` sources into the installation. `vitte install NAME` adds a package with a compatible release from the configured registry. Core currently has a published release; IO and Math are checked source packages but do not yet have official registry releases.
+The compiler installer does not copy package `.vitl` sources into the installation. `vitte install NAME` adds a package with a compatible release from the configured registry. Core `1.0.0`, IO `0.1.0`, and Math `0.1.0` are published source archives; JSON `0.1.1` is also listed. IO and Math declare Core as a dependency and publish no platform or architecture entries of their own. Core declares macOS AArch64. These fields do not establish end-to-end native compatibility on other targets.
 
 ## Build prerequisites and package scope
 

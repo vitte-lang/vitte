@@ -86,8 +86,8 @@ Precedence from low to high is:
 4. `+`, `-`
 5. `*`, `/`, `%`
 6. unary `+`, `-`, `not`, address-of `&` / `&mut`, and dereference `*`
-7. calls, indexing, and field selection
-8. explicit `as` casts
+7. explicit `as` casts
+8. calls, indexing, and field selection
 
 Assignments are statements: `=`, `+=`, `-=`, `*=`, `/=`, and `%=`. There are no source bitwise, shift, exponentiation, or general pointer-arithmetic operators. `and` and `or` require Boolean operands. Numeric compatibility and overflow behavior are described in the [type reference]({{ '/language/types/' | relative_url }}).
 

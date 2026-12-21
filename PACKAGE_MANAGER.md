@@ -165,8 +165,10 @@ are reserved for their independently versioned package releases. Installation
 requires a compatible registry release; releases from the official registry
 must also have a valid Ed25519 signature from a trusted key. Manual Core
 archives are refused to prevent standard-library substitution. The current
-official registry publishes Core and JSON; IO and Math have no official release
-archives yet, so their install requests report that no registry release exists.
+official registry publishes Core `1.0.0`, IO `0.1.0`, JSON `0.1.1`, and Math
+`0.1.0`. IO and Math have signed source archives and depend on Core `^1.0.0`;
+their platform and architecture arrays are empty, and Core declares macOS
+AArch64. These releases are not precompiled libraries or proof of portability.
 
 ## Security and key management
 

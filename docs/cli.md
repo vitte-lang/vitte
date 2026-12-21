@@ -68,7 +68,7 @@ vitte verify core
 vitte doctor
 ```
 
-The multi-package argument form and aliases are implemented and covered by the repository's package-manager integration suite. In the live official registry currently used by this site, Core is published but IO and Math have no release entry; `vitte install core io math` therefore cannot currently resolve all three names from that registry. Use the [registry catalogue]({{ '/registry/' | relative_url }}) to check availability first.
+The multi-package argument form and aliases are implemented and covered by the repository's package-manager integration suite. The live official registry currently lists Core `1.0.0`, IO `0.1.0`, JSON `0.1.1`, and Math `0.1.0`; therefore `vitte install core io math` has release entries for all three requested names. IO and Math depend on Core, and their manifests leave platform/architecture declarations empty. Check the [registry catalogue]({{ '/registry/' | relative_url }}) and validate target support separately.
 
 ## Project and package storage
 
