@@ -13,7 +13,8 @@ This page separates the compiler command line from independent tools. A source f
 | Component | Role | Version evidence | Distribution state |
 | --- | --- | --- | --- |
 | Vitte compiler and CLI | Check, build, run, manage packages, and diagnose programs | Compiler `{{ site.vitte_version }}` | One macOS ARM64 installer in the current GitHub pre-release. |
-| `vitte-lsp` | C Language Server over stdio | Built with this compiler checkout | Server advertises document synchronization and diagnostics only. |
+| `vitte-lsp` | C Language Server over stdio | Built with this compiler checkout | Server provides document synchronization, compiler diagnostics and full-document formatting. |
+| [Vitte for Visual Studio Code]({{ '/tools/vscode-extension/' | relative_url }}) | Independent VS Code client and bundled TypeScript language server | See the extension repository's versioned capability matrix | Editor support is source-derived for several requests; only tested capabilities are advertised. |
 | `vitte-fmt` | Native `.vit` / `.vitl` formatter | Built with this compiler checkout | Included in source builds and Linux/macOS installer paths. |
 | Vitte debugger frontend | Launch host debugger and a DAP adapter | Built with this compiler checkout | LLDB/GDB availability and platform support vary. |
 | [Vittesh]({{ '/tools/vittesh/' | relative_url }}) | Independent shell project in a separate repository | README badge says `0.1.0`; no release asset/tag found in the repository | Grammar is draft; lexer, parser, runtime and command execution are planned. |
@@ -30,4 +31,4 @@ The native formatter accepts parser-valid source and operates on files or direct
 
 ## Editor integrations
 
-The repository includes support material for Vim/Neovim, Emacs, Geany, Nano, Tree-sitter, and Visual Studio Code. The current native LSP capability limits still apply even where editor extensions expose commands or syntax highlighting. Browse the [editor integration source tree](https://github.com/vitte-lang/vitte/tree/main/editors) for client-specific setup.
+The compiler repository includes support material for Vim/Neovim, Emacs, Geany, Nano, Tree-sitter, and VSCodium. Visual Studio Code has a separate extension with its own client and language server; read the [Vitte for Visual Studio Code guide]({{ '/tools/vscode-extension/' | relative_url }}) for its compiler boundary and tested feature scope. Browse the [editor integration source tree](https://github.com/vitte-lang/vitte/tree/main/editors) for client-specific setup.
