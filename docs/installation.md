@@ -29,6 +29,7 @@ The [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte) builds th
 
 ```sh
 brew tap vitte-lang/vitte
+brew trust --formula vitte-lang/vitte/vitte
 brew install vitte
 vitte --version
 ```
