@@ -23,6 +23,18 @@ vitte doctor
 
 The compiler version is `1.0_12.2026`. It is not a SemVer string. Package versions such as Core `1.0.0` are managed independently.
 
+## Install with Homebrew
+
+The [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte) builds the pinned compiler source for the native Homebrew host on macOS ARM64 or x86_64 and Linux AArch64 or x86_64. This is a per-host native build, not a Universal 2 binary, and it is separate from the macOS `.pkg` listed above.
+
+```sh
+brew tap vitte-lang/vitte
+brew install vitte-lang/vitte/vitte
+vitte --version
+```
+
+The formula installs the compiler, CLI, package manager, and required runtime files; it does not bundle Core, IO, Math, or editor software. It depends on Homebrew QBE, Python 3.14, and OpenSSL 4. Native program builds also need the host C compiler, assembler, and linker. The installed compiler includes the batch `vittec --editor-json` semantic snapshot; see the [editor API reference]({{ '/tools/compiler-editor-api/' | relative_url }}) for its schema and limits.
+
 ## Build from source on macOS
 
 The repository Makefile selects platform configuration explicitly. On macOS, a source build uses Apple Clang and the macOS configuration:
