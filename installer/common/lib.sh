@@ -24,11 +24,11 @@ vitte_version() {
 }
 
 # Apple's pkgbuild and Windows Installer require a numeric three-part version.
-# Vitte's public calendar release label remains 1.0_12.2026 in manifests and UI;
-# this maps it to the installer metadata version 1.12.2026.
+# A Vitte calendar release may carry a numeric release iteration after the year;
+# this maps 1.0_12.2026_2 to the native metadata version 1.12.2026.
 vitte_package_version() {
 	local major month year
-	if [[ $1 =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)$ ]]; then
+	if [[ $1 =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)(_[0-9]+)?$ ]]; then
 		major=${BASH_REMATCH[1]} month=${BASH_REMATCH[2]} year=${BASH_REMATCH[3]}
 		printf '%s.%s.%s\n' "$major" "$month" "$year"
 	elif [[ $1 =~ ^([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]]; then
@@ -69,17 +69,29 @@ vitte_timestamp() {
 
 vitte_version_compare() {
 	awk -v left="$1" -v right="$2" '
-	function parse(value, core, parts, n, suffix) {
+	function parse(value, core, parts, n, suffix, calendar, release, date) {
 		sub(/^v/, "", value)
 		split(value, plus, "+"); value = plus[1]
+		if (value ~ /^[0-9]+\.[0-9]+_[0-9]+\.[0-9]+(_[0-9]+)?$/) {
+			n = split(value, calendar, "_")
+			split(calendar[1], release, ".")
+			split(calendar[2], date, ".")
+			core[1] = release[1] + 0
+			core[2] = release[2] + 0
+			core[3] = date[2] + 0
+			core[4] = date[1] + 0
+			core[5] = (n > 2 ? calendar[3] + 0 : 0)
+			return ""
+		}
 		n = split(value, dash, "-"); suffix = (n > 1 ? dash[2] : "")
 		n = split(dash[1], parts, ".")
 		for (i = 1; i <= 3; i++) core[i] = (parts[i] ~ /^[0-9]+$/ ? parts[i] + 0 : 0)
+		core[4] = 0; core[5] = 0
 		return suffix
 	}
 	BEGIN {
 		a_suffix = parse(left, a, ap); b_suffix = parse(right, b, bp)
-		for (i = 1; i <= 3; i++) {
+		for (i = 1; i <= 5; i++) {
 			if (a[i] > b[i]) { print 1; exit }
 			if (a[i] < b[i]) { print -1; exit }
 		}

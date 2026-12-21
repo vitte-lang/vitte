@@ -189,7 +189,7 @@ d'essais exécutés, pas de cases cochées manuellement) :
 {
   "schema_version": 1,
   "product": "Vitte",
-  "version": "1.0_12.2026",
+  "version": "1.0_12.2026_2",
   "source_revision": "<40-character Git commit SHA>",
   "architecture": "x86_64",
   "native_windows": true,
