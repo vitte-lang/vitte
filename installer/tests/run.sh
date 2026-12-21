@@ -85,7 +85,7 @@ source "$root/installer/common/lib.sh"
 [[ $(vitte_version_compare 0.1.0-alpha 0.1.0) == -1 ]] || fail 'pre-release comparison'
 [[ $(vitte_version_compare 1.1.0 0.9.9) == 1 ]] || fail 'numeric version comparison'
 [[ $(vitte_version_compare 0.1.0 0.1.0) == 0 ]] || fail 'equal version comparison'
-[[ $(vitte_version "$root") == 1.0_12.2026 ]] || fail 'public version does not come from VERSION'
+[[ $(vitte_version "$root") == 1.0_12.2026_2 ]] || fail 'public version does not come from VERSION'
 [[ $(vitte_package_version 1.0_12.2026) == 1.12.2026 ]] || fail 'native package version mapping'
 if vitte_package_version '1.0_12.2026/../../tmp'; then fail 'unsafe package version accepted'; fi
 vitte_safe_relative_path 'share/vitte/a.txt' || fail 'safe manifest path rejected'

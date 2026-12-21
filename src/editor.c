@@ -217,6 +217,38 @@ emit_members(FILE *out, const struct type *type)
 	fputc(']', out);
 }
 
+/*
+ * Emit enough of a nested type shape for editor queries to follow pointers,
+ * arrays, slices, and aliases. The depth cap also makes malformed or
+ * recursive alias graphs harmless in this display-only representation.
+ */
+static void
+emit_nested_type(FILE *out, const struct type *type, size_t depth)
+{
+	if (!type || depth >= 8) {
+		fputs("null", out);
+		return;
+	}
+	char *display = gen_typename(type);
+	fputs("{\"kind\":", out);
+	json_string(out, type_storage_unparse(type->storage));
+	fputs(",\"display\":", out);
+	json_string(out, display);
+	free(display);
+	if (type->storage == STORAGE_ALIAS && type->alias.type) {
+		fputs(",\"underlying\":", out);
+		emit_nested_type(out, type->alias.type, depth + 1);
+	} else if (type->storage == STORAGE_POINTER) {
+		fputs(",\"referent\":", out);
+		emit_nested_type(out, type->pointer.referent, depth + 1);
+	} else if (type->storage == STORAGE_ARRAY || type->storage == STORAGE_SLICE) {
+		fputs(",\"element\":", out);
+		emit_nested_type(out, type->array.members, depth + 1);
+	}
+	emit_members(out, type);
+	fputc('}', out);
+}
+
 static void
 emit_type(FILE *out, const struct scope_object *object)
 {
@@ -242,6 +274,16 @@ emit_type(FILE *out, const struct scope_object *object)
 	if (type->storage == STORAGE_FUNCTION) {
 		fputs(",\"function\":", out);
 		emit_function_type(out, type, object);
+	}
+	if (type->storage == STORAGE_ALIAS && type->alias.type) {
+		fputs(",\"underlying\":", out);
+		emit_nested_type(out, type->alias.type, 1);
+	} else if (type->storage == STORAGE_POINTER) {
+		fputs(",\"referent\":", out);
+		emit_nested_type(out, type->pointer.referent, 1);
+	} else if (type->storage == STORAGE_ARRAY || type->storage == STORAGE_SLICE) {
+		fputs(",\"element\":", out);
+		emit_nested_type(out, type->array.members, 1);
 	}
 	emit_members(out, type);
 	fputc('}', out);

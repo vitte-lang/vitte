@@ -12,7 +12,7 @@ while (($#)); do
 done
 [[ $(uname -s) == Darwin ]] || { printf 'Uninstall Vitte.app must be built on macOS.\n' >&2; exit 2; }
 [[ -n $output && -n $version && -f $logo ]] || { printf 'Usage: build-app.sh --output APP --version VERSION --logo PNG\n' >&2; exit 2; }
-[[ $version =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)$ ]] || { printf 'Unsupported Vitte release label: %s\n' "$version" >&2; exit 2; }
+[[ $version =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)(_[0-9]+)?$ ]] || { printf 'Unsupported Vitte release label: %s\n' "$version" >&2; exit 2; }
 major=${BASH_REMATCH[1]} month=${BASH_REMATCH[2]} year=${BASH_REMATCH[3]}
 bundle_version=$major.$month.$year
 [[ ! -e $output && ! -L $output ]] || { printf 'Refusing to overwrite an existing app: %s\n' "$output" >&2; exit 1; }

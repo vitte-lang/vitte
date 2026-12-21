@@ -8,7 +8,11 @@ section_url: /releases/
 
 # Changelog
 
-This page records versioned changes that are present in release or package history. It does not turn untagged source work into a release note. The compiler repository has no separate root changelog file; compiler release notes are kept on its GitHub Release page.
+This page records versioned changes that are present in release or package history. The `Unreleased` section tracks source changes that have not yet been published; versioned compiler entries are added only after the release is available. The compiler repository has no separate root changelog file; published compiler release notes are also kept on its GitHub Release page.
+
+## Unreleased · target 1.0_12.2026_2
+
+The source tree for target version `1.0_12.2026_2` includes bounded nested type shapes in `vittec --editor-json`: aliases expose their underlying type, pointers expose their referent, and arrays and slices expose their element type. This lets the Vitte VS Code language server resolve more member completions and checked hovers when built with the updated compiler. The JSON change is additive to schema version 1. The installer version readers accept the numeric iteration suffix while mapping native package metadata to the calendar base version. This target has not yet been published as a compiler release.
 
 ## 2026-12-20 · Core 1.0.0
 

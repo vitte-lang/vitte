@@ -14,7 +14,7 @@ function Get-VittePackageVersion {
     $versionPath = Join-Path $SourceRoot 'VERSION'
     if (-not (Test-Path -LiteralPath $versionPath -PathType Leaf)) { throw "Missing release VERSION file: $versionPath" }
     $version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
-    if ($version -notmatch '^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|\d+\.\d+_\d+\.\d+)$') { throw "Invalid Vitte release version: $version" }
+    if ($version -notmatch '^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|\d+\.\d+_\d+\.\d+(?:_\d+)?)$') { throw "Invalid Vitte release version: $version" }
     return $version
 }
 
@@ -32,7 +32,7 @@ function Get-VitteCleanSourceRevision {
 
 function ConvertTo-VitteMsiVersion {
     param([Parameter(Mandatory = $true)][string]$Version)
-    if ($Version -match '^(\d+)\.\d+_(\d+)\.(\d+)$') {
+    if ($Version -match '^(\d+)\.\d+_(\d+)\.(\d+)(?:_\d+)?$') {
         $parts = @($Matches[1], $Matches[2], $Matches[3])
         foreach ($part in $parts) {
             $number = 0
