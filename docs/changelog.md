@@ -12,7 +12,7 @@ This page records versioned changes that are present in release or package histo
 
 ## Unreleased · target 1.0_12.2026_2
 
-The source tree for target version `1.0_12.2026_2` includes bounded nested type shapes in `vittec --editor-json`: aliases expose their underlying type, pointers expose their referent, and arrays and slices expose their element type. This lets the Vitte VS Code language server resolve more member completions and checked hovers when built with the updated compiler. The JSON change is additive to schema version 1. The installer version readers accept the numeric iteration suffix while mapping native package metadata to the calendar base version. This target has not yet been published as a compiler release.
+The source tree for target version `1.0_12.2026_2` includes bounded nested type shapes in `vittec --editor-json`: aliases expose their underlying type, pointers expose their referent, and arrays and slices expose their element type. This lets the Vitte VS Code language server resolve more member completions and checked hovers when built with the updated compiler. The JSON change is additive to schema version 1. Installer version readers accept the numeric iteration suffix while mapping native package metadata to the calendar base version. Package compatibility accepts an equal or newer iteration of the same calendar release. This target has not yet been published as a compiler release.
 
 ## 2026-12-20 · Core 1.0.0
 

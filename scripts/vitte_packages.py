@@ -994,7 +994,20 @@ def is_compatible(record: dict, current: str) -> bool:
         return False
     if parse_semver(current):
         return version_satisfies(current, required)
+    current_calendar = parse_calendar_release(current)
+    required_calendar = parse_calendar_release(required)
+    if current_calendar and required_calendar:
+        current_base, current_iteration = current_calendar
+        required_base, required_iteration = required_calendar
+        return current_base == required_base and current_iteration >= required_iteration
     return current == required
+
+
+def parse_calendar_release(value: str) -> tuple[str, int] | None:
+    match = re.fullmatch(r"(\d+\.\d+_\d+\.\d+)(?:_(\d+))?", value)
+    if not match:
+        return None
+    return match.group(1), int(match.group(2) or "0")
 
 
 def project_cache(root: Path) -> Path:
