@@ -38,6 +38,48 @@ The formula installs the compiler, CLI, package manager, and required runtime fi
 
 Homebrew tap trust applies to every current and future formula, cask, and external command in this tap. See [Homebrew's tap trust guide](https://docs.brew.sh/Tap-Trust) for the trust scope and management commands.
 
+## Install with MacPorts
+
+The Vitte project maintains a [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It is a Vitte-maintained third-party source and is not part of the official `macports-ports` catalogue. MacPorts builds Vitte from its pinned source snapshot for the host architecture; the port does not provide a Universal 2 binary.
+
+After installing MacPorts from the [official MacPorts download page](https://www.macports.org/install.php), clone the overlay and generate its index:
+
+```sh
+sudo port selfupdate
+git clone https://github.com/vitte-lang/macports-vitte.git
+cd macports-vitte
+portindex
+```
+
+Review the local-source line before enabling it, then register the checkout:
+
+```sh
+./scripts/setup.sh
+sudo ./scripts/setup.sh --apply
+port search vitte
+port info vitte
+```
+
+The script preserves the existing `sources.conf` entries and puts the local source first. Install Vitte with MacPorts:
+
+```sh
+sudo port install vitte
+vitte --version
+vitte doctor
+```
+
+The Vitte port declares native Apple Silicon `arm64` and Intel `x86_64` builds. It depends on the overlay's QBE 1.3 port, Python 3.13, and MacPorts OpenSSL. Apple's Command Line Tools provide the native C compiler, assembler, and linker. If the `python3` command is not already selected, run `sudo port select --set python3 python313`; the port does not change a user's existing Python selection.
+
+The overlay is a local Git source marked `[nosync]`. MacPorts `selfupdate` does not update that Git checkout. To update the overlay and then upgrade Vitte:
+
+```sh
+cd macports-vitte
+./scripts/update.sh
+sudo port upgrade vitte
+```
+
+Remove Vitte with `sudo port uninstall vitte`. MacPorts may retain dependencies that other installed ports use. The port does not install Core, IO, Math, JSON, editor applications, or other optional Vitte packages; those remain separate Vitte registry packages. See the overlay's [README](https://github.com/vitte-lang/macports-vitte#readme) for troubleshooting and its current CI results.
+
 ## Build from source on macOS
 
 The repository Makefile selects platform configuration explicitly. On macOS, a source build uses Apple Clang and the macOS configuration:

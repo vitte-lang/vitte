@@ -32,6 +32,10 @@ shasum -a 256 Vitte-Core-1.0_12.2026-macOS_ARM64.pkg
 
 Open the `.pkg` with macOS Installer. QBE and Xcode Command Line Tools remain external requirements for native builds. The package builder documents these prerequisites in `installer/macos/package.sh`.
 
+## MacPorts source installation
+
+Vitte also maintains a separate [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It builds from a pinned Vitte source snapshot and the QBE backend through MacPorts; it is not a downloadable installer or a port in the official `macports-ports` catalogue. The overlay currently declares native ARM64 and Intel builds and does not claim Universal 2 support. See [Installation]({{ '/installation/' | relative_url }}) for setup and update commands.
+
 ## Payload audit
 
 The release artifact was inspected with Apple's package tools. Its component BOM contains 579 paths. Besides the compiler, CLI, package helper, and runtime, the payload includes `vitte-dbg`, `vitte-fmt`, and `vitte-lsp`; standard-library source directories for Core, IO, Math and other modules; and bundled documentation and examples. It does not include Shoebill Editor, VFD-E, or Vittesh executables.
