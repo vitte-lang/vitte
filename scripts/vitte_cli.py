@@ -743,9 +743,16 @@ def _project_test_timeout_default() -> float:
 
 def _terminate_test_process_tree(process: subprocess.Popen[bytes]) -> None:
     if os.name == "nt":
-        system_root = os.environ.get("SystemRoot", r"C:\Windows")
-        taskkill = Path(system_root) / "System32" / "taskkill.exe"
         try:
+            import ctypes
+
+            system_directory = ctypes.create_unicode_buffer(32_768)
+            length = ctypes.windll.kernel32.GetSystemDirectoryW(
+                system_directory, len(system_directory)
+            )
+            if length == 0 or length >= len(system_directory):
+                raise OSError(ctypes.get_last_error(), "GetSystemDirectoryW failed")
+            taskkill = Path(system_directory.value) / "taskkill.exe"
             subprocess.run(
                 [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
                 stdin=subprocess.DEVNULL,
@@ -753,8 +760,9 @@ def _terminate_test_process_tree(process: subprocess.Popen[bytes]) -> None:
                 stderr=subprocess.DEVNULL,
                 check=False,
                 timeout=5,
+                shell=False,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (AttributeError, OSError, subprocess.TimeoutExpired):
             pass
         if process.poll() is None:
             process.kill()
