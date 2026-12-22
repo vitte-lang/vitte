@@ -4,5 +4,6 @@
 
 struct qbe_program;
 void emit(const struct qbe_program *program, FILE *out);
+int emit_source_map_json(const struct qbe_program *program, FILE *out);
 
 #endif

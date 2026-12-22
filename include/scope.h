@@ -5,6 +5,8 @@
 
 #define SCOPE_BUCKETS 4096
 
+struct ast_imports;
+
 enum object_type {
 	O_BIND,
 	O_CONST,
@@ -29,6 +31,8 @@ struct scope_object {
 	// ident is the global identifier (these may be different in some cases)
 	struct ident *name;
 	struct ident *ident;
+	/* Direct import that exposed this object in a sub-unit scope, if any. */
+	struct ast_imports *import_source;
 	enum scope_object_flags flags;
 
 	union {

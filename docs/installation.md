@@ -34,7 +34,7 @@ brew install vitte
 vitte --version
 ```
 
-The formula installs the compiler, CLI, package manager, and required runtime files; it does not bundle Core, IO, Math, or editor software. It depends on Homebrew QBE, Python 3.14, and OpenSSL 4. Native program builds also need the host C compiler, assembler, and linker. The installed compiler includes the batch `vittec --editor-json` semantic snapshot; see the [editor API reference]({{ '/tools/compiler-editor-api/' | relative_url }}) for its schema and limits.
+The formula installs the compiler, CLI, package manager, and required runtime files; it does not bundle Core, IO, Math, or editor software. It depends on Homebrew QBE, Python 3.14, and OpenSSL 4. Native program builds also need the host C compiler, assembler, and linker. The installed compiler includes the batch `vittec --editor-json` semantic snapshot and the one-position `vittec --editor-query LINE CHARACTER` API; see the [editor API reference]({{ '/tools/compiler-editor-api/' | relative_url }}) for schemas, position units and limits.
 
 Homebrew tap trust applies to every current and future formula, cask, and external command in this tap. See [Homebrew's tap trust guide](https://docs.brew.sh/Tap-Trust) for the trust scope and management commands.
 

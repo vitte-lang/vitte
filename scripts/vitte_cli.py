@@ -5,14 +5,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import re
+import signal
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 
 SUPPORTED_ENV = (
@@ -71,7 +78,7 @@ COMMANDS = {
     "build": "build [SOURCE ...]      Compile or link Vitte programs",
     "run": "run [SOURCE ...]        Build and run; pass program args after --",
     "check": "check [SOURCE ...]      Check source (uses vitte.toml); check --all",
-    "test": "test [OPTIONS]          Run tests (source checkout only)",
+    "test": "test --discover|--run ID  Discover or execute project tests",
     "bench": "bench [compiler]         Benchmark compiler phases or the runtime",
     "fmt": "fmt [OPTIONS] [PATH ...] Format Vitte .vit and .vitl source",
     "lint": "lint [SOURCE ...]       Run compiler semantic diagnostics",
@@ -543,6 +550,8 @@ def command_completion(shell: str) -> int:
 
 
 def command_test(args: argparse.Namespace) -> int:
+    if any(item in {"--discover", "--run"} for item in args.test_args):
+        return command_project_test(args.driver, args.test_args)
     runner = args.root / "tests/infrastructure/run.py"
     if not runner.is_file():
         print("vitte test: this distribution does not include the repository test suite; run `make check` from a source checkout", file=sys.stderr)
@@ -555,6 +564,308 @@ def command_test(args: argparse.Namespace) -> int:
         command.extend(("--jobs", os.environ["VITTE_JOBS"]))
     command.extend(test_args)
     return subprocess.run(command, check=False).returncode
+
+
+def _project_test_location(source: Path) -> dict[str, object]:
+    uri = source.as_uri()
+    line = 0
+    try:
+        from vitte_source_index import declarations
+
+        contents = source.read_text(encoding="utf-8")
+        entry = next((item for item in declarations(contents, "", str(source))
+                      if item["kind"] == "proc" and item["name"] == "main"), None)
+        if entry:
+            line = max(0, int(entry["line"]) - 1)
+    except (ImportError, OSError, UnicodeError, ValueError, KeyError, TypeError):
+        pass
+    return {"uri": uri, "line": line, "character": 0}
+
+
+def discover_project_tests(project_root: Path) -> tuple[list[dict[str, object]], bool]:
+    root = project_root.resolve(strict=True)
+    tests: dict[str, dict[str, object]] = {}
+    pending = [root]
+    visited_directories = 0
+    deadline = time.monotonic() + 5.0
+    skipped = {".git", ".vitte", ".cache", "__pycache__", "build", "dist", "node_modules", "target", "vendor"}
+    complete = True
+
+    while pending:
+        if time.monotonic() >= deadline or visited_directories >= 16_384:
+            complete = False
+            break
+        directory = pending.pop()
+        visited_directories += 1
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            complete = False
+            continue
+
+        if directory.name.lower() in {"test", "tests"}:
+            for entry in entries:
+                if not entry.name.lower().endswith(".vit") or not entry.is_file(follow_symlinks=False):
+                    continue
+                source = Path(entry.path)
+                try:
+                    resolved = source.resolve(strict=True)
+                    relative = resolved.relative_to(root).as_posix()
+                except (OSError, ValueError):
+                    complete = False
+                    continue
+                descriptor = {
+                    "id": relative,
+                    "name": source.stem,
+                    "uri": resolved.as_uri(),
+                    "location": _project_test_location(resolved),
+                }
+                tests[relative] = descriptor
+                if len(tests) > 2_048:
+                    complete = False
+                    break
+            # Test directories contain executable entry sources, not another
+            # source tree to recurse through. Nested fixtures remain out of the
+            # Test Explorer inventory.
+            if not complete:
+                break
+            continue
+
+        for entry in entries:
+            try:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                complete = False
+                continue
+            if entry.name.startswith(".") or entry.name.lower() in skipped:
+                continue
+            pending.append(Path(entry.path))
+
+        if len(tests) > 2_048:
+            complete = False
+            break
+
+    return [tests[name] for name in sorted(tests)], complete
+
+
+def _project_test_context(project_root: Path, source: Path) -> tuple[Path, dict[str, str]]:
+    root = project_root.resolve(strict=True)
+    current = source.parent.parent.resolve(strict=True)
+    existing_path = os.environ.get("VITTE_PATH", "")
+    while True:
+        manifest = current / "vitte.toml"
+        if manifest.is_file() and not manifest.is_symlink():
+            try:
+                package_name = manifest_value(manifest, "package", "name")
+                module_root = manifest_value(manifest, "package", "module-root")
+                if package_name:
+                    module_root = module_root or f"package/{package_name}"
+                    module_path = (current / module_root).resolve(strict=True)
+                    module_path.relative_to(current.resolve(strict=True))
+                    if module_path.is_dir():
+                        package_store = current / ".vitte" / "packages"
+                        path_entries = [str(module_path.parent)]
+                        if package_store.is_dir() and not package_store.is_symlink():
+                            path_entries.append(str(package_store.resolve()))
+                        path_entries.extend(item for item in existing_path.split(os.pathsep) if item)
+                        environment = dict(os.environ)
+                        environment["VITTE_PATH"] = os.pathsep.join(dict.fromkeys(path_entries))
+                        return current, environment
+            except (OSError, ValueError):
+                pass
+        if current == root or current.parent == current:
+            break
+        try:
+            current.relative_to(root)
+        except ValueError:
+            break
+        current = current.parent
+    return root, dict(os.environ)
+
+
+def _project_test_timeout_default() -> float:
+    try:
+        return float(os.environ.get("VITTE_TEST_TIMEOUT", "60"))
+    except ValueError:
+        return 60.0
+
+
+def _test_output(stdout: str, stderr: str, already_truncated: bool = False, limit: int = 64 * 1024) -> dict[str, object]:
+    combined = stdout + ("\n" if stdout and stderr else "") + stderr
+    truncated = already_truncated or len(combined.encode("utf-8", errors="replace")) > limit
+    if truncated:
+        encoded = combined.encode("utf-8", errors="replace")[:limit]
+        combined = encoded.decode("utf-8", errors="ignore")
+    return {"text": combined, "truncated": truncated}
+
+
+def command_project_test(driver: str, raw_args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="vitte test", add_help=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--discover", action="store_true", help="discover executable .vit files directly inside test/ or tests/ directories")
+    mode.add_argument("--run", action="append", metavar="TEST_ID", help="run a discovered test; may be repeated")
+    parser.add_argument("--format", choices=("json", "text"), default="text")
+    parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    parser.add_argument("--timeout", type=float, default=_project_test_timeout_default())
+    args = parser.parse_args(raw_args)
+    root = args.project_root.resolve(strict=True)
+    descriptors, complete = discover_project_tests(root)
+
+    if args.discover:
+        payload: dict[str, object] = {
+            "schema": "vitte.test-discovery",
+            "schemaVersion": 1,
+            "complete": complete,
+            "root": root.as_uri(),
+            "tests": descriptors,
+        }
+        if not complete:
+            payload["error"] = "Test discovery did not finish within its safe traversal limits."
+        if args.format == "json":
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            for item in descriptors:
+                location = item["location"]
+                assert isinstance(location, dict)
+                print(f"{item['id']}  {location['uri']}:{int(location['line']) + 1}")
+            print(f"Discovered {len(descriptors)} test(s)." if complete else "Test discovery is incomplete.")
+        return 0 if complete else 2
+
+    if not complete:
+        results = [{
+            "id": test_id,
+            "state": "errored",
+            "message": "Test discovery was incomplete; no tests were run.",
+            "exitCode": None,
+        } for test_id in (args.run or [])]
+        payload = {
+            "schema": "vitte.test-results",
+            "schemaVersion": 1,
+            "root": root.as_uri(),
+            "results": results,
+        }
+        if args.format == "json":
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            print("Test discovery was incomplete; no tests were run.", file=sys.stderr)
+        return 2
+
+    if not math.isfinite(args.timeout) or args.timeout <= 0 or args.timeout > 3_600:
+        parser.error("--timeout must be greater than 0 and no more than 3600 seconds")
+    selected_ids = args.run or []
+    by_id = {str(item["id"]): item for item in descriptors}
+    results: list[dict[str, object]] = []
+    for test_id in selected_ids:
+        item = by_id.get(test_id)
+        if item is None:
+            results.append({
+                "id": test_id,
+                "state": "errored",
+                "message": "The test ID was not present in the complete discovery snapshot.",
+                "exitCode": None,
+            })
+            continue
+        source = Path(url2pathname(urlsplit(str(item["uri"])).path))
+        cwd, environment = _project_test_context(root, source)
+        started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        began = time.monotonic()
+        try:
+            process = subprocess.Popen(
+                [driver, "run", str(source)],
+                cwd=cwd,
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=(os.name != "nt"),
+                creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
+            )
+            output_buffers = {"stdout": bytearray(), "stderr": bytearray()}
+            capture_lock = threading.Lock()
+            captured_bytes = 0
+            capture_truncated = False
+
+            def drain(stream: object, key: str) -> None:
+                nonlocal captured_bytes, capture_truncated
+                read = getattr(stream, "read")
+                while True:
+                    chunk = read(8_192)
+                    if not chunk:
+                        break
+                    with capture_lock:
+                        remaining = max(0, 64 * 1024 - captured_bytes)
+                        accepted = chunk[:remaining]
+                        output_buffers[key].extend(accepted)
+                        captured_bytes += len(accepted)
+                        if len(accepted) < len(chunk):
+                            capture_truncated = True
+
+            readers = [
+                threading.Thread(target=drain, args=(process.stdout, "stdout"), daemon=True),
+                threading.Thread(target=drain, args=(process.stderr, "stderr"), daemon=True),
+            ]
+            for reader in readers:
+                reader.start()
+            timed_out = False
+            try:
+                exit_code = process.wait(timeout=args.timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+                timed_out = True
+                if os.name == "nt":
+                    process.kill()
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                exit_code = process.wait()
+                if isinstance(error, KeyboardInterrupt):
+                    raise
+            for reader in readers:
+                reader.join(timeout=2)
+            stdout = output_buffers["stdout"].decode("utf-8", errors="replace")
+            stderr = output_buffers["stderr"].decode("utf-8", errors="replace")
+            output = _test_output(stdout, stderr, capture_truncated)
+            if timed_out:
+                state = "errored"
+                exit_code = None
+                message = f"Test exceeded the {args.timeout:g} second timeout."
+            else:
+                state = "passed" if exit_code == 0 else "failed"
+                message = "" if state == "passed" else f"Test process exited with status {exit_code}."
+        except OSError as error:
+            state = "errored"
+            exit_code = None
+            message = f"Could not start the Vitte CLI: {error}"
+            output = {"text": "", "truncated": False}
+        results.append({
+            "id": test_id,
+            "name": item["name"],
+            "uri": item["uri"],
+            "location": item["location"],
+            "state": state,
+            "startedAt": started,
+            "durationMs": round((time.monotonic() - began) * 1000),
+            "exitCode": exit_code,
+            "message": message,
+            "output": output,
+        })
+
+    payload = {
+        "schema": "vitte.test-results",
+        "schemaVersion": 1,
+        "root": root.as_uri(),
+        "results": results,
+    }
+    if args.format == "json":
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        for result in results:
+            print(f"{str(result['state']).upper()} {result['id']} ({result.get('durationMs', 0)} ms)")
+            output = result.get("output")
+            if isinstance(output, dict) and output.get("text"):
+                print(str(output["text"]))
+    return 0 if all(item.get("state") == "passed" for item in results) else 1
 
 
 def command_bench(args: argparse.Namespace) -> int:

@@ -28,6 +28,10 @@ The DAP frontend delegates its stdio stream to an installed `lldb-dap` or legacy
 
 ## Limits
 
-The native debugger's own controls for registers, memory, disassembly, and native backtraces remain debugger features; this does not add Vitte source-level variable metadata. Attach, remote debugging, core-file integration, Vitte watchpoints, and a standard `package/debug` library are not implemented as Vitte features. Evidence on other OS/architecture pairs is unvalidated.
+Debug builds write a versioned `.vitte-map.json` beside the executable. It records compiler source IDs, source paths, procedure symbols, and the Vitte line/column locations emitted into QBE. The platform DWARF line table remains authoritative for mapping native program counters to source locations; the map resolves module paths for DAP breakpoints and runtime reports. A source build can set breakpoints in imported `.vitl` files when its sidecar map is available.
+
+When a debuggee exits through a compiler-generated runtime failure, the hosted runtime emits an opt-in structured record when `VITTE_DEBUG_EVENTS=1`. The bundled VS Code DAP adapter enables this only for its debuggee and emits a standard DAP `output` event with source, line, column, and versioned error data. It reports source-located runtime failures; it does not promise resumable execution after an abort or signal.
+
+The native debugger's own controls for registers, memory, disassembly, and native backtraces remain debugger features; this does not add Vitte source-level variable metadata. Attach, remote debugging, core-file integration, Vitte watchpoints, and a standard `package/debug` library are not implemented as Vitte features. DAP integration remains experimental and is not declared supported on a platform until its native CI scenario passes there. Current local platform evidence is listed in the compatibility matrix.
 
 See [`DEBUGGER_SYSTEM.md`](https://github.com/vitte-lang/vitte/blob/main/DEBUGGER_SYSTEM.md) for the DWARF pipeline, tests, and exact DAP limits.

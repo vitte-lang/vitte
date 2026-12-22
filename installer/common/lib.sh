@@ -25,7 +25,7 @@ vitte_version() {
 
 # Apple's pkgbuild and Windows Installer require a numeric three-part version.
 # A Vitte calendar release may carry a numeric release iteration after the year;
-# this maps 1.0_12.2026_2 to the native metadata version 1.12.2026.
+# this maps 1.0_12.2026_3 to the native metadata version 1.12.2026.
 vitte_package_version() {
 	local major month year
 	if [[ $1 =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)(_[0-9]+)?$ ]]; then

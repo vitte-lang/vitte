@@ -59,6 +59,8 @@ struct expression_access {
 		struct {
 			struct expression *_struct;
 			const struct struct_field *field;
+			struct location field_loc;
+			struct location field_decl_loc;
 		};
 		struct {
 			struct expression *tuple;
@@ -279,6 +281,8 @@ struct expression_vaarg {
 
 struct expression {
 	const struct type *result;
+	/* Resolved source-level identifier, retained when a constant becomes a literal. */
+	const struct scope_object *symbol;
 	enum expr_type type;
 	struct location loc; // For fixed aborts
 	union {

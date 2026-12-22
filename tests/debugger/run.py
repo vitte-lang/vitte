@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
-import json
 import selectors
 import subprocess
 import sys
@@ -349,6 +349,27 @@ def main() -> int:
         unsupported_level = run([driver, "build", "-g2", str(source)], env, expected=1)
         if "only source lines and procedure names (-g1)" not in unsupported_level.stderr:
             fail("unsupported higher DWARF level was not rejected accurately")
+
+        mapped_executable = root / "mapped program"
+        run([driver, "build", "-g1", "--output", str(mapped_executable), str(source)], env)
+        source_map_path = Path(str(mapped_executable) + ".vitte-map.json")
+        if not source_map_path.is_file():
+            fail("debug build did not produce its Vitte source map")
+        try:
+            source_map = json.loads(source_map_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            fail(f"debug build produced an invalid source map: {error}")
+        if source_map.get("schema") != "vitte.source-map" or source_map.get("schemaVersion") != 1:
+            fail("Vitte source map schema is missing or unsupported")
+        source_entry = next((item for item in source_map.get("sources", [])
+                             if Path(item.get("path", "")).resolve() == source.resolve()), None)
+        if source_entry is None:
+            fail("Vitte source map omitted its entry source")
+        main_entry = next((item for item in source_map.get("procedures", [])
+                           if item.get("name") == "main"
+                           and item.get("sourceId") == source_entry.get("id")), None)
+        if main_entry is None or not any(item.get("line") == 6 for item in main_entry.get("locations", [])):
+            fail("Vitte source map omitted source locations for main")
 
         gdb_path = shutil.which("gdb")
         if gdb_path:

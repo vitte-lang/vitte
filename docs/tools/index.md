@@ -14,7 +14,8 @@ This page separates the compiler command line from independent tools. A source f
 | --- | --- | --- | --- |
 | Vitte compiler and CLI | Check, build, run, manage packages, and diagnose programs | Compiler `{{ site.vitte_version }}` | One macOS ARM64 installer in the current GitHub pre-release. |
 | `vitte-lsp` | C Language Server over stdio | Built with this compiler checkout | Server provides document synchronization, compiler diagnostics and full-document formatting. |
-| [`vittec --editor-json`]({{ '/tools/compiler-editor-api/' | relative_url }}) | Batch semantic snapshot | Current compiler checkout | Emits checked scopes, symbols, signatures, aggregate member shapes, visibility, and source locations; it is not an incremental cursor-query protocol. |
+| [`vittec --editor-json`]({{ '/tools/compiler-editor-api/' | relative_url }}) | Batch semantic snapshot | Current compiler checkout | Emits checked scopes, symbols, signatures, aggregate member shapes, visibility, source locations, and resolved import-use and collision facts. |
+| [`vittec --editor-query LINE CHARACTER`]({{ '/tools/compiler-editor-api/' | relative_url }}) | One-position semantic query | Current compiler checkout | Resolves the identifier at a cursor position and returns known references; the compiler still performs a full semantic pass per uncached request. |
 | [Vitte for Visual Studio Code]({{ '/tools/vscode-extension/' | relative_url }}) | Independent VS Code client and bundled TypeScript language server | See the extension repository's versioned capability matrix | Editor support is source-derived for several requests; only tested capabilities are advertised. |
 | `vitte-fmt` | Native `.vit` / `.vitl` formatter | Built with this compiler checkout | Included in source builds and Linux/macOS installer paths. |
 | Vitte debugger frontend | Launch host debugger and a DAP adapter | Built with this compiler checkout | LLDB/GDB availability and platform support vary. |

@@ -1,14 +1,19 @@
 #import <core>
 #import <io>
 
+# Game configuration
+
 const WIDTH: i32 = 20
 const HEIGHT: i32 = 12
 const CAPACITY: i32 = 240
+
+# Game state
 
 mut snake_x: i32[240]
 mut snake_y: i32[240]
 
 mut length: i32 = 3
+
 mut direction_x: i32 = 1
 mut direction_y: i32 = 0
 
@@ -22,27 +27,29 @@ mut running: Bool = true
 mut victory: Bool = false
 mut quit: Bool = false
 
+# Numeric display
+
 proc print_digit(value: i32)
     if value == 0
-        print("0")
+        printn("0")
     elif value == 1
-        print("1")
+        printn("1")
     elif value == 2
-        print("2")
+        printn("2")
     elif value == 3
-        print("3")
+        printn("3")
     elif value == 4
-        print("4")
+        printn("4")
     elif value == 5
-        print("5")
+        printn("5")
     elif value == 6
-        print("6")
+        printn("6")
     elif value == 7
-        print("7")
+        printn("7")
     elif value == 8
-        print("8")
+        printn("8")
     elif value == 9
-        print("9")
+        printn("9")
 
 proc print_number(value: i32)
     mut divisor: i32 = 1
@@ -58,19 +65,26 @@ proc println_number(value: i32)
     print_number(value)
     println("")
 
+# Pseudorandom number generator
+
 proc random(limit: i32) -> i32
+    if limit <= 0
+        return 0
+
     seed = (seed * 25173 + 13849) % 65536
+
     return seed % limit
 
-proc clear_screen()
-    mut i: i32 = 0
+# Terminal display
 
-    while i < 30
-        println("")
-        i += 1
+proc clear_screen()
+    printn("\x1b[2J\x1b[H")
+
+# Game initialization
 
 proc initialize()
     length = 3
+
     direction_x = 1
     direction_y = 0
 
@@ -80,6 +94,13 @@ proc initialize()
     running = true
     victory = false
     quit = false
+
+    mut i: i32 = 0
+
+    while i < CAPACITY
+        snake_x[i] = 0
+        snake_y[i] = 0
+        i += 1
 
     snake_x[0] = 10
     snake_y[0] = 6
@@ -93,6 +114,8 @@ proc initialize()
     food_x = 15
     food_y = 6
 
+# Snake position
+
 proc occupied(x: i32, y: i32) -> Bool
     mut i: i32 = 0
 
@@ -104,20 +127,22 @@ proc occupied(x: i32, y: i32) -> Bool
 
     return false
 
+# Food generation
+
 proc spawn_food()
     if length >= CAPACITY
         victory = true
         running = false
         return
 
-    const first = random(CAPACITY)
+    const first: i32 = random(CAPACITY)
 
     mut i: i32 = 0
 
     while i < CAPACITY
-        const cell = (first + i) % CAPACITY
-        const x = cell % WIDTH
-        const y = cell / WIDTH
+        const cell: i32 = (first + i) % CAPACITY
+        const x: i32 = cell % WIDTH
+        const y: i32 = cell / WIDTH
 
         if not occupied(x, y)
             food_x = x
@@ -126,13 +151,18 @@ proc spawn_food()
 
         i += 1
 
+    victory = true
+    running = false
+
+# Game interface
+
 proc draw_border()
-    print("+")
+    printn("+")
 
     mut x: i32 = 0
 
     while x < WIDTH
-        print("-")
+        printn("-")
         x += 1
 
     println("+")
@@ -142,22 +172,31 @@ proc draw_header()
     println("     VITTE SNAKE")
     println("======================")
 
-    print("Score    : ")
+    printn("Score    : ")
     println_number(score)
 
-    print("Longueur : ")
+    printn("Longueur : ")
     println_number(length)
+
+    printn("Maximum  : ")
+    println_number(CAPACITY)
 
     println("")
 
 proc draw_controls()
     println("")
+    println("COMMANDES")
+    println("----------------------")
     println("Z : Haut")
     println("S : Bas")
     println("Q : Gauche")
     println("D : Droite")
     println("X : Quitter")
     println("Entree : Continuer")
+    println("----------------------")
+    println("@ : Tete")
+    println("o : Corps")
+    println("* : Nourriture")
     println("")
 
 proc draw()
@@ -168,19 +207,22 @@ proc draw()
     mut y: i32 = 0
 
     while y < HEIGHT
-        print("|")
+        printn("|")
 
         mut x: i32 = 0
 
         while x < WIDTH
             if snake_x[0] == x and snake_y[0] == y
-                print("@")
+                printn("@")
+
             elif occupied(x, y)
-                print("o")
+                printn("o")
+
             elif not victory and food_x == x and food_y == y
-                print("*")
+                printn("*")
+
             else
-                print(" ")
+                printn(" ")
 
             x += 1
 
@@ -188,41 +230,88 @@ proc draw()
         y += 1
 
     draw_border()
-    draw_controls()
+
+    if running
+        draw_controls()
+
+# Direction management
+
+proc move_up()
+    if direction_y != 1
+        direction_x = 0
+        direction_y = -1
+
+proc move_down()
+    if direction_y != -1
+        direction_x = 0
+        direction_y = 1
+
+proc move_left()
+    if direction_x != 1
+        direction_x = -1
+        direction_y = 0
+
+proc move_right()
+    if direction_x != -1
+        direction_x = 1
+        direction_y = 0
+
+# Keyboard input
 
 proc handle_input()
-    print("Commande : ")
+    mut valid: Bool = false
 
-    const key = read_line()
+    while not valid and running
+        printn("Commande : ")
 
-    if key == "z" or key == "Z"
-        if direction_y != 1
-            direction_x = 0
-            direction_y = -1
-    elif key == "s" or key == "S"
-        if direction_y != -1
-            direction_x = 0
-            direction_y = 1
-    elif key == "q" or key == "Q"
-        if direction_x != 1
-            direction_x = -1
-            direction_y = 0
-    elif key == "d" or key == "D"
-        if direction_x != -1
-            direction_x = 1
-            direction_y = 0
-    elif key == "x" or key == "X"
-        quit = true
-        running = false
+        const key: String = io_console_read_line()
+
+        if key == "z" or key == "Z"
+            move_up()
+            valid = true
+
+        elif key == "s" or key == "S"
+            move_down()
+            valid = true
+
+        elif key == "q" or key == "Q"
+            move_left()
+            valid = true
+
+        elif key == "d" or key == "D"
+            move_right()
+            valid = true
+
+        elif key == "x" or key == "X"
+            quit = true
+            running = false
+            valid = true
+
+        elif key == ""
+            valid = true
+
+        else
+            println("Commande inconnue.")
+            println("Utilisez Z, Q, S, D ou X.")
+
+# Wall collision detection
 
 proc wall_collision(x: i32, y: i32) -> Bool
-    if x < 0 or x >= WIDTH
+    if x < 0
         return true
 
-    if y < 0 or y >= HEIGHT
+    if x >= WIDTH
+        return true
+
+    if y < 0
+        return true
+
+    if y >= HEIGHT
         return true
 
     return false
+
+# Body collision detection
 
 proc body_collision(x: i32, y: i32, eating: Bool) -> Bool
     mut count: i32 = length
@@ -240,6 +329,8 @@ proc body_collision(x: i32, y: i32, eating: Bool) -> Bool
 
     return false
 
+# Snake movement
+
 proc move_snake(x: i32, y: i32)
     mut i: i32 = length - 1
 
@@ -252,28 +343,45 @@ proc move_snake(x: i32, y: i32)
     snake_x[0] = x
     snake_y[0] = y
 
+# Game update
+
 proc update()
-    const next_x = snake_x[0] + direction_x
-    const next_y = snake_y[0] + direction_y
+    if not running
+        return
+
+    const next_x: i32 = snake_x[0] + direction_x
+    const next_y: i32 = snake_y[0] + direction_y
 
     if wall_collision(next_x, next_y)
         running = false
         return
 
-    const eating = next_x == food_x and next_y == food_y
+    const eating: Bool = next_x == food_x and next_y == food_y
 
     if body_collision(next_x, next_y, eating)
         running = false
         return
 
     if eating
+        if length >= CAPACITY
+            victory = true
+            running = false
+            return
+
         length += 1
         score += 10
 
     move_snake(next_x, next_y)
 
+    if length >= CAPACITY
+        victory = true
+        running = false
+        return
+
     if eating
         spawn_food()
+
+# Final result
 
 proc draw_result()
     println("")
@@ -281,20 +389,25 @@ proc draw_result()
 
     if victory
         println("       VICTOIRE")
+        println("Plateau complet !")
+
     elif quit
         println("     PARTIE TERMINEE")
+
     else
         println("       GAME OVER")
 
     println("======================")
 
-    print("Score final : ")
+    printn("Score final    : ")
     println_number(score)
 
-    print("Longueur finale : ")
+    printn("Longueur finale: ")
     println_number(length)
 
     println("======================")
+
+# Application entry point
 
 proc main()
     initialize()
