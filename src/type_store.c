@@ -881,6 +881,12 @@ type_init_from_atype(struct context *ctx,
 			*type = builtin_type_invalid;
 			return (struct dimensions){0};
 		}
+		/* AST types are retained by the editor API for symbol-reference walks.
+		 * Type parameters are temporary scopes during generic validation, so do
+		 * not leave their short-lived scope object attached to the AST. */
+		if (!(obj->flags & SO_TYPE_PARAMETER)) {
+			((struct ast_type *)atype)->resolved_symbol = obj;
+		}
 		if (obj->flags & SO_TYPE_PARAMETER) {
 			*type = *obj->type;
 			break;

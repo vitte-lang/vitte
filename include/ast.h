@@ -81,6 +81,8 @@ struct ast_struct_union_type {
 
 struct ast_type {
 	struct location loc;
+	/* Resolved alias symbol retained for editor reference queries. */
+	const struct scope_object *resolved_symbol;
 	enum type_storage storage;
 	struct ast_type *argument;
 	union {

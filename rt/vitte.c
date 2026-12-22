@@ -9,6 +9,7 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <time.h>
 #if defined(_WIN32)
@@ -22,6 +23,8 @@
 static void debug_runtime_error(const struct vitte_string *source,
 	size_t line, size_t column, const char *code, const char *message,
 	size_t message_length);
+
+static atomic_flag debug_runtime_error_lock = ATOMIC_FLAG_INIT;
 
 void
 vitte_write(const char *data, size_t length, int newline)
@@ -99,6 +102,9 @@ debug_runtime_error(const struct vitte_string *source, size_t line,
 {
 	const char *enabled = getenv("VITTE_DEBUG_EVENTS");
 	if (!enabled || strcmp(enabled, "1") != 0) return;
+	while (atomic_flag_test_and_set_explicit(&debug_runtime_error_lock,
+			memory_order_acquire)) {
+	}
 	(void)fputs("\x1eVITTE_RUNTIME_ERROR\t1\t", stderr);
 	debug_field(source ? source->data : NULL, source ? source->length : 0);
 	(void)fprintf(stderr, "\t%zu\t%zu\t", line, column);
@@ -107,6 +113,7 @@ debug_runtime_error(const struct vitte_string *source, size_t line,
 	debug_field(message, message_length);
 	(void)fputc('\n', stderr);
 	(void)fflush(stderr);
+	atomic_flag_clear_explicit(&debug_runtime_error_lock, memory_order_release);
 }
 
 void

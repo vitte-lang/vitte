@@ -3229,6 +3229,7 @@ scan_const(struct context *ctx, struct scope *imports, bool exported,
 	obj->idecl->decl = (struct ast_decl){
 		.decl_type = ADECL_CONST,
 		.loc = loc,
+		.name_loc = loc,
 		.constant = *decl,
 		.exported = exported,
 	};

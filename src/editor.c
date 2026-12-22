@@ -412,6 +412,7 @@ struct editor_query {
 	int character;
 	const struct scope_object *target;
 	const struct struct_field *target_field;
+	struct struct_field generic_field;
 	struct location target_field_location;
 	bool target_field_exported;
 	const struct type *expression_type;
@@ -455,7 +456,7 @@ location_contains(struct location loc, int file, int line, int character,
 	if (loc.file != file || loc.lineno <= 0 || loc.colno <= 0
 			|| line != loc.lineno - 1 || character < loc.colno - 1) return false;
 	size_t offset = (size_t)(character - (loc.colno - 1));
-	return offset <= length;
+	return offset < length;
 }
 
 static size_t
@@ -480,6 +481,20 @@ same_field_symbol(const struct struct_field *left, struct location left_loc,
 		&& left_loc.lineno == right_loc.lineno
 		&& left_loc.colno == right_loc.colno
 		&& strcmp(left->name, right->name) == 0;
+}
+
+static bool
+same_scope_symbol(const struct scope_object *left,
+	const struct scope_object *right)
+{
+	if (left == right) return true;
+	if (!left || !right || !left->ident || !right->ident
+			|| !ident_equal(left->ident, right->ident)) return false;
+	struct location left_loc = object_location(left);
+	struct location right_loc = object_location(right);
+	return left_loc.file == right_loc.file
+		&& left_loc.lineno == right_loc.lineno
+		&& left_loc.colno == right_loc.colno;
 }
 
 typedef void (*editor_access_visitor)(
@@ -673,6 +688,191 @@ unit_seen(struct editor_query *query, const struct unit *unit)
 	return false;
 }
 
+static void visit_ast_type_accesses(struct editor_query *query,
+	const struct ast_type *type, editor_access_visitor visit, size_t depth);
+
+static void
+visit_ast_expression_types(struct editor_query *query,
+	const struct ast_expression *expr, editor_access_visitor visit,
+	size_t depth)
+{
+	if (!expr || depth > 4096) return;
+	switch (expr->type) {
+	case EXPR_ACCESS:
+		switch (expr->access.type) {
+		case ACCESS_INDEX:
+			visit_ast_expression_types(query, expr->access.array, visit, depth + 1);
+			visit_ast_expression_types(query, expr->access.index, visit, depth + 1);
+			break;
+		case ACCESS_FIELD:
+			visit_ast_expression_types(query, expr->access._struct, visit, depth + 1);
+			break;
+		case ACCESS_IDENTIFIER:
+		case ACCESS_TUPLE:
+			break;
+		}
+		break;
+	case EXPR_ASSIGN:
+		visit_ast_expression_types(query, expr->assign.object, visit, depth + 1);
+		visit_ast_expression_types(query, expr->assign.value, visit, depth + 1);
+		break;
+	case EXPR_BINARITHM:
+		visit_ast_expression_types(query, expr->binarithm.lvalue, visit, depth + 1);
+		visit_ast_expression_types(query, expr->binarithm.rvalue, visit, depth + 1);
+		break;
+	case EXPR_BINDING:
+	case EXPR_DEFINE:
+		for (const struct ast_expression_binding *binding = &expr->binding;
+				binding; binding = binding->next) {
+			visit_ast_type_accesses(query, binding->type, visit, depth + 1);
+			visit_ast_expression_types(query, binding->initializer,
+				visit, depth + 1);
+		}
+		break;
+	case EXPR_BREAK:
+	case EXPR_CONTINUE:
+	case EXPR_RETURN:
+	case EXPR_YIELD:
+		visit_ast_expression_types(query, expr->control.value, visit, depth + 1);
+		break;
+	case EXPR_CALL:
+		visit_ast_expression_types(query, expr->call.lvalue, visit, depth + 1);
+		for (const struct ast_expression_list *argument = expr->call.args;
+				argument; argument = argument->next) {
+			visit_ast_expression_types(query, argument->expr, visit, depth + 1);
+		}
+		break;
+	case EXPR_CAST:
+		visit_ast_type_accesses(query, expr->cast.target, visit, depth + 1);
+		visit_ast_expression_types(query, expr->cast.value, visit, depth + 1);
+		break;
+	case EXPR_COMPOUND:
+		for (const struct ast_expression_list *item = &expr->compound.list;
+				item; item = item->next) {
+			visit_ast_expression_types(query, item->expr, visit, depth + 1);
+		}
+		break;
+	case EXPR_FOR:
+		visit_ast_expression_types(query, expr->_for.bindings, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_for.cond, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_for.afterthought, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_for.body, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_for.else_branch, visit, depth + 1);
+		break;
+	case EXPR_IF:
+		visit_ast_expression_types(query, expr->_if.cond, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_if.true_branch, visit, depth + 1);
+		visit_ast_expression_types(query, expr->_if.false_branch, visit, depth + 1);
+		break;
+	case EXPR_LITERAL:
+		if (expr->literal.storage == STORAGE_ARRAY) {
+			for (const struct ast_expression_list *item = expr->literal.array.exprs;
+					item; item = item->next) {
+				visit_ast_expression_types(query, item->expr, visit, depth + 1);
+			}
+		}
+		break;
+	case EXPR_UNARITHM:
+		visit_ast_expression_types(query, expr->unarithm.operand, visit, depth + 1);
+		break;
+	case EXPR_OUTPUT:
+		visit_ast_expression_types(query, expr->output.value, visit, depth + 1);
+		break;
+	case EXPR_STRUCT:
+	case EXPR_TUPLE:
+	case EXPR_UNDEFINED:
+	case EXPR_VAARG:
+	case EXPR_VAEND:
+	case EXPR_VASTART:
+		break;
+	}
+}
+
+static void
+visit_ast_type_accesses(struct editor_query *query, const struct ast_type *type,
+	editor_access_visitor visit, size_t depth)
+{
+	if (!type || depth > 256) return;
+	if (type->storage == STORAGE_ALIAS && type->resolved_symbol) {
+		visit(query, type->resolved_symbol, NULL, (struct location){0}, type->loc);
+	}
+	visit_ast_type_accesses(query, type->argument, visit, depth + 1);
+	switch (type->storage) {
+	case STORAGE_ARRAY:
+		visit_ast_expression_types(query, type->array.length, visit, depth + 1);
+		visit_ast_type_accesses(query, type->array.members, visit, depth + 1);
+		break;
+	case STORAGE_ERROR:
+		visit_ast_type_accesses(query, type->error, visit, depth + 1);
+		break;
+	case STORAGE_FUNCTION:
+		visit_ast_type_accesses(query, type->func.result, visit, depth + 1);
+		for (const struct ast_function_parameters *parameter = type->func.params;
+				parameter; parameter = parameter->next) {
+			visit_ast_type_accesses(query, parameter->type, visit, depth + 1);
+		}
+		break;
+	case STORAGE_POINTER:
+		visit_ast_type_accesses(query, type->pointer.referent, visit, depth + 1);
+		break;
+	case STORAGE_STRUCT:
+	case STORAGE_UNION:
+		for (const struct ast_struct_union_field *field =
+				&type->struct_union.fields; field; field = field->next) {
+			visit_ast_type_accesses(query, field->type, visit, depth + 1);
+		}
+		break;
+	case STORAGE_TAGGED:
+		for (const struct ast_tagged_union_type *member = &type->tagged;
+				member; member = member->next) {
+			visit_ast_type_accesses(query, member->type, visit, depth + 1);
+		}
+		break;
+	case STORAGE_TUPLE:
+		for (const struct ast_tuple_type *member = &type->tuple;
+				member; member = member->next) {
+			visit_ast_type_accesses(query, member->type, visit, depth + 1);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static void
+visit_unit_ast_types(struct editor_query *query, const struct unit *unit,
+	editor_access_visitor visit)
+{
+	if (!unit->ast) return;
+	for (const struct ast_subunit *subunit = &unit->ast->subunits;
+			subunit; subunit = subunit->next) {
+		for (const struct ast_decls *item = subunit->decls;
+				item; item = item->next) {
+			const struct ast_decl *decl = &item->decl;
+			switch (decl->decl_type) {
+			case ADECL_CONST:
+			case ADECL_GLOBAL:
+				visit_ast_type_accesses(query, decl->global.type, visit, 0);
+				visit_ast_expression_types(query, decl->global.init, visit, 0);
+				break;
+			case ADECL_FUNC:
+				visit_ast_type_accesses(query,
+					decl->function.prototype.result, visit, 0);
+				for (const struct ast_function_parameters *parameter =
+						decl->function.prototype.params; parameter;
+						parameter = parameter->next) {
+					visit_ast_type_accesses(query, parameter->type, visit, 0);
+				}
+				visit_ast_expression_types(query, decl->function.body, visit, 0);
+				break;
+			case ADECL_TYPE:
+				visit_ast_type_accesses(query, decl->type.type, visit, 0);
+				break;
+			}
+		}
+	}
+}
+
 static void
 visit_unit_accesses(struct editor_query *query, const struct unit *unit,
 	editor_access_visitor visit, size_t depth)
@@ -695,6 +895,7 @@ visit_unit_accesses(struct editor_query *query, const struct unit *unit,
 			break;
 		}
 	}
+	visit_unit_ast_types(query, unit, visit);
 	for (const struct units *module = unit->modules; module;
 			module = module->next) {
 		visit_unit_accesses(query, module->unit, visit, depth + 1);
@@ -742,7 +943,7 @@ emit_matching_reference(void *context, const struct scope_object *object,
 	struct location location)
 {
 	struct editor_query *query = context;
-	if (query->target && object == query->target) {
+	if (query->target && same_scope_symbol(object, query->target)) {
 		emit_reference_location(query, object, NULL, location, false);
 	} else if (query->target_field && same_field_symbol(field, declaration,
 			query->target_field, query->target_field_location)) {
@@ -817,7 +1018,7 @@ find_field_named(const struct type *type, const char *name, size_t depth)
 
 static const struct struct_field *
 find_field_at_location(const struct scope_object *object,
-	const struct editor_query *query, struct location *declaration)
+	struct editor_query *query, struct location *declaration)
 {
 	if (!object->idecl || object->idecl->type != IDECL_DECL
 			|| object->idecl->decl.decl_type != ADECL_TYPE) return NULL;
@@ -830,7 +1031,22 @@ find_field_at_location(const struct scope_object *object,
 		if (location_contains(field->name_loc, query->source_file,
 				query->line, query->character, strlen(field->name))) {
 			*declaration = field->name_loc;
-			return find_field_named(object_type(object), field->name, 0);
+			const struct struct_field *resolved = find_field_named(
+				object_type(object), field->name, 0);
+			if (resolved) return resolved;
+			const struct type *object_type_value = object_type(object);
+			if (!object_type_value || object_type_value->storage != STORAGE_ALIAS
+					|| !object_type_value->alias.generic_type) return NULL;
+			/* Generic declarations have a template but no concrete struct
+			 * layout until a type argument is instantiated. Keep the source
+			 * identity available for definition and reference queries. */
+			query->generic_field = (struct struct_field){
+				.name = field->name,
+				.name_file = field->name_loc.file,
+				.name_lineno = field->name_loc.lineno,
+				.name_colno = field->name_loc.colno,
+			};
+			return &query->generic_field;
 		}
 	}
 	return NULL;

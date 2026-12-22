@@ -566,20 +566,38 @@ def command_test(args: argparse.Namespace) -> int:
     return subprocess.run(command, check=False).returncode
 
 
-def _project_test_location(source: Path) -> dict[str, object]:
+_PROJECT_TEST_MAX_DIRECTORIES = 16_384
+_PROJECT_TEST_MAX_ENTRIES = 100_000
+_PROJECT_TEST_MAX_FILES = 2_048
+_PROJECT_TEST_MAX_FILE_BYTES = 1 << 20
+_PROJECT_TEST_MAX_TOTAL_BYTES = 16 << 20
+
+
+def _project_test_location(
+    source: Path, deadline: float, remaining_bytes: int
+) -> tuple[dict[str, object], int, bool]:
     uri = source.as_uri()
     line = 0
     try:
         from vitte_source_index import declarations
 
-        contents = source.read_text(encoding="utf-8")
+        if time.monotonic() >= deadline:
+            return {"uri": uri, "line": line, "character": 0}, 0, False
+        byte_limit = min(_PROJECT_TEST_MAX_FILE_BYTES, remaining_bytes)
+        with source.open("rb") as stream:
+            raw = stream.read(byte_limit + 1)
+        if len(raw) > byte_limit or time.monotonic() >= deadline:
+            return {"uri": uri, "line": line, "character": 0}, len(raw), False
+        contents = raw.decode("utf-8")
         entry = next((item for item in declarations(contents, "", str(source))
                       if item["kind"] == "proc" and item["name"] == "main"), None)
         if entry:
             line = max(0, int(entry["line"]) - 1)
+        if time.monotonic() >= deadline:
+            return {"uri": uri, "line": 0, "character": 0}, len(raw), False
     except (ImportError, OSError, UnicodeError, ValueError, KeyError, TypeError):
-        pass
-    return {"uri": uri, "line": line, "character": 0}
+        return {"uri": uri, "line": line, "character": 0}, 0, False
+    return {"uri": uri, "line": line, "character": 0}, len(raw), True
 
 
 def discover_project_tests(project_root: Path) -> tuple[list[dict[str, object]], bool]:
@@ -590,63 +608,95 @@ def discover_project_tests(project_root: Path) -> tuple[list[dict[str, object]],
     deadline = time.monotonic() + 5.0
     skipped = {".git", ".vitte", ".cache", "__pycache__", "build", "dist", "node_modules", "target", "vendor"}
     complete = True
+    visited_entries = 0
+    source_bytes = 0
 
     while pending:
-        if time.monotonic() >= deadline or visited_directories >= 16_384:
+        if (time.monotonic() >= deadline
+                or visited_directories >= _PROJECT_TEST_MAX_DIRECTORIES
+                or visited_entries >= _PROJECT_TEST_MAX_ENTRIES):
             complete = False
             break
         directory = pending.pop()
         visited_directories += 1
         try:
-            entries = list(os.scandir(directory))
+            entries = os.scandir(directory)
         except OSError:
             complete = False
             continue
 
-        if directory.name.lower() in {"test", "tests"}:
+        is_test_directory = directory.name.lower() in {"test", "tests"}
+        try:
             for entry in entries:
-                if not entry.name.lower().endswith(".vit") or not entry.is_file(follow_symlinks=False):
-                    continue
-                source = Path(entry.path)
-                try:
-                    resolved = source.resolve(strict=True)
-                    relative = resolved.relative_to(root).as_posix()
-                except (OSError, ValueError):
-                    complete = False
-                    continue
-                descriptor = {
-                    "id": relative,
-                    "name": source.stem,
-                    "uri": resolved.as_uri(),
-                    "location": _project_test_location(resolved),
-                }
-                tests[relative] = descriptor
-                if len(tests) > 2_048:
+                if time.monotonic() >= deadline or visited_entries >= _PROJECT_TEST_MAX_ENTRIES:
                     complete = False
                     break
-            # Test directories contain executable entry sources, not another
-            # source tree to recurse through. Nested fixtures remain out of the
-            # Test Explorer inventory.
-            if not complete:
-                break
-            continue
-
-        for entry in entries:
-            try:
-                if not entry.is_dir(follow_symlinks=False):
+                visited_entries += 1
+                if is_test_directory:
+                    if not entry.name.lower().endswith(".vit"):
+                        continue
+                    try:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        source = Path(entry.path)
+                        resolved = source.resolve(strict=True)
+                        relative = resolved.relative_to(root).as_posix()
+                    except (OSError, ValueError):
+                        complete = False
+                        continue
+                    location, consumed_bytes, location_complete = _project_test_location(
+                        resolved, deadline, _PROJECT_TEST_MAX_TOTAL_BYTES - source_bytes
+                    )
+                    source_bytes += consumed_bytes
+                    if not location_complete:
+                        complete = False
+                    descriptor = {
+                        "id": relative,
+                        "name": source.stem,
+                        "uri": resolved.as_uri(),
+                        "location": location,
+                    }
+                    tests[relative] = descriptor
+                    if len(tests) > _PROJECT_TEST_MAX_FILES:
+                        complete = False
+                        break
                     continue
-            except OSError:
-                complete = False
-                continue
-            if entry.name.startswith(".") or entry.name.lower() in skipped:
-                continue
-            pending.append(Path(entry.path))
 
-        if len(tests) > 2_048:
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    complete = False
+                    continue
+                if entry.name.startswith(".") or entry.name.lower() in skipped:
+                    continue
+                pending.append(Path(entry.path))
+        except OSError:
             complete = False
+        finally:
+            entries.close()
+
+        if not complete:
             break
 
     return [tests[name] for name in sorted(tests)], complete
+
+
+def _error_test_result(test_id: str, root: Path, message: str) -> dict[str, object]:
+    uri = root.as_uri()
+    name = Path(test_id).stem or test_id
+    return {
+        "id": test_id,
+        "name": name,
+        "uri": uri,
+        "location": {"uri": uri, "line": 0, "character": 0},
+        "state": "errored",
+        "startedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "durationMs": 0,
+        "exitCode": None,
+        "message": message,
+        "output": {"text": "", "truncated": False},
+    }
 
 
 def _project_test_context(project_root: Path, source: Path) -> tuple[Path, dict[str, str]]:
@@ -691,6 +741,32 @@ def _project_test_timeout_default() -> float:
         return 60.0
 
 
+def _terminate_test_process_tree(process: subprocess.Popen[bytes]) -> None:
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        taskkill = Path(system_root) / "System32" / "taskkill.exe"
+        try:
+            subprocess.run(
+                [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if process.poll() is None:
+            process.kill()
+        return
+
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        if process.poll() is None:
+            process.kill()
+
+
 def _test_output(stdout: str, stderr: str, already_truncated: bool = False, limit: int = 64 * 1024) -> dict[str, object]:
     combined = stdout + ("\n" if stdout and stderr else "") + stderr
     truncated = already_truncated or len(combined.encode("utf-8", errors="replace")) > limit
@@ -733,12 +809,13 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
         return 0 if complete else 2
 
     if not complete:
-        results = [{
-            "id": test_id,
-            "state": "errored",
-            "message": "Test discovery was incomplete; no tests were run.",
-            "exitCode": None,
-        } for test_id in (args.run or [])]
+        results = [
+            _error_test_result(
+                test_id, root,
+                "Test discovery was incomplete; no tests were run.",
+            )
+            for test_id in (args.run or [])
+        ]
         payload = {
             "schema": "vitte.test-results",
             "schemaVersion": 1,
@@ -759,12 +836,10 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
     for test_id in selected_ids:
         item = by_id.get(test_id)
         if item is None:
-            results.append({
-                "id": test_id,
-                "state": "errored",
-                "message": "The test ID was not present in the complete discovery snapshot.",
-                "exitCode": None,
-            })
+            results.append(_error_test_result(
+                test_id, root,
+                "The test ID was not present in the complete discovery snapshot.",
+            ))
             continue
         source = Path(url2pathname(urlsplit(str(item["uri"])).path))
         cwd, environment = _project_test_context(root, source)
@@ -772,16 +847,20 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
         began = time.monotonic()
         try:
             process = subprocess.Popen(
+                # shell=False is intentional: the configured driver, command,
+                # and source path remain separate argv entries.
                 [driver, "run", str(source)],
                 cwd=cwd,
                 env=environment,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                shell=False,
                 start_new_session=(os.name != "nt"),
                 creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
             )
             output_buffers = {"stdout": bytearray(), "stderr": bytearray()}
             capture_lock = threading.Lock()
+            capture_closed = False
             captured_bytes = 0
             capture_truncated = False
 
@@ -789,10 +868,15 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
                 nonlocal captured_bytes, capture_truncated
                 read = getattr(stream, "read")
                 while True:
-                    chunk = read(8_192)
+                    try:
+                        chunk = read(8_192)
+                    except (OSError, ValueError):
+                        return
                     if not chunk:
                         break
                     with capture_lock:
+                        if capture_closed:
+                            return
                         remaining = max(0, 64 * 1024 - captured_bytes)
                         accepted = chunk[:remaining]
                         output_buffers[key].extend(accepted)
@@ -811,20 +895,24 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
                 exit_code = process.wait(timeout=args.timeout)
             except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
                 timed_out = True
-                if os.name == "nt":
-                    process.kill()
-                else:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                _terminate_test_process_tree(process)
                 exit_code = process.wait()
                 if isinstance(error, KeyboardInterrupt):
                     raise
             for reader in readers:
                 reader.join(timeout=2)
-            stdout = output_buffers["stdout"].decode("utf-8", errors="replace")
-            stderr = output_buffers["stderr"].decode("utf-8", errors="replace")
+            if any(reader.is_alive() for reader in readers):
+                _terminate_test_process_tree(process)
+                for reader in readers:
+                    reader.join(timeout=2)
+            with capture_lock:
+                if any(reader.is_alive() for reader in readers):
+                    capture_truncated = True
+                capture_closed = True
+                stdout_bytes = bytes(output_buffers["stdout"])
+                stderr_bytes = bytes(output_buffers["stderr"])
+            stdout = stdout_bytes.decode("utf-8", errors="replace")
+            stderr = stderr_bytes.decode("utf-8", errors="replace")
             output = _test_output(stdout, stderr, capture_truncated)
             if timed_out:
                 state = "errored"
