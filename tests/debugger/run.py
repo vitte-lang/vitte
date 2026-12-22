@@ -22,7 +22,18 @@ def fail(message: str) -> None:
 def run(command: list[str], env: dict[str, str], expected: int = 0) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired as error:
+        def partial_text(value: str | bytes | None) -> str:
+            if isinstance(value, bytes):
+                return value.decode("utf-8", errors="replace")
+            return value or ""
+
+        fail(
+            f"could not run {command[0]}: timed out after {error.timeout} seconds\n"
+            f"partial stdout:\n{partial_text(error.stdout)}\n"
+            f"partial stderr:\n{partial_text(error.stderr)}"
+        )
+    except OSError as error:
         fail(f"could not run {command[0]}: {error}")
     if result.returncode != expected:
         fail(
@@ -408,7 +419,8 @@ def main() -> int:
                 [
                     shutil.which("lldb"), "--batch",
                     "-o", "breakpoint set --file 'hello source.vit' --line 2",
-                    "-o", "run", "-o", "bt", "--", str(debug_executable),
+                    "-o", "run", "-o", "bt", "-o", "process kill",
+                    "--", str(debug_executable),
                 ],
                 env,
             )
