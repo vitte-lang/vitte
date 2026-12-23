@@ -11,14 +11,15 @@ section_url: /getting-started/
 The package-manager guides use only commands and targets recorded by their
 maintained repositories. **APT packages can be built and tested in CI, but the
 public APT repository is not published yet**, so `apt install vitte` is not
-currently available.
+currently available. The planned default APT endpoint is the GitHub Pages
+project URL; `apt.vitte-lang.org` is an optional custom domain.
 
 ## Compare installation methods
 
 | Method | Systems and architectures | Version status | Install |
 | --- | --- | --- | --- |
 | [MacPorts]({{ '/installation/macports/' | relative_url }}) | macOS ARM64 and Intel x86_64; native builds, no Universal 2 package | Portfile pins `1.0_12.2026_3`; current native CI passed on both architectures | Clone the [Vitte MacPorts overlay](https://github.com/vitte-lang/macports-vitte), then run its setup script |
-| [APT]({{ '/installation/apt/' | relative_url }}) | CI builds amd64 and arm64 packages; clean-container tests cover Debian and Ubuntu releases | No public package or repository; production DNS, HTTPS, and signing key are not configured | Not available until the signed repository is published |
+| [APT]({{ '/installation/apt/' | relative_url }}) | CI builds amd64 and arm64 packages; clean-container tests cover Debian and Ubuntu releases | No public package or repository; GitHub Pages and production signing key are not configured | Not available until the signed repository is published |
 | [Homebrew]({{ '/installation/homebrew/' | relative_url }}) | macOS ARM64/x86_64 and Linux ARM64/x86_64; native source builds | Formula `1.0_12.2026`, revision 3; current four-platform CI passed | `brew tap vitte-lang/vitte && brew trust vitte-lang/vitte && brew install vitte` |
 | Source | Use a supported host toolchain and the repository's platform configuration | Version follows the checked-out source | See the macOS and Linux build sections below |
 
@@ -30,8 +31,8 @@ currently available.
   for both architectures. The APT packaging workflow also tests Debian and
   Ubuntu images, but no public APT repository is available yet.
 - **Debian or Ubuntu users who require APT:** wait for the signed repository
-  and fingerprint to be published. Do not add a guessed source or trust an
-  ephemeral CI signing key.
+  and independently published fingerprint to be announced. Do not add a
+  guessed source or trust an ephemeral CI signing key.
 - **Windows or other CPU architectures:** these package-manager repositories
   do not claim support. Check the [platform compatibility record]({{ '/compatibility/' | relative_url }})
   before choosing a source build.
