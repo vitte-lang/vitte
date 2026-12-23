@@ -10,6 +10,83 @@
 #include "util.h"
 
 static void
+emit_json_string(FILE *out, const char *value)
+{
+	if (!value) {
+		fputs("null", out);
+		return;
+	}
+	fputc('"', out);
+	for (const unsigned char *p = (const unsigned char *)value; *p; ++p) {
+		switch (*p) {
+		case '"': fputs("\\\"", out); break;
+		case '\\': fputs("\\\\", out); break;
+		case '\b': fputs("\\b", out); break;
+		case '\f': fputs("\\f", out); break;
+		case '\n': fputs("\\n", out); break;
+		case '\r': fputs("\\r", out); break;
+		case '\t': fputs("\\t", out); break;
+		default:
+			if (*p < 0x20) fprintf(out, "\\u%04x", *p);
+			else fputc(*p, out);
+		}
+	}
+	fputc('"', out);
+}
+
+static void
+emit_debug_locations(const struct qbe_statements *statements, FILE *out,
+	bool *comma)
+{
+	for (size_t i = 0; i < statements->ln; ++i) {
+		const struct qbe_statement *stmt = &statements->stmts[i];
+		if (stmt->type != Q_INSTR || stmt->instr != Q_DBGLOC
+				|| !stmt->args || !stmt->args->next
+				|| stmt->args->value.kind != QV_CONST
+				|| stmt->args->next->value.kind != QV_CONST) {
+			continue;
+		}
+		uint64_t line = stmt->args->value.lval;
+		uint64_t column = stmt->args->next->value.lval;
+		if (!line || !column) continue;
+		fprintf(out, "%s{\"line\":%" PRIu64 ",\"column\":%" PRIu64 "}",
+			*comma ? "," : "", line, column);
+		*comma = true;
+	}
+}
+
+int
+emit_source_map_json(const struct qbe_program *program, FILE *out)
+{
+	fputs("{\"schema\":\"vitte.source-map\",\"schemaVersion\":1,\"sources\":[", out);
+	for (size_t i = 1; i <= nsources; ++i) {
+		if (i > 1) fputc(',', out);
+		fprintf(out, "{\"id\":%zu,\"path\":", i);
+		const char *source_path = full_sources ? full_sources[i] : NULL;
+		char *resolved_path = source_path && source_path[0] != '<'
+			? realpath(source_path, NULL) : NULL;
+		emit_json_string(out, resolved_path ? resolved_path : source_path);
+		free(resolved_path);
+		fputc('}', out);
+	}
+	fputs("],\"procedures\":[", out);
+	bool first_procedure = true;
+	for (const struct qbe_def *def = program->defs; def; def = def->next) {
+		if (def->kind != Q_FUNC) continue;
+		fprintf(out, "%s{\"name\":", first_procedure ? "" : ",");
+		first_procedure = false;
+		emit_json_string(out, def->name);
+		fprintf(out, ",\"sourceId\":%d,\"locations\":[", def->file);
+		bool comma = false;
+		emit_debug_locations(&def->func.prelude, out, &comma);
+		emit_debug_locations(&def->func.body, out, &comma);
+		fputs("]}", out);
+	}
+	fputs("]}\n", out);
+	return ferror(out) ? -1 : 0;
+}
+
+static void
 emit_qtype(const struct qbe_type *type, bool aggr, bool sign, FILE *out)
 {
 	assert(type);

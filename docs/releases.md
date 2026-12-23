@@ -10,7 +10,7 @@ section_url: /releases/
 
 ## Compiler
 
-The root `VERSION` file targets **`1.0_12.2026_2`**, which has not been published. The public GitHub repository currently has one compiler release, named `Experimental_version`, tagged `Experimental_Version`, published **2026-12-18** as a pre-release for **`1.0_12.2026`**. It has one asset: a 1,549,652-byte macOS ARM64 `.pkg`. The release asset details and SHA-256 are on [Downloads]({{ '/downloads/' | relative_url }}).
+The root `VERSION` file targets **`1.0_12.2026_3`**, which has not been published. The public GitHub repository currently has one compiler release, named `Experimental_version`, tagged `Experimental_Version`, published **2026-12-18** as a pre-release for **`1.0_12.2026`**. It has one asset: a 1,549,652-byte macOS ARM64 `.pkg`. The release asset details and SHA-256 are on [Downloads]({{ '/downloads/' | relative_url }}).
 
 The compiler version uses a project-specific format and is not SemVer. Do not compare it as a package version or imply a stable compiler release from the `1.0` prefix.
 

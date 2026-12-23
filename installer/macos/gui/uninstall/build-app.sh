@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-output= version= logo=
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+output='' version='' logo=''
 while (($#)); do
 	case $1 in
 		--output) (($# >= 2)) || { printf '%s\n' '--output needs a path' >&2; exit 2; }; output=$2; shift 2 ;;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 source "$here/lib.sh"
 prefix=/usr/local
 choice=system yes=0 complete=0 internal=0
@@ -21,10 +21,10 @@ done
 [[ $prefix == /* && $prefix != / && $prefix != *'/../'* && $prefix != */.. ]] || vitte_die 'prefix must be absolute, non-root and contain no parent traversal'
 prefix=${prefix%/}
 [[ ! -L $prefix ]] || vitte_die 'refusing a symlinked installation prefix'
-if [[ -d $prefix ]]; then prefix=$(CDPATH= cd -- "$prefix" && pwd -P); fi
+if [[ -d $prefix ]]; then prefix=$(CDPATH='' cd -- "$prefix" && pwd -P); fi
 manifest=$(vitte_manifest_path "$prefix")
 modified=0
-path_profile= path_profile_created=0 path_config_trusted=0
+path_profile='' path_profile_created=0 path_config_trusted=0
 path_config=$prefix/share/vitte/path-config
 if [[ -f $manifest && -f $path_config && ! -L $path_config ]] && ! vitte_path_has_symlink "$path_config"; then
 	while IFS=$'\t' read -r rel expected; do
@@ -36,7 +36,7 @@ if [[ -f $manifest && -f $path_config && ! -L $path_config ]] && ! vitte_path_ha
 	if ((path_config_trusted)); then
 		{
 			IFS= read -r path_profile || true
-			IFS= read -r ignored_shell || true
+			IFS= read -r _ignored_shell || true
 			IFS= read -r path_profile_created || true
 		} < "$path_config"
 	fi
@@ -90,7 +90,7 @@ else
 	vitte_warn "manifest retained for modified files: $manifest"
 fi
 if ((path_config_trusted)) && [[ $(uname -s) == Linux && $path_profile == /* ]]; then
-	path_tool=$(CDPATH= cd -- "$here/../linux" && pwd -P)/path.sh
+	path_tool=$(CDPATH='' cd -- "$here/../linux" && pwd -P)/path.sh
 	"$path_tool" remove "$path_profile" "${path_profile_created:-0}"
 fi
 vitte_info "removed unmodified manifest-owned files from $prefix"

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <errno.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <time.h>
 #if defined(_WIN32)
@@ -18,6 +19,12 @@
 #else
 #include <unistd.h>
 #endif
+
+static void debug_runtime_error(const struct vitte_string *source,
+	size_t line, size_t column, const char *code, const char *message,
+	size_t message_length);
+
+static atomic_flag debug_runtime_error_lock = ATOMIC_FLAG_INIT;
 
 void
 vitte_write(const char *data, size_t length, int newline)
@@ -34,6 +41,9 @@ void
 vitte_assert(bool condition)
 {
 	if (!condition) {
+		static const char message[] = "Vitte assertion failed";
+		debug_runtime_error(NULL, 0, 0, "assertion", message,
+			sizeof(message) - 1);
 		(void)fputs("Vitte assertion failed\n", stderr);
 		abort();
 	}
@@ -42,6 +52,9 @@ vitte_assert(bool condition)
 void
 vitte_core_abort(void)
 {
+	static const char message[] = "core abort";
+	debug_runtime_error(NULL, 0, 0, "core-abort", message,
+		sizeof(message) - 1);
 	abort();
 }
 
@@ -64,10 +77,51 @@ print_string(const struct vitte_string *string)
 	}
 }
 
+static void
+debug_field(const char *value, size_t length)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	if (!value) return;
+	for (size_t i = 0; i < length; ++i) {
+		unsigned char byte = (unsigned char)value[i];
+		if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+				|| (byte >= '0' && byte <= '9') || byte == '.' || byte == '_'
+				|| byte == '-' || byte == '/' || byte == ':') {
+			(void)fputc(byte, stderr);
+		} else {
+			(void)fputc('%', stderr);
+			(void)fputc(hex[byte >> 4], stderr);
+			(void)fputc(hex[byte & 15], stderr);
+		}
+	}
+}
+
+static void
+debug_runtime_error(const struct vitte_string *source, size_t line,
+	size_t column, const char *code, const char *message, size_t message_length)
+{
+	const char *enabled = getenv("VITTE_DEBUG_EVENTS");
+	if (!enabled || strcmp(enabled, "1") != 0) return;
+	while (atomic_flag_test_and_set_explicit(&debug_runtime_error_lock,
+			memory_order_acquire)) {
+	}
+	(void)fputs("\x1eVITTE_RUNTIME_ERROR\t1\t", stderr);
+	debug_field(source ? source->data : NULL, source ? source->length : 0);
+	(void)fprintf(stderr, "\t%zu\t%zu\t", line, column);
+	debug_field(code, strlen(code));
+	(void)fputc('\t', stderr);
+	debug_field(message, message_length);
+	(void)fputc('\n', stderr);
+	(void)fflush(stderr);
+	atomic_flag_clear_explicit(&debug_runtime_error_lock, memory_order_release);
+}
+
 void
 vitte_abort(const struct vitte_string *source, size_t line,
 	size_t column, const struct vitte_string *message)
 {
+	debug_runtime_error(source, line, column, "abort",
+		message ? message->data : NULL, message ? message->length : 0);
 	print_string(source);
 	(void)fprintf(stderr, ":%zu:%zu: ", line, column);
 	print_string(message);
@@ -89,13 +143,24 @@ vitte_abort_fixed(const struct vitte_string *source, size_t line,
 		"null pointer dereference",
 		"pointer arithmetic overflow",
 	};
+	static const char *const codes[] = {
+		"bounds",
+		"type-assertion",
+		"unreachable",
+		"slice-capacity",
+		"assertion",
+		"error-propagation",
+		"null-pointer",
+		"pointer-overflow",
+	};
+	const char *message = reason < sizeof(messages) / sizeof(messages[0])
+		? messages[reason] : "unknown runtime failure";
+	const char *code = reason < sizeof(codes) / sizeof(codes[0])
+		? codes[reason] : "unknown";
+	debug_runtime_error(source, line, column, code, message, strlen(message));
 	print_string(source);
 	(void)fprintf(stderr, ":%zu:%zu: runtime error: ", line, column);
-	if (reason < sizeof(messages) / sizeof(messages[0])) {
-		(void)fputs(messages[reason], stderr);
-	} else {
-		(void)fputs("unknown runtime failure", stderr);
-	}
+	(void)fputs(message, stderr);
 	(void)fputc('\n', stderr);
 	exit(EXIT_FAILURE);
 }

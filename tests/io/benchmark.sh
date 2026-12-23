@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cc=${CC:-cc}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/vitte-io-bench.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM

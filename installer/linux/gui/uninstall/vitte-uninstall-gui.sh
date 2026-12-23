@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-uninstaller=$(CDPATH= cd -- "$here/../.." && pwd -P)/uninstall.sh
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+uninstaller=$(CDPATH='' cd -- "$here/../.." && pwd -P)/uninstall.sh
 log=${VITTE_UNINSTALL_LOG:-${TMPDIR:-/tmp}/vitte-gui-uninstall-$(date +%Y%m%d-%H%M%S).log}
 if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then printf 'No graphical display. CLI: %s --prefix DIR\n' "$uninstaller" >&2; exit 2; fi
 if command -v zenity >/dev/null 2>&1; then ui=zenity
@@ -33,8 +33,8 @@ summary=$(printf 'Version: %s\nPrefix: %s\nEstimated size: %s\n\nOnly manifest-l
 if [[ $ui == zenity ]]; then zenity --question --title='Review Vitte removal' --text="$summary" --width=650 --height=370 || exit 1; else kdialog --yesno "$summary" --title='Review Vitte removal' || exit 1; fi
 args=(--prefix "$selected" --yes)
 if [[ $selected == "${HOME}/.local" ]]; then
-	if [[ $ui == zenity ]]; then zenity --question --title='Remove personal state?' --text='Also remove this user’s ~/.config/vitte and ~/.local/state/vitte directories? They may contain personal Vitte settings or state.' --width=600 && args+=(--complete) || true
-	else kdialog --yesno 'Also remove this user’s ~/.config/vitte and ~/.local/state/vitte directories? They may contain personal Vitte settings or state.' --title='Remove personal state?' && args+=(--complete) || true; fi
+	if [[ $ui == zenity ]]; then zenity --question --title='Remove personal state?' --text="Also remove this user's ~/.config/vitte and ~/.local/state/vitte directories? They may contain personal Vitte settings or state." --width=600 && args+=(--complete) || true
+	else kdialog --yesno "Also remove this user's ~/.config/vitte and ~/.local/state/vitte directories? They may contain personal Vitte settings or state." --title='Remove personal state?' && args+=(--complete) || true; fi
 fi
 mkdir -p "$(dirname "$log")"
 status=0

@@ -1,19 +1,19 @@
 ---
-title: Vitte for Visual Studio Code
-description: Installation, compiler setup, editor features, language support, and verified limitations of the Vitte VS Code extension.
+title: Vitte Language Support for Visual Studio Code
+description: Official language support for Vitte, featuring advanced IntelliSense, semantic highlighting, compiler integration, diagnostics, formatting and documentation.
 permalink: /tools/vscode-extension/
 section: Tools
 section_url: /tools/
 ---
 
-# Vitte for Visual Studio Code
+# Vitte Language Support for Visual Studio Code
 
-The Vitte Language Support extension adds Vitte file support and editor workflows to Visual Studio Code. Its Marketplace identity is `VitteStudio.vitte-studio`; its source is maintained in the [VitteLangVsCode repository](https://github.com/vitte-lang/VitteLangVsCode).
+The official Visual Studio Code extension is maintained in the [VitteLangVsCode repository](https://github.com/vitte-lang/VitteLangVsCode). Its package identity is `vitte-lang.vitte-lang`; the official site is [vitte-lang.org](https://vitte-lang.org).
 
-Install the extension from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio), or install a locally built VSIX:
+The existing published Marketplace item is [`VitteStudio.vitte-studio`](https://marketplace.visualstudio.com/items?itemName=VitteStudio.vitte-studio). The new package identity is a separate Marketplace item and does not automatically update existing installations; keep the existing listing available until a deliberate migration release is published. Until the new item is claimed and published, install a verified VSIX built from source:
 
 ```sh
-code --install-extension vitte-studio-<version>.vsix
+code --install-extension dist/vitte-lang-<version>.vsix
 ```
 
 Install the Vitte compiler separately. The extension does not bundle `vitte`, `vittec`, QBE, or the Core, IO, and Math packages. Those components are selected from the host toolchain and installed packages.

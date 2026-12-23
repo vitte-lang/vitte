@@ -115,6 +115,7 @@ struct type_pointer {
 
 struct struct_field {
 	const char *name;
+	int name_file, name_lineno, name_colno;
 	const struct type *type;
 	size_t offset;
 	size_t size;

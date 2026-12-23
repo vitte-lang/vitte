@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case $(uname -s) in Darwin) ;; *) printf 'Vitte macOS verifier must run on macOS\n' >&2; exit 2 ;; esac
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 prefix=/usr/local
 if [[ $# -gt 0 && $1 == --user ]]; then prefix=$HOME/.local; shift
 elif [[ $# -gt 0 && $1 == --system ]]; then shift

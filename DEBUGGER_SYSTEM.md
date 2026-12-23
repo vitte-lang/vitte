@@ -85,6 +85,37 @@ frontend does not translate or reimplement those features and does not claim
 that they expose Vitte source variables. The user must install GDB or LLDB
 separately.
 
+## Versioned Vitte source maps and runtime failures
+
+`vittec --source-map-output PATH SOURCE...` writes schema
+`vitte.source-map` version 1 after successful semantic analysis and code
+generation. The `sources` array maps compiler source IDs to their full source
+paths. Each procedure entry identifies its source ID and lists the Vitte
+line/column locations emitted as QBE `dbgloc` records. The driver requests this
+map for `vitte build -g1`, stages it with the other temporary build files, and
+moves it to `<output>.vitte-map.json` only after a successful native link.
+DWARF remains authoritative for native program-counter to source-line mapping;
+the sidecar preserves canonical module paths for DAP lookup, including
+imported `.vitl` sources.
+
+The hosted runtime writes a tab-delimited, percent-encoded
+`VITTE_RUNTIME_ERROR` record to stderr only when `VITTE_DEBUG_EVENTS=1`.
+It carries the schema version, source path, one-based line and column, stable
+failure code, and message. The experimental TypeScript DAP adapter enables
+that environment variable only for its debuggee and emits a standard DAP
+`output` event with `source`, `line`, `column`, and a `data` object using
+`vitte.runtime-error` schema version 1. Runtime failures that call `exit()` or
+raise a signal remain terminal; the event reports their location and does not
+make execution resumable.
+
+The new source-map and runtime-event integration test exercises imported-module
+breakpoints and a bounds failure through the TypeScript DAP adapter. The
+current interactive host is macOS ARM64, outside the adapter's Linux x86_64
+candidate support gate. A diagnostic-only test override can execute these
+scenarios there, but it does not establish support. Native DAP remains
+unadvertised until its exact compiler and adapter revisions pass on each
+platform claimed by the project.
+
 ## Current command examples
 
 ```sh

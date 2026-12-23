@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../.." && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
 source "$here/../common/lib.sh"
 source "$here/lib.sh"
 
-mode=check prefix=${HOME:-/tmp}/.local yes=0 dry_run=0 offline=0 record_file= qbe_output=
+mode=check prefix=${HOME:-/tmp}/.local yes=0 dry_run=0 offline=0 record_file='' qbe_output=''
 usage() {
 	cat <<'EOF'
 Usage: dependencies.sh [--check|--install] [--prefix DIR] [--yes]
@@ -155,7 +155,7 @@ install_packages() {
 }
 
 install_qbe_package() {
-	local package=${1:-} update_mode=0
+	local package=${1:-}
 	local -a command_line=() update_line=()
 	[[ -n $package ]] || package=$(vitte_linux_qbe_package "$VITTE_MANAGER") || return 1
 	case $VITTE_MANAGER in
@@ -169,7 +169,7 @@ install_qbe_package() {
 		xbps) command_line=(xbps-install -Syu "$package") ;;
 		nix) command_line=(nix profile install --extra-experimental-features 'nix-command flakes' "$package") ;;
 		eopkg) command_line=(eopkg install -y "$package"); update_line=(eopkg update-repo) ;;
-		slackpkg) command_line=(slackpkg -dialog=off -batch=on -default_answer=y install "$package"); update_mode=1 ;;
+		slackpkg) command_line=(slackpkg -dialog=off -batch=on -default_answer=y install "$package") ;;
 		*) return 1 ;;
 	esac
 	if [[ $VITTE_MANAGER == pacman ]]; then
@@ -254,7 +254,7 @@ if ((!qbe_valid)); then
 		old_manifest=$(vitte_manifest_path "$prefix")
 		owned=0
 		if [[ -f $old_manifest ]]; then
-			while IFS=$'\t' read -r old_path old_sha; do [[ $old_path == libexec/vitte/qbe ]] && owned=1; done < <(vitte_manifest_entries "$old_manifest")
+			while IFS=$'\t' read -r old_path _old_sha; do [[ $old_path == libexec/vitte/qbe ]] && owned=1; done < <(vitte_manifest_entries "$old_manifest")
 		fi
 		((owned)) || vitte_die "refusing to replace unowned file: $qbe_path"
 	fi

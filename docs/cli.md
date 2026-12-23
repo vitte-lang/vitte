@@ -12,7 +12,7 @@ The public `vitte` command is a POSIX shell driver in `scripts/vitte`. The C com
 
 Run `vitte --help` for the installed build's usage summary. The current command set is listed below; command behavior can vary where the host lacks a native tool.
 
-`vittec --editor-json SOURCE...` performs the compiler's normal semantic check and writes a JSON snapshot of the resolved scopes and symbols to standard output. The versioned schema includes scope ancestry, symbol names and visibility, resolved types, function parameter and result types, struct/union members, source locations, and known size/alignment. It is a whole-input snapshot: invalid or incomplete source produces the compiler's ordinary diagnostic and no successful snapshot. It does not expose cursor-position queries, references, or incremental updates.
+`vittec --editor-json SOURCE...` performs the compiler's normal semantic check and writes a JSON snapshot of the resolved scopes and symbols to standard output. The versioned schema includes scope ancestry, symbol names and visibility, resolved types, function parameter and result types, struct/union members, source locations, known size/alignment, and root import resolution, semantic use, and name-collision facts. `vittec --editor-query LINE CHARACTER SOURCE` resolves a symbol at one zero-based compiler position and returns its known reference locations. Both modes require a successful full semantic pass. The query accepts one source file, and `--editor-source-path PATH` supplies import context when the source comes from stdin. `vittec --source-map-output PATH SOURCE...` writes schema `vitte.source-map` version 1 with compiler source IDs, source paths, generated procedure names, and Vitte line/column locations for each procedure. Native program counters still resolve through the platform DWARF line table. See the [editor API reference]({{ '/tools/compiler-editor-api/' | relative_url }}) for editor column units and response schemas.
 
 ## Projects and compilation
 
@@ -23,14 +23,53 @@ Run `vitte --help` for the installed build's usage summary. The current command 
 | `vitte check [SOURCE ...]` | Check explicit source files or the manifest entry; `--all` checks discovered project sources. |
 | `vitte build [SOURCE ...]` | Produce a native program from source files or the project entry. Native build needs QBE and a host C toolchain. |
 | `vitte run [SOURCE ...] [-- ARGS ...]` | Build and run a temporary executable, forwarding application arguments after `--`. |
-| `vitte test [OPTIONS]` | Delegate to the source-checkout test runner; installed distributions do not contain the repository suite. |
+| `vitte test --discover [--format json]` | Discover executable `.vit` test files directly inside `test/` and `tests/` directories under the current project root. |
+| `vitte test --run TEST_ID [--format json] [--timeout SECONDS]` | Run one test from the discovery snapshot and report its state, duration, output and source location. |
+| `vitte test [OPTIONS]` | With no project discovery/run option, delegate to the source-checkout repository test runner. Installed distributions do not contain that repository suite. |
 | `vitte bench` | Run the existing fixed C runtime I/O microbenchmark. It is not a general benchmark framework. |
 | `vitte emit-ir [OPTIONS]` | Emit QBE intermediate language. |
 | `vitte fmt [OPTIONS] [PATH ...]` | Format parser-valid `.vit` and `.vitl` files with the native formatter. Range and on-type formatting are not provided. |
 | `vitte lint [SOURCE ...]` | Run compiler semantic diagnostics; it is not a separate style or ownership checker. |
 | `vitte clean [--release] [--dry-run]` | Remove only build outputs recorded in `.vitte/artifacts.json`. |
 
-Build options include `-g0`, `-g1`, `--target TRIPLE`, `--cc PATH`, `--sysroot DIR`, `--sdk DIR`, `--link-file PATH`, `-L DIR`, `-l NAME`, `--export NAME`, `--static-lib`, and `--shared-lib`. Source-level and local-variable debug metadata are not both available; `-g1` currently emits source-line and procedure-name DWARF. Explicit target builds are limited to the validated Darwin path from Apple Silicon macOS.
+## Project test discovery and execution
+
+Project tests are executable `.vit` source files placed directly in a directory named `test` or `tests`. Discovery searches the workspace tree for those directories, but does not descend into a test directory; nested fixtures and helper sources are therefore not advertised as tests. Each discovered file is one test case and is run with `vitte run`. A package-local `vitte.toml` selects the package root and adds its module root and installed package store to `VITTE_PATH`.
+
+```sh
+vitte test --discover --format json
+vitte test --run tests/smoke.vit --format json
+```
+
+Discovery returns schema `vitte.test-discovery` version 1 with a `complete` flag and root-relative `id`, display `name`, file `uri`, and `location` for each test. The location points to the top-level `proc main()` declaration when the source index can find it, otherwise to the start of the file. Lines and characters are zero-based. Discovery stops with an incomplete result if its traversal bounds are reached; editor clients must discard incomplete inventories.
+
+Execution returns schema `vitte.test-results` version 1. Each result includes `id`, `state` (`passed`, `failed`, or `errored`), `startedAt`, `durationMs`, `exitCode`, `message`, the source `location`, and bounded combined program/compiler output. A nonzero program exit is `failed`; an execution timeout or inability to start the CLI is `errored`. `--timeout` defaults to `VITTE_TEST_TIMEOUT` or 60 seconds and is capped at one hour. Repeating `--run ID` runs multiple discovered cases. Unknown IDs are reported as structured errors. If discovery is incomplete, execution fails closed and runs no tests.
+
+```json
+{
+  "schema": "vitte.test-results",
+  "schemaVersion": 1,
+  "root": "file:///work/project",
+  "results": [
+    {
+      "id": "tests/smoke.vit",
+      "name": "smoke",
+      "uri": "file:///work/project/tests/smoke.vit",
+      "location": { "uri": "file:///work/project/tests/smoke.vit", "line": 2, "character": 0 },
+      "state": "passed",
+      "startedAt": "2026-12-22T12:00:00.000+00:00",
+      "durationMs": 18,
+      "exitCode": 0,
+      "message": "",
+      "output": { "text": "", "truncated": false }
+    }
+  ]
+}
+```
+
+The contract currently discovers file-level executable tests, not individual procedures or assertions. It does not collect coverage, isolate test state, or infer assertion locations from arbitrary runtime failures. `vitte test` without `--discover` or `--run` retains the source-checkout repository suite runner.
+
+Build options include `-g0`, `-g1`, `--target TRIPLE`, `--cc PATH`, `--sysroot DIR`, `--sdk DIR`, `--link-file PATH`, `-L DIR`, `-l NAME`, `--export NAME`, `--static-lib`, and `--shared-lib`. Source-level and local-variable debug metadata are not both available; `-g1` emits source-line and procedure-name DWARF and writes `<output>.vitte-map.json`. The driver stages the map until the native link succeeds. Explicit target builds are limited to the validated Darwin path from Apple Silicon macOS.
 
 ## Diagnostics and environment
 

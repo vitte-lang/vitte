@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(CDPATH='' cd -- "$script_dir/../.." && pwd -P)
 source "$root/installer/common/lib.sh"
 
 version=$(vitte_version "$root")
@@ -139,7 +139,7 @@ fi
 output_dir=$(dirname -- "$output")
 output_name=$(basename -- "$output")
 mkdir -p "$output_dir"
-output_dir=$(CDPATH= cd -- "$output_dir" && pwd -P)
+output_dir=$(CDPATH='' cd -- "$output_dir" && pwd -P)
 output=$output_dir/$output_name
 [[ ! -L $output ]] || vitte_die "refusing to replace a symlink: $output"
 
@@ -206,7 +206,7 @@ lipo -create "$qbe_arm_source/qbe" "$qbe_x86_source/qbe" -output "$qbe"
 qbe_archs=$(lipo -archs "$qbe")
 qbe_normalised=$(tr ' ' '\n' <<< "$qbe_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $qbe_normalised == 'arm64 x86_64 ' ]] || vitte_die "QBE is not Universal 2: $qbe_archs"
-file "$qbe" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify QBE as a Universal Mach-O binary'
+file "$qbe" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify QBE as a Universal Mach-O binary'
 arch -arm64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE arm64 slice failed its host smoke test'
 arch -x86_64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE x86_64 slice failed its Rosetta smoke test'
 vitte_info "built QBE $qbe_version as Universal 2 ($qbe_archs)"
@@ -220,7 +220,7 @@ rm -rf -- "$source_root/.bin" "$source_root/.cache" "$source_root/dist"
 find "$source_root" -type f -name '*.o' -exec rm -f -- {} +
 install_args=(--prefix "$work/prefix" --no-deps --force)
 ((skip_tests)) && install_args+=(--skip-tests)
-MACOSX_DEPLOYMENT_TARGET=11.0 VITTE_ROOT= QBE="$qbe" \
+MACOSX_DEPLOYMENT_TARGET=11.0 VITTE_ROOT='' QBE="$qbe" \
 	VITTE_INSTALL_LOG="$work/arm64-build.log" CC="${CC:-clang}" \
 	AS="${AS:-as}" LD="${LD:-clang}" \
 	"$source_root/installer/common/install.sh" "${install_args[@]}"
@@ -245,7 +245,7 @@ x86_lsp=$x86_source/.bin/vitte-lsp
 [[ -x $x86_lsp ]] || vitte_die 'x86_64 language-server build produced no executable'
 x86_archs=$(lipo -archs "$x86_vittec")
 [[ $x86_archs == x86_64 ]] || vitte_die "x86_64 compiler slice has unexpected architectures: $x86_archs"
-file "$x86_vittec" | grep -q 'Mach-O 64-bit executable x86_64' || vitte_die 'file did not identify the compiler slice as an x86_64 Mach-O executable'
+file "$x86_vittec" | grep 'Mach-O 64-bit executable x86_64' >/dev/null || vitte_die 'file did not identify the compiler slice as an x86_64 Mach-O executable'
 arch -x86_64 "$x86_vittec" -v >/dev/null 2>&1 || vitte_die 'the x86_64 compiler slice failed its Rosetta version smoke test'
 arch -x86_64 "$x86_lsp" --version >/dev/null 2>&1 || vitte_die 'the x86_64 language-server slice failed its Rosetta version smoke test'
 
@@ -259,14 +259,14 @@ mv -f "$work/vittec-universal" "$install_root/bin/vittec"
 universal_archs=$(lipo -archs "$install_root/bin/vittec")
 normalised_archs=$(tr ' ' '\n' <<< "$universal_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $normalised_archs == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce exactly arm64 and x86_64 slices: $universal_archs"
-file "$install_root/bin/vittec" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify vittec as a Universal Mach-O binary'
+file "$install_root/bin/vittec" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify vittec as a Universal Mach-O binary'
 lipo "$install_root/bin/vitte-lsp" -verify_arch arm64 >/dev/null || vitte_die 'native language-server build is missing arm64'
 lipo -create "$install_root/bin/vitte-lsp" "$x86_lsp" -output "$work/vitte-lsp-universal"
 mv -f "$work/vitte-lsp-universal" "$install_root/bin/vitte-lsp"
 lsp_archs=$(lipo -archs "$install_root/bin/vitte-lsp")
 lsp_normalised=$(tr ' ' '\n' <<< "$lsp_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $lsp_normalised == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce both language-server slices: $lsp_archs"
-file "$install_root/bin/vitte-lsp" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify vitte-lsp as a Universal Mach-O binary'
+file "$install_root/bin/vitte-lsp" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify vitte-lsp as a Universal Mach-O binary'
 
 # Keep the compiler, CLI, package manager, runtime, editor integrations and GUI uninstaller.
 rm -f "$install_root/bin/vitte-fmt" "$install_root/bin/vitte-dbg"
@@ -318,7 +318,7 @@ uninstaller_binary="$uninstaller_app/Contents/MacOS/UninstallVitte"
 app_archs=$(lipo -archs "$uninstaller_binary")
 app_normalised=$(tr ' ' '\n' <<< "$app_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $app_normalised == 'arm64 x86_64 ' ]] || vitte_die "graphical uninstaller is not Universal 2: $app_archs"
-file "$uninstaller_binary" | grep -q 'Mach-O universal binary' || vitte_die 'file did not identify the graphical uninstaller as Universal Mach-O'
+file "$uninstaller_binary" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify the graphical uninstaller as Universal Mach-O'
 if [[ $security_mode == production ]]; then
 	codesign --force --options runtime --timestamp --sign "$code_signing_identity" "$uninstaller_app"
 else
@@ -421,7 +421,7 @@ macos_major=${macos_version%%.*}
 	exit 1
 }
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 source "$script_dir/lib.sh"
 prefix=/usr/local
 old_manifest=$(vitte_manifest_path "$prefix")
@@ -549,7 +549,7 @@ else
 fi
 
 if command -v pkgutil >/dev/null 2>&1 && pkgutil --pkg-info org.vitte.toolchain >/dev/null 2>&1; then
-	script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+	script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 	source "$script_dir/lib.sh"
 	prefix=/usr/local
 	manifest=$(vitte_manifest_path "$prefix")
@@ -591,7 +591,7 @@ chmod 755 "$package_scripts/postinstall"
 bash -n "$package_scripts/preinstall" "$package_scripts/postinstall" ||
 	vitte_die 'generated package scripts have invalid shell syntax'
 
-VITTE_ROOT= QBE="$qbe" "$source_root/installer/common/verify.sh" \
+VITTE_ROOT='' QBE="$qbe" "$source_root/installer/common/verify.sh" \
 	--prefix "$install_root" --qbe "$install_root/bin/qbe" --arch universal --minimal
 
 resources=$work/Resources
@@ -732,7 +732,7 @@ for relative in usr/local/bin/vittec usr/local/bin/vitte-lsp usr/local/bin/qbe \
 	actual_arches=$(lipo -archs "$executable")
 	actual_normalised=$(tr ' ' '\n' <<< "$actual_arches" | LC_ALL=C sort | tr '\n' ' ')
 	[[ $actual_normalised == 'arm64 x86_64 ' ]] || vitte_die "$relative in the final product is not Universal 2: $actual_arches"
-	file "$executable" | grep -q 'Mach-O universal binary' || vitte_die "file did not identify final payload $relative as Universal Mach-O"
+	file "$executable" | grep 'Mach-O universal binary' >/dev/null || vitte_die "file did not identify final payload $relative as Universal Mach-O"
 done
 grep -Fq 'usr/local/share/doc/vitte/qbe/LICENSE' <<< "$product_payload_listing" ||
 	vitte_die 'final product archive does not contain the QBE license'
