@@ -775,16 +775,25 @@ def _terminate_test_process_tree(process: subprocess.Popen[bytes]) -> None:
             process.kill()
 
 
-def _test_output(stdout: str, stderr: str, already_truncated: bool = False, limit: int = 64 * 1024) -> dict[str, object]:
-    combined = stdout + ("\n" if stdout and stderr else "") + stderr
-    truncated = already_truncated or len(combined.encode("utf-8", errors="replace")) > limit
+def _test_output(output: str, already_truncated: bool = False, limit: int = 64 * 1024) -> dict[str, object]:
+    truncated = already_truncated or len(output.encode("utf-8", errors="replace")) > limit
     if truncated:
-        encoded = combined.encode("utf-8", errors="replace")[:limit]
-        combined = encoded.decode("utf-8", errors="ignore")
-    return {"text": combined, "truncated": truncated}
+        encoded = output.encode("utf-8", errors="replace")[:limit]
+        output = encoded.decode("utf-8", errors="ignore")
+    return {"text": output, "truncated": truncated}
+
+
+def _resolve_project_test_driver(driver: str, invocation_directory: Path) -> str:
+    path = Path(driver)
+    if path.is_absolute():
+        return str(path)
+    if path.parent != Path(".") or driver.startswith("."):
+        return str((invocation_directory / path).resolve())
+    return driver
 
 
 def command_project_test(driver: str, raw_args: list[str]) -> int:
+    driver = _resolve_project_test_driver(driver, Path.cwd())
     parser = argparse.ArgumentParser(prog="vitte test", add_help=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--discover", action="store_true", help="discover executable .vit files directly inside test/ or tests/ directories")
@@ -861,18 +870,18 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
                 cwd=cwd,
                 env=environment,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 shell=False,
                 start_new_session=(os.name != "nt"),
                 creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
             )
-            output_buffers = {"stdout": bytearray(), "stderr": bytearray()}
+            output_buffer = bytearray()
             capture_lock = threading.Lock()
             capture_closed = False
             captured_bytes = 0
             capture_truncated = False
 
-            def drain(stream: object, key: str) -> None:
+            def drain(stream: object) -> None:
                 nonlocal captured_bytes, capture_truncated
                 read = getattr(stream, "read")
                 while True:
@@ -887,15 +896,12 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
                             return
                         remaining = max(0, 64 * 1024 - captured_bytes)
                         accepted = chunk[:remaining]
-                        output_buffers[key].extend(accepted)
+                        output_buffer.extend(accepted)
                         captured_bytes += len(accepted)
                         if len(accepted) < len(chunk):
                             capture_truncated = True
 
-            readers = [
-                threading.Thread(target=drain, args=(process.stdout, "stdout"), daemon=True),
-                threading.Thread(target=drain, args=(process.stderr, "stderr"), daemon=True),
-            ]
+            readers = [threading.Thread(target=drain, args=(process.stdout,), daemon=True)]
             for reader in readers:
                 reader.start()
             timed_out = False
@@ -917,11 +923,8 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
                 if any(reader.is_alive() for reader in readers):
                     capture_truncated = True
                 capture_closed = True
-                stdout_bytes = bytes(output_buffers["stdout"])
-                stderr_bytes = bytes(output_buffers["stderr"])
-            stdout = stdout_bytes.decode("utf-8", errors="replace")
-            stderr = stderr_bytes.decode("utf-8", errors="replace")
-            output = _test_output(stdout, stderr, capture_truncated)
+                output_bytes = bytes(output_buffer)
+            output = _test_output(output_bytes.decode("utf-8", errors="replace"), capture_truncated)
             if timed_out:
                 state = "errored"
                 exit_code = None

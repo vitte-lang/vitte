@@ -154,6 +154,7 @@ def main() -> int:
     }
     suites = [
         Suite("test-runner", [sys.executable, "tests/infrastructure/test_runner.py"], common_env),
+        Suite("cli-python", [sys.executable, "tests/test_vitte_cli.py"], common_env),
         Suite(
             "fuzz-smoke",
             [sys.executable, "tests/infrastructure/fuzz_smoke.py", compiler, "--seed", str(args.seed), "--root", str(root)],
@@ -219,7 +220,7 @@ def main() -> int:
                 "parser": "parser",
                 "diagnostics": "diagnostics",
                 "semantic": "semantic",
-                "cli": "cli",
+                "cli": "cli,cli-python",
                 "package_manager": "package-manager",
                 "lsp": "lsp",
                 "formatter": "formatter",
