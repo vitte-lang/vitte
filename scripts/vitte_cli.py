@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
 import json
 import math
 import os
@@ -925,6 +927,177 @@ def _test_output(output: str, already_truncated: bool = False, limit: int = 64 *
     return {"text": output, "truncated": truncated}
 
 
+def _lock_build_output(output: Path):
+    normalized = os.path.normcase(os.path.realpath(output))
+    owner = (
+        str(os.getuid())
+        if hasattr(os, "getuid")
+        else os.path.normcase(os.path.abspath(Path.home()))
+    )
+    owner_hash = hashlib.sha256(os.fsencode(owner)).hexdigest()[:16]
+    lock_root = Path(tempfile.gettempdir()) / f"vitte-build-locks-{owner_hash}"
+    lock_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if lock_root.is_symlink():
+        raise OSError(f"refusing to use a symlinked build-lock directory: {lock_root}")
+    if hasattr(os, "getuid"):
+        metadata = lock_root.stat()
+        if metadata.st_uid != os.getuid():
+            raise PermissionError(f"build-lock directory is not owned by this user: {lock_root}")
+        if metadata.st_mode & 0o077:
+            os.chmod(lock_root, 0o700)
+    lock_path = lock_root / f"{hashlib.sha256(os.fsencode(normalized)).hexdigest()}.lock"
+    lock_file = lock_path.open("a+b")
+    if os.name == "nt":
+        import msvcrt
+
+        lock_file.seek(0, os.SEEK_END)
+        if lock_file.tell() == 0:
+            lock_file.write(b"\0")
+            lock_file.flush()
+        while True:
+            lock_file.seek(0)
+            try:
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError as error:
+                if error.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    lock_file.close()
+                    raise
+                time.sleep(0.05)
+    else:
+        import fcntl
+
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+    return lock_file
+
+
+def _unlock_build_output(lock_file) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    finally:
+        lock_file.close()
+
+
+def _path_exists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _remove_build_path(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _backup_build_path(path: Path) -> Path | None:
+    if not _path_exists(path):
+        return None
+    if path.is_dir() and not path.is_symlink():
+        raise IsADirectoryError(f"refusing to replace directory: {path}")
+    if not path.is_file() and not path.is_symlink():
+        raise OSError(f"refusing to replace non-file build output: {path}")
+    descriptor, backup_name = tempfile.mkstemp(
+        prefix=f".{path.name}.vitte-backup.",
+        dir=path.parent,
+    )
+    os.close(descriptor)
+    backup = Path(backup_name)
+    backup.unlink()
+    if path.is_symlink():
+        backup.symlink_to(os.readlink(path))
+    else:
+        try:
+            os.link(path, backup)
+        except OSError:
+            shutil.copy2(path, backup)
+    return backup
+
+
+def publish_build_artifacts(
+    output: Path,
+    staged_output: Path,
+    staged_map: Path | None,
+    staged_debug_bundle: Path | None,
+) -> None:
+    """Publish a staged binary and its sidecars under a rollback-capable lock."""
+    output = Path(os.path.abspath(output))
+    staged_output = Path(os.path.abspath(staged_output))
+    source_map = Path(f"{output}.vitte-map.json")
+    debug_bundle = Path(f"{output}.dSYM")
+    lock_file = _lock_build_output(output)
+    backups: dict[Path, Path] = {}
+    published: list[Path] = []
+    try:
+        if not staged_output.is_file():
+            raise FileNotFoundError(f"staged executable or library is missing: {staged_output}")
+        if staged_map is not None and not Path(staged_map).is_file():
+            raise FileNotFoundError(f"staged source map is missing: {staged_map}")
+        if staged_debug_bundle is not None:
+            if not Path(staged_debug_bundle).is_dir():
+                raise FileNotFoundError(f"staged debug bundle is missing: {staged_debug_bundle}")
+            if _path_exists(debug_bundle):
+                raise FileExistsError(f"refusing to overwrite existing debug bundle: {debug_bundle}")
+
+        targets = [output, source_map]
+        if staged_debug_bundle is not None:
+            targets.append(debug_bundle)
+        for target in targets:
+            backup = _backup_build_path(target)
+            if backup is not None:
+                backups[target] = backup
+
+        published.append(output)
+        os.replace(staged_output, output)
+        if staged_map is not None:
+            published.append(source_map)
+            os.replace(Path(staged_map), source_map)
+        elif _path_exists(source_map):
+            published.append(source_map)
+            _remove_build_path(source_map)
+        if staged_debug_bundle is not None:
+            published.append(debug_bundle)
+            os.replace(Path(staged_debug_bundle), debug_bundle)
+    except (OSError, KeyboardInterrupt) as error:
+        rollback_errors: list[str] = []
+        for target in reversed(published):
+            try:
+                _remove_build_path(target)
+            except OSError as rollback_error:
+                rollback_errors.append(f"remove {target}: {rollback_error}")
+        for target, backup in backups.items():
+            try:
+                os.replace(backup, target)
+            except OSError as rollback_error:
+                rollback_errors.append(f"restore {target}: {rollback_error}")
+        if rollback_errors:
+            raise RuntimeError(
+                f"{error}; rollback also failed: {'; '.join(rollback_errors)}"
+            ) from error
+        raise
+    else:
+        for backup in backups.values():
+            try:
+                _remove_build_path(backup)
+            except OSError as error:
+                print(
+                    f"vitte build: published outputs, but could not remove backup {backup}: {error}",
+                    file=sys.stderr,
+                )
+    finally:
+        try:
+            _unlock_build_output(lock_file)
+        except OSError as error:
+            print(f"vitte build: could not release output lock: {error}", file=sys.stderr)
+
+
 def _resolve_project_test_driver(driver: str, invocation_directory: Path) -> str:
     path = Path(driver)
     if path.is_absolute():
@@ -944,7 +1117,37 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     parser.add_argument("--timeout", type=float, default=_project_test_timeout_default())
     args = parser.parse_args(raw_args)
-    root = args.project_root.resolve(strict=True)
+    try:
+        root = args.project_root.resolve(strict=True)
+        if not root.is_dir():
+            raise NotADirectoryError(f"not a directory: {root}")
+    except (OSError, RuntimeError) as error:
+        root = args.project_root.absolute()
+        message = f"Could not access project root {root}: {error}"
+        if args.format == "json":
+            if args.discover:
+                payload = {
+                    "schema": "vitte.test-discovery",
+                    "schemaVersion": 1,
+                    "complete": False,
+                    "root": root.as_uri(),
+                    "tests": [],
+                    "error": message,
+                }
+            else:
+                payload = {
+                    "schema": "vitte.test-results",
+                    "schemaVersion": 1,
+                    "root": root.as_uri(),
+                    "results": [
+                        _error_test_result(test_id, root, message)
+                        for test_id in args.run or []
+                    ],
+                }
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            print(f"vitte test: {message}", file=sys.stderr)
+        return 2
     descriptors, complete = discover_project_tests(root)
 
     if args.discover:
@@ -1022,14 +1225,17 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
             capture_closed = False
             captured_bytes = 0
             capture_truncated = False
+            capture_error: str | None = None
 
             def drain(stream: object) -> None:
-                nonlocal captured_bytes, capture_truncated
+                nonlocal captured_bytes, capture_truncated, capture_error
                 read = getattr(stream, "read")
                 while True:
                     try:
                         chunk = read(8_192)
-                    except (OSError, ValueError):
+                    except (OSError, ValueError) as error:
+                        with capture_lock:
+                            capture_error = f"{type(error).__name__}: {error}"
                         return
                     if not chunk:
                         break
@@ -1064,13 +1270,21 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
             with capture_lock:
                 if any(reader.is_alive() for reader in readers):
                     capture_truncated = True
+                capture_failed = capture_error is not None
                 capture_closed = True
                 output_bytes = bytes(output_buffer)
-            output = _test_output(output_bytes.decode("utf-8", errors="replace"), capture_truncated)
+            output = _test_output(
+                output_bytes.decode("utf-8", errors="replace"),
+                capture_truncated or capture_failed,
+            )
             if timed_out:
                 state = "errored"
                 exit_code = None
                 message = f"Test exceeded the {args.timeout:g} second timeout."
+            elif capture_failed:
+                state = "errored"
+                exit_code = None
+                message = f"Could not capture complete test output: {capture_error}"
             else:
                 state = "passed" if exit_code == 0 else "failed"
                 message = "" if state == "passed" else f"Test process exited with status {exit_code}."
@@ -1254,7 +1468,7 @@ def record_artifact(root: Path, output: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("help", "init", "new", "manifest", "check-all", "test", "bench", "fmt", "clean", "record-artifact", "info", "env", "target", "doctor", "completion", "packages"))
+    parser.add_argument("command", choices=("help", "init", "new", "manifest", "check-all", "test", "bench", "fmt", "clean", "record-artifact", "publish-build", "info", "env", "target", "doctor", "completion", "packages"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--driver", default=shutil.which("vitte") or "vitte")
     parser.add_argument("--compiler", default=os.environ.get("VITTEC"))
@@ -1273,6 +1487,9 @@ def main() -> int:
     parser.add_argument("--target-name")
     parser.add_argument("--requested-env")
     parser.add_argument("--output")
+    parser.add_argument("--staged-output")
+    parser.add_argument("--staged-map")
+    parser.add_argument("--staged-debug-bundle")
     parser.add_argument("--test-args", nargs=argparse.REMAINDER, default=[])
     parser.add_argument("--bench-args", nargs=argparse.REMAINDER, default=[])
     parser.add_argument("--fmt-args", nargs=argparse.REMAINDER, default=[])
@@ -1325,6 +1542,21 @@ def main() -> int:
         if not args.output:
             return 2
         return record_artifact(root, Path(args.output))
+    if args.command == "publish-build":
+        if not args.output or not args.staged_output:
+            print("vitte build: output and staged output paths are required", file=sys.stderr)
+            return 2
+        try:
+            publish_build_artifacts(
+                Path(args.output),
+                Path(args.staged_output),
+                Path(args.staged_map) if args.staged_map else None,
+                Path(args.staged_debug_bundle) if args.staged_debug_bundle else None,
+            )
+        except (OSError, RuntimeError) as error:
+            print(f"vitte build: unable to publish output and source map: {error}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "info":
         return print_info(root, args.format, args.section)
     if args.command == "env":

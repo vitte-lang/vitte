@@ -7,11 +7,14 @@
 #include <math.h>
 #if !defined(_WIN32)
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <stdatomic.h>
 #endif
 #include "../rt/vitte.h"
 
@@ -57,6 +60,78 @@ assert_failure_is_fatal(void)
 }
 
 #if !defined(_WIN32)
+struct stderr_writer_context {
+	atomic_bool started;
+	atomic_bool finished;
+	int64_t result;
+};
+
+static void *
+write_stderr_from_thread(void *argument)
+{
+	struct stderr_writer_context *context = argument;
+	atomic_store_explicit(&context->started, true, memory_order_release);
+	context->result = vitte_io_write(2, "raw\n", 4);
+	atomic_store_explicit(&context->finished, true, memory_order_release);
+	return NULL;
+}
+
+static bool
+test_stderr_write_serialization(void)
+{
+	int descriptors[2];
+	if (pipe(descriptors) != 0) return false;
+	int saved_stderr = dup(STDERR_FILENO);
+	if (saved_stderr < 0 || dup2(descriptors[1], STDERR_FILENO) < 0) {
+		if (saved_stderr >= 0) (void)close(saved_stderr);
+		(void)close(descriptors[0]);
+		(void)close(descriptors[1]);
+		return false;
+	}
+	(void)close(descriptors[1]);
+	struct stderr_writer_context context = {
+		.started = ATOMIC_VAR_INIT(false),
+		.finished = ATOMIC_VAR_INIT(false),
+		.result = -1,
+	};
+	pthread_t thread;
+	vitte_runtime_stderr_lock();
+	if (pthread_create(&thread, NULL, write_stderr_from_thread, &context) != 0) {
+		vitte_runtime_stderr_unlock();
+		(void)dup2(saved_stderr, STDERR_FILENO);
+		(void)close(saved_stderr);
+		(void)close(descriptors[0]);
+		return false;
+	}
+	while (!atomic_load_explicit(&context.started, memory_order_acquire)) {
+		(void)sched_yield();
+	}
+	struct timespec delay = {.tv_sec = 0, .tv_nsec = 10000000};
+	(void)nanosleep(&delay, NULL);
+	bool stayed_blocked = !atomic_load_explicit(&context.finished,
+		memory_order_acquire);
+	(void)fputs("event\n", stderr);
+	bool flushed = fflush(stderr) == 0;
+	vitte_runtime_stderr_unlock();
+	bool joined = pthread_join(thread, NULL) == 0;
+	bool restored = dup2(saved_stderr, STDERR_FILENO) >= 0;
+	(void)close(saved_stderr);
+	char output[16] = {0};
+	size_t length = 0;
+	while (length < sizeof(output)) {
+		ssize_t count = read(descriptors[0], output + length,
+			sizeof(output) - length);
+		if (count < 0 && errno == EINTR) continue;
+		if (count <= 0) break;
+		length += (size_t)count;
+	}
+	(void)close(descriptors[0]);
+	static const char expected[] = "event\nraw\n";
+	return stayed_blocked && flushed && joined && restored
+		&& context.result == 4 && length == sizeof(expected) - 1
+		&& memcmp(output, expected, sizeof(expected) - 1) == 0;
+}
+
 static bool
 test_terminal_sequences(void)
 {
@@ -175,6 +250,7 @@ main(void)
 	expect(vitte_time_monotonic_ms() >= monotonic_before / 1000000);
 	expect(vitte_time_sleep_ms(0));
 #if !defined(_WIN32)
+	expect(test_stderr_write_serialization());
 	expect(test_terminal_sequences());
 #endif
 	expect(vitte_io_output_string(1, NULL, 1, 0) == -1);

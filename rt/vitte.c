@@ -41,6 +41,18 @@ unlock_debug_runtime_error(void)
 }
 
 void
+vitte_runtime_stderr_lock(void)
+{
+	lock_debug_runtime_error();
+}
+
+void
+vitte_runtime_stderr_unlock(void)
+{
+	unlock_debug_runtime_error();
+}
+
+void
 vitte_write(const char *data, size_t length, int newline)
 {
 	if (length != 0) {

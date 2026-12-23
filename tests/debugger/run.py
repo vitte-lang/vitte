@@ -403,6 +403,26 @@ def main() -> int:
         if any(root.glob(rejected_source_map.name + ".tmp.*")):
             fail("failed source-map replacement left a temporary file")
 
+        preserved_output = root / "preserved-debug-output"
+        preserved_output.write_bytes(b"previous executable\n")
+        obstructing_map = Path(f"{preserved_output}.vitte-map.json")
+        obstructing_map.mkdir()
+        map_marker = obstructing_map / "preserve.txt"
+        map_marker.write_text("keep previous map destination\n", encoding="utf-8")
+        failed_publish = run(
+            [driver, "build", "-g1", "--output", str(preserved_output), str(source)],
+            env,
+            expected=None,
+        )
+        if failed_publish.returncode == 0:
+            fail("debug build succeeded despite an unpublishable source-map destination")
+        if preserved_output.read_bytes() != b"previous executable\n":
+            fail("failed debug artifact publication replaced the previous executable")
+        if map_marker.read_text(encoding="utf-8") != "keep previous map destination\n":
+            fail("failed debug artifact publication modified the previous source-map destination")
+        if list(root.glob(".vitte-build.*")):
+            fail("failed debug artifact publication left a staging directory")
+
         gdb_path = shutil.which("gdb")
         if gdb_path:
             with tempfile.TemporaryDirectory(prefix="vitte-gdb-debug-") as gdb_temporary:

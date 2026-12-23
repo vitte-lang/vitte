@@ -712,7 +712,13 @@ vitte_io_write(int32_t descriptor, const void *buffer, uint64_t length)
 	if (length == 0) {
 		return 0;
 	}
-	if (!vitte_io_flush_stdio(descriptor)) return -1;
+	bool stderr_locked = descriptor == 2;
+	if (stderr_locked) vitte_runtime_stderr_lock();
+	int64_t written = -1;
+	if (!vitte_io_flush_stdio(descriptor)) {
+		if (stderr_locked) vitte_runtime_stderr_unlock();
+		return -1;
+	}
 #if !defined(_WIN32)
 	vitte_io_ignore_sigpipe();
 #endif
@@ -723,7 +729,7 @@ vitte_io_write(int32_t descriptor, const void *buffer, uint64_t length)
 		VITTE_IO_COUNT_WRITE();
 		result = vitte_write_fd(descriptor, buffer, amount);
 	} while (result < 0 && errno == EINTR);
-	return result;
+	written = result;
 #else
 	size_t amount = length > (uint64_t)SSIZE_MAX ? (size_t)SSIZE_MAX
 		: (size_t)length;
@@ -732,8 +738,10 @@ vitte_io_write(int32_t descriptor, const void *buffer, uint64_t length)
 		VITTE_IO_COUNT_WRITE();
 		result = vitte_write_fd(descriptor, buffer, amount);
 	} while (result < 0 && errno == EINTR);
-	return (int64_t)result;
+	written = (int64_t)result;
 #endif
+	if (stderr_locked) vitte_runtime_stderr_unlock();
+	return written;
 }
 
 int64_t
