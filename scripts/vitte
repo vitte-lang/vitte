@@ -939,10 +939,9 @@ build|run)
 	fi
 	workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-build.XXXXXX")
 	source_map_output=
-	source_map_final=
+	source_map_final=$output.vitte-map.json
 	if [ "$debug_level" -gt 0 ]; then
 		source_map_output=$workdir/program.vitte-map.json
-		source_map_final=$output.vitte-map.json
 	fi
 	if [ -n "$cc_wrapper_needed" ]; then
 		cc_real=$(command -v "$cc_command") || fail "C compiler not found: $cc_command"
@@ -1117,6 +1116,8 @@ EOF
 	if [ -n "$source_map_output" ]; then
 		[ -s "$source_map_output" ] || fail 'debug build did not produce its Vitte source map'
 		mv -f -- "$source_map_output" "$source_map_final"
+	elif [ -e "$source_map_final" ] || [ -L "$source_map_final" ]; then
+		rm -f -- "$source_map_final" || fail "cannot remove stale source map: $source_map_final"
 	fi
 	if [ "$command_name" = run ]; then
 		unset VITTE_INTERNAL_CC VITTE_INTERNAL_ARCH VITTE_INTERNAL_SYSROOT
