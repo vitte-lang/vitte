@@ -62,13 +62,15 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -x "$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" ]]; then
-            echo "QBE=$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" >> "$GITHUB_ENV"
+            qbe_path="$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe"
           elif command -v qbe >/dev/null 2>&1; then
-            echo "QBE=$(command -v qbe)" >> "$GITHUB_ENV"
+            qbe_path="$(command -v qbe)"
           else
             echo "The dependency helper did not leave a validated QBE executable." >&2
             exit 1
           fi
+          echo "QBE=$qbe_path" >> "$GITHUB_ENV"
+          dirname "$qbe_path" >> "$GITHUB_PATH"
 
       - name: Install Jekyll
         run: |
