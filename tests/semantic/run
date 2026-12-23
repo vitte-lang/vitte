@@ -57,6 +57,21 @@ assert all(scope["parent"] is None or isinstance(scope["parent"], int)
     for scope in analysis["scopes"])
 PY
 
+"$compiler" --editor-query 5 4 tests/vitte/editor_nested_fields.vit \
+	>"$tmpdir/editor-nested-fields.json" 2>"$tmpdir/editor-nested-fields.err"
+python3 - "$tmpdir/editor-nested-fields.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    query = json.load(stream)
+
+assert query["schema"] == "vitte.semantic-query"
+assert query["symbol"]["name"] == "selected"
+assert query["symbol"]["type"]["display"] == "i64"
+assert query["symbol"]["location"]["line"] == 5
+PY
+
 "$compiler" --editor-json tests/vitte/generic_struct.vit \
 	>"$tmpdir/imported-editor-analysis.json" 2>"$tmpdir/imported-editor-analysis.err"
 python3 - "$tmpdir/imported-editor-analysis.json" <<'PY'

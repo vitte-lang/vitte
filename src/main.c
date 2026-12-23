@@ -8,6 +8,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include "ast.h"
 #include "check.h"
 #include "diagnostic.h"
@@ -112,6 +116,88 @@ parse_editor_position(const char *text, int *out)
 	if (errno || !end || *end || value < 0 || value > INT_MAX) return false;
 	*out = (int)value;
 	return true;
+}
+
+static FILE *
+open_source_map_temporary(const char *destination, char **temporary_path)
+{
+	size_t path_length = strlen(destination);
+	if (path_length > SIZE_MAX - 64) {
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+	size_t capacity = path_length + 64;
+	char *path = xcalloc(capacity, 1);
+	for (unsigned int attempt = 0; attempt < 100; ++attempt) {
+		int length = snprintf(path, capacity, "%s.tmp.%ld.%u",
+			destination, (long)getpid(), attempt);
+		if (length < 0 || (size_t)length >= capacity) {
+			free(path);
+			errno = ENAMETOOLONG;
+			return NULL;
+		}
+		FILE *file = fopen(path, "wbx");
+		if (file) {
+			*temporary_path = path;
+			return file;
+		}
+		if (errno != EEXIST) {
+			int error = errno;
+			free(path);
+			errno = error;
+			return NULL;
+		}
+	}
+	free(path);
+	errno = EEXIST;
+	return NULL;
+}
+
+static int
+replace_source_map(const char *temporary_path, const char *destination)
+{
+#if defined(_WIN32)
+	if (MoveFileExA(temporary_path, destination,
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		return 0;
+	}
+	DWORD error = GetLastError();
+	errno = error == ERROR_ACCESS_DENIED ? EACCES
+		: error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+		? ENOENT : EIO;
+	return -1;
+#else
+	return rename(temporary_path, destination);
+#endif
+}
+
+static int
+write_source_map(const struct qbe_program *program, const char *destination)
+{
+	char *temporary_path = NULL;
+	FILE *map = open_source_map_temporary(destination, &temporary_path);
+	if (!map) return -1;
+	errno = 0;
+	int result = emit_source_map_json(program, map);
+	int error = result != 0 ? (errno ? errno : EIO) : 0;
+	if (fclose(map) == EOF) {
+		if (result == 0) error = errno ? errno : EIO;
+		result = -1;
+	}
+	if (result == 0 && replace_source_map(temporary_path, destination) != 0) {
+		result = -1;
+		error = errno ? errno : EIO;
+	}
+	if (result != 0) {
+		if (remove(temporary_path) != 0 && errno != ENOENT) {
+			int cleanup_error = errno;
+			driver_diagnostic("Unable to remove temporary source map %s: %s",
+				temporary_path, strerror(cleanup_error));
+		}
+		errno = error ? error : EIO;
+	}
+	free(temporary_path);
+	return result;
 }
 
 static void mark_exported_type(struct ast_unit *unit, struct ast_type *type);
@@ -673,24 +759,7 @@ main(int argc, char *argv[])
 		return EXIT_ABNORMAL;
 	}
 	if (source_map_output) {
-		FILE *map = fopen(source_map_output, "w");
-		if (!map) {
-			driver_diagnostic("Unable to open %s for writing: %s",
-				source_map_output, strerror(errno));
-			qbe_program_destroy(&prog);
-			unit_destroy(&unit);
-			ast_destroy(&aunit.subunits);
-			ast_destroy_decls(defines);
-			scope_free_all(semantic_scope->arena_head);
-			types_finish();
-			free((void *)sources);
-			free((void *)full_sources);
-			intern_finish(&itbl);
-			return EXIT_ABNORMAL;
-		}
-		int map_error = emit_source_map_json(&prog, map);
-		if (fclose(map) == EOF) map_error = -1;
-		if (map_error != 0) {
+		if (write_source_map(&prog, source_map_output) != 0) {
 			driver_diagnostic("Unable to write source map %s: %s",
 				source_map_output, strerror(errno ? errno : EIO));
 			qbe_program_destroy(&prog);

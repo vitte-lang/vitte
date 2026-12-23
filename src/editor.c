@@ -1009,9 +1009,11 @@ find_field_named(const struct type *type, const char *name, size_t depth)
 	for (const struct struct_field *field = type->struct_union.fields;
 			field; field = field->next) {
 		if (field->name && strcmp(field->name, name) == 0) return field;
-		const struct struct_field *nested = find_field_named(field->type,
-			name, depth + 1);
-		if (nested) return nested;
+		if (!field->name) {
+			const struct struct_field *nested = find_field_named(field->type,
+				name, depth + 1);
+			if (nested) return nested;
+		}
 	}
 	return NULL;
 }

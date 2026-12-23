@@ -19,7 +19,9 @@ def fail(message: str) -> None:
     raise SystemExit(f"debugger test: {message}")
 
 
-def run(command: list[str], env: dict[str, str], expected: int = 0) -> subprocess.CompletedProcess[str]:
+def run(
+    command: list[str], env: dict[str, str], expected: int | None = 0
+) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=30, check=False)
     except subprocess.TimeoutExpired as error:
@@ -35,7 +37,7 @@ def run(command: list[str], env: dict[str, str], expected: int = 0) -> subproces
         )
     except OSError as error:
         fail(f"could not run {command[0]}: {error}")
-    if result.returncode != expected:
+    if expected is not None and result.returncode != expected:
         fail(
             f"{command!r} returned {result.returncode}, expected {expected}\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -381,6 +383,25 @@ def main() -> int:
                            and item.get("sourceId") == source_entry.get("id")), None)
         if main_entry is None or not any(item.get("line") == 6 for item in main_entry.get("locations", [])):
             fail("Vitte source map omitted source locations for main")
+
+        rejected_source_map = root / "existing source map"
+        rejected_source_map.mkdir()
+        preserved_marker = rejected_source_map / "preserve.txt"
+        preserved_marker.write_text("keep existing destination\n", encoding="utf-8")
+        compiler = os.environ.get("VITTEC")
+        if not compiler:
+            fail("VITTEC was not set for the source-map failure regression")
+        failed_map = run(
+            [compiler, "--source-map-output", str(rejected_source_map), str(source)],
+            env,
+            expected=None,
+        )
+        if failed_map.returncode == 0 or "Unable to write source map" not in failed_map.stderr:
+            fail("failed source-map replacement was not reported")
+        if preserved_marker.read_text(encoding="utf-8") != "keep existing destination\n":
+            fail("failed source-map replacement modified the existing destination")
+        if any(root.glob(rejected_source_map.name + ".tmp.*")):
+            fail("failed source-map replacement left a temporary file")
 
         gdb_path = shutil.which("gdb")
         if gdb_path:

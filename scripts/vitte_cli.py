@@ -550,7 +550,10 @@ def command_completion(shell: str) -> int:
 
 
 def command_test(args: argparse.Namespace) -> int:
-    if any(item in {"--discover", "--run"} for item in args.test_args):
+    if any(
+        item in {"--discover", "--run"} or item.startswith("--run=")
+        for item in args.test_args
+    ):
         return command_project_test(args.driver, args.test_args)
     runner = args.root / "tests/infrastructure/run.py"
     if not runner.is_file():
@@ -741,31 +744,170 @@ def _project_test_timeout_default() -> float:
         return 60.0
 
 
+class _TestProcessTerminationError(OSError):
+    pass
+
+
+def _terminate_windows_descendants(root_pid: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    snapshot_processes = kernel32.CreateToolhelp32Snapshot
+    snapshot_processes.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    snapshot_processes.restype = wintypes.HANDLE
+    first_process = kernel32.Process32FirstW
+    first_process.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32W)]
+    first_process.restype = wintypes.BOOL
+    next_process = kernel32.Process32NextW
+    next_process.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32W)]
+    next_process.restype = wintypes.BOOL
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    terminate_process = kernel32.TerminateProcess
+    terminate_process.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    terminate_process.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    snapshot = snapshot_processes(0x00000002, 0)
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "CreateToolhelp32Snapshot failed")
+    children: dict[int, list[int]] = {}
+    try:
+        entry = ProcessEntry32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        if not first_process(snapshot, ctypes.byref(entry)):
+            error = ctypes.get_last_error()
+            if error != 18:
+                raise OSError(error, "Process32FirstW failed")
+        else:
+            while True:
+                children.setdefault(entry.th32ParentProcessID, []).append(
+                    entry.th32ProcessID
+                )
+                if not next_process(snapshot, ctypes.byref(entry)):
+                    error = ctypes.get_last_error()
+                    if error != 18:
+                        raise OSError(error, "Process32NextW failed")
+                    break
+    finally:
+        close_handle(snapshot)
+
+    descendants: list[int] = []
+    seen: set[int] = set()
+
+    def visit(parent_pid: int) -> None:
+        for child_pid in children.get(parent_pid, []):
+            if child_pid in seen:
+                continue
+            seen.add(child_pid)
+            visit(child_pid)
+            descendants.append(child_pid)
+
+    visit(root_pid)
+    failures: list[str] = []
+    for pid in descendants:
+        handle = open_process(0x0001, False, pid)
+        if not handle:
+            error = ctypes.get_last_error()
+            if error != 87:
+                failures.append(f"OpenProcess({pid}) failed with Windows error {error}")
+            continue
+        try:
+            if not terminate_process(handle, 1):
+                error = ctypes.get_last_error()
+                if error != 87:
+                    failures.append(
+                        f"TerminateProcess({pid}) failed with Windows error {error}"
+                    )
+        finally:
+            close_handle(handle)
+    if failures:
+        raise OSError("; ".join(failures))
+
+
+def _terminate_windows_test_process_tree(process: subprocess.Popen[bytes]) -> None:
+    taskkill_error: Exception | None = None
+    try:
+        import ctypes
+
+        system_directory = ctypes.create_unicode_buffer(32_768)
+        length = ctypes.windll.kernel32.GetSystemDirectoryW(
+            system_directory, len(system_directory)
+        )
+        if length == 0 or length >= len(system_directory):
+            raise OSError(ctypes.get_last_error(), "GetSystemDirectoryW failed")
+        taskkill = Path(system_directory.value) / "taskkill.exe"
+        result = subprocess.run(
+            [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=5,
+            shell=False,
+        )
+        if result.returncode != 0:
+            taskkill_error = OSError(f"taskkill exited with status {result.returncode}")
+    except (AttributeError, OSError, subprocess.TimeoutExpired) as error:
+        taskkill_error = error
+
+    parent_error: Exception | None = None
+    descendants_error: Exception | None = None
+    fallback_needed = taskkill_error is not None or process.poll() is not None
+    if fallback_needed:
+        if taskkill_error is not None:
+            try:
+                process.kill()
+            except OSError as error:
+                if process.poll() is None:
+                    parent_error = error
+        try:
+            _terminate_windows_descendants(process.pid)
+        except (AttributeError, OSError) as error:
+            descendants_error = error
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            parent_error = parent_error or OSError(
+                "parent process remained alive after fallback termination"
+            )
+        except OSError as error:
+            parent_error = parent_error or error
+        else:
+            parent_error = None
+        if parent_error is not None or descendants_error is not None:
+            raise _TestProcessTerminationError(
+                f"taskkill result was {taskkill_error or 'successful'}; fallback failed: "
+                f"{parent_error or descendants_error}"
+            )
+    if taskkill_error is not None:
+        print(
+            f"vitte test: taskkill failed ({taskkill_error}); process-tree fallback completed",
+            file=sys.stderr,
+        )
+
+
 def _terminate_test_process_tree(process: subprocess.Popen[bytes]) -> None:
     if os.name == "nt":
-        try:
-            import ctypes
-
-            system_directory = ctypes.create_unicode_buffer(32_768)
-            length = ctypes.windll.kernel32.GetSystemDirectoryW(
-                system_directory, len(system_directory)
-            )
-            if length == 0 or length >= len(system_directory):
-                raise OSError(ctypes.get_last_error(), "GetSystemDirectoryW failed")
-            taskkill = Path(system_directory.value) / "taskkill.exe"
-            subprocess.run(
-                [str(taskkill), "/PID", str(process.pid), "/T", "/F"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=5,
-                shell=False,
-            )
-        except (AttributeError, OSError, subprocess.TimeoutExpired):
-            pass
-        if process.poll() is None:
-            process.kill()
+        _terminate_windows_test_process_tree(process)
         return
 
     try:
@@ -932,6 +1074,11 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
             else:
                 state = "passed" if exit_code == 0 else "failed"
                 message = "" if state == "passed" else f"Test process exited with status {exit_code}."
+        except _TestProcessTerminationError as error:
+            state = "errored"
+            exit_code = None
+            message = f"Could not terminate the Vitte test process: {error}"
+            output = {"text": "", "truncated": False}
         except OSError as error:
             state = "errored"
             exit_code = None
