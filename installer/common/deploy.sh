@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 source "$here/lib.sh"
 [[ $# -ge 6 && $1 == deploy ]] || vitte_die 'usage: deploy.sh deploy STAGED_PREFIX PREFIX FORCE VERIFY QBE'
 payload=$2 prefix=$3 force=$4 verify=$5 qbe=$6
@@ -9,7 +9,7 @@ prefix=${prefix%/}
 [[ -d $payload && ! -L $payload ]] || vitte_die 'staged payload is not a real directory'
 mkdir -p "$prefix"
 [[ ! -L $prefix ]] || vitte_die 'installation prefix is a symlink'
-prefix=$(CDPATH= cd -- "$prefix" && pwd -P)
+prefix=$(CDPATH='' cd -- "$prefix" && pwd -P)
 manifest=$(vitte_manifest_path "$prefix")
 old_present=0
 if [[ -f $manifest ]]; then
@@ -49,12 +49,12 @@ finish() {
 }
 trap finish EXIT
 install_one() {
-	local rel=$1 target=$prefix/$1 staged=$payload/$1 old_owned=0 path sha
+	local rel=$1 target=$prefix/$1 staged=$payload/$1 old_owned=0 path _sha
 	vitte_safe_relative_path "$rel" || vitte_die "unsafe payload path: $rel"
 	[[ -f $staged && ! -L $staged ]] || vitte_die "payload file is missing or unsafe: $rel"
 	vitte_path_has_symlink "$target" && vitte_die "refusing a symlinked destination path: $target"
 	if ((old_present)); then
-		while IFS=$'\t' read -r path sha; do [[ $path == "$rel" ]] && old_owned=1; done < <(vitte_manifest_entries "$manifest")
+		while IFS=$'\t' read -r path _sha; do [[ $path == "$rel" ]] && old_owned=1; done < <(vitte_manifest_entries "$manifest")
 	fi
 	if [[ $rel == share/vitte/install-manifest.json && -f $manifest ]]; then old_owned=1; fi
 	if [[ -e $target && $old_owned -eq 0 && $force -ne 1 ]]; then
@@ -72,7 +72,7 @@ install_one() {
 	cp -p "$staged" "$tmp_target"
 	mv -f "$tmp_target" "$target"
 }
-while IFS=$'\t' read -r rel sha; do
+while IFS=$'\t' read -r rel _sha; do
 	[[ -n $rel ]] || continue
 	install_one "$rel"
 done < <(vitte_manifest_entries "$staged_manifest")
@@ -82,7 +82,7 @@ if ((old_present)); then
 	while IFS=$'\t' read -r rel expected; do
 		[[ -n $rel ]] || continue
 		new_owned=0
-		while IFS=$'\t' read -r newer ignored; do [[ $newer == "$rel" ]] && new_owned=1; done < <(vitte_manifest_entries "$staged_manifest")
+		while IFS=$'\t' read -r newer _ignored; do [[ $newer == "$rel" ]] && new_owned=1; done < <(vitte_manifest_entries "$staged_manifest")
 		if (( ! new_owned )) && [[ -f $prefix/$rel && ! -L $prefix/$rel ]]; then
 			actual=$(vitte_checksum "$prefix/$rel")
 			if [[ $actual == "$expected" ]]; then

@@ -2,8 +2,8 @@
 set -eu
 set -f
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 cc=${CC:-clang}
 
 command -v "$cc" >/dev/null 2>&1 || {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 tests=0
 fail() { printf 'installer test failed: %s\n' "$*" >&2; exit 1; }
 pass() { tests=$((tests + 1)); printf 'ok %02d - %s\n' "$tests" "$*"; }
@@ -257,7 +257,7 @@ UNAME_SCRIPT
 				*) printf unknown ;;
 			esac
 		')
-		[[ $_got == $_expected_target ]] \
+		[[ $_got == "$_expected_target" ]] \
 			|| fail "arch detection for $_test_arch selected wrong QBE target: $_got (expected $_expected_target)"
 	done
 	unset _test_arch _fake_dir _expected_target _got
@@ -461,7 +461,7 @@ if [[ $# -gt 0 && $1 == --integration ]]; then
 	if command -v python3 >/dev/null 2>&1; then python3 -m json.tool "$prefix/share/vitte/install-manifest.json" >/dev/null; pass 'generated install manifest is valid JSON'; fi
 	"$root/installer/$platform/verify.sh" --prefix "$prefix"
 	[[ -x $prefix/bin/vittec && -x $prefix/bin/vitte-lsp && -x $prefix/bin/vitte-fmt && -f $prefix/lib/vitte/vitte.c && -f $prefix/lib/vitte/vitte_io.c ]] || fail 'installed compiler/runtime/LSP/formatter files missing'
-	if [[ -d $prefix/lib/vitte/package ]] && find "$prefix/lib/vitte/package" -type f -name '*.vitl' -print -quit | grep -q .; then
+	if [[ -d $prefix/lib/vitte/package && -n $(find "$prefix/lib/vitte/package" -type f -name '*.vitl' -print -quit) ]]; then
 		fail 'main compiler installer bundled package source modules'
 	fi
 	[[ $("$prefix/bin/vitte-fmt" --version) == "vitte-fmt $(vitte_version "$root")" ]] || fail 'installed formatter version is inconsistent'

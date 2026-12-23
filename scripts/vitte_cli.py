@@ -242,7 +242,7 @@ def root_sources(root: Path) -> list[Path]:
 def run_check_all(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     driver = str(args.driver)
-    paths = [path.resolve() for path in args.paths] if args.paths else root_sources(root)
+    paths = [Path(source).resolve() for source in args.paths] if args.paths else root_sources(root)
     if not paths:
         print(f"No .vit or .vitl sources found under {root}", file=sys.stderr)
         return 2

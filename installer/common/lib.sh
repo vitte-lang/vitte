@@ -8,7 +8,7 @@ vitte_die() { vitte_error "$*"; exit 1; }
 # Keep the public installer entry points small: shared responsibilities live in
 # common/{manifest,detection,cleanup,verification}. These modules are also
 # copied beside the installed uninstaller by the platform packagers.
-vitte_common_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+vitte_common_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$vitte_common_dir/manifest/manifest.sh"
 source "$vitte_common_dir/detection/host.sh"
 source "$vitte_common_dir/cleanup/owned-files.sh"

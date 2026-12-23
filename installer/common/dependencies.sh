@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../.." && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
 # shellcheck source=lib.sh
 source "$here/lib.sh"
 if [[ $(uname -s) == Linux ]]; then

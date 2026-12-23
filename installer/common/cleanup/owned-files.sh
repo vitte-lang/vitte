@@ -2,7 +2,7 @@
 # Safe prefix checks. These deliberately reject all symlinked path components.
 
 vitte_path_has_symlink() {
-	local path=$1 current= component rest
+	local path=$1 current='' component rest
 	case $path in /*) ;; *) return 0 ;; esac
 	rest=${path#/}
 	while [[ -n $rest ]]; do

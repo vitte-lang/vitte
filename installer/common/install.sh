@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../.." && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
 source "$here/lib.sh"
 prefix=/usr/local choice=system
 yes=0 dry=0 offline=0 no_deps=0 update=0 force=0 configure_path=0 skip_tests=0 no_gui_uninstaller=0
@@ -47,7 +47,7 @@ if ((yes)); then export VITTE_YES=1; fi
 [[ $prefix == /* && $prefix != / && $prefix != *'/../'* && $prefix != */.. ]] || vitte_die 'prefix must be absolute, non-root and contain no parent traversal'
 prefix=${prefix%/}
 mkdir -p "$(dirname "$prefix")"
-parent=$(CDPATH= cd -- "$(dirname "$prefix")" && pwd -P)
+parent=$(CDPATH='' cd -- "$(dirname "$prefix")" && pwd -P)
 prefix=$parent/$(basename "$prefix")
 [[ ! -L $prefix ]] || vitte_die "prefix is a symlink: $prefix"
 
@@ -70,9 +70,9 @@ case $VITTE_OS in
 	*) vitte_die "native install supports Linux and macOS only (found $VITTE_OS)" ;;
 esac
 if ((configure_path)) && [[ $VITTE_OS != Linux ]]; then vitte_die '--configure-path is currently supported only on Linux'; fi
-path_profile= path_shell=
+path_profile='' path_shell=''
 path_profile_created=0
-path_configured=$configure_path old_path_profile= old_path_shell= old_path_created=0 old_path_config_trusted=0
+path_configured=$configure_path old_path_profile='' old_path_shell='' old_path_created=0 old_path_config_trusted=0
 if ((configure_path)); then
 	path_shell=${SHELL##*/}
 	case $path_shell in
@@ -162,7 +162,7 @@ elif [[ -n ${QBE:-} ]]; then qbe=$QBE
 fi
 if [[ -z $qbe && -x $prefix/libexec/vitte/qbe ]]; then
 	if [[ -f $installed_manifest ]]; then
-		while IFS=$'\t' read -r owned_path ignored_sha; do
+		while IFS=$'\t' read -r owned_path _ignored_sha; do
 			if [[ $owned_path == libexec/vitte/qbe ]]; then
 				mkdir -p "$payload/libexec/vitte"
 				cp -p "$prefix/libexec/vitte/qbe" "$payload/libexec/vitte/qbe"
