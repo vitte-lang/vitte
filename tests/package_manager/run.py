@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DRIVER = ROOT / "scripts/vitte"
 sys.path.insert(0, str(ROOT / "scripts"))
 import vitte_packages  # noqa: E402
-from vitte_packages import Registry, parse_semver, version_satisfies  # noqa: E402
+from vitte_packages import Registry, is_compatible, parse_semver, version_satisfies  # noqa: E402
 
 
 def fail(message: str) -> None:
@@ -144,6 +144,13 @@ def main() -> int:
     ):
         if version_satisfies(version, constraint) is not expected:
             fail(f"SemVer constraint {version} {constraint} expected {expected}")
+    for current, required, expected in (
+        ("1.0_12.2026_3", "1.0_12.2026_2", True),
+        ("1.0_12.2026_2", "1.0_12.2026_3", False),
+        ("1.0_13.2026_1", "1.0_12.2026_3", False),
+    ):
+        if is_compatible({"vitte": required}, current) is not expected:
+            fail(f"calendar compiler compatibility {current} >= {required} expected {expected}")
     remote = Registry("https://registry.example", False)
     remote.read = lambda reference, limit=8 * 1024 * 1024: json.dumps({
         "schemaVersion": 1,

@@ -436,6 +436,10 @@ def main() -> int:
         else:
             print("skip - no LLDB DAP adapter available for protocol handshake")
 
+        run([driver, "build", "--output", str(mapped_executable), str(source)], env)
+        if source_map_path.exists() or source_map_path.is_symlink():
+            fail("non-debug build left a stale Vitte source map beside its executable")
+
     print(f"debugger frontend tests passed ({platform.system()} {platform.machine()})")
     return 0
 
