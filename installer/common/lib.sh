@@ -8,7 +8,7 @@ vitte_die() { vitte_error "$*"; exit 1; }
 # Keep the public installer entry points small: shared responsibilities live in
 # common/{manifest,detection,cleanup,verification}. These modules are also
 # copied beside the installed uninstaller by the platform packagers.
-vitte_common_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+vitte_common_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$vitte_common_dir/manifest/manifest.sh"
 source "$vitte_common_dir/detection/host.sh"
 source "$vitte_common_dir/cleanup/owned-files.sh"
@@ -25,7 +25,7 @@ vitte_version() {
 
 # Apple's pkgbuild and Windows Installer require a numeric three-part version.
 # A Vitte calendar release may carry a numeric release iteration after the year;
-# this maps 1.0_12.2026_2 to the native metadata version 1.12.2026.
+# this maps 1.0_12.2026_3 to the native metadata version 1.12.2026.
 vitte_package_version() {
 	local major month year
 	if [[ $1 =~ ^([0-9]+)\.[0-9]+_([0-9]+)\.([0-9]+)(_[0-9]+)?$ ]]; then

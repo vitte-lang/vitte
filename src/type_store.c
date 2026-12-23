@@ -308,6 +308,9 @@ struct_new_field(struct context *ctx, struct type *type,
 		}
 	}
 	struct struct_field *field = xcalloc(1, sizeof(struct struct_field));
+	field->name_file = afield->name_loc.file;
+	field->name_lineno = afield->name_loc.lineno;
+	field->name_colno = afield->name_loc.colno;
 
 	if (afield->name && !size_only) {
 		field->name = afield->name;
@@ -435,6 +438,9 @@ shift_fields(struct context *ctx,
 			xcalloc(1, sizeof(struct struct_field));
 		next = &new->next;
 		new->type = field->type;
+		new->name_file = field->name_file;
+		new->name_lineno = field->name_lineno;
+		new->name_colno = field->name_colno;
 		new->offset = parent->offset;
 		if (field->name) {
 			new->name = field->name;
@@ -833,6 +839,7 @@ type_init_from_atype(struct context *ctx,
 			*type = builtin_type_invalid;
 			return (struct dimensions){0};
 		}
+		if (obj->import_source) obj->import_source->used = true;
 
 		bool generic = is_generic_decl(obj);
 		if (generic && !atype->argument) {
@@ -873,6 +880,12 @@ type_init_from_atype(struct context *ctx,
 			free(ident);
 			*type = builtin_type_invalid;
 			return (struct dimensions){0};
+		}
+		/* AST types are retained by the editor API for symbol-reference walks.
+		 * Type parameters are temporary scopes during generic validation, so do
+		 * not leave their short-lived scope object attached to the AST. */
+		if (!(obj->flags & SO_TYPE_PARAMETER)) {
+			((struct ast_type *)atype)->resolved_symbol = obj;
 		}
 		if (obj->flags & SO_TYPE_PARAMETER) {
 			*type = *obj->type;

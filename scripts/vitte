@@ -18,7 +18,9 @@ Commands:
 	build -g1 SOURCE       Include source lines and procedure names for debugging
 	run [SOURCE ...]       Build and run a program; pass program arguments after --
 	check [SOURCE ...]     Check source code (uses vitte.toml when present)
-	test [OPTIONS]         Run the repository test suites (source checkout only)
+	test --discover        Discover project tests in test/ and tests/ directories
+	test --run TEST_ID     Run a discovered test and return its structured result
+	test [OPTIONS]         Run the compiler repository suites (source checkout only)
 	bench [io]              Run the runtime I/O microbenchmark
 	bench compiler [OPTIONS] Measure compiler phases (source checkout)
 	lint [SOURCE ...]      Run compiler semantic diagnostics; no style lints yet
@@ -82,8 +84,8 @@ fail() {
 	exit 1
 }
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-checkout_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+checkout_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 helper=$script_dir/vitte_cli.py
 if [ ! -f "$helper" ]; then
 	helper=$script_dir/../scripts/vitte_cli.py
@@ -276,7 +278,7 @@ if [ -z "$project_root" ] && [ -f "$checkout_root/rt/vitte.c" ]; then
 	project_root=$checkout_root
 fi
 if [ -z "$project_root" ] && [ -f "$script_dir/../lib/vitte/vitte.c" ]; then
-	project_root=$(CDPATH= cd -- "$script_dir/../lib/vitte" && pwd)
+	project_root=$(CDPATH='' cd -- "$script_dir/../lib/vitte" && pwd)
 fi
 if [ -z "$project_root" ]; then
 	project_root=$checkout_root
@@ -936,6 +938,12 @@ build|run)
 		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
 	fi
 	workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-build.XXXXXX")
+	source_map_output=
+	source_map_final=
+	if [ "$debug_level" -gt 0 ]; then
+		source_map_output=$workdir/program.vitte-map.json
+		source_map_final=$output.vitte-map.json
+	fi
 	if [ -n "$cc_wrapper_needed" ]; then
 		cc_real=$(command -v "$cc_command") || fail "C compiler not found: $cc_command"
 		cc_wrapper=$workdir/vitte-cc
@@ -959,7 +967,11 @@ EOF
 	fi
 	compiler_status_file=$workdir/compiler.status
 	compile_args_file=$workdir/compiler.args
-	cat "$export_args_file" "$source_args_file" > "$compile_args_file"
+	: > "$compile_args_file"
+	if [ -n "$source_map_output" ]; then
+		printf '%s\0%s\0' --source-map-output "$source_map_output" >> "$compile_args_file"
+	fi
+	cat "$export_args_file" "$source_args_file" >> "$compile_args_file"
 	if ! xargs -0 sh -c '
 		compiler=$1
 		target=$2
@@ -1102,6 +1114,10 @@ EOF
 		fi
 		;;
 	esac
+	if [ -n "$source_map_output" ]; then
+		[ -s "$source_map_output" ] || fail 'debug build did not produce its Vitte source map'
+		mv -f -- "$source_map_output" "$source_map_final"
+	fi
 	if [ "$command_name" = run ]; then
 		unset VITTE_INTERNAL_CC VITTE_INTERNAL_ARCH VITTE_INTERNAL_SYSROOT
 		"$output" "$@"

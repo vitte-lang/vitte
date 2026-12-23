@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../../../../" && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(CDPATH='' cd -- "$here/../../../../" && pwd -P)
 installer=$root/installer/linux/install.sh
 log=${VITTE_INSTALL_LOG:-${TMPDIR:-/tmp}/vitte-gui-install-$(date +%Y%m%d-%H%M%S).log}
 

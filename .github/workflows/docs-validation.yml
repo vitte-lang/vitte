@@ -43,7 +43,7 @@ permissions:
 jobs:
   validate:
     name: Audit references, examples, and rendered site
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       VITTE_ROOT: ${{ github.workspace }}
@@ -53,11 +53,31 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install QBE and Jekyll
+      - name: Install Linux build dependencies
         run: |
-          brew install qbe
-          gem install bigdecimal --no-document
-          gem install jekyll --no-document
+          sudo bash installer/linux/dependencies.sh --install --yes --prefix "$RUNNER_TEMP/vitte-dependencies"
+
+      - name: Select validated QBE
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x "$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" ]]; then
+            qbe_path="$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe"
+          elif command -v qbe >/dev/null 2>&1; then
+            qbe_path="$(command -v qbe)"
+          else
+            echo "The dependency helper did not leave a validated QBE executable." >&2
+            exit 1
+          fi
+          echo "QBE=$qbe_path" >> "$GITHUB_ENV"
+          dirname "$qbe_path" >> "$GITHUB_PATH"
+
+      - name: Install Jekyll
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ruby-full build-essential zlib1g-dev
+          sudo gem install bigdecimal --no-document
+          sudo gem install jekyll --no-document
 
       - name: Build the compiler
         run: |

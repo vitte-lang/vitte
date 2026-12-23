@@ -44,6 +44,7 @@ complete_alias(struct context *ctx, struct type *type)
 	const struct scope_object *obj =
 		scope_lookup(ctx->scope, type->alias.name);
 	assert(obj != NULL);
+	if (obj->import_source) obj->import_source->used = true;
 	assert(obj->otype == O_TYPE || obj->otype == O_SCAN);
 	assert(obj->idecl->type == IDECL_DECL);
 

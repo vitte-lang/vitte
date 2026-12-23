@@ -12,7 +12,11 @@ struct ast_type;
 struct ast_imports {
 	struct location loc;
 	const char *source_path;
+	const char *resolved_path;
 	struct ident *ident;
+	bool resolved;
+	bool used;
+	bool ambiguous;
 	struct ast_imports *next;
 };
 
@@ -66,6 +70,7 @@ struct ast_tuple_type {
 struct ast_struct_union_field {
 	struct ast_struct_union_field *next;
 	const char *name; // null if embed, may be "_"
+	struct location name_loc;
 	struct ast_type *type;
 };
 
@@ -76,6 +81,8 @@ struct ast_struct_union_type {
 
 struct ast_type {
 	struct location loc;
+	/* Resolved alias symbol retained for editor reference queries. */
+	const struct scope_object *resolved_symbol;
 	enum type_storage storage;
 	struct ast_type *argument;
 	union {
@@ -115,6 +122,7 @@ struct ast_expression_access {
 		struct {
 			struct ast_expression *_struct;
 			struct ident *field;
+			struct location field_loc;
 		};
 	};
 };
@@ -132,6 +140,7 @@ struct ast_expression_binarithm {
 
 struct ast_binding_names {
 	struct ident *name; // NULL for _
+	struct location loc;
 	struct ast_binding_names *next;
 };
 
@@ -273,6 +282,7 @@ enum ast_decl_type {
 
 struct ast_decl {
 	struct location loc;
+	struct location name_loc;
 	enum ast_decl_type decl_type;
 	bool exported;
 	union {

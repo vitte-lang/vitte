@@ -17,7 +17,7 @@ vitte_detect_host() {
 		;;
 	Linux)
 		local linux_installer_dir
-		linux_installer_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../linux" && pwd -P)
+		linux_installer_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../linux" && pwd -P)
 		source "$linux_installer_dir/lib.sh"
 		vitte_linux_detect_host
 		;;

@@ -24,11 +24,14 @@ static void
 usage(const char *argv_0)
 {
 	xfprintf(stderr,
-		"Usage: %s [--check | --editor-json | --emit-ir] [-a arch] [-D ident[:type]=value] [-e symbol] [-M path] [-m symbol] [-o output] [-v] input.vit...\n\n",
+		"Usage: %s [--check | --editor-json | --editor-query LINE CHARACTER] [--editor-source-path PATH] [--emit-ir] [-a arch] [-D ident[:type]=value] [-e symbol] [-M path] [-m symbol] [-o output] [-v] input.vit...\n\n",
 		argv_0);
 	xfprintf(stderr,
 		"--check: validate source without generating QBE IL\n"
 		"--editor-json: validate source and write the resolved semantic scope as JSON\n"
+		"--editor-query LINE CHARACTER: resolve the symbol at a zero-based source position and list its references\n"
+		"--editor-source-path PATH: use PATH as the import context for an editor query read from stdin\n"
+		"--source-map-output PATH: write compiler-resolved Vitte source files and locations as JSON\n"
 		"--emit-ir: emit QBE IL (the default)\n"
 		"-a: set target architecture\n"
 		"-D: define a constant\n"
@@ -96,6 +99,18 @@ valid_linker_identifier(const char *name)
 	for (const unsigned char *p = (const unsigned char *)name + 1; *p; ++p) {
 		if (!(isalnum(*p) || *p == '_')) return false;
 	}
+	return true;
+}
+
+static bool
+parse_editor_position(const char *text, int *out)
+{
+	if (!text || !*text || !out) return false;
+	errno = 0;
+	char *end = NULL;
+	long value = strtol(text, &end, 10);
+	if (errno || !end || *end || value < 0 || value > INT_MAX) return false;
+	*out = (int)value;
 	return true;
 }
 
@@ -282,6 +297,10 @@ main(int argc, char *argv[])
 	const char *target = DEFAULT_TARGET;
 	const char *modpath = NULL;
 	bool check_only = false, emit_ir = false, editor_json = false;
+	bool editor_query = false;
+	int editor_line = -1, editor_character = -1;
+	const char *editor_source_path = NULL;
+	const char *source_map_output = NULL;
 	struct unit unit = {0};
 	struct lexer lexer;
 	struct ast_decls *defines = NULL, **next_def = &defines;
@@ -339,6 +358,45 @@ main(int argc, char *argv[])
 				return EXIT_USER;
 			}
 			continue;
+		} else if (strcmp(argv[i], "--editor-query") == 0) {
+			if (editor_query || i + 2 >= argc
+					|| !parse_editor_position(argv[i + 1], &editor_line)
+					|| !parse_editor_position(argv[i + 2], &editor_character)) {
+				fprintf(stderr, "vittec: --editor-query requires non-negative LINE and CHARACTER values\n");
+				usage(argv[0]);
+				intern_finish(&itbl);
+				return EXIT_USER;
+			}
+			editor_query = true;
+			check_only = true;
+			memmove(&argv[i], &argv[i + 3],
+				(size_t)(argc - i - 3) * sizeof(argv[0]));
+			argc -= 3;
+			continue;
+		} else if (strcmp(argv[i], "--editor-source-path") == 0) {
+			if (editor_source_path || i + 1 >= argc || !argv[i + 1][0]) {
+				fprintf(stderr, "vittec: --editor-source-path requires one non-empty path\n");
+				usage(argv[0]);
+				intern_finish(&itbl);
+				return EXIT_USER;
+			}
+			editor_source_path = argv[i + 1];
+			memmove(&argv[i], &argv[i + 2],
+				(size_t)(argc - i - 2) * sizeof(argv[0]));
+			argc -= 2;
+			continue;
+		} else if (strcmp(argv[i], "--source-map-output") == 0) {
+			if (source_map_output || i + 1 >= argc || !argv[i + 1][0]) {
+				fprintf(stderr, "vittec: --source-map-output requires one non-empty path and may be specified once\n");
+				usage(argv[0]);
+				intern_finish(&itbl);
+				return EXIT_USER;
+			}
+			source_map_output = argv[i + 1];
+			memmove(&argv[i], &argv[i + 2],
+				(size_t)(argc - i - 2) * sizeof(argv[0]));
+			argc -= 2;
+			continue;
 		} else if (strcmp(argv[i], "--check") == 0) {
 			check_only = true;
 		} else if (strcmp(argv[i], "--editor-json") == 0) {
@@ -353,6 +411,18 @@ main(int argc, char *argv[])
 		memmove(&argv[i], &argv[i + 1],
 			(size_t)(argc - i) * sizeof(argv[0]));
 		--argc;
+	}
+	if ((editor_json && editor_query)
+			|| (editor_source_path && !editor_query)) {
+		fprintf(stderr, "vittec: editor JSON and cursor query modes cannot be combined, and --editor-source-path requires --editor-query\n");
+		usage(argv[0]);
+		intern_finish(&itbl);
+		return EXIT_USER;
+	}
+	if (source_map_output && (check_only || emit_ir)) {
+		fprintf(stderr, "vittec: --source-map-output requires a normal code-generation invocation\n");
+		intern_finish(&itbl);
+		return EXIT_USER;
 	}
 	if (argc == 3 && strcmp(argv[1], "explain") == 0) {
 		const char *description = diagnostic_explain(argv[2]);
@@ -435,8 +505,21 @@ main(int argc, char *argv[])
 		intern_finish(&itbl);
 		return EXIT_USER;
 	}
+	if (editor_query && nsources != 1) {
+		fprintf(stderr, "vittec: --editor-query requires exactly one source file\n");
+		ast_destroy_decls(defines);
+		intern_finish(&itbl);
+		return EXIT_USER;
+	}
+	if (editor_source_path && (nsources != 1 || strcmp(argv[optind], "-") != 0)) {
+		fprintf(stderr, "vittec: --editor-source-path is valid only for one stdin source ('-')\n");
+		ast_destroy_decls(defines);
+		intern_finish(&itbl);
+		return EXIT_USER;
+	}
 
 	struct ast_unit aunit = {0};
+	unit.ast = &aunit;
 	struct ast_subunit *subunit = &aunit.subunits;
 
 	sources = xcalloc(nsources + 2, sizeof(char **));
@@ -445,6 +528,10 @@ main(int argc, char *argv[])
 
 	full_sources = xcalloc(nsources + 2, sizeof(char **));
 	memcpy((char **)full_sources, sources, sizeof(char **) * (nsources + 1));
+	if (editor_source_path) {
+		sources[1] = editor_source_path;
+		full_sources[1] = editor_source_path;
+	}
 	source_registry_set_capacity(nsources + 2);
 
 	if (modpath) {
@@ -519,7 +606,11 @@ main(int argc, char *argv[])
 		mainident, defines, &aunit, &unit, &itbl);
 	if (check_only) {
 		int editor_status = editor_json
-			? editor_analysis_json(stdout, semantic_scope) : 0;
+			? editor_analysis_json(stdout, semantic_scope, &unit)
+			: editor_query
+				? editor_query_json(stdout, semantic_scope, &unit, 1,
+					editor_line, editor_character)
+				: 0;
 		unit_destroy(&unit);
 		ast_destroy(&aunit.subunits);
 		ast_destroy_decls(defines);
@@ -529,7 +620,7 @@ main(int argc, char *argv[])
 		free((void *)full_sources);
 		intern_finish(&itbl);
 		if (editor_status != 0) {
-			fprintf(stderr, "vittec: cannot write semantic analysis JSON\n");
+			fprintf(stderr, "vittec: cannot write semantic editor JSON\n");
 			return EXIT_ABNORMAL;
 		}
 		return EXIT_SUCCESS;
@@ -567,8 +658,8 @@ main(int argc, char *argv[])
 	} else if (fclose(out) == EOF) {
 		write_error = 1;
 	}
-	qbe_program_destroy(&prog);
 	if (write_error) {
+		qbe_program_destroy(&prog);
 		driver_diagnostic("Unable to write QBE IL: %s",
 			strerror(errno ? errno : EIO));
 		unit_destroy(&unit);
@@ -581,6 +672,40 @@ main(int argc, char *argv[])
 		intern_finish(&itbl);
 		return EXIT_ABNORMAL;
 	}
+	if (source_map_output) {
+		FILE *map = fopen(source_map_output, "w");
+		if (!map) {
+			driver_diagnostic("Unable to open %s for writing: %s",
+				source_map_output, strerror(errno));
+			qbe_program_destroy(&prog);
+			unit_destroy(&unit);
+			ast_destroy(&aunit.subunits);
+			ast_destroy_decls(defines);
+			scope_free_all(semantic_scope->arena_head);
+			types_finish();
+			free((void *)sources);
+			free((void *)full_sources);
+			intern_finish(&itbl);
+			return EXIT_ABNORMAL;
+		}
+		int map_error = emit_source_map_json(&prog, map);
+		if (fclose(map) == EOF) map_error = -1;
+		if (map_error != 0) {
+			driver_diagnostic("Unable to write source map %s: %s",
+				source_map_output, strerror(errno ? errno : EIO));
+			qbe_program_destroy(&prog);
+			unit_destroy(&unit);
+			ast_destroy(&aunit.subunits);
+			ast_destroy_decls(defines);
+			scope_free_all(semantic_scope->arena_head);
+			types_finish();
+			free((void *)sources);
+			free((void *)full_sources);
+			intern_finish(&itbl);
+			return EXIT_ABNORMAL;
+		}
+	}
+	qbe_program_destroy(&prog);
 	unit_destroy(&unit);
 	ast_destroy(&aunit.subunits);
 	ast_destroy_decls(defines);

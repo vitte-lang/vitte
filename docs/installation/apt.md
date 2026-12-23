@@ -1,0 +1,78 @@
+---
+title: Vitte via APT
+description: Current APT repository status, tested package targets, and safe next steps.
+permalink: /installation/apt/
+section: Installation & Package Managers
+section_url: /installation/
+---
+
+# Vitte via APT
+
+> **APT installation is not available yet.** The Vitte `.deb` packages and a
+> temporary signed repository pass CI, but no public APT archive has been
+> published. `apt.vitte-lang.org` DNS, the HTTPS Pages endpoint, and the
+> production archive-signing key and fingerprint are not configured. Do not
+> add a guessed source or trust the temporary CI key.
+
+The source packaging is maintained in
+[vitte-lang/apt-vitte](https://github.com/vitte-lang/apt-vitte). Its public
+README and deployment guide remain the source of truth for publication status.
+
+## CI-tested systems and architectures
+
+The packaging workflow builds native `amd64` and `arm64` packages. Its clean
+container lifecycle matrix currently covers:
+
+- Debian 12 and Debian 13 on amd64 and arm64.
+- Ubuntu 22.04, 24.04, and 26.04 on amd64 and arm64.
+- Kali rolling on amd64 and arm64.
+- Linux Mint 22.1 on amd64.
+
+These are package CI targets, not a claim that a public repository or package
+is currently installable. The package repository makes no i386 or ARM32
+compatibility claim. In the latest successful CI run, native package builds,
+temporary signature validation, and all listed clean-container lifecycle jobs
+passed.
+
+The intended package name is `vitte`. The current source version being
+packaged is `1.0_12.2026_3`; it is not currently published as a stable compiler
+release or through a public APT repository.
+
+## Why installation commands are withheld
+
+APT needs a reachable repository, a published keyring package and independently
+published fingerprint, and a Deb822 source configured with `Signed-By`. None
+of those production artifacts is available yet. The repository's CI-generated
+signing key is ephemeral and must not be used by users.
+
+Consequently, do not run `sudo apt install vitte` expecting it to work, and do
+not use `apt-key`, `trusted=yes`, `allow-unauthenticated`, or disabled
+signature checks. Exact key-download and source-list commands will be added
+only after the public endpoint and production fingerprint are verified.
+
+## Check repository availability
+
+These read-only checks can be used after maintainers announce publication:
+
+```sh
+getent ahosts apt.vitte-lang.org
+curl --fail --show-error --head https://apt.vitte-lang.org/
+apt-cache policy vitte
+```
+
+Until the signed stable suite is live, a missing DNS/HTTPS endpoint and an
+empty `apt-cache policy vitte` result are expected. Do not work around them by
+disabling APT authentication.
+
+## Planned package lifecycle
+
+After publication, the documented installation flow will use the
+`vitte-archive-keyring` package and a Deb822 source restricted with `Signed-By`.
+The intended package lifecycle is `apt update`, `apt install vitte`,
+`apt upgrade vitte`, `apt remove vitte`, and `apt purge vitte`; these commands
+are not an active installation recipe until the signed repository is
+available.
+
+See [APT repository status](https://github.com/vitte-lang/apt-vitte#current-status),
+[deployment prerequisites](https://github.com/vitte-lang/apt-vitte/blob/main/DEPLOYMENT.md),
+and [key handling](https://github.com/vitte-lang/apt-vitte/blob/main/SECURITY.md).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 if ! declare -F vitte_info >/dev/null 2>&1; then
-	common_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../common" && pwd -P)
+	common_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../common" && pwd -P)
 	source "$common_dir/lib.sh"
 fi
 

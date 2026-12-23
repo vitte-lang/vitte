@@ -4,8 +4,8 @@
 # and x86_64 Vitte installation paths. Makes no persistent changes.
 set -euo pipefail
 case $(uname -s) in Darwin) ;; *) printf 'diagnose.sh: macOS only\n' >&2; exit 2 ;; esac
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(CDPATH='' cd -- "$script_dir/../.." && pwd -P)
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
 	cat <<'EOF'
@@ -61,24 +61,22 @@ fi
 # --- 4 & 5. QBE backends ---
 if ((qbe_available)); then
 	qbe_help=$(qbe -h 2>&1 || true)
-	if printf '%s\n' "$qbe_help" | grep -q 'arm64_apple'; then
+	if grep -q 'arm64_apple' <<< "$qbe_help"; then
 		ok "QBE backend arm64_apple: present"
 		qbe_arm64=1
 	else
 		fail "QBE backend arm64_apple: not reported by qbe -h"
 		qbe_arm64=0
 	fi
-	if printf '%s\n' "$qbe_help" | grep -q 'amd64_apple'; then
+	if grep -q 'amd64_apple' <<< "$qbe_help"; then
 		ok "QBE backend amd64_apple: present"
-		qbe_amd64=1
 	else
 		fail "QBE backend amd64_apple: not reported by qbe -h"
-		qbe_amd64=0
 	fi
 else
 	skip "QBE backend arm64_apple: QBE unavailable"
 	skip "QBE backend amd64_apple: QBE unavailable"
-	qbe_arm64=0; qbe_amd64=0
+	qbe_arm64=0
 fi
 
 # --- 6. QBE arm64_apple code generation smoke ---

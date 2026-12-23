@@ -66,11 +66,6 @@ version_stamp = $(VITTECACHE)/version
 build_stamp = $(VITTECACHE)/build-inputs
 driver_stamp = $(VITTECACHE)/driver
 
-# Object files are tracked in this repository, so timestamps alone can hide a
-# source change after a checkout or generated-file restore. Hash the actual
-# compiler inputs and relevant flags to keep incremental builds correct.
-$(vitte_objects): $(build_stamp)
-
 $(BINOUT)/vittec: $(vitte_objects)
 	@mkdir -p -- $(BINOUT)
 	@printf 'CCLD\t%s\n' '$@'
@@ -84,6 +79,17 @@ $(BINOUT)/vitte-lsp: $(lsp_objects)
 formatter_objects = \
 	formatter/main.o \
 	formatter/formatter.o
+
+test_objects = \
+	tests/lexer.o \
+	tests/parser.o \
+	tests/runtime.o
+
+# Object files and test binaries are tracked in this repository, so
+# timestamps alone can hide source or header changes after a checkout.
+$(vitte_objects) $(lsp_objects) $(formatter_objects) $(test_objects): $(build_stamp)
+$(BINOUT)/vitte-dbg $(BINOUT)/vitte-runtime.o \
+		$(BINOUT)/vitte-runtime-io.o $(BINOUT)/vitte-memory-runtime-test: $(build_stamp)
 
 formatter_dependencies = \
 	src/ast.o \
@@ -185,7 +191,7 @@ $(version_stamp): FORCE
 $(build_stamp): FORCE
 	@mkdir -p -- $(VITTECACHE)
 	@value=$$( { \
-		find src include lsp -type f \( -name '*.c' -o -name '*.h' \) -print | LC_ALL=C sort | \
+		find src include lsp formatter tests rt debugger -type f \( -name '*.c' -o -name '*.h' \) -print | LC_ALL=C sort | \
 		while IFS= read -r source; do cksum "$$source"; done; \
 		printf '%s\n' '$(CC)' '$(CFLAGS)' '$(LDFLAGS)' '$(LIBS)' '$(ARCH)' '$(DEFAULT_TARGET)'; \
 	} | cksum); \

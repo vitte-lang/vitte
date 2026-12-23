@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-root=$(CDPATH= cd -- "$here/../.." && pwd -P)
+here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/lib.sh"
 prefix=
 qbe=${QBE:-}
@@ -31,7 +30,7 @@ done
 [[ $prefix == /* && $prefix != / && $prefix != *'/../'* && $prefix != */.. ]] || vitte_die 'prefix must be an absolute non-root path without parent traversal'
 prefix=${prefix%/}
 [[ ! -L $prefix ]] || vitte_die 'refusing a symlinked installation prefix'
-if [[ -d $prefix ]]; then prefix=$(CDPATH= cd -- "$prefix" && pwd -P); fi
+if [[ -d $prefix ]]; then prefix=$(CDPATH='' cd -- "$prefix" && pwd -P); fi
 
 manifest=$(vitte_manifest_path "$prefix")
 vitte_path_has_symlink "$manifest" && vitte_die 'symlinked install manifest path is not accepted'
@@ -61,7 +60,7 @@ if ((minimal)); then
 	for optional in "$prefix/bin/vitte-fmt" "$prefix/bin/vitte-dbg" "$prefix/share/vitte/examples"; do
 		[[ ! -e $optional ]] || vitte_die "minimal install contains an optional component: ${optional#"$prefix"/}"
 	done
-	if find "$prefix" -type f -name '*.vitl' -print -quit | grep -q .; then
+	if [[ -n $(find "$prefix" -type f -name '*.vitl' -print -quit) ]]; then
 		vitte_die 'minimal install unexpectedly contains a Vitte package module'
 	fi
 else
@@ -73,7 +72,7 @@ if [[ $verify_arch == universal ]]; then
 		actual_arches=$(lipo -archs "$executable")
 		normalised_arches=$(tr ' ' '\n' <<< "$actual_arches" | LC_ALL=C sort | tr '\n' ' ')
 		[[ $normalised_arches == 'arm64 x86_64 ' ]] || vitte_die "$(basename "$executable") is not Universal 2 (found: $actual_arches)"
-		file "$executable" | grep -q 'Mach-O universal binary' || vitte_die "file did not identify $(basename "$executable") as Universal Mach-O"
+		file "$executable" | grep 'Mach-O universal binary' >/dev/null || vitte_die "file did not identify $(basename "$executable") as Universal Mach-O"
 	done
 fi
 compiler_version=$("$compiler" -v 2>&1) || vitte_die "vittec -v failed: $compiler_version"

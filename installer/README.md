@@ -11,10 +11,10 @@ full-document formatting. Windows has no native formatter or LSP executable
 because these implementations use POSIX process APIs.
 
 The public release label comes from `VERSION`. This checkout targets
-`1.0_12.2026_2`, an iteration of the December 2026 calendar release. macOS
+`1.0_12.2026_3`, an iteration of the December 2026 calendar release. macOS
 Installer and Windows Installer metadata require a numeric three-part version,
 so their package databases use `1.12.2026`; user-facing names and Vitte
-manifests retain the full `1.0_12.2026_2` label. The iteration suffix is not
+manifests retain the full `1.0_12.2026_3` label. The iteration suffix is not
 represented in native package metadata.
 
 ## Platform status

@@ -407,6 +407,7 @@ parse_postfix_expression(struct lexer *lexer)
 			access->access.type = ACCESS_FIELD;
 			access->access._struct = expr;
 			access->access.field = intern_name(lexer->itbl, field.name);
+			access->access.field_loc = field.loc;
 			expr = access;
 			continue;
 		}
@@ -674,6 +675,7 @@ parse_for_statement(struct lexer *lexer, struct token tok)
 	loop->_for.bindings = mkexpr(name.loc);
 	loop->_for.bindings->type = EXPR_BINDING;
 	loop->_for.bindings->binding.names.name = ident;
+	loop->_for.bindings->binding.names.loc = name.loc;
 	loop->_for.bindings->binding.is_mutable = true;
 	loop->_for.bindings->binding.initializer = lower;
 	struct ast_expression *access = mkexpr(name.loc);
@@ -745,6 +747,7 @@ parse_statement(struct lexer *lexer, bool *compound)
 		binding->is_mutable = kind == T_MUT;
 		if (lex(lexer, &tok) != T_NAME) synerr(&tok, T_NAME, T_EOF);
 		binding->names.name = intern_name(lexer->itbl, tok.name);
+		binding->names.loc = tok.loc;
 		if (lex(lexer, &tok) == T_COLON) binding->type = parse_value_type(lexer);
 		else unlex(lexer, &tok);
 		if (lex(lexer, &tok) == T_EQUAL) {
@@ -801,6 +804,7 @@ parse_parameters(struct lexer *lexer)
 		struct ast_function_parameters *parameter = mkfuncparams(lexer->loc);
 		*next = parameter;
 		if (lex(lexer, &tok) != T_NAME) synerr(&tok, T_NAME, T_EOF);
+		parameter->loc = tok.loc;
 		parameter->name = intern_name(lexer->itbl, tok.name);
 		want(lexer, T_COLON, NULL);
 		parameter->type = parse_value_type(lexer);
@@ -825,6 +829,7 @@ parse_procedure(struct lexer *lexer, struct ast_decl *decl, bool external,
 	decl->loc = loc;
 	decl->decl_type = ADECL_FUNC;
 	if (lex(lexer, &tok) != T_NAME) synerr(&tok, T_NAME, T_EOF);
+	decl->name_loc = tok.loc;
 	decl->function.ident = intern_name(lexer->itbl, tok.name);
 	if (strcmp(tok.name, "main") == 0) decl->exported = true;
 	decl->function.prototype.params = parse_parameters(lexer);
@@ -867,6 +872,7 @@ parse_struct_fields(struct lexer *lexer)
 		*next = field;
 		next = &field->next;
 		field->name = tok.name;
+		field->name_loc = tok.loc;
 		want(lexer, T_COLON, NULL);
 		field->type = parse_value_type(lexer);
 		kind = lex(lexer, &tok);
@@ -935,6 +941,7 @@ parse_struct_declaration(struct lexer *lexer, struct ast_decl *decl,
 	struct token name;
 	if (lex(lexer, &name) != T_NAME) synerr(&name, T_NAME, T_EOF);
 	decl->decl_type = ADECL_TYPE;
+	decl->name_loc = name.loc;
 	decl->type.ident = intern_name(lexer->itbl, name.name);
 	struct token maybe_generic;
 	if (lex(lexer, &maybe_generic) == T_LESS) {
@@ -963,6 +970,7 @@ parse_global_declaration(struct lexer *lexer, struct ast_decl *decl,
 	}
 	struct token tok;
 	if (lex(lexer, &tok) != T_NAME) synerr(&tok, T_NAME, T_EOF);
+	decl->name_loc = tok.loc;
 	global->ident = intern_name(lexer->itbl, tok.name);
 	if (lex(lexer, &tok) == T_COLON) global->type = parse_value_type(lexer);
 	else unlex(lexer, &tok);

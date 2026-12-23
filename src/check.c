@@ -210,6 +210,76 @@ check_autodereference(struct context *ctx, struct location loc,
 }
 
 static void
+find_ast_field_location(struct context *ctx, const struct ast_type *type,
+	const char *name, size_t depth, struct location *result);
+
+static struct location find_field_declaration_location(struct context *ctx,
+	const struct type *type, const char *name, size_t depth);
+
+static void
+find_ast_field_location(struct context *ctx, const struct ast_type *type,
+	const char *name, size_t depth, struct location *result)
+{
+	if (!type || depth >= 64 || result->file > 0) return;
+	if (type->storage != STORAGE_STRUCT && type->storage != STORAGE_UNION) {
+		return;
+	}
+	for (const struct ast_struct_union_field *field =
+			&type->struct_union.fields; field; field = field->next) {
+		if (field->name && strcmp(field->name, "_") != 0
+				&& strcmp(field->name, name) == 0) {
+			*result = field->name_loc;
+			return;
+		}
+		if (!field->name || strcmp(field->name, "_") == 0) {
+			const struct type *embedded = type_store_lookup_atype(ctx,
+				field->type);
+			*result = find_field_declaration_location(ctx, embedded,
+				name, depth + 1);
+			if (result->file > 0) return;
+		}
+	}
+}
+
+static struct location
+find_field_declaration_location(struct context *ctx, const struct type *type,
+	const char *name, size_t depth)
+{
+	if (!type || depth >= 64) return (struct location){0};
+	if (type->storage == STORAGE_POINTER) {
+		return find_field_declaration_location(ctx, type->pointer.referent,
+			name, depth + 1);
+	}
+	if (type->storage == STORAGE_ARRAY || type->storage == STORAGE_SLICE) {
+		return find_field_declaration_location(ctx, type->array.members,
+			name, depth + 1);
+	}
+	if (type->storage == STORAGE_ALIAS) {
+		struct scope_object *object = type->alias.name
+			? scope_lookup(ctx->scope, type->alias.name) : NULL;
+		if (object && object->idecl && object->idecl->type == IDECL_DECL
+				&& object->idecl->decl.decl_type == ADECL_TYPE) {
+			struct location location = {0};
+			find_ast_field_location(ctx, object->idecl->decl.type.type,
+				name, depth + 1, &location);
+			if (location.file > 0) return location;
+		}
+		return find_field_declaration_location(ctx, type->alias.type,
+			name, depth + 1);
+	}
+	if (type->storage == STORAGE_STRUCT || type->storage == STORAGE_UNION) {
+		for (const struct struct_field *field = type->struct_union.fields;
+				field; field = field->next) {
+			if (field->name && strcmp(field->name, name) == 0) {
+				return (struct location){field->name_file,
+					field->name_lineno, field->name_colno};
+			}
+		}
+	}
+	return (struct location){0};
+}
+
+static void
 check_expr_access(struct context *ctx,
 	const struct ast_expression *aexpr,
 	struct expression *expr,
@@ -229,6 +299,8 @@ check_expr_access(struct context *ctx,
 				"Unknown object '%s'", buf);
 			return;
 		}
+		if (obj->import_source) obj->import_source->used = true;
+		expr->symbol = obj;
 		wrap_resolver(ctx, obj, resolve_decl);
 
 		switch (obj->otype) {
@@ -345,6 +417,7 @@ check_expr_access(struct context *ctx,
 		break;
 	case ACCESS_FIELD: {
 		expr->access._struct = xcalloc(1, sizeof(struct expression));
+		expr->access.field_loc = aexpr->access.field_loc;
 		check_expression(ctx, aexpr->access._struct,
 			expr->access._struct, NULL);
 		const struct type *base = type_dereference(ctx,
@@ -373,6 +446,11 @@ check_expr_access(struct context *ctx,
 		}
 		free(name);
 		expr->access.field = field;
+		struct location declaration = find_field_declaration_location(ctx,
+			expr->access._struct->result, field->name, 0);
+		if (declaration.file > 0) expr->access.field_decl_loc = declaration;
+		else expr->access.field_decl_loc = (struct location){field->name_file,
+			field->name_lineno, field->name_colno};
 		expr->result = field->type;
 		break;
 	}
@@ -843,11 +921,11 @@ create_unpack_bindings(struct context *ctx,
 				// Generate a static declaration ident
 				unpack->object = scope_insert_at(ctx->scope, O_DECL,
 					intern_generated(ctx, "static.%d"),
-					names->name, type_tuple->type, NULL, loc);
+					names->name, type_tuple->type, NULL, names->loc);
 			} else {
 				unpack->object = scope_insert_at(ctx->scope,
 					O_BIND, names->name, names->name,
-					type_tuple->type, NULL, loc);
+					type_tuple->type, NULL, names->loc);
 			}
 			unpack->offset = type_tuple->offset;
 		}
@@ -934,7 +1012,7 @@ check_expr_binding(struct context *ctx,
 			}
 			binding->object = scope_insert_at(ctx->scope, O_BIND,
 				abinding->names.name, abinding->names.name, type, NULL,
-				aexpr->loc);
+				abinding->names.loc);
 			goto done;
 		}
 
@@ -989,7 +1067,7 @@ check_expr_binding(struct context *ctx,
 			assert(abinding->names.next == NULL);
 			binding->object = scope_insert_at(ctx->scope, O_CONST,
 				abinding->names.name, abinding->names.name,
-				NULL, value, aexpr->loc);
+				NULL, value, abinding->names.loc);
 			goto done;
 		}
 		if (!type) {
@@ -1006,11 +1084,11 @@ check_expr_binding(struct context *ctx,
 				// Generate a static declaration ident
 				binding->object = scope_insert_at(ctx->scope, O_DECL,
 					intern_generated(ctx, "static.%d"),
-					abinding->names.name, type, NULL, aexpr->loc);
+					abinding->names.name, type, NULL, abinding->names.loc);
 			} else {
 				struct scope_object *object = scope_insert_at(ctx->scope, O_BIND,
 					abinding->names.name, abinding->names.name,
-					type, NULL, aexpr->loc);
+					type, NULL, abinding->names.loc);
 				if (!abinding->is_mutable) {
 					object->flags |= SO_IMMUTABLE;
 				}
@@ -1757,7 +1835,7 @@ check_expr_for_each(struct context *ctx,
 	} else if (abinding->names.name != NULL) {
 		binding->binding.object = scope_insert_at(ctx->scope, O_BIND,
 			abinding->names.name, abinding->names.name, var_type, NULL,
-			aexpr->loc);
+			abinding->names.loc);
 	}
 
 	if (binding_type != NULL && !type_is_assignable(ctx, var_type, initializer_result)) {
@@ -2528,10 +2606,11 @@ scan_types(struct context *ctx, struct scope *imp, const struct ast_decl *decl)
 	struct ident *with_ns = mkident(ctx,  t->ident, NULL);
 	check_hosted_main(ctx, decl->loc, NULL, with_ns, NULL);
 	struct scope_object *obj = incomplete_decl_create(ctx,
-			decl->loc, ctx->scope, with_ns, t->ident);
+			decl->name_loc, ctx->scope, with_ns, t->ident);
 	obj->idecl->decl = (struct ast_decl){
 		.decl_type = ADECL_TYPE,
 		.loc = decl->loc,
+		.name_loc = decl->name_loc,
 		.type = *t,
 		.exported = decl->exported,
 	};
@@ -3150,6 +3229,7 @@ scan_const(struct context *ctx, struct scope *imports, bool exported,
 	obj->idecl->decl = (struct ast_decl){
 		.decl_type = ADECL_CONST,
 		.loc = loc,
+		.name_loc = loc,
 		.constant = *decl,
 		.exported = exported,
 	};
@@ -3164,17 +3244,18 @@ scan_decl(struct context *ctx, struct scope *imports, const struct ast_decl *dec
 	struct ident *ident;
 	switch (decl->decl_type) {
 	case ADECL_CONST:
-		scan_const(ctx, imports, decl->exported, decl->loc, &decl->constant);
+		scan_const(ctx, imports, decl->exported, decl->name_loc, &decl->constant);
 		break;
 	case ADECL_GLOBAL:
 		ident = mkident(ctx, decl->global.ident, decl->global.symbol);
 		check_hosted_main(ctx, decl->loc, NULL, ident, decl->global.symbol);
-		obj = incomplete_decl_create(ctx, decl->loc,
+		obj = incomplete_decl_create(ctx, decl->name_loc,
 			ctx->scope, ident, decl->global.ident);
 		obj->idecl->type = IDECL_DECL;
 		obj->idecl->decl = (struct ast_decl){
 			.decl_type = ADECL_GLOBAL,
 			.loc = decl->loc,
+			.name_loc = decl->name_loc,
 			.global = decl->global,
 			.exported = decl->exported,
 		};
@@ -3198,7 +3279,7 @@ scan_decl(struct context *ctx, struct scope *imports, const struct ast_decl *dec
 			ident = mkident(ctx, func->ident, func->symbol);
 			name = func->ident;
 		}
-		obj = incomplete_decl_create(ctx, decl->loc,
+		obj = incomplete_decl_create(ctx, decl->name_loc,
 			ctx->scope, ident, name);
 		check_hosted_main(ctx, decl->loc, decl, ident, func->symbol);
 		bool exported = decl->exported || (func->symbol == ctx->mainsym
@@ -3207,6 +3288,7 @@ scan_decl(struct context *ctx, struct scope *imports, const struct ast_decl *dec
 		obj->idecl->decl = (struct ast_decl){
 			.decl_type = ADECL_FUNC,
 			.loc = decl->loc,
+			.name_loc = decl->name_loc,
 			.function = *func,
 			.exported = exported,
 		};
@@ -3331,6 +3413,8 @@ load_import(struct context *ctx, const struct ast_decls *defines,
 	bool cyclic;
 	struct scope *mod = module_resolve(ctx, defines, import->ident,
 		import->source_path, &module, &cyclic);
+	import->resolved = mod != NULL;
+	import->resolved_path = module ? module->source_path : NULL;
 	if (!mod) {
 		char name[IDENT_BUFSIZ];
 		ident_unparse_static(import->ident, name);
@@ -3349,8 +3433,14 @@ load_import(struct context *ctx, const struct ast_decls *defines,
 		// obj->type and obj->value are a union, so it doesn't matter
 		// which is passed into scope_insert
 		struct ident *name = intern_name(ctx->itbl, obj->name->name);
+		struct scope_object *prior = scope_lookup_local(scope, name);
+		if (prior) {
+			import->ambiguous = true;
+			if (prior->import_source) prior->import_source->ambiguous = true;
+		}
 		struct scope_object *new = scope_insert_at(scope, obj->otype,
 			obj->ident, name, obj->type, NULL, obj->loc);
+		new->import_source = import;
 		new->flags = obj->flags;
 	}
 }
