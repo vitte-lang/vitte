@@ -57,9 +57,13 @@ exhaustive audit.
 ### APT repository
 
 - The APT repository contains Debian packaging and guarded CI/publication
-  automation. Previously reported CI checks passed native amd64/arm64 builds and
-  disposable signed-repository/install tests (runs `51279777560`); these checks
-  do not prove availability of the public archive.
+  automation. I dispatched a fresh, non-publishing validation on 2026-12-23:
+  [run 51327065683](https://github.com/vitte-lang/apt-vitte/actions/runs/51327065683)
+  completed successfully. It built native amd64/arm64 packages, validated a
+  temporarily signed repository, and passed clean-container package lifecycle
+  jobs on Debian 12/13 and Ubuntu 22.04/24.04 for amd64/arm64 (plus additional
+  distro/architecture jobs). These checks do not prove availability of the
+  public archive.
 - No APT package or signed production archive has been published. The APT
   repository's own `README.md` and `DEPLOYMENT.md` identify the external
   prerequisites. During this check, `apt.vitte-lang.org` returned no A/AAAA/CNAME
