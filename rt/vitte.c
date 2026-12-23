@@ -20,11 +20,25 @@
 #include <unistd.h>
 #endif
 
-static void debug_runtime_error(const struct vitte_string *source,
+static void debug_runtime_error_locked(const struct vitte_string *source,
 	size_t line, size_t column, const char *code, const char *message,
 	size_t message_length);
 
 static atomic_flag debug_runtime_error_lock = ATOMIC_FLAG_INIT;
+
+static void
+lock_debug_runtime_error(void)
+{
+	while (atomic_flag_test_and_set_explicit(&debug_runtime_error_lock,
+			memory_order_acquire)) {
+	}
+}
+
+static void
+unlock_debug_runtime_error(void)
+{
+	atomic_flag_clear_explicit(&debug_runtime_error_lock, memory_order_release);
+}
 
 void
 vitte_write(const char *data, size_t length, int newline)
@@ -42,9 +56,12 @@ vitte_assert(bool condition)
 {
 	if (!condition) {
 		static const char message[] = "Vitte assertion failed";
-		debug_runtime_error(NULL, 0, 0, "assertion", message,
+		lock_debug_runtime_error();
+		debug_runtime_error_locked(NULL, 0, 0, "assertion", message,
 			sizeof(message) - 1);
 		(void)fputs("Vitte assertion failed\n", stderr);
+		(void)fflush(stderr);
+		unlock_debug_runtime_error();
 		abort();
 	}
 }
@@ -53,8 +70,11 @@ void
 vitte_core_abort(void)
 {
 	static const char message[] = "core abort";
-	debug_runtime_error(NULL, 0, 0, "core-abort", message,
+	lock_debug_runtime_error();
+	debug_runtime_error_locked(NULL, 0, 0, "core-abort", message,
 		sizeof(message) - 1);
+	(void)fflush(stderr);
+	unlock_debug_runtime_error();
 	abort();
 }
 
@@ -97,14 +117,11 @@ debug_field(const char *value, size_t length)
 }
 
 static void
-debug_runtime_error(const struct vitte_string *source, size_t line,
+debug_runtime_error_locked(const struct vitte_string *source, size_t line,
 	size_t column, const char *code, const char *message, size_t message_length)
 {
 	const char *enabled = getenv("VITTE_DEBUG_EVENTS");
 	if (!enabled || strcmp(enabled, "1") != 0) return;
-	while (atomic_flag_test_and_set_explicit(&debug_runtime_error_lock,
-			memory_order_acquire)) {
-	}
 	(void)fputs("\x1eVITTE_RUNTIME_ERROR\t1\t", stderr);
 	debug_field(source ? source->data : NULL, source ? source->length : 0);
 	(void)fprintf(stderr, "\t%zu\t%zu\t", line, column);
@@ -112,20 +129,21 @@ debug_runtime_error(const struct vitte_string *source, size_t line,
 	(void)fputc('\t', stderr);
 	debug_field(message, message_length);
 	(void)fputc('\n', stderr);
-	(void)fflush(stderr);
-	atomic_flag_clear_explicit(&debug_runtime_error_lock, memory_order_release);
 }
 
 void
 vitte_abort(const struct vitte_string *source, size_t line,
 	size_t column, const struct vitte_string *message)
 {
-	debug_runtime_error(source, line, column, "abort",
+	lock_debug_runtime_error();
+	debug_runtime_error_locked(source, line, column, "abort",
 		message ? message->data : NULL, message ? message->length : 0);
 	print_string(source);
 	(void)fprintf(stderr, ":%zu:%zu: ", line, column);
 	print_string(message);
 	(void)fputc('\n', stderr);
+	(void)fflush(stderr);
+	unlock_debug_runtime_error();
 	exit(EXIT_FAILURE);
 }
 
@@ -157,11 +175,14 @@ vitte_abort_fixed(const struct vitte_string *source, size_t line,
 		? messages[reason] : "unknown runtime failure";
 	const char *code = reason < sizeof(codes) / sizeof(codes[0])
 		? codes[reason] : "unknown";
-	debug_runtime_error(source, line, column, code, message, strlen(message));
+	lock_debug_runtime_error();
+	debug_runtime_error_locked(source, line, column, code, message, strlen(message));
 	print_string(source);
 	(void)fprintf(stderr, ":%zu:%zu: runtime error: ", line, column);
 	(void)fputs(message, stderr);
 	(void)fputc('\n', stderr);
+	(void)fflush(stderr);
+	unlock_debug_runtime_error();
 	exit(EXIT_FAILURE);
 }
 
