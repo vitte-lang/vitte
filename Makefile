@@ -221,7 +221,7 @@ tests/runtime.o: rt/vitte.h
 $(BINOUT)/vitte-runtime-test: tests/runtime.o $(BINOUT)/vitte-runtime.o $(BINOUT)/vitte-runtime-io.o
 	@mkdir -p -- $(BINOUT)
 	@printf 'CCLD\t%s\n' '$@'
-	@$(CC) $(LDFLAGS) -o $@ tests/runtime.o $(BINOUT)/vitte-runtime.o $(BINOUT)/vitte-runtime-io.o
+	@$(CC) $(LDFLAGS) $(if $(filter Windows_NT,$(OS)),,-pthread) -o $@ tests/runtime.o $(BINOUT)/vitte-runtime.o $(BINOUT)/vitte-runtime-io.o
 
 $(BINOUT)/vitte-memory-runtime-test: tests/memory_runtime.c rt/vitte.c rt/vitte.h
 	@mkdir -p -- $(BINOUT)

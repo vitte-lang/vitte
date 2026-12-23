@@ -548,6 +548,7 @@ fi
 
 workdir=
 run_output=
+build_stage_dir=
 source_args_file=
 link_args_file=
 export_args_file=
@@ -559,6 +560,9 @@ cleanup() {
 	fi
 	if [ -n "$run_output" ]; then
 		rm -f "$run_output"
+	fi
+	if [ -n "$build_stage_dir" ]; then
+		rm -rf -- "$build_stage_dir"
 	fi
 	if [ -n "$source_args_file" ]; then
 		rm -f "$source_args_file"
@@ -933,15 +937,21 @@ build|run)
 		output_parent=$(dirname -- "$output")
 		[ "$output_parent" = . ] || mkdir -p -- "$output_parent"
 	fi
+	output_parent=$(dirname -- "$output")
+	output_name=${output##*/}
+	[ -n "$output_name" ] || output_name=program
+	build_stage_dir=$(mktemp -d "$output_parent/.vitte-build.XXXXXX")
+	link_output=$build_stage_dir/$output_name
 	if [ "$debug_level" -gt 0 ] && [ "$(uname -s)" = Darwin ] && [ "$library_mode" != static ]; then
 		command -v dsymutil >/dev/null 2>&1 || fail 'macOS debug builds require dsymutil from Xcode Command Line Tools'
 		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
 	fi
 	workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-build.XXXXXX")
 	source_map_output=
-	source_map_final=$output.vitte-map.json
+	staged_map_output=
 	if [ "$debug_level" -gt 0 ]; then
 		source_map_output=$workdir/program.vitte-map.json
+		staged_map_output=$build_stage_dir/source-map.json
 	fi
 	if [ -n "$cc_wrapper_needed" ]; then
 		cc_real=$(command -v "$cc_command") || fail "C compiler not found: $cc_command"
@@ -1039,11 +1049,14 @@ EOF
 		[ "$debug_level" -gt 0 ] || return 0
 		[ "$target_system" = Darwin ] || return 0
 		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
-		dsymutil "$output" -o "$output.dSYM"
+		dsymutil "$link_output" -o "$link_output.dSYM"
 	}
 	# Keep xargs from suppressing the linker invocation when the project has no
 	# extra native dependencies; this also retains the existing libm link.
 	printf '%s\0' -lm >> "$link_args_file"
+	if [ "$target_system" = Darwin ] && [ "$library_mode" = shared ]; then
+		printf '%s\0' "-Wl,-install_name,$output" >> "$link_args_file"
+	fi
 	case $library_mode in
 	static)
 		ar_command=${AR:-ar}
@@ -1055,9 +1068,8 @@ EOF
 			compile_native_object -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
 			set -- "$@" "$workdir/runtime_io.o"
 		fi
-		archive_tmp=$workdir/libvitte.a
+		archive_tmp=$link_output
 		"$ar_command" rcs "$archive_tmp" "$@"
-		mv -f "$archive_tmp" "$output"
 		;;
 	shared)
 		case $target_system in Darwin) shared_flag=-dynamiclib ;; *) shared_flag=-shared ;; esac
@@ -1072,7 +1084,7 @@ EOF
 			xargs -0 sh -c '
 				cc=$1; flag=$2; output=$3; shift 3
 				"$cc" -g -fPIC "$flag" "$@" -o "$output"
-			' vitte-link "$cc_command" "$shared_flag" "$output" "$@" < "$link_args_file"
+			' vitte-link "$cc_command" "$shared_flag" "$link_output" "$@" < "$link_args_file"
 			create_debug_bundle
 		else
 			xargs -0 sh -c '
@@ -1083,7 +1095,7 @@ EOF
 			else
 				"$cc" -fPIC "$flag" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
 			fi
-			' vitte-link "$cc_command" "$shared_flag" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$output" < "$link_args_file"
+			' vitte-link "$cc_command" "$shared_flag" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" < "$link_args_file"
 		fi
 		;;
 	*)
@@ -1098,7 +1110,7 @@ EOF
 			xargs -0 sh -c '
 				cc=$1; output=$2; shift 2
 				"$cc" -g "$@" -o "$output"
-			' vitte-link "$cc_command" "$output" "$@" < "$link_args_file"
+			' vitte-link "$cc_command" "$link_output" "$@" < "$link_args_file"
 			create_debug_bundle
 		else
 			xargs -0 sh -c '
@@ -1109,15 +1121,26 @@ EOF
 			else
 				"$cc" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
 			fi
-			' vitte-link "$cc_command" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$output" < "$link_args_file"
+			' vitte-link "$cc_command" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" < "$link_args_file"
 		fi
 		;;
 	esac
 	if [ -n "$source_map_output" ]; then
 		[ -s "$source_map_output" ] || fail 'debug build did not produce its Vitte source map'
-		mv -f -- "$source_map_output" "$source_map_final"
-	elif [ -e "$source_map_final" ] || [ -L "$source_map_final" ]; then
-		rm -f -- "$source_map_final" || fail "cannot remove stale source map: $source_map_final"
+		cp -p -- "$source_map_output" "$staged_map_output" || fail 'could not stage the Vitte source map'
+		[ -s "$staged_map_output" ] || fail 'staged Vitte source map is empty'
+	fi
+	if [ -n "$staged_map_output" ] && [ -d "$link_output.dSYM" ]; then
+		cli publish-build --output "$output" --staged-output "$link_output" \
+			--staged-map "$staged_map_output" --staged-debug-bundle "$link_output.dSYM"
+	elif [ -n "$staged_map_output" ]; then
+		cli publish-build --output "$output" --staged-output "$link_output" \
+			--staged-map "$staged_map_output"
+	elif [ -d "$link_output.dSYM" ]; then
+		cli publish-build --output "$output" --staged-output "$link_output" \
+			--staged-debug-bundle "$link_output.dSYM"
+	else
+		cli publish-build --output "$output" --staged-output "$link_output"
 	fi
 	if [ "$command_name" = run ]; then
 		unset VITTE_INTERNAL_CC VITTE_INTERNAL_ARCH VITTE_INTERNAL_SYSROOT

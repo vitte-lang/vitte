@@ -39,6 +39,9 @@ enum vitte_memory_status {
 };
 
 void vitte_write(const char *data, size_t length, int newline);
+/* Serialize descriptor-2 writes with structured runtime diagnostics. */
+void vitte_runtime_stderr_lock(void);
+void vitte_runtime_stderr_unlock(void);
 void vitte_assert(bool condition);
 void vitte_core_abort(void);
 bool vitte_strcmp(const struct vitte_string *left,
