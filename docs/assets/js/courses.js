@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const storageKey = "vitte-course-progress-v1";
+<<<<<<< Updated upstream
   function parseState(serialized) {
     if (!serialized) return { ok: true, value: Object.create(null) };
     try {
@@ -53,11 +54,33 @@
       button.insertAdjacentElement("afterend", status);
     }
     status.textContent = message;
+=======
+  let state = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) state = saved;
+  } catch (_) {
+    state = {};
+  }
+
+  function completed(course) {
+    const values = state[course];
+    return Array.isArray(values) ? new Set(values) : new Set();
+  }
+
+  function save() {
+    try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch (_) { /* Progress remains usable for this page when storage is disabled. */ }
+>>>>>>> Stashed changes
   }
 
   function updateProgress() {
     document.querySelectorAll("[data-course-progress]").forEach((panel) => {
+<<<<<<< Updated upstream
       const count = completed(panel.dataset.course || "").size;
+=======
+      const course = panel.dataset.course || "";
+      const count = completed(course).size;
+>>>>>>> Stashed changes
       const total = Number(panel.dataset.total || 0);
       const bar = panel.querySelector("[data-progress-bar]");
       const label = panel.querySelector("[data-progress-count]");
@@ -65,16 +88,26 @@
       if (label) label.textContent = `${Math.min(count, total)} of ${total} complete`;
     });
     document.querySelectorAll("[data-course-summary]").forEach((card) => {
+<<<<<<< Updated upstream
       const count = completed(card.dataset.course || "").size;
+=======
+      const course = card.dataset.course || "";
+      const count = completed(course).size;
+>>>>>>> Stashed changes
       const total = Number(card.dataset.total || 0);
       const bar = card.querySelector("progress");
       const label = card.querySelector("[data-progress-count]");
       if (bar) bar.value = Math.min(count, total);
       if (label) label.textContent = `${Math.min(count, total)} / ${total} lessons completed`;
     });
+<<<<<<< Updated upstream
     const course = document.querySelector("[data-course]")?.dataset.course || "";
     document.querySelectorAll("[data-mark-complete]").forEach((button) => {
       const done = completed(course).has(button.dataset.lesson || "");
+=======
+    document.querySelectorAll("[data-mark-complete]").forEach((button) => {
+      const done = completed(document.querySelector("[data-course]")?.dataset.course || "").has(button.dataset.lesson || "");
+>>>>>>> Stashed changes
       button.setAttribute("aria-pressed", String(done));
       button.textContent = done ? "Completed · click to undo" : "Mark this lesson complete";
     });
@@ -84,6 +117,7 @@
     button.addEventListener("click", () => {
       const course = document.querySelector("[data-course]")?.dataset.course || "";
       const lesson = button.dataset.lesson || "";
+<<<<<<< Updated upstream
       const latest = readState();
       if (!latest.ok) {
         showStorageStatus(button, "Progress could not be saved because browser storage is unavailable.");
@@ -102,16 +136,25 @@
       state = nextState;
       const status = document.querySelector("[data-course-storage-status]");
       if (status) status.textContent = "";
+=======
+      const values = completed(course);
+      if (values.has(lesson)) values.delete(lesson); else values.add(lesson);
+      state[course] = [...values];
+      save();
+>>>>>>> Stashed changes
       updateProgress();
     });
   });
 
+<<<<<<< Updated upstream
   window.addEventListener("storage", (event) => {
     if (event.key !== storageKey) return;
     state = parseState(event.newValue).value;
     updateProgress();
   });
 
+=======
+>>>>>>> Stashed changes
   document.querySelectorAll("form[data-quiz]").forEach((form) => {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -129,6 +172,7 @@
     });
   });
 
+<<<<<<< Updated upstream
   const learningKey = "vitte-learning-tools-v1";
   const validCourseUrl = (value) => typeof value === "string" && /^\/cours\/[A-Za-z0-9/_-]+\/?$/.test(value);
 
@@ -256,5 +300,7 @@
     renderLearningLists(learningState);
   });
 
+=======
+>>>>>>> Stashed changes
   updateProgress();
 })();
