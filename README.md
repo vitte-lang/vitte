@@ -92,10 +92,10 @@ vitte run -- argument1 "argument with spaces"
 Standalone source files continue to work without a project manifest:
 
 ```sh
-.bin/vitte check hello.vit
-.bin/vitte emit-ir -o hello.ssa hello.vit
-.bin/vitte build -o hello hello.vit
-.bin/vitte run hello.vit
+vitte check hello.vit
+vitte emit-ir -o hello.ssa hello.vit
+vitte build -o hello hello.vit
+vitte run hello.vit
 ```
 
 Native commands need QBE and a host C toolchain. The `--link-file` option can
