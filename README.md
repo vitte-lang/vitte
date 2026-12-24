@@ -126,7 +126,7 @@ path currently covers macOS ARM64 to macOS x86_64; other triples are rejected
 by the build driver even when QBE exposes a matching backend name. For example:
 
 ```sh
-vitte build main.vit --target x86_64-apple-darwin -o build/main-x86_64
+vitte build main.vit -o main
 ```
 
 On a macOS ARM64 host, the resulting Mach-O can be run with Rosetta when it is
