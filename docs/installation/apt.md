@@ -38,10 +38,9 @@ temporary signature validation, and all listed clean-container lifecycle jobs
 passed.
 
 The intended package name is `vitte`. The current `main` source version being
-packaged is `1.0_12.2026_3`. The only upstream release is the published
-prerelease tag `Experimental_Version`, whose embedded `VERSION` is
-`1.0_12.2026`; it can only be published to the `testing` suite. No stable
-release or public APT package is available.
+packaged is `1.0_12.2026_4`. The latest upstream compiler release is the stable
+tag `1.0_12.2026_3`; it includes a Debian ARM64 release asset but does not
+provide a public APT repository. No public APT package repository is available.
 
 ## Why installation commands are withheld
 
