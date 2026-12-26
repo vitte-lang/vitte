@@ -2,8 +2,9 @@
 
 A minimalist native compiler for the Vitte programming language.
 
-**Next source version: 1.0_12.2026_4 (unreleased).** The published
-`1.0_12.2026` build remains a pre-release. The supported
+**Next source version: 1.0_12.2026_4 (unreleased).** The latest published
+compiler release is `1.0_12.2026_3`; the earlier `1.0_12.2026` build remains
+a pre-release. The supported
 syntax and known gaps below describe the current implementation; they are not a
 claim of full EBNF conformance or production stability.
 
