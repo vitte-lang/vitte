@@ -62,7 +62,7 @@ Commands:
 	build --target TRIPLE  Select a target with a validated toolchain
 	build --cc PATH --sdk DIR|--sysroot DIR
 	                       Select the C compiler and target SDK/sysroot
-	build --main-symbol NAME
+	build|run --main-symbol NAME
 	                       Select a custom exported Vitte entry procedure
 	build -g0|-g1|-g|--debug
 	                       Select the currently supported debug information level
@@ -104,11 +104,11 @@ case $1 in
 	exit 0
 	;;
 -V|--version|version)
-	if [ -x "$script_dir/vittec" ]; then
-		exec "$script_dir/vittec" -v
-	fi
 	if [ -n "${VITTEC:-}" ] && [ -x "$VITTEC" ]; then
 		exec "$VITTEC" -v
+	fi
+	if [ -x "$script_dir/vittec" ]; then
+		exec "$script_dir/vittec" -v
 	fi
 	if [ -x "$checkout_root/.bin/vittec" ]; then
 		exec "$checkout_root/.bin/vittec" -v
@@ -161,8 +161,8 @@ case $command_name in
 	exit 0
 	;;
 -V|--version|version)
-	if [ -x "$script_dir/vittec" ]; then exec "$script_dir/vittec" -v; fi
 	if [ -n "${VITTEC:-}" ] && [ -x "$VITTEC" ]; then exec "$VITTEC" -v; fi
+	if [ -x "$script_dir/vittec" ]; then exec "$script_dir/vittec" -v; fi
 	if [ -x "$checkout_root/.bin/vittec" ]; then exec "$checkout_root/.bin/vittec" -v; fi
 	printf 'vitte %s\n' "$(cat "$checkout_root/VERSION" 2>/dev/null || printf unknown)"
 	exit 0
@@ -776,7 +776,7 @@ build|run)
 			shift 2
 			;;
 		--main-symbol)
-			[ "$command_name" = build ] || fail "--main-symbol is only valid for build"
+			[ "$command_name" = build ] || [ "$command_name" = run ] || fail "--main-symbol is only valid for build or run"
 			[ "$#" -ge 2 ] || fail "--main-symbol needs a procedure name"
 			[ -z "$main_symbol" ] || fail "--main-symbol may only be specified once"
 			case $2 in ''|[!A-Za-z_]*|*[!A-Za-z0-9_]*) fail "invalid main symbol: $2" ;; esac

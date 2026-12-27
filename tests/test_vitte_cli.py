@@ -49,8 +49,10 @@ class VitteCliTests(unittest.TestCase):
             source.write_text("proc main()\n    return\n", encoding="utf-8")
             source_uri = source.resolve().as_uri()
             descriptor = {
-                "id": "tests/smoke.vit",
-                "name": "smoke",
+                "id": "tests/smoke.vit#test_smoke",
+                "fileId": "tests/smoke.vit",
+                "name": "test_smoke",
+                "entry": "test_smoke",
                 "uri": source_uri,
                 "location": {"uri": source_uri, "line": 0, "character": 0},
             }
@@ -68,12 +70,16 @@ class VitteCliTests(unittest.TestCase):
             ):
                 result = command_project_test(
                     "./tools/vitte",
-                    ["--run", "tests/smoke.vit", "--format", "json", "--project-root", str(root)],
+                    ["--run", "tests/smoke.vit#test_smoke", "--format", "json", "--project-root", str(root)],
                 )
 
             self.assertEqual(result, 0)
             self.assertEqual(popen.call_args.args[0][0], str((root / "tools/vitte").resolve()))
-            self.assertEqual(popen.call_args.args[0][1:], ["run", str(source.resolve())])
+            invocation = popen.call_args.args[0]
+            self.assertEqual(invocation[1:4], ["run", "--main-symbol", "test_smoke"])
+            self.assertEqual(invocation[4], "--link-file")
+            self.assertTrue(invocation[5].endswith("/test-main.c"))
+            self.assertEqual(invocation[6], str(source.resolve()))
             self.assertFalse(popen.call_args.kwargs["shell"])
             self.assertIs(popen.call_args.kwargs["stderr"], subprocess.STDOUT)
             payload = json.loads(captured.getvalue())
@@ -81,6 +87,31 @@ class VitteCliTests(unittest.TestCase):
                 payload["results"][0]["output"]["text"],
                 "stdout-1\nstderr-1\nstdout-2\n",
             )
+
+    def test_project_test_discovers_individual_zero_argument_test_procedures(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            test_directory = root / "tests"
+            test_directory.mkdir()
+            (test_directory / "math.vit").write_text(
+                "proc main()\n    return\n\n"
+                "proc test_add() -> Unit\n    return\n\n"
+                "proc test_subtract()\n    return\n\n"
+                "proc test_helper(value: i32)\n    return\n",
+                encoding="utf-8",
+            )
+
+            from vitte_cli import discover_project_tests
+
+            descriptors, complete = discover_project_tests(root)
+
+            self.assertTrue(complete)
+            self.assertEqual(
+                [item["id"] for item in descriptors],
+                ["tests/math.vit#test_add", "tests/math.vit#test_subtract"],
+            )
+            self.assertEqual([item["entry"] for item in descriptors], ["test_add", "test_subtract"])
+            self.assertEqual([item["location"]["line"] for item in descriptors], [3, 6])
 
     def test_project_test_reports_output_capture_failure(self):
         class FailingStream:

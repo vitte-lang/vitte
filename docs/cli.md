@@ -23,7 +23,7 @@ Run `vitte --help` for the installed build's usage summary. The current command 
 | `vitte check [SOURCE ...]` | Check explicit source files or the manifest entry; `--all` checks discovered project sources. |
 | `vitte build [SOURCE ...]` | Produce a native program from source files or the project entry. Native build needs QBE and a host C toolchain. |
 | `vitte run [SOURCE ...] [-- ARGS ...]` | Build and run a temporary executable, forwarding application arguments after `--`. |
-| `vitte test --discover [--format json]` | Discover executable `.vit` test files directly inside `test/` and `tests/` directories under the current project root. |
+| `vitte test --discover [--format json]` | Discover `test_*()` procedures in `.vit` files under `test/` and `tests/`; files without those procedures remain file-level cases. |
 | `vitte test --run TEST_ID [--format json] [--timeout SECONDS]` | Run one test from the discovery snapshot and report its state, duration, output and source location. |
 | `vitte test [OPTIONS]` | With no project discovery/run option, delegate to the source-checkout repository test runner. Installed distributions do not contain that repository suite. |
 | `vitte bench` | Run the existing fixed C runtime I/O microbenchmark. It is not a general benchmark framework. |
@@ -34,14 +34,14 @@ Run `vitte --help` for the installed build's usage summary. The current command 
 
 ## Project test discovery and execution
 
-Project tests are executable `.vit` source files placed directly in a directory named `test` or `tests`. Discovery searches the workspace tree for those directories, but does not descend into a test directory; nested fixtures and helper sources are therefore not advertised as tests. Each discovered file is one test case and is run with `vitte run`. A package-local `vitte.toml` selects the package root and adds its module root and installed package store to `VITTE_PATH`.
+Project tests are `.vit` sources placed directly in a directory named `test` or `tests`. Discovery searches the workspace tree for those directories, but does not descend into a test directory; nested fixtures and helper sources are therefore not advertised as tests. Each top-level procedure named `test_*` with no parameters and no result (or an explicit `Unit` result) is an individual test case. Vitte compiles that procedure as the executable entry point, so `core_assert` failures fail that case. Files without eligible `test_*` procedures remain one file-level test and run their `main` procedure. A package-local `vitte.toml` selects the package root and adds its module root and installed package store to `VITTE_PATH`.
 
 ```sh
 vitte test --discover --format json
 vitte test --run tests/smoke.vit --format json
 ```
 
-Discovery returns schema `vitte.test-discovery` version 1 with a `complete` flag and root-relative `id`, display `name`, file `uri`, and `location` for each test. The location points to the top-level `proc main()` declaration when the source index can find it, otherwise to the start of the file. Lines and characters are zero-based. Discovery stops with an incomplete result if its traversal bounds are reached; editor clients must discard incomplete inventories.
+Discovery returns schema `vitte.test-discovery` version 1 with a `complete` flag and root-relative `id`, `fileId`, display `name`, file `uri`, and `location` for each test. Procedure cases also include `entry`; their IDs use `relative/file.vit#test_name`. The location points to the procedure declaration, or to `proc main()` for a file-level case when the source index can find it. Lines and characters are zero-based. Discovery stops with an incomplete result if its traversal bounds are reached; editor clients must discard incomplete inventories.
 
 Execution returns schema `vitte.test-results` version 1. Each result includes `id`, `state` (`passed`, `failed`, or `errored`), `startedAt`, `durationMs`, `exitCode`, `message`, the source `location`, and bounded combined program/compiler output. A nonzero program exit is `failed`; an execution timeout or inability to start the CLI is `errored`. `--timeout` defaults to `VITTE_TEST_TIMEOUT` or 60 seconds and is capped at one hour. Repeating `--run ID` runs multiple discovered cases. Unknown IDs are reported as structured errors. If discovery is incomplete, execution fails closed and runs no tests.
 
@@ -67,7 +67,7 @@ Execution returns schema `vitte.test-results` version 1. Each result includes `i
 }
 ```
 
-The contract currently discovers file-level executable tests, not individual procedures or assertions. It does not collect coverage, isolate test state, or infer assertion locations from arbitrary runtime failures. `vitte test` without `--discover` or `--run` retains the source-checkout repository suite runner.
+The contract discovers explicitly named zero-argument `test_*` procedures and file-level `main` cases. It does not collect coverage, isolate test state, or infer assertion locations from arbitrary runtime failures. `vitte test` without `--discover` or `--run` retains the source-checkout repository suite runner.
 
 Build options include `-g0`, `-g1`, `--target TRIPLE`, `--cc PATH`, `--sysroot DIR`, `--sdk DIR`, `--link-file PATH`, `-L DIR`, `-l NAME`, `--export NAME`, `--static-lib`, and `--shared-lib`. Source-level and local-variable debug metadata are not both available; `-g1` emits source-line and procedure-name DWARF and writes `<output>.vitte-map.json`. The driver stages the map until the native link succeeds. Explicit target builds are limited to the validated Darwin path from Apple Silicon macOS.
 

@@ -580,29 +580,54 @@ _PROJECT_TEST_MAX_TOTAL_BYTES = 16 << 20
 
 def _project_test_location(
     source: Path, deadline: float, remaining_bytes: int
-) -> tuple[dict[str, object], int, bool]:
+) -> tuple[list[dict[str, object]], int, bool]:
     uri = source.as_uri()
-    line = 0
     try:
         from vitte_source_index import declarations
 
         if time.monotonic() >= deadline:
-            return {"uri": uri, "line": line, "character": 0}, 0, False
+            return [], 0, False
         byte_limit = min(_PROJECT_TEST_MAX_FILE_BYTES, remaining_bytes)
         with source.open("rb") as stream:
             raw = stream.read(byte_limit + 1)
         if len(raw) > byte_limit or time.monotonic() >= deadline:
-            return {"uri": uri, "line": line, "character": 0}, len(raw), False
+            return [], len(raw), False
         contents = raw.decode("utf-8")
-        entry = next((item for item in declarations(contents, "", str(source))
-                      if item["kind"] == "proc" and item["name"] == "main"), None)
-        if entry:
-            line = max(0, int(entry["line"]) - 1)
+        procedures = [
+            item for item in declarations(contents, "", str(source))
+            if item["kind"] == "proc"
+            and item["name"].startswith("test_")
+            and re.fullmatch(
+                rf"proc\s+{re.escape(str(item['name']))}\s*\(\s*\)\s*(?:->\s*Unit)?",
+                str(item["signature"]),
+            )
+        ]
+        if procedures:
+            result = [
+                {
+                    "id": f"{source.name}#{item['name']}",
+                    "name": str(item["name"]),
+                    "entry": str(item["name"]),
+                    "uri": uri,
+                    "location": {"uri": uri, "line": max(0, int(item["line"]) - 1), "character": 0},
+                }
+                for item in procedures
+            ]
+        else:
+            entry = next((item for item in declarations(contents, "", str(source))
+                          if item["kind"] == "proc" and item["name"] == "main"), None)
+            line = max(0, int(entry["line"]) - 1) if entry else 0
+            result = [{
+                "id": source.name,
+                "name": source.stem,
+                "uri": uri,
+                "location": {"uri": uri, "line": line, "character": 0},
+            }]
         if time.monotonic() >= deadline:
-            return {"uri": uri, "line": 0, "character": 0}, len(raw), False
+            return [], len(raw), False
     except (ImportError, OSError, UnicodeError, ValueError, KeyError, TypeError):
-        return {"uri": uri, "line": line, "character": 0}, 0, False
-    return {"uri": uri, "line": line, "character": 0}, len(raw), True
+        return [], 0, False
+    return result, len(raw), True
 
 
 def discover_project_tests(project_root: Path) -> tuple[list[dict[str, object]], bool]:
@@ -649,19 +674,19 @@ def discover_project_tests(project_root: Path) -> tuple[list[dict[str, object]],
                     except (OSError, ValueError):
                         complete = False
                         continue
-                    location, consumed_bytes, location_complete = _project_test_location(
+                    descriptors, consumed_bytes, location_complete = _project_test_location(
                         resolved, deadline, _PROJECT_TEST_MAX_TOTAL_BYTES - source_bytes
                     )
                     source_bytes += consumed_bytes
                     if not location_complete:
                         complete = False
-                    descriptor = {
-                        "id": relative,
-                        "name": source.stem,
-                        "uri": resolved.as_uri(),
-                        "location": location,
-                    }
-                    tests[relative] = descriptor
+                    for descriptor in descriptors:
+                        descriptor["fileId"] = relative
+                        descriptor["id"] = (
+                            f"{relative}#{descriptor['entry']}"
+                            if descriptor.get("entry") else relative
+                        )
+                        tests[str(descriptor["id"])] = descriptor
                     if len(tests) > _PROJECT_TEST_MAX_FILES:
                         complete = False
                         break
@@ -1207,11 +1232,27 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
         cwd, environment = _project_test_context(root, source)
         started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         began = time.monotonic()
+        test_directory: tempfile.TemporaryDirectory | None = None
         try:
+            entry = item.get("entry")
+            command = [driver, "run"]
+            if isinstance(entry, str) and entry:
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entry):
+                    raise ValueError(f"Invalid Vitte test entry name: {entry}")
+                test_directory = tempfile.TemporaryDirectory(prefix="vitte-test-entry-")
+                launcher = Path(test_directory.name) / "test-main.c"
+                launcher.write_text(
+                    f"extern void {entry}(void);\n"
+                    f"int main(void) {{ {entry}(); return 0; }}\n",
+                    encoding="utf-8",
+                )
+                command.extend(("--main-symbol", entry))
+                command.extend(("--link-file", str(launcher)))
+            command.append(str(source))
             process = subprocess.Popen(
                 # shell=False is intentional: the configured driver, command,
                 # and source path remain separate argv entries.
-                [driver, "run", str(source)],
+                command,
                 cwd=cwd,
                 env=environment,
                 stdout=subprocess.PIPE,
@@ -1298,6 +1339,14 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
             exit_code = None
             message = f"Could not start the Vitte CLI: {error}"
             output = {"text": "", "truncated": False}
+        except ValueError as error:
+            state = "errored"
+            exit_code = None
+            message = str(error)
+            output = {"text": "", "truncated": False}
+        finally:
+            if test_directory is not None:
+                test_directory.cleanup()
         results.append({
             "id": test_id,
             "name": item["name"],

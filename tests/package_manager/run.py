@@ -146,6 +146,7 @@ def main() -> int:
             fail(f"SemVer constraint {version} {constraint} expected {expected}")
     for current, required, expected in (
         ("1.0_12.2026_3", "1.0_12.2026_2", True),
+        ("1.0_12.2026_4", "1.0_12.2026_3", True),
         ("1.0_12.2026_2", "1.0_12.2026_3", False),
         ("1.0_13.2026_1", "1.0_12.2026_3", False),
     ):
