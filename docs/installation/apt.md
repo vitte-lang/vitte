@@ -17,8 +17,8 @@ curl -fsSL https://vitte-lang.org/install.sh | sudo bash
 
 The script supports Debian and Ubuntu on `amd64` and `arm64`. It verifies the
 downloaded archive key against Vitte's published fingerprint, configures the
-APT source with `Signed-By`, installs the keyring package and Vitte, then
-checks that APT has an installable candidate.
+APT source with `Signed-By`, refreshes the APT package lists, installs the
+keyring package and Vitte, then checks that APT has an installable candidate.
 
 The archive-key fingerprint is
 `8C7F22510A9D1D6CE6CA3E986BEE4D8922E6CA47`.
@@ -60,12 +60,45 @@ apt-cache policy vitte
 The repository is signed. Do not work around signature or transport failures
 by disabling APT authentication.
 
-## Planned package lifecycle
+## Install or update manually
+
+If the signed repository is already configured, refresh APT's package lists
+before installing or upgrading Vitte:
+
+```sh
+sudo apt update
+apt-cache policy vitte
+sudo apt install vitte
+```
+
+The current stable candidate is `1.0+202612.4-1`. The `apt-cache policy`
+output should list that version under the Vitte repository. Run the same
+`sudo apt update` before `sudo apt upgrade vitte` to pick up later releases.
+
+## Troubleshooting a 404 for an older version
+
+If `apt install vitte` tries to download an older version, such as
+`1.0+202612.3-1`, and the URL returns `404 Not Found`, the local APT package
+lists are stale. Refresh them and check the candidate again:
+
+```sh
+sudo apt update
+apt-cache policy vitte
+sudo apt install vitte
+```
+
+The notice that a Linux kernel package is no longer required is separate from
+this download error. It does not prevent Vitte from installing; remove orphaned
+packages with `sudo apt autoremove` only if you want to.
+
+If `apt update` reports a signature, DNS, or repository error, fix that error
+before installing. Do not disable signature verification or use `--allow-unauthenticated`.
+
+## Upgrade and remove
 
 The bootstrap script installs `vitte-archive-keyring` and configures a Deb822
-source restricted with `Signed-By`. Update Vitte with `sudo apt update` and
-`sudo apt upgrade vitte`. Remove it with `sudo apt remove vitte` or purge it
-with `sudo apt purge vitte`.
+source restricted with `Signed-By`. Remove Vitte with `sudo apt remove vitte`
+or purge it with `sudo apt purge vitte`.
 
 See [APT repository status](https://github.com/vitte-lang/apt-vitte#current-status),
 [deployment prerequisites](https://github.com/vitte-lang/apt-vitte/blob/main/DEPLOYMENT.md),

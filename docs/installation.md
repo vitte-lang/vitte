@@ -13,6 +13,11 @@ signed Vitte APT repository is available for Debian and Ubuntu on amd64 and
 arm64. Its official installer checks the archive-key fingerprint, configures
 the signed source, and installs Vitte.
 
+If the APT source is already configured and you install Vitte manually, run
+`sudo apt update` before `sudo apt install vitte`. APT may otherwise try a
+cached package version whose archive is no longer available; see the
+[APT troubleshooting guide]({{ '/installation/apt/#troubleshooting-a-404-for-an-older-version' | relative_url }}).
+
 ## Compare installation methods
 
 | Method | Systems and architectures | Version status | Install |
