@@ -18,7 +18,7 @@ the signed source, and installs Vitte.
 | Method | Systems and architectures | Version status | Install |
 | --- | --- | --- | --- |
 | [MacPorts]({{ '/installation/macports/' | relative_url }}) | macOS ARM64 and Intel x86_64; native builds, no Universal 2 package | Portfile pins `1.0_12.2026_3`; current native CI passed on both architectures | Clone the [Vitte MacPorts overlay](https://github.com/vitte-lang/macports-vitte), then run its setup script |
-| [APT]({{ '/installation/apt/' | relative_url }}) | Debian and Ubuntu, amd64 and arm64 | Signed `stable` repository; package `1.0+202612.3-1` | `curl -fsSL https://vitte-lang.org/install.sh \| sudo bash` |
+| [APT]({{ '/installation/apt/' | relative_url }}) | Debian and Ubuntu, amd64 and arm64 | Signed `stable` repository; package `1.0+202612.3-1` | `curl -fsSL https://vitte-lang.org/install.sh &#124; sudo bash` |
 | [Homebrew]({{ '/installation/homebrew/' | relative_url }}) | macOS ARM64/x86_64 and Linux ARM64/x86_64; native source builds | Formula `1.0_12.2026`, revision 3; current four-platform CI passed | `brew tap vitte-lang/vitte && brew trust vitte-lang/vitte && brew install vitte` |
 | Source | Use a supported host toolchain and the repository's platform configuration | Version follows the checked-out source | See the macOS and Linux build sections below |
 
