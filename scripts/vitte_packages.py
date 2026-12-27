@@ -1457,7 +1457,7 @@ def install_release(root: Path, record: dict, registry: Registry, installed: dic
             destination.rename(backup)
             try:
                 move_staged_package_directory(package_stage, destination)
-            except OSError:
+            except (OSError, shutil.Error):
                 backup.rename(destination)
                 raise
             shutil.rmtree(backup)
@@ -1929,7 +1929,7 @@ def install_manual_archive(root: Path, archive: Path, expected_sha: str | None, 
         if destination.exists() or destination.is_symlink():
             raise PackageError(f"files already exist at {destination}; refusing to overwrite")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        package_stage.replace(destination)
+        move_staged_package_directory(package_stage, destination)
     installed["packages"][name] = dict(release, files=installed_files(destination))
     atomic_write(project_cache(root) / "installed.json", (json.dumps(installed, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     lock = read_lock(root) or {"package": []}

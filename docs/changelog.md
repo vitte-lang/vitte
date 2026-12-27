@@ -12,7 +12,7 @@ This page records versioned changes that are present in release or package histo
 
 ## Unreleased · target 1.0_12.2026_4
 
-This version-only preparation advances the December 2026 source release iteration. It includes no compiler behavior changes.
+Package installation now moves staged package trees across filesystem boundaries. This fixes `vitte install` when the system temporary directory and project directory are mounted on different filesystems, and applies to registry and manual-archive installs.
 
 ## 2026-12-23 · Vitte 1.0_12.2026_3
 
