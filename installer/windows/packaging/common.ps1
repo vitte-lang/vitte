@@ -120,7 +120,9 @@ function Assert-VittePackageStage {
     $required = @(
         'bin\vittec.exe',
         'bin\vitte.ps1',
+        'bin\vitte.cmd',
         'bin\qbe.exe',
+        'lib\libvitte.a',
         'lib\vitte\runtime\vitte.c',
         'lib\vitte\runtime\vitte_io.c',
         'lib\vitte\runtime\vitte.h',

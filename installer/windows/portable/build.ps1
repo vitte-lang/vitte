@@ -16,7 +16,7 @@ try {
     $destination = [IO.Path]::GetFullPath($StageRoot).TrimEnd('\')
     if (-not (Test-Path -LiteralPath $build -PathType Container)) { throw "Windows native build directory not found: $build" }
     $null = Assert-VitteNoReparsePath -Path $build
-    foreach ($relative in @('bin\vittec.exe', 'bin\vitte.ps1', 'bin\qbe.exe', 'windows-validation.json', 'licenses\QBE-LICENSE')) {
+    foreach ($relative in @('bin\vittec.exe', 'bin\vitte.ps1', 'bin\vitte.cmd', 'bin\qbe.exe', 'lib\libvitte.a', 'windows-validation.json', 'licenses\QBE-LICENSE')) {
         if (-not (Test-Path -LiteralPath (Join-Path $build $relative) -PathType Leaf)) { throw "Native Windows build output is missing: $relative" }
     }
     $version = Get-VittePackageVersion -SourceRoot $source
@@ -35,10 +35,10 @@ try {
     $temporary = Join-Path $parent ('.vitte-stage-' + [Guid]::NewGuid().ToString('N'))
     try {
         New-Item -ItemType Directory -Path $temporary | Out-Null
-        foreach ($directory in @('bin', 'lib\vitte\runtime', 'share\vitte\common', 'share\vitte\installer', 'share\licenses', 'share\docs', 'share\examples')) {
+        foreach ($directory in @('bin', 'lib', 'lib\vitte\runtime', 'share\vitte\common', 'share\vitte\installer', 'share\licenses', 'share\docs', 'share\examples')) {
             New-Item -ItemType Directory -Path (Join-Path $temporary $directory) -Force | Out-Null
         }
-        foreach ($relative in @('bin\vittec.exe', 'bin\vitte.ps1', 'bin\qbe.exe')) {
+        foreach ($relative in @('bin\vittec.exe', 'bin\vitte.ps1', 'bin\vitte.cmd', 'bin\qbe.exe', 'lib\libvitte.a')) {
             Copy-Item -LiteralPath (Join-Path $build $relative) -Destination (Join-Path $temporary $relative)
         }
         Copy-Item -LiteralPath (Join-Path $build 'windows-validation.json') -Destination (Join-Path $temporary 'share\vitte\windows-validation.json')

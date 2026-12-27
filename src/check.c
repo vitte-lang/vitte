@@ -1,3 +1,4 @@
+#include "compat/windows.h"
 #include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -63,7 +64,11 @@ gen_typename(const struct type *type)
 {
 	size_t sz = 0;
 	char *ptr = NULL;
-	FILE *f = open_memstream(&ptr, &sz);
+	#ifdef _WIN32
+    FILE *f = tmpfile();
+#else
+    FILE *f = open_memstream(&ptr, &sz);
+#endif
 	if (f == NULL) {
 		xfprintf(stderr, "Unable to open memstream: %s\n",
 			strerror(errno));
@@ -84,8 +89,8 @@ gen_typename(const struct type *type)
 			xfprintf(f, "array of %s",
 				type_storage_unparse(type->array.members->storage));
 		} else {
-			xfprintf(f, "%zu-element array of %s",
-				type->array.length,
+			xfprintf(f, "%" PRIuMAX "-element array of %s",
+				(uintmax_t)type->array.length,
 				type_storage_unparse(type->array.members->storage));
 		}
 	} else if (type->storage == STORAGE_POINTER) {
@@ -94,7 +99,14 @@ gen_typename(const struct type *type)
 	} else {
 		xfprintf(f, "%s", type_storage_unparse(type->storage));
 	}
-	fclose(f);
+	#ifdef _WIN32
+    if (vitte_memstream_close(f, &ptr, &sz) != 0) {
+        xfprintf(stderr, "Unable to finalize memstream\n");
+        exit(EXIT_ABNORMAL);
+    }
+#else
+    fclose(f);
+#endif
 	return ptr;
 }
 

@@ -1,3 +1,11 @@
+#include "compat/windows.h"
+
+#ifdef _WIN32
+#define VITTE_REALPATH(path) vitte_realpath(path)
+#else
+#define VITTE_REALPATH(path) realpath(path, NULL)
+#endif
+
 #include <assert.h>
 #include <ctype.h>
 #include <inttypes.h>
@@ -61,10 +69,10 @@ emit_source_map_json(const struct qbe_program *program, FILE *out)
 	fputs("{\"schema\":\"vitte.source-map\",\"schemaVersion\":1,\"sources\":[", out);
 	for (size_t i = 1; i <= nsources; ++i) {
 		if (i > 1) fputc(',', out);
-		fprintf(out, "{\"id\":%zu,\"path\":", i);
+		fprintf(out, "{\"id\":%" PRIuMAX ",\"path\":", (uintmax_t)i);
 		const char *source_path = full_sources ? full_sources[i] : NULL;
 		char *resolved_path = source_path && source_path[0] != '<'
-			? realpath(source_path, NULL) : NULL;
+			? VITTE_REALPATH(source_path) : NULL;
 		emit_json_string(out, resolved_path ? resolved_path : source_path);
 		free(resolved_path);
 		fputc('}', out);
@@ -125,13 +133,13 @@ qemit_type(const struct qbe_def *def, FILE *out)
 		xfprintf(out, "# %s [id: %" PRIu32 "; size: ", tn, base->id);
 		free(tn);
 		if (base->size != SIZE_UNDEFINED) {
-			xfprintf(out, "%zu]\n", base->size);
+			xfprintf(out, "%" PRIuMAX "]\n", (uintmax_t)base->size);
 		} else {
 			xfprintf(out, "undefined]\n");
 		}
 		xfprintf(out, "type :%s =", def->name);
 		if (base->align != ALIGN_UNDEFINED) {
-			xfprintf(out, " align %zu", base->align);
+			xfprintf(out, " align %" PRIuMAX, (uintmax_t)base->align);
 		}
 	} else {
 		xfprintf(out, "type :%s =", def->name);
@@ -148,7 +156,7 @@ qemit_type(const struct qbe_def *def, FILE *out)
 			emit_qtype(field->type, true, false, out);
 		}
 		if (field->count) {
-			xfprintf(out, " %zu", field->count);
+			xfprintf(out, " %" PRIuMAX, (uintmax_t)field->count);
 		}
 		if (qtype->stype == Q__UNION) {
 			xfprintf(out, " }");
@@ -403,7 +411,7 @@ emit_data(const struct qbe_def *def, FILE *out)
 	xfprintf(out, "%s\ndata $%s = ", def->exported ? " export" : "",
 			def->name);
 	if (def->data.align != ALIGN_UNDEFINED) {
-		xfprintf(out, "align %zu ", def->data.align);
+		xfprintf(out, "align %" PRIuMAX " ", (uintmax_t)def->data.align);
 	}
 	xfprintf(out, "{ ");
 
@@ -416,7 +424,7 @@ emit_data(const struct qbe_def *def, FILE *out)
 			emit_value(&item->value, out);
 			break;
 		case QD_ZEROED:
-			xfprintf(out, "z %zu", item->zeroed);
+			xfprintf(out, "z %" PRIuMAX, (uintmax_t)item->zeroed);
 			break;
 		case QD_STRING:
 			emit_data_string(item->str, item->sz, out);

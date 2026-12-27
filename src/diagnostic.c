@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -267,7 +268,7 @@ emit_json(void)
 			item->location.lineno, item->location.colno);
 	}
 	fputs("]", stderr);
-	if (suppressed_errors) fprintf(stderr, ",\"suppressedCount\":%zu", suppressed_errors);
+	if (suppressed_errors) fprintf(stderr, ",\"suppressedCount\":%" PRIuMAX, (uintmax_t)suppressed_errors);
 	fputs("}\n", stderr);
 }
 
@@ -289,8 +290,8 @@ emit_jsonl(void)
 	}
 	if (suppressed_errors) {
 		fprintf(stderr, "{\"code\":\"E0002\",\"severity\":\"note\","
-			"\"message\":\"%zu additional error(s) suppressed\"}\n",
-			suppressed_errors);
+			"\"message\":\"%" PRIuMAX " additional error(s) suppressed\"}\n",
+			(uintmax_t)suppressed_errors);
 	}
 }
 
@@ -343,8 +344,8 @@ emit_sarif(void)
 	if (suppressed_errors) {
 		fprintf(stderr,
 			",\"invocations\":[{\"toolExecutionNotifications\":[{"
-			"\"level\":\"warning\",\"message\":{\"text\":\"%zu additional error(s) suppressed\"}}]}]",
-			suppressed_errors);
+			"\"level\":\"warning\",\"message\":{\"text\":\"%" PRIuMAX " additional error(s) suppressed\"}}]}]",
+			(uintmax_t)suppressed_errors);
 	}
 	fputs("}]}\n", stderr);
 }
@@ -387,8 +388,8 @@ diagnostic_flush(void)
 	}
 	if (suppressed_errors && (output_format == DIAGNOSTIC_TEXT
 			|| output_format == DIAGNOSTIC_SIMPLE)) {
-		fprintf(stderr, "error[E0002]: diagnostic limit reached; %zu additional error(s) suppressed\n",
-			suppressed_errors);
+		fprintf(stderr, "error[E0002]: diagnostic limit reached; %" PRIuMAX " additional error(s) suppressed\n",
+			(uintmax_t)suppressed_errors);
 	}
 	for (size_t i = 0; i < item_count; ++i) free(items[i].message);
 	free(items);

@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,9 +199,9 @@ emit_members(FILE *out, const struct type *type)
 			char *display = gen_typename(field->type);
 			json_string(out, display);
 			free(display);
-			fprintf(out, ",\"offset\":%zu,\"size\":", field->offset);
+			fprintf(out, ",\"offset\":%" PRIuMAX ",\"size\":", (uintmax_t)field->offset);
 			if (field->size == SIZE_UNDEFINED) fputs("null}", out);
-			else fprintf(out, "%zu}", field->size);
+			else fprintf(out, "%" PRIuMAX "}", (uintmax_t)field->size);
 		}
 	} else if (type->_enum.values) {
 		for (const struct scope_object *value = type->_enum.values->objects;
@@ -267,10 +268,10 @@ emit_type(FILE *out, const struct scope_object *object)
 		&& type->alias.generic_type && type->size == 0;
 	fputs(",\"size\":", out);
 	if (type->size == SIZE_UNDEFINED || unresolved_generic_layout) fputs("null", out);
-	else fprintf(out, "%zu", type->size);
+	else fprintf(out, "%" PRIuMAX, (uintmax_t)type->size);
 	fputs(",\"alignment\":", out);
 	if (type->align == ALIGN_UNDEFINED || unresolved_generic_layout) fputs("null", out);
-	else fprintf(out, "%zu", type->align);
+	else fprintf(out, "%" PRIuMAX, (uintmax_t)type->align);
 	if (type->storage == STORAGE_FUNCTION) {
 		fputs(",\"function\":", out);
 		emit_function_type(out, type, object);
@@ -331,11 +332,11 @@ editor_analysis_json(FILE *out, const struct scope *root,
 		if (id) fputc(',', out);
 		const struct scope *scope = scopes[id];
 		size_t parent = scope_id(map, capacity, scope->parent);
-		fprintf(out, "{\"id\":%zu,\"kind\":", id);
+		fprintf(out, "{\"id\":%" PRIuMAX ",\"kind\":", (uintmax_t)id);
 		json_string(out, scope_class_name(scope->class));
 		fputs(",\"parent\":", out);
 		if (parent == SIZE_MAX) fputs("null", out);
-		else fprintf(out, "%zu", parent);
+		else fprintf(out, "%" PRIuMAX, (uintmax_t)parent);
 		fputc('}', out);
 	}
 	fputs("],\"symbols\":[", out);
@@ -350,7 +351,7 @@ editor_analysis_json(FILE *out, const struct scope *root,
 			if (comma) fputc(',', out);
 			comma = true;
 			/* IDs are unique within one response and do not imply source order. */
-			fprintf(out, "{\"id\":%zu,\"scope\":%zu,\"name\":", symbol_id++, id);
+			fprintf(out, "{\"id\":%" PRIuMAX ",\"scope\":%" PRIuMAX ",\"name\":", (uintmax_t)symbol_id++, (uintmax_t)id);
 			char *name = ident_unparse(object->name);
 			char *qualified = ident_unparse(object->ident);
 			json_string(out, name);
@@ -932,9 +933,9 @@ emit_reference_location(struct editor_query *query,
 	fputs("{\"path\":", query->out);
 	json_string(query->out, source_path(location));
 	size_t length = object ? object_name_length(object) : field_name_length(field);
-	fprintf(query->out, ",\"line\":%d,\"character\":%d,\"length\":%zu,\"declaration\":%s}",
+	fprintf(query->out, ",\"line\":%d,\"character\":%d,\"length\":%" PRIuMAX ",\"declaration\":%s}",
 		location.lineno - 1, location.colno - 1,
-		length, declaration ? "true" : "false");
+		(uintmax_t)length, declaration ? "true" : "false");
 }
 
 static void
@@ -955,7 +956,7 @@ static void
 emit_query_symbol(FILE *out, const struct scope_object *object, size_t id)
 {
 	fputs("{\"id\":", out);
-	fprintf(out, "%zu,\"name\":", id);
+	fprintf(out, "%" PRIuMAX ",\"name\":", (uintmax_t)id);
 	char *name = ident_unparse(object->name);
 	char *qualified = ident_unparse(object->ident);
 	json_string(out, name);

@@ -1,3 +1,4 @@
+#include "compat/windows.h"
 #include <errno.h>
 #include <limits.h>
 #include <ctype.h>
@@ -319,7 +320,11 @@ parse_define(const char *argv_0, const char *in, struct intern_table *itbl,
 
 	struct token tok;
 	struct lexer lexer;
-	FILE *f = fmemopen((char *)in, strlen(in), "r");
+	#ifdef _WIN32
+    FILE *f = vitte_fmemopen_read(in, strlen(in));
+#else
+    FILE *f = fmemopen((char *)in, strlen(in), "r");
+#endif
 	if (f == NULL) {
 		perror("fmemopen");
 		ast_destroy_decls(decls);

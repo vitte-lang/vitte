@@ -1,3 +1,11 @@
+#include "compat/windows.h"
+
+#ifdef _WIN32
+#define VITTE_LSTAT vitte_lstat
+#else
+#define VITTE_LSTAT lstat
+#endif
+
 #include <stdint.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -79,7 +87,7 @@ directory_has_modules(const char *path)
 		if (!module_filename(entry->d_name, &module_len)) continue;
 		char *file = path_in_root(path, strlen(path), entry->d_name, "");
 		struct stat st;
-		found = lstat(file, &st) == 0 && S_ISREG(st.st_mode);
+		found = VITTE_LSTAT(file, &st) == 0 && S_ISREG(st.st_mode);
 		free(file);
 		if (found) break;
 	}
@@ -204,7 +212,7 @@ package_ast(struct context *ctx, struct ident *ident, const char *directory,
 		if (!module_filename(entry->d_name, &module_len)) continue;
 		char *file = path_in_root(directory, strlen(directory), entry->d_name, "");
 		struct stat st;
-		bool regular = lstat(file, &st) == 0 && S_ISREG(st.st_mode);
+		bool regular = VITTE_LSTAT(file, &st) == 0 && S_ISREG(st.st_mode);
 		free(file);
 		if (!regular) continue;
 		if (count == capacity) {

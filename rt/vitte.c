@@ -1,9 +1,40 @@
+
+#ifdef _WIN32
+#include <windows.h>
+#include <time.h>
+#include <stdint.h>
+
+static int
+vitte_windows_time_utc(struct timespec *now)
+{
+    FILETIME ft;
+    ULARGE_INTEGER ticks;
+
+    GetSystemTimeAsFileTime(&ft);
+
+    ticks.LowPart = ft.dwLowDateTime;
+    ticks.HighPart = ft.dwHighDateTime;
+
+    if (ticks.QuadPart < 116444736000000000ULL)
+        return 0;
+
+    uint64_t unix_ticks =
+        ticks.QuadPart - 116444736000000000ULL;
+
+    now->tv_sec = (time_t)(unix_ticks / 10000000ULL);
+    now->tv_nsec = (long)((unix_ticks % 10000000ULL) * 100ULL);
+
+    return 1;
+}
+#endif
+
 /*
  * Vitte's small hosted C runtime.
  * Copyright (c) 2026 Vitte contributors.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "vitte.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -136,7 +167,7 @@ debug_runtime_error_locked(const struct vitte_string *source, size_t line,
 	if (!enabled || strcmp(enabled, "1") != 0) return;
 	(void)fputs("\x1eVITTE_RUNTIME_ERROR\t1\t", stderr);
 	debug_field(source ? source->data : NULL, source ? source->length : 0);
-	(void)fprintf(stderr, "\t%zu\t%zu\t", line, column);
+	(void)fprintf(stderr, "\t%" PRIuMAX "\t%" PRIuMAX "\t", (uintmax_t)line, (uintmax_t)column);
 	debug_field(code, strlen(code));
 	(void)fputc('\t', stderr);
 	debug_field(message, message_length);
@@ -151,7 +182,7 @@ vitte_abort(const struct vitte_string *source, size_t line,
 	debug_runtime_error_locked(source, line, column, "abort",
 		message ? message->data : NULL, message ? message->length : 0);
 	print_string(source);
-	(void)fprintf(stderr, ":%zu:%zu: ", line, column);
+	(void)fprintf(stderr, ":%" PRIuMAX ":%" PRIuMAX ": ", (uintmax_t)line, (uintmax_t)column);
 	print_string(message);
 	(void)fputc('\n', stderr);
 	(void)fflush(stderr);
@@ -190,7 +221,7 @@ vitte_abort_fixed(const struct vitte_string *source, size_t line,
 	lock_debug_runtime_error();
 	debug_runtime_error_locked(source, line, column, code, message, strlen(message));
 	print_string(source);
-	(void)fprintf(stderr, ":%zu:%zu: runtime error: ", line, column);
+	(void)fprintf(stderr, ":%" PRIuMAX ":%" PRIuMAX ": runtime error: ", (uintmax_t)line, (uintmax_t)column);
 	(void)fputs(message, stderr);
 	(void)fputc('\n', stderr);
 	(void)fflush(stderr);
@@ -806,7 +837,11 @@ int64_t
 vitte_time_unix_milliseconds(void)
 {
 	struct timespec now;
-	if (timespec_get(&now, TIME_UTC) != TIME_UTC) {
+	#ifdef _WIN32
+    if (!vitte_windows_time_utc(&now)) {
+#else
+    if (timespec_get(&now, TIME_UTC) != TIME_UTC) {
+#endif
 		return -1;
 	}
 	if (now.tv_sec > INT64_MAX / 1000 || now.tv_sec < INT64_MIN / 1000) {

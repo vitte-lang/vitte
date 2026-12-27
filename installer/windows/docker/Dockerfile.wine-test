@@ -1,0 +1,22 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    WINEDEBUG=-all \
+    WINEPREFIX=/tmp/vitte-wine-prefix
+
+RUN dpkg --add-architecture i386 \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        binutils-mingw-w64-x86-64 \
+        ca-certificates \
+        gcc-mingw-w64-x86-64 \
+        wine \
+        wine32:i386 \
+        wine64 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY test-x64-wine.sh /usr/local/bin/vitte-test-x64-wine
+COPY test-installer-x64-wine.sh /usr/local/bin/vitte-test-installer-x64-wine
+RUN chmod 0755 /usr/local/bin/vitte-test-x64-wine /usr/local/bin/vitte-test-installer-x64-wine
+
+ENTRYPOINT ["/usr/local/bin/vitte-test-x64-wine"]

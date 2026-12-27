@@ -4,10 +4,12 @@
 
 The repository does not yet have a general cross-compilation toolchain. This
 change establishes explicit target triples, host reporting, rejects target
-requests that do not have a configured toolchain, and adds one tested
-cross-build path: macOS ARM64 to macOS x86_64 using Apple Clang, Apple's macOS
-SDK, QBE's `amd64_apple` backend, and Rosetta for execution. The test is a
-smoke test; it is not a complete ABI or operating-system certification.
+requests that do not have a configured toolchain, and adds tested cross-build
+smokes for macOS ARM64 to macOS x86_64 and Windows x86_64. The macOS path uses
+Apple Clang, Apple's SDK, QBE's `amd64_apple` backend, and Rosetta for
+execution. The Windows path uses Docker, MinGW-w64 and QBE's `amd64_win`
+backend to create PE/COFF files, but has not executed them on Windows. Neither
+smoke is a complete ABI or operating-system certification.
 
 The compiler remains C, QBE remains the backend, and no Vitte grammar or
 keyword changed. `vittec` still emits QBE IL. The shell driver selects QBE,
@@ -52,9 +54,11 @@ amd64_sysv, amd64_apple, amd64_win, arm64, arm64_apple, rv64
 ```
 
 QBE's local help did not report a version. Backend presence is not evidence
-that every OS ABI using the architecture is supported. In particular,
-`amd64_win` emits a Windows-oriented backend but Vitte has no working hosted
-Windows driver/runtime/PE-COFF link pipeline.
+that every OS ABI using the architecture is supported. `amd64_win` emits the
+Windows x64 ABI. The Docker cross-build can assemble and link a sample PE with
+MinGW-w64, but the normal `scripts/vitte` target registry still does not select
+Windows, and the resulting files have not been run on Windows. QBE reports no
+`arm64_win` target.
 
 ## Implemented command behavior
 
@@ -129,7 +133,7 @@ means only that the driver or registry knows a QBE target name.
 | `riscv64-unknown-linux-gnu` | `rv64` | QBE backend reported locally; no target toolchain/runtime validation here | Mapping only |
 | `x86_64-unknown-linux-musl` | `amd64_sysv` | No musl sysroot or runtime test | Unvalidated |
 | `aarch64-unknown-linux-musl` | `arm64` | No musl sysroot or runtime test | Unvalidated |
-| `x86_64-w64-mingw32` | `amd64_win` | QBE backend reported locally; no PE/COFF executable or Windows runtime | Backend only; incompatible with the current hosted driver |
+| `x86_64-w64-mingw32` | `amd64_win` | Docker cross-build produced x86_64 PE compiler/QBE and COFF runtime; Wine 9 in an amd64 Docker container ran the compiler, compiled a Vitte sample, ran QBE, linked with MinGW-w64 and ran the sample under Wine | Wine compatibility smoke; not native Windows validation |
 | `x86_64-unknown-freebsd` | `amd64_sysv` | Driver mapping exists; no cross sysroot/link/run test | Unvalidated for cross builds |
 | `aarch64-unknown-freebsd` | `arm64` | Driver mapping exists; no cross sysroot/link/run test | Unvalidated for cross builds |
 | Other registered BSD targets | QBE mapping | No target SDK/sysroot integration or cross execution evidence | Mapped only or unavailable; unvalidated |
@@ -157,17 +161,20 @@ aliases must be audited for each target before certification.
 
 ## Toolchains, SDKs, and sysroots
 
-The tested path uses the installed Apple Clang, Apple assembler/linker, and
+The macOS path uses the installed Apple Clang, Apple assembler/linker, and
 macOS SDK. The SDK is not downloaded or redistributed. `--sdk`/`--sysroot`
 checks that the directory exists and passes it to Clang; it does not currently
 verify SDK version, target architecture, ABI, or license metadata before the
 compiler runs.
 
 No target manager, target package download, versioned target manifest, sysroot
-installer, or SDK acquisition workflow has been implemented. There is no
-validated MinGW/MSVC, Linux cross-GCC, musl, FreeBSD, QEMU, Wine, or remote
-target workflow. `--cc` accepts one executable path, not inline shell flags.
-`--linker` is intentionally rejected rather than ignored.
+installer, or SDK acquisition workflow has been implemented. The MinGW-w64
+cross-build is pinned to QBE 1.3 and verifies the upstream QBE archive hash.
+Wine verifies x64 PE execution and a Vitte compile/link/run smoke, but does not
+validate Windows itself, the native installer lifecycle, or host imports on a
+Windows installation. Linux cross-GCC, musl, FreeBSD, QEMU, and remote target
+workflows remain unvalidated. `--cc` accepts one executable path, not inline
+shell flags. `--linker` is intentionally rejected rather than ignored.
 
 ## Other host-to-target combinations
 
@@ -176,7 +183,7 @@ target workflow. `--cc` accepts one executable path, not inline shell flags.
 | macOS ARM64 | macOS ARM64 | Native smoke test passed |
 | macOS ARM64 | macOS x86_64 | Cross-build and Rosetta smoke test passed |
 | macOS ARM64 | Linux ARM64 / x86_64 | Not implemented: matching Linux sysroot, C runtime, and linker integration absent |
-| macOS ARM64 | Windows x86_64 | Not implemented: QBE backend alone does not provide PE/COFF link/runtime support |
+| macOS ARM64 | Windows x86_64 | Docker + MinGW-w64 build and Wine x64 compile/run smoke passed; native Windows and installer lifecycle remain unvalidated |
 | macOS ARM64 | FreeBSD x86_64 | Not implemented: matching FreeBSD sysroot and runtime integration absent |
 | Linux x86_64 or ARM64 | other Linux, Windows, macOS, BSD | No explicit target triple pipeline; unvalidated |
 | Windows | Windows or non-Windows | The POSIX shell driver is not a native Windows compiler host |
@@ -211,6 +218,12 @@ target workflow. `--cc` accepts one executable path, not inline shell flags.
   function to match its C ABI.
 - `tests/cli/run`: macOS ARM64 to x86_64 cross-build regression and target CLI
   smoke checks.
+- `installer/windows/docker/`: reproducible macOS ARM64 to Windows x86_64
+  cross-build using MinGW-w64 and a SHA-256-pinned QBE 1.3 source archive;
+  builds a Vitte sample and links its PE executable.
+- `installer/windows/portable/hello.vit`, `vitte.ps1`, `vitte.cmd`: minimal
+  Windows sample and experimental x64 compile wrapper. They have not run on
+  Windows.
 - `CLI_SYSTEM.md`, `README.md`, `docs/platforms.md`: commands, evidence, and
   limits.
 - `CROSS_COMPILATION_SYSTEM.md`: this audit, status matrix, and remaining work.

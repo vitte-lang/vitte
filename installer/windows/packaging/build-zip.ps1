@@ -32,8 +32,8 @@ This archive contains the validated native compiler, runtime, QBE, documentation
 examples, and licenses. Library packages are installed separately. Extract this folder anywhere; no registry
 entries or machine-wide settings are created.
 
-An x64 GCC/Clang toolchain, assembler, linker and UCRT are required to build
-native programs and are not bundled in this archive.
+An x86_64 MinGW-w64 GCC toolchain with assembler, linker and runtime libraries
+is required to build native programs and is not bundled in this archive.
 
 Open PowerShell in this folder and use:
   .\bin\vitte.ps1 check .\path\to\program.vit

@@ -1,3 +1,11 @@
+#include "compat/windows.h"
+
+#ifdef _WIN32
+#define VITTE_GETLINE vitte_getline
+#else
+#define VITTE_GETLINE getline
+#endif
+
 #include <sys/stat.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -198,7 +206,7 @@ errline(struct location loc)
 	ssize_t len;
 	int n = 0;
 	while (n < loc.lineno) {
-		if ((len = getline(&line, &sz, src)) == -1) {
+		if ((len = VITTE_GETLINE(&line, &sz, src)) == -1) {
 			fclose(src);
 			free(line);
 			return;
