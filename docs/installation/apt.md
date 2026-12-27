@@ -42,9 +42,11 @@ The package repository makes no i386 or ARM32 compatibility claim. Native
 package builds, signature validation, and clean-container lifecycle jobs are
 covered by CI.
 
-The current package is `vitte` version `1.0+202612.3-1`, built from Vitte
-`1.0_12.2026_3`. The installer uses the production archive key and refuses to
-continue if its fingerprint does not match.
+The current package is `vitte` version `1.0+202612.4-1`, built from Vitte
+`1.0_12.2026_4`. It includes the fix for `vitte install` when the system
+temporary directory and project directory are on different filesystems. The
+installer uses the production archive key and refuses to continue if its
+fingerprint does not match.
 
 ## Check repository availability
 
