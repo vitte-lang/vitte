@@ -1378,6 +1378,17 @@ def verify_installed_record(package_dir: Path, record: dict, name: str) -> None:
         raise PackageError(f"installed package {name} has modified or untracked files; run `vitte repair` after restoring its locked archive")
 
 
+def move_staged_package_directory(source: Path, destination: Path) -> None:
+    try:
+        shutil.move(str(source), str(destination))
+    except (OSError, shutil.Error):
+        # shutil.move can fall back to copying across filesystems. Remove a
+        # partially copied tree so an existing package backup can be restored.
+        if destination.is_dir() and not destination.is_symlink():
+            shutil.rmtree(destination)
+        raise
+
+
 def install_release(root: Path, record: dict, registry: Registry, installed: dict) -> dict:
     name = record["name"]
     check_package_name(name, root)
@@ -1445,14 +1456,14 @@ def install_release(root: Path, record: dict, registry: Registry, installed: dic
             backup.rmdir()
             destination.rename(backup)
             try:
-                package_stage.replace(destination)
+                move_staged_package_directory(package_stage, destination)
             except OSError:
                 backup.rename(destination)
                 raise
             shutil.rmtree(backup)
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            package_stage.replace(destination)
+            move_staged_package_directory(package_stage, destination)
     result = dict(record)
     result["files"] = installed_files(destination)
     result["archive"] = str(result.get("archive", ""))
