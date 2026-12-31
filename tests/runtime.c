@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,6 +217,9 @@ main(void)
 	struct vitte_string empty = make_string(NULL, 0);
 	const char env_name[] = "VITTE_RUNTIME_TEST_ENV";
 	const char missing_env[] = "VITTE_RUNTIME_TEST_MISSING";
+	static const char embedded_nul_path[] = {
+		'R', 'E', 'A', 'D', 'M', 'E', '.', 'm', 'd', '\0', '/', 'x',
+	};
 	struct vitte_string env = make_string(env_name, sizeof(env_name) - 1);
 	struct vitte_string no_env = make_string(missing_env, sizeof(missing_env) - 1);
 	char path_buffer[64];
@@ -220,6 +229,14 @@ main(void)
 	struct vitte_string path = make_string(path_buffer, (size_t)path_length);
 
 	expect(vitte_string_length(value) == 5);
+	expect(!vitte_strcmp(NULL, &value));
+	struct vitte_string malformed_string = {
+		.data = NULL, .length = 1, .capacity = 1,
+	};
+	expect(!vitte_strcmp(&malformed_string, &value));
+	errno = 0;
+	vitte_write(NULL, 1, 1);
+	expect(errno == EINVAL);
 	vitte_assert(true);
 	expect(assert_failure_is_fatal());
 	expect(vitte_string_starts_with(value, prefix));
@@ -229,6 +246,10 @@ main(void)
 	expect(vitte_string_contains(value, empty));
 	expect(!vitte_string_contains(value, absent));
 	expect(vitte_fs_exists(make_string("README.md", 9)));
+	errno = 0;
+	expect(!vitte_fs_exists(make_string(embedded_nul_path,
+		sizeof(embedded_nul_path))));
+	expect(errno == EINVAL);
 	expect(!vitte_fs_exists(make_string(".vitte-file-that-does-not-exist", 31)));
 	expect(vitte_fs_file_size(make_string("README.md", 9)) > 0);
 	expect(vitte_fs_file_size(make_string(".vitte-file-that-does-not-exist", 31)) == -1);
@@ -256,6 +277,21 @@ main(void)
 	expect(vitte_io_output_string(1, NULL, 1, 0) == -1);
 	expect(vitte_io_output_string(3, "x", 1, 0) == -1);
 	errno = 0;
+	expect(vitte_io_output_string(1, "x", (uint64_t)INT64_MAX + 1, 0) == -1);
+	expect(errno == EOVERFLOW);
+	uint64_t aliased_dimension = 0;
+	errno = 0;
+	expect(!vitte_io_terminal_size(0, &aliased_dimension, &aliased_dimension));
+	expect(errno == EINVAL);
+	errno = 0;
+	expect(vitte_io_write_all(1, "x", (uint64_t)INT64_MAX + 1) == -1);
+	expect(errno == EOVERFLOW);
+	errno = 0;
+	expect(vitte_io_open_read((struct vitte_string){
+		.data = NULL, .length = 1, .capacity = 1,
+	}) == -1);
+	expect(errno == EINVAL);
+	errno = 0;
 	expect(vitte_io_output_rune(1, 0xd800, 0) == -1);
 	expect(errno == EILSEQ);
 	expect(vitte_io_output_rune(1, 'x', 2) == -1);
@@ -264,6 +300,15 @@ main(void)
 	expect(errno == EINVAL);
 
 	int descriptors[2];
+	int32_t aliased_descriptor = 42;
+	errno = 0;
+	expect(!vitte_io_pipe(&aliased_descriptor, &aliased_descriptor));
+	expect(errno == EINVAL && aliased_descriptor == 42);
+	uint64_t buffered_length = 0;
+	errno = 0;
+	expect(vitte_io_buffered_write(1, NULL, 0, &buffered_length, "x",
+		(uint64_t)INT64_MAX + 1) == -1);
+	expect(errno == EOVERFLOW && buffered_length == 0);
 	expect(vitte_io_pipe(&descriptors[0], &descriptors[1]));
 	struct vitte_string line = make_string("first line\r\n", 12);
 	expect(vitte_io_write_string(descriptors[1], line) == 12);

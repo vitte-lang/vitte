@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <SDL3/SDL.h>
 
 #include <stdbool.h>
@@ -1482,14 +1488,14 @@ int32_t shoebill_dialog_filter_assembly(
     );
 }
 
-int32_t shoebill_dialog_filter_qbe(
+int32_t shoebill_dialog_filter_llvm(
     uint64_t identifier
 )
 {
     return shoebill_dialog_add_filter(
         identifier,
-        "QBE intermediate representation",
-        "ssa;qbe"
+        "LLVM IR and bitcode",
+        "ll;bc"
     );
 }
 
@@ -1590,7 +1596,7 @@ int32_t shoebill_dialog_add_developer_filters(
         return status;
     }
 
-    status = shoebill_dialog_filter_qbe(identifier);
+    status = shoebill_dialog_filter_llvm(identifier);
     if (status != SHOEBILL_DIALOG_OK) {
         return status;
     }
@@ -3571,11 +3577,11 @@ int32_t shoebill_dialog_compilation_success(void)
     );
 }
 
-int32_t shoebill_dialog_qbe_not_found(void)
+int32_t shoebill_dialog_llvm_not_found(void)
 {
     return shoebill_dialog_error(
-        "QBE backend unavailable",
-        "The QBE executable could not be located."
+        "LLVM toolchain unavailable",
+        "llvm-config could not be located."
     );
 }
 
@@ -3650,7 +3656,7 @@ int32_t shoebill_dialog_about(void)
         "Native integrated development environment\n"
         "for the Vitte programming language.\n"
         "\n"
-        "Vitte / C17 / SDL3 / QBE"
+        "Vitte / C17 / SDL3 / LLVM"
     );
 }
 

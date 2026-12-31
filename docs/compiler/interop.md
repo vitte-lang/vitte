@@ -53,14 +53,13 @@ Select Vitte procedures for an output library with `--export NAME`. A library bu
 proc vitte_add(left: i32, right: i32) -> i32
     return left + right
 
-proc vitte_increment(value: *i32) -> i32
-    *value = *value + 1
-    return *value
+proc vitte_scale(value: f64) -> f64
+    return value * 2.0
 ```
 
 ```sh
 vitte build --static-lib \
-  --export vitte_add --export vitte_increment \
+  --export vitte_add --export vitte_scale \
   -o libvitte_example.a library.vit
 ```
 
@@ -68,11 +67,11 @@ Use `--shared-lib` instead of `--static-lib` to request a shared library. The ho
 
 ## Types, layout, and ABI obligations
 
-The repository's FFI tests exercise `i32`, `i64`, `f64`, `Bool`, no-result procedures, raw pointers, and a simple structure passed by value on the tested host. These checks are evidence for those test configurations, not a promise that every aggregate, target ABI, or compiler combination interoperates identically.
+The focused `make llvm-abi-check` suite covers scalar integers, `Bool`, `f32`, `f64`, no-result procedures, and `String` parameters/results in both directions on the recorded host. `tests/ffi/run.py` also checks pointers, small structures, and object/static/shared linking on that host. These results do not establish support for every C type or target ABI.
 
-For structures, verify C size, alignment, and field offsets against the Vitte layout before passing values across the boundary. Prefer pointers to explicitly defined C-compatible buffers when portability matters. Avoid assuming that a Vitte `String`, array, or other runtime representation is interchangeable with a C string or C container: the FFI does not create conversions, ownership rules, or automatic lifetime management.
+Pointers cross the C boundary as pointer values. On supported 64-bit targets, 24-byte `String` and `Slice` values use target-specific indirect argument and result conventions. Contiguous integer-only structures with total size 1, 2, 4, or 8 bytes are supported by the current 64-bit host ABI subset. Other aggregate layouts are rejected explicitly until a target-specific ABI classifier is available. The checker cannot prove pointer lifetime, ownership, alignment, or external implementation behavior.
 
-Vitte pointers are raw addresses. A caller must ensure that every pointer is non-null when dereferenced, points to enough accessible storage, is aligned for its target type, remains alive for the complete call, and is not concurrently mutated in a way that violates the native code's requirements. External code can invalidate these conditions without a Vitte diagnostic.
+Where pointer operations are available in the frontend or runtime, pointers remain raw addresses: callers must ensure non-nullness before dereference, sufficient accessible storage, correct alignment, live storage for the full call, and synchronization around shared mutation. The current native ABI subset does not make these obligations safe or automatic.
 
 ## Errors and limitations
 
@@ -82,4 +81,4 @@ The current boundary does not provide automatic C header parsing, generated bind
 
 ## Verification
 
-The repository FFI suite builds and runs Vitte-to-C calls through object files, static archives, and shared libraries, and C-to-Vitte calls through static and shared libraries. It covers scalar values, `Bool`, `f64`, no-result calls, pointers, and one simple by-value structure fixture. The test result is specific to the host toolchain on which the suite is run.
+`make llvm-abi-check` builds and runs focused Vitte/C checks through static and shared libraries on supported hosts. `python3 tests/ffi/run.py .bin/vitte cc` exercises pointer and simple-structure calls plus object/static/shared linking. Each result applies only to the recorded host and toolchain.

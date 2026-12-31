@@ -119,7 +119,7 @@ try {
     if ($packagingTests.ExitCode -ne 0) { throw ($packagingTests.Output + [Environment]::NewLine + $packagingTests.ErrorOutput) }
     Assert-VitteTest -Condition ($packagingTests.ExitCode -eq 0) -Message 'packaging sources pass structural and fail-closed checks'
 
-    $hostInfo = Get-VitteHostInfo -SkipQbeProbe
+    $hostInfo = Get-VitteHostInfo
     Assert-VitteTest -Condition ($hostInfo.Architecture -in @('x86_64', 'ARM64', 'x86')) -Message 'Windows process architecture is detected'
     Assert-VitteTest -Condition ($hostInfo.NativeSupported -eq $false) -Message 'native compiler support remains explicitly disabled'
     Assert-VitteTest -Condition ($null -ne $hostInfo.PackageManagers) -Message 'package manager detection returns a stable collection'
@@ -129,8 +129,7 @@ try {
     $systemPrefix = Get-VitteDefaultPrefix -System
     $expectedSystemPrefix = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'Vitte'
     Assert-VitteTest -Condition ([string]::Equals($systemPrefix, [IO.Path]::GetFullPath($expectedSystemPrefix), [StringComparison]::OrdinalIgnoreCase)) -Message 'system install prefix resolves under Program Files'
-    $armQbeProbe = Get-VitteQbeProbe -QbePath 'missing-qbe.exe' -Architecture 'ARM64'
-    Assert-VitteTest -Condition (-not $armQbeProbe.EmitsAssembly -and -not $armQbeProbe.Target) -Message 'QBE probe does not claim an unsupported Windows architecture'
+    Assert-VitteTest -Condition ($null -ne $hostInfo.Toolchain.PSObject.Properties['LLVMConfig']) -Message 'LLVM toolchain inventory has a stable property'
 
     $unicodePrefix = Join-Path $script:TemporaryRoot 'prefix with spaces and é'
     New-Item -ItemType Directory -Path $unicodePrefix | Out-Null

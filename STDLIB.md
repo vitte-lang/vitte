@@ -26,6 +26,7 @@ Le résolveur accepte un fichier `.vitl` direct ou, si aucun module conventionne
 | --- | --- | --- |
 | `core` | Partiel | Types, comparaisons, limites, conversions élargissantes, opérations arithmétiques vérifiées/saturantes/modulaires, pointeurs, nullabilité, assertions et helpers de tableaux fixes. |
 | `collections` | Absent | Aucun vecteur, liste, dictionnaire ou conteneur dynamique. |
+| `mem` | Absent | Les fichiers du répertoire sont des placeholders sans déclarations; aucun API `mem` n’est exposé. |
 | `math` | Partiel | Racine carrée, valeur absolue, arrondi, sinus/cosinus, exponentielle/logarithme, puissance en f64, min/max i32. |
 | `string` | Partiel | Égalité, chaîne vide, longueur UTF-8 en octets, préfixe et sous-chaîne. |
 | `io` | Partiel | Descripteurs, stdin/stdout/stderr, fichiers, pipes, lecture/écriture partielles, buffers fournis par l’appelant, seek/tell, binaire endian, scanner, formatage typé, UTF-8 et helpers ANSI conditionnels. Voir `package/io/README.md` pour les contrats et limites. |
@@ -88,9 +89,32 @@ Le monolithe `math/math.vitl` a été réparti en `math/arithmetic.vitl`, `math/
 
 - Les procédures transcendantes de `math` sont liées à la bibliothèque mathématique C (`libm`).
 - `fs`, `os`, `string`, `time` et `io` appellent des fonctions natives du runtime C. `io` utilise `read`/`write`/`open`/`pipe`/`lseek` et `ioctl` sous POSIX; une branche CRT Windows existe sans validation Windows.
-- Les builds natifs utilisent QBE, un compilateur C et un éditeur de liens adaptés à l’hôte.
+- Les builds natifs utilisent le backend LLVM, un compilateur C et un éditeur de liens adaptés à l’hôte. Le backend LLVM n’abaisse pas encore toutes les fonctionnalités du langage.
 - Les primitives du runtime dépendent de la cible testée. Cette bibliothèque n’atteste pas à elle seule une compatibilité Windows native; voir `installer/windows/README.md`.
 - Aucun code TLS, chiffrement ou compression n’est simulé et aucune dépendance tierce correspondante n’est embarquée.
+
+## Compatibilité avec le backend LLVM
+
+Le contrôle frontend et l’exécution native sont deux étapes distinctes. Sur le
+backend LLVM actuel, les exemples natifs du dépôt donnent cette limite :
+
+| Exemple | Résultat AOT observé | Motif |
+| --- | --- | --- |
+| `core` | Non pris en charge | Types pointeur dans les API mémoire, allocation et atomiques. |
+| `io` | Non pris en charge | Pointeurs et slices passés aux fonctions externes. |
+| `math` | Non pris en charge | Types slice dans les routines mathématiques utilisées. |
+| `string` | Non pris en charge | Pointeurs et signatures externes avec `String`. |
+| `array` | Non pris en charge | Types pointeur dans le module importé. |
+| `fs`, `os` | Rejet explicite | Fonctions externes avec `String` passé par valeur, ABI non implémentée. |
+| `time` | Construit | Les fonctions natives utilisées par l’exemple ont des paramètres et résultats scalaires. |
+| `mem` | Construit sans API | L’exemple confirme que l’import vide se résout; le package ne fournit pas de déclarations. |
+
+Les interfaces publiques Vitte restent en place. Le backend rejette maintenant
+les signatures externes ou exportées qui passeraient `String` par valeur au
+lieu d’émettre un agrégat dont le classement selon l’ABI C varie avec la cible.
+Le support des pointeurs, slices, tableaux et bridges C reste un travail du
+backend. `make llvm-abi-check` vérifie les scalaires pris en charge et le rejet
+du passage de `String` par valeur.
 
 ## Installation
 
@@ -110,16 +134,24 @@ native installer payload.
 
 ## Validation
 
-- Core: 24 of 24 source modules pass the package check; its package test passes.
-- IO: 20 of 20 source modules pass the package check; both package tests pass.
-  The module tree includes `buffered_writer.vitl`.
-- Math: 53 of 53 source modules pass the package check; its package test passes.
-- `tests/vitte/io.vit` exercises redirected stdin, pipe read/write and EOF,
-  scanner validation, UTF-8 validation, and numeric output through the aggregate
-  IO import. `package/io/tests/buffered_writer.vit` checks the buffered writer.
+- Core: 24 of 24 source modules pass the frontend package check.
+- IO: 20 of 20 source modules pass the frontend package check. The module tree
+  includes `buffered_writer.vitl`.
+- Math: 53 of 53 source modules pass the frontend package check.
+- Across all 337 `.vitl` files, the 102 modules that contain declarations pass
+  frontend checking. The other 235 files are comment-only placeholders in
+  `collections`, `mem`, and the extended `os`, `string`, and `time` trees; they
+  correctly report that the module contains no declarations.
+- The current LLVM AOT backend builds the scalar `time` example. The `core`,
+  `io`, `math`, `string`, `array`, `fs`, and `os` examples stop at the feature
+  boundary in the table above. A frontend pass does not imply an AOT pass.
 - The C runtime tests cover EOF, truncation, files and seeking, broken pipes,
   numeric limits, binary data, overlap, UTF-8 edge cases, time helpers, and PTY
-  terminal sequences and dimensions.
+  terminal sequences and dimensions; the runtime C test and memory C test pass
+  on the local macOS ARM64 host. `make llvm-native-check` and `make
+  llvm-abi-check` also pass on this host; the ABI target compiles and links the
+  public header from C++ as well as checking scalar calls and unsupported
+  aggregate signatures.
 - Package builds currently create deterministic source archives. They do not
   produce architecture-specific compiled library artifacts. IO and Math now
   have published signed source archives; their registry manifests do not

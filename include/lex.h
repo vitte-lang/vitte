@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #ifndef VITTE_LEX_H
 #define VITTE_LEX_H
 #include <stdbool.h>
@@ -114,11 +120,14 @@ struct lexer {
 	size_t ndelimiters;
 	bool at_bol;
 	bool formatter_indentation;
+	bool tolerant;
+	bool discard_line;
 	bool line_has_tokens;
 	bool eof_newline_emitted;
 };
 
 void lex_init(struct lexer *, FILE *, int, struct intern_table *);
+void lex_init_tolerant(struct lexer *, FILE *, int, struct intern_table *);
 void lex_init_formatter(struct lexer *, FILE *, int, struct intern_table *);
 void lex_finish(struct lexer *);
 enum lexical_token lex(struct lexer *, struct token *);

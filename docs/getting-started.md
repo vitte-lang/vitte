@@ -8,13 +8,13 @@ section_url: /getting-started/
 
 # Getting started
 
-This guide takes you from the published compiler artifact or a source checkout to a checked and running `.vit` program. Native execution requires more than the Vitte compiler: the driver also needs a compatible QBE executable and a host C toolchain.
+This guide records the available compiler artifacts and takes you from a source checkout to a checked and running `.vit` program. Native execution requires LLVM 23.1.8 or newer and a host C toolchain. The LLVM backend currently supports only a subset of Vitte.
 
 ## 1. Choose an installation route
 
-The release page currently exposes a single pre-release binary artifact for macOS ARM64. Other platform release assets are not published in the current GitHub release. On those systems, use the [source installation instructions]({{ '/installation/' | relative_url }}) and inspect the [compatibility matrix]({{ '/compatibility/' | relative_url }}) before treating a build as supported.
+The public GitHub release page currently exposes the older `Experimental_Version` pre-release, whose macOS ARM64 installer predates the LLVM backend. The separate APT repository lists an older compiler package, but its package README says the binary bundles QBE 1.3. Neither artifact is the LLVM-only compiler documented by this source checkout. Build from source using the [installation instructions]({{ '/installation/' | relative_url }}) and inspect the [compatibility matrix]({{ '/compatibility/' | relative_url }}) before treating a host or target as supported.
 
-Download metadata and SHA-256 are listed on [Downloads]({{ '/downloads/' | relative_url }}). The published macOS package contains the native compiler toolchain installation; package releases are separate registry artifacts.
+The [Downloads]({{ '/downloads/' | relative_url }}) page records the historical macOS artifact and its SHA-256; that installer predates the LLVM backend and is not current installation guidance. Compiler packages and Vitte library packages are separate artifacts.
 
 ## 2. Check the installation
 
@@ -23,7 +23,7 @@ vitte --version
 vitte doctor
 ```
 
-`doctor` checks locally discoverable compiler, QBE, C compiler, runtime, package roots, and a temporary compile/run. A successful result describes the host where it ran; it does not certify another operating system or architecture.
+`doctor` checks the compiler, local LLVM toolchain, C compiler, runtime, package roots, and a temporary compile/run. A successful result describes the host where it ran; it does not certify another operating system or architecture.
 
 ## 3. Create and run a program
 

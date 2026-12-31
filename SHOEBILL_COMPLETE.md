@@ -13,7 +13,7 @@ Conserver les fondations existantes :
 - Vitte pour la logique applicative.
 - C17 pour les interfaces natives.
 - SDL3 et SDL3_ttf pour l'interface graphique.
-- QBE pour la compilation Vitte.
+- LLVM pour la compilation Vitte.
 - Architecture modulaire.
 - Gap buffer existant, sauf justification technique d'un remplacement.
 
@@ -126,7 +126,7 @@ Activer intégralement le bridge compilateur.
 
 - Détection automatique du compilateur Vitte.
 - Configuration manuelle du chemin du compilateur.
-- Détection de QBE.
+- Détection de llvm-config.
 - Affichage des versions.
 - Vérification syntaxique.
 - Compilation du fichier courant.
@@ -147,7 +147,7 @@ Activer intégralement le bridge compilateur.
 - Historique des compilations.
 - Navigation depuis une erreur vers le fichier et la ligne concernés.
 - Affichage du code assembleur généré.
-- Affichage de l'IR QBE lorsque le compilateur le permet.
+- Affichage de l'IR LLVM lorsque le compilateur le permet.
 - Configuration des architectures cibles réellement prises en charge.
 
 Utiliser les commandes réelles du compilateur et ne pas inventer d'options CLI.

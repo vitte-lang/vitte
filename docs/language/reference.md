@@ -43,7 +43,7 @@ extern proc vitte_runtime_write(fd: i32, bytes: *const u8, count: size) -> i32
 
 An initialized local or global binding can omit its annotation when the initializer determines one type. `const` cannot be reassigned. `mut` permits assignments, including the supported compound assignments. An uninitialized `mut` must state its type. Reading a value before initialization is not a defined default-value operation.
 
-Primitive names include `Bool`, `i8`, `i16`, `i32`, `i64`, `int`, `u8`, `u16`, `u32`, `u64`, `uint`, `uintptr`, `rune`, `size`, `f32`, `f64`, `String`, and `Unit`. The current target model is 64-bit for the three recognized QBE architectures; `int` and `uint` remain 32-bit while `size` and `uintptr` are 64-bit there.
+Primitive names include `Bool`, `i8`, `i16`, `i32`, `i64`, `int`, `u8`, `u16`, `u32`, `u64`, `uint`, `uintptr`, `rune`, `size`, `f32`, `f64`, `String`, and `Unit`. The current target model is 64-bit for the current 64-bit host data model; `int` and `uint` remain 32-bit while `size` and `uintptr` are 64-bit there.
 
 Array suffixes use `[N]` for a fixed-size array and `[]` for the slice type form. Array literals infer element type and length when nonempty. An empty literal requires a type context. Arrays are represented and passed by value. `[]` in the grammar does not imply a built-in slice-construction expression or a complete safe slice library.
 

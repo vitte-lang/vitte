@@ -22,6 +22,7 @@ done
 python3 - "$tmpdir/editor-analysis.json" <<'PY'
 import json
 import sys
+from pathlib import Path
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     analysis = json.load(stream)
@@ -39,7 +40,10 @@ assert function["type"]["function"]["parameters"] == [
     {"name": "delta", "type": "i32"},
 ]
 assert function["type"]["function"]["returnType"] == "i32"
-assert function["location"]["line"] == 3
+source_lines = Path("tests/vitte/editor_analysis.vit").read_text(encoding="utf-8").splitlines()
+expected_line = next(index for index, line in enumerate(source_lines)
+                     if line.startswith("proc editor_sum"))
+assert function["location"]["line"] == expected_line
 
 point_type = next(symbol for symbol in symbols if symbol["name"] == "EditorPoint")
 assert point_type["kind"] == "type"
@@ -57,11 +61,18 @@ assert all(scope["parent"] is None or isinstance(scope["parent"], int)
     for scope in analysis["scopes"])
 PY
 
-"$compiler" --editor-query 5 4 tests/vitte/editor_nested_fields.vit \
+query_line=$(python3 - <<'PY'
+from pathlib import Path
+lines = Path("tests/vitte/editor_nested_fields.vit").read_text(encoding="utf-8").splitlines()
+print(next(index for index, line in enumerate(lines) if line == "    selected: i64"))
+PY
+)
+"$compiler" --editor-query "$query_line" 4 tests/vitte/editor_nested_fields.vit \
 	>"$tmpdir/editor-nested-fields.json" 2>"$tmpdir/editor-nested-fields.err"
 python3 - "$tmpdir/editor-nested-fields.json" <<'PY'
 import json
 import sys
+from pathlib import Path
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     query = json.load(stream)
@@ -69,7 +80,10 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 assert query["schema"] == "vitte.semantic-query"
 assert query["symbol"]["name"] == "selected"
 assert query["symbol"]["type"]["display"] == "i64"
-assert query["symbol"]["location"]["line"] == 5
+source_lines = Path("tests/vitte/editor_nested_fields.vit").read_text(encoding="utf-8").splitlines()
+expected_line = next(index for index, line in enumerate(source_lines)
+                     if line == "    selected: i64")
+assert query["symbol"]["location"]["line"] == expected_line
 PY
 
 "$compiler" --editor-json tests/vitte/generic_struct.vit \
@@ -121,8 +135,9 @@ set +e
 	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
 result=$?
 set -e
+missing_import_line=$(grep -n '^#import' tests/vitte/negative/missing_module.vit | cut -d: -f1)
 if [ "$result" -ne 4 ] ||
-	! grep -F 'missing_module.vit:1:' "$tmpdir/stderr" >/dev/null ||
+	! grep -F "missing_module.vit:$missing_import_line:" "$tmpdir/stderr" >/dev/null ||
 	! grep -F "Cannot find Vitte module 'module_that_does_not_exist'" \
 		"$tmpdir/stderr" >/dev/null; then
 	cat "$tmpdir/stderr" >&2
@@ -160,8 +175,9 @@ set +e
 	>"$tmpdir/stdout" 2>"$tmpdir/stderr"
 result=$?
 set -e
+cycle_import_line=$(grep -n '^#import' tests/vitte/modules/semantic_cycle/cycle_b.vitl | cut -d: -f1)
 if [ "$result" -ne 4 ] ||
-! grep -F 'cycle_b.vitl:1:' "$tmpdir/stderr" >/dev/null ||
+	! grep -F "cycle_b.vitl:$cycle_import_line:" "$tmpdir/stderr" >/dev/null ||
 	! grep -F 'Circular import involving Vitte module' "$tmpdir/stderr" >/dev/null; then
 	cat "$tmpdir/stderr" >&2
 	echo "Cyclic module diagnostic did not identify the import site" >&2

@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -131,6 +137,7 @@ itrunc(struct context *ctx, const struct type *type, uint64_t val)
 		assert(0);
 	}
 	assert(0);
+	abort();
 }
 
 static double
@@ -511,8 +518,7 @@ eval_literal(struct context *ctx,
 }
 
 static void
-eval_expand_array(struct context *ctx,
-	const struct type *intype, const struct type *outtype,
+eval_expand_array(const struct type *intype, const struct type *outtype,
 	const struct expression *restrict in, struct expression *restrict out)
 {
 	assert(in->type == EXPR_LITERAL);
@@ -542,7 +548,7 @@ eval_type_assertion(struct context *ctx, const struct expression *restrict in,
 	}
 
 	const struct type *from = type_dealias(ctx, in->cast.value->result);
-	assert(from->storage == STORAGE_TAGGED);
+	if (from->storage != STORAGE_TAGGED) abort();
 	if (val.literal.tagged.tag == in->cast.secondary) {
 		out->literal = val.literal.tagged.value->literal;
 		return true;
@@ -562,7 +568,7 @@ eval_type_test(struct context *ctx, const struct expression *restrict in,
 	}
 
 	const struct type *from = type_dealias(ctx, in->cast.value->result);
-	assert(from->storage == STORAGE_TAGGED);
+	if (from->storage != STORAGE_TAGGED) abort();
 
 	out->literal.bval = val.literal.tagged.tag == in->cast.secondary;
 
@@ -643,7 +649,7 @@ eval_cast(struct context *ctx,
 	case STORAGE_ARRAY:
 		assert(from->storage == STORAGE_ARRAY);
 		if (from->array.expandable) {
-			eval_expand_array(ctx, from, to, &val, out);
+			eval_expand_array(from, to, &val, out);
 		} else {
 			out->literal = val.literal;
 		}
@@ -743,7 +749,7 @@ literal_default(struct context *ctx, struct expression *v)
 		b.result = v->result;
 		b._struct.autofill = true;
 		bool r = eval_expr(ctx, &b, v);
-		assert(r);
+		if (!r) abort();
 		break;
 	case STORAGE_STRING:
 		v->literal.string.value = NULL;
@@ -1050,7 +1056,7 @@ eval_address_other(struct context *ctx,
 		},
 	};
 	bool r = eval_address_object(ctx, &shadow, out);
-	assert(r);
+	if (!r) abort();
 	return true;
 }
 

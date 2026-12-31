@@ -34,7 +34,7 @@ Commands:
 	target host|list|info  Show host and configured target mappings
 	env [VITTE_VARIABLE]   Display Vitte environment settings
 	completion SHELL       Generate bash, zsh, fish, or PowerShell completion
-	emit-ir [OPTIONS]      Emit QBE intermediate representation
+	emit-ir [OPTIONS]      Emit verified LLVM intermediate representation
 	add NAME[@VERSION]     Add a dependency from the Vitte registry
 	install NAME[@VERSION] Install a project dependency
 	remove NAME            Remove a project dependency
@@ -62,6 +62,8 @@ Commands:
 	build --target TRIPLE  Select a target with a validated toolchain
 	build --cc PATH --sdk DIR|--sysroot DIR
 	                       Select the C compiler and target SDK/sysroot
+	build --linker auto|lld|gnu|gold|mold|apple
+	                       Select the platform linker through the C compiler
 	build|run --main-symbol NAME
 	                       Select a custom exported Vitte entry procedure
 	build -g0|-g1|-g|--debug
@@ -73,8 +75,8 @@ Global options:
 	--color auto|always|never
 	--max-errors N
 
-Use --target TRIPLE for explicit targets; VITTE_TARGET and VITTE_QBE_TARGET
-are low-level overrides and do not configure a complete cross toolchain.
+Use --target TRIPLE for explicit LLVM targets; VITTE_TARGET selects the host
+architecture used by the compiler and native linker.
 Project commands accept a minimal vitte.toml manifest; see CLI_SYSTEM.md.
 EOF
 }
@@ -591,12 +593,10 @@ Darwin)
 	case ${VITTE_TARGET:-$(uname -m)} in
 	arm64|aarch64)
 		compiler_target=aarch64
-		default_qbe_target=arm64_apple
 		target_cc_arch=arm64
 		;;
 	amd64|x86_64)
 		compiler_target=x86_64
-		default_qbe_target=amd64_apple
 		target_cc_arch=x86_64
 		;;
 	*) fail "unsupported macOS architecture: $(uname -m)" ;;
@@ -607,15 +607,12 @@ Linux)
 	case ${VITTE_TARGET:-$(uname -m)} in
 	arm64|aarch64)
 		compiler_target=aarch64
-		default_qbe_target=arm64
 		;;
 	amd64|x86_64)
 		compiler_target=x86_64
-		default_qbe_target=amd64_sysv
 		;;
 	riscv64)
 		compiler_target=riscv64
-		default_qbe_target=rv64
 		;;
 	*) fail "unsupported Linux architecture: $(uname -m)" ;;
 	esac
@@ -625,11 +622,9 @@ FreeBSD)
 	case ${VITTE_TARGET:-$(uname -m)} in
 	arm64|aarch64)
 		compiler_target=aarch64
-		default_qbe_target=arm64
 		;;
 	amd64|x86_64)
 		compiler_target=x86_64
-		default_qbe_target=amd64_sysv
 		;;
 	*) fail "unsupported FreeBSD architecture: $(uname -m)" ;;
 	esac
@@ -639,11 +634,9 @@ NetBSD|OpenBSD)
 	case ${VITTE_TARGET:-$(uname -m)} in
 	arm64|aarch64)
 		compiler_target=aarch64
-		default_qbe_target=arm64
 		;;
 	amd64|x86_64)
 		compiler_target=x86_64
-		default_qbe_target=amd64_sysv
 		;;
 	*) fail "unsupported $(uname -s) architecture: $(uname -m)" ;;
 	esac
@@ -653,7 +646,6 @@ DragonFly)
 	case ${VITTE_TARGET:-$(uname -m)} in
 	amd64|x86_64)
 		compiler_target=x86_64
-		default_qbe_target=amd64_sysv
 		;;
 	*) fail "unsupported DragonFly architecture: $(uname -m)" ;;
 	esac
@@ -661,8 +653,6 @@ DragonFly)
 *) fail "native build commands currently support macOS, Linux, FreeBSD, NetBSD, OpenBSD, and DragonFly BSD" ;;
 esac
 
-qbe_target=${VITTE_QBE_TARGET:-$default_qbe_target}
-qbe_command=${VITTE_QBE:-${QBE:-qbe}}
 cc_command=${VITTE_CC:-${CC:-cc}}
 
 case $command_name in
@@ -704,9 +694,9 @@ emit-ir)
 	done
 	[ "$#" -gt 0 ] || fail "emit-ir needs at least one .vit program or .vitl module"
 	if [ -n "$output" ]; then
-		exec "$compiler" -a "$compiler_target" --emit-ir -o "$output" "$@"
+		exec "$compiler" -a "$compiler_target" --emit-llvm-ir -o "$output" "$@"
 	else
-		exec "$compiler" -a "$compiler_target" --emit-ir "$@"
+		exec "$compiler" -a "$compiler_target" --emit-llvm-ir "$@"
 	fi
 	;;
 build|run)
@@ -745,17 +735,14 @@ build|run)
 			case $requested_target in
 			aarch64-apple-darwin)
 				[ "$(uname -s)" = Darwin ] || fail "cross target $requested_target currently requires a macOS host with Apple Clang and the macOS SDK"
-				compiler_target=aarch64; qbe_target=arm64_apple; target_cc_arch=arm64; target_system=Darwin
+				compiler_target=aarch64; target_cc_arch=arm64; target_system=Darwin
 				;;
 			x86_64-apple-darwin)
 				[ "$(uname -s)" = Darwin ] || fail "cross target $requested_target currently requires a macOS host with Apple Clang and the macOS SDK"
-				compiler_target=x86_64; qbe_target=amd64_apple; target_cc_arch=x86_64; target_system=Darwin
+				compiler_target=x86_64; target_cc_arch=x86_64; target_system=Darwin
 				;;
 			*) fail "target $requested_target is registered for study but has no validated build toolchain; supported --target triples here are aarch64-apple-darwin and x86_64-apple-darwin from macOS" ;;
 			esac
-			if [ -n "${VITTE_QBE_TARGET:-}" ] && [ "$VITTE_QBE_TARGET" != "$qbe_target" ]; then
-				fail "VITTE_QBE_TARGET=$VITTE_QBE_TARGET conflicts with --target $requested_target (requires $qbe_target)"
-			fi
 			shift 2
 			;;
 		--cc)
@@ -771,9 +758,17 @@ build|run)
 			shift 2
 			;;
 		--linker)
-			[ "$#" -ge 2 ] || fail "--linker needs an executable path"
+			[ "$#" -ge 2 ] || fail "--linker needs a linker name"
+			[ -z "$custom_linker" ] || fail "--linker may only be specified once"
 			custom_linker=$2
+			[ -n "$custom_linker" ] || fail "--linker needs a linker name"
 			shift 2
+			;;
+		--linker=*)
+			[ -z "$custom_linker" ] || fail "--linker may only be specified once"
+			custom_linker=${1#--linker=}
+			[ -n "$custom_linker" ] || fail "--linker needs a linker name"
+			shift
 			;;
 		--main-symbol)
 			[ "$command_name" = build ] || [ "$command_name" = run ] || fail "--main-symbol is only valid for build or run"
@@ -909,7 +904,43 @@ build|run)
 		case $(uname -m) in arm64|aarch64) host_cc_arch=arm64 ;; x86_64|amd64) host_cc_arch=x86_64 ;; *) host_cc_arch=unknown ;; esac
 		[ "$target_cc_arch" = "$host_cc_arch" ] || fail "run cannot execute cross target $requested_target; use build and run the binary on a matching macOS host"
 	fi
-	[ -z "$custom_linker" ] || fail "--linker is not supported by the validated macOS target driver; Apple Clang selects the SDK linker"
+	linker_choice=${custom_linker:-${VITTE_LINKER:-auto}}
+	case $target_system in Darwin) target_lld=ld64.lld ;; *) target_lld=ld.lld ;; esac
+	case $linker_choice in
+	auto)
+		if command -v "$target_lld" >/dev/null 2>&1; then
+			printf '%s\0' -fuse-ld=lld >> "$link_args_file"
+		fi
+		;;
+	lld)
+		command -v "$target_lld" >/dev/null 2>&1 || fail "LLD was requested but target linker is missing: $target_lld"
+		printf '%s\0' -fuse-ld=lld >> "$link_args_file"
+		;;
+	gnu|bfd)
+		case $target_system in Darwin) fail "GNU ld cannot link the selected Apple target" ;; esac
+		if ! command -v ld.bfd >/dev/null 2>&1 && ! command -v ld >/dev/null 2>&1; then
+			fail "GNU ld was requested but neither ld.bfd nor ld was found"
+		fi
+		printf '%s\0' -fuse-ld=bfd >> "$link_args_file"
+		;;
+	gold)
+		case $target_system in Darwin) fail "gold cannot link the selected Apple target" ;; esac
+		command -v ld.gold >/dev/null 2>&1 || fail "gold was requested but ld.gold was not found"
+		printf '%s\0' -fuse-ld=gold >> "$link_args_file"
+		;;
+	mold)
+		case $target_system in Darwin) fail "mold cannot link the selected Apple target" ;; esac
+		command -v mold >/dev/null 2>&1 || fail "mold was requested but mold was not found"
+		printf '%s\0' -fuse-ld=mold >> "$link_args_file"
+		;;
+	apple)
+		[ "$target_system" = Darwin ] || fail "Apple ld requires a macOS target"
+		;;
+	msvc)
+		fail "MSVC linker integration is not available in the Vitte project driver"
+		;;
+	*) fail "--linker accepts auto, lld, gnu, gold, mold, or apple; use --cc to select a compiler driver path" ;;
+	esac
 	cc_wrapper_needed=
 	if [ -n "$requested_target" ] || [ -n "$cross_sysroot" ]; then
 		cc_wrapper_needed=1
@@ -942,17 +973,15 @@ build|run)
 	[ -n "$output_name" ] || output_name=program
 	build_stage_dir=$(mktemp -d "$output_parent/.vitte-build.XXXXXX")
 	link_output=$build_stage_dir/$output_name
+staged_map=
+if [ "$debug_level" -gt 0 ]; then
+	staged_map=$build_stage_dir/$output_name.vitte-map.json
+fi
 	if [ "$debug_level" -gt 0 ] && [ "$(uname -s)" = Darwin ] && [ "$library_mode" != static ]; then
 		command -v dsymutil >/dev/null 2>&1 || fail 'macOS debug builds require dsymutil from Xcode Command Line Tools'
 		[ ! -e "$output.dSYM" ] && [ ! -L "$output.dSYM" ] || fail "refusing to overwrite existing debug bundle: $output.dSYM"
 	fi
 	workdir=$(mktemp -d "${TMPDIR:-/tmp}/vitte-build.XXXXXX")
-	source_map_output=
-	staged_map_output=
-	if [ "$debug_level" -gt 0 ]; then
-		source_map_output=$workdir/program.vitte-map.json
-		staged_map_output=$build_stage_dir/source-map.json
-	fi
 	if [ -n "$cc_wrapper_needed" ]; then
 		cc_real=$(command -v "$cc_command") || fail "C compiler not found: $cc_command"
 		cc_wrapper=$workdir/vitte-cc
@@ -977,10 +1006,19 @@ EOF
 	compiler_status_file=$workdir/compiler.status
 	compile_args_file=$workdir/compiler.args
 	: > "$compile_args_file"
-	if [ -n "$source_map_output" ]; then
-		printf '%s\0%s\0' --source-map-output "$source_map_output" >> "$compile_args_file"
+	printf '%s\0' --emit-llvm-obj >> "$compile_args_file"
+	if [ -z "$library_mode" ] && [ -z "$main_symbol" ]; then
+		printf '%s\0' --entry-wrapper >> "$compile_args_file"
 	fi
-	cat "$export_args_file" "$source_args_file" >> "$compile_args_file"
+	if [ "$debug_level" -gt 0 ]; then
+		printf '%s\0' -g1 >> "$compile_args_file"
+		printf '%s\0%s\0' --source-map-output "$staged_map" >> "$compile_args_file"
+	fi
+	if [ "$library_mode" = shared ]; then printf '%s\0' --relocation-model=pic >> "$compile_args_file"; fi
+	if [ -n "$requested_target" ]; then printf '%s\0%s\0' --target "$requested_target" >> "$compile_args_file"; fi
+cat "$export_args_file" >> "$compile_args_file"
+if [ -n "$main_symbol" ]; then printf '%s\0%s\0' -e "$main_symbol" >> "$compile_args_file"; fi
+cat "$source_args_file" >> "$compile_args_file"
 	if ! xargs -0 sh -c '
 		compiler=$1
 		target=$2
@@ -996,48 +1034,11 @@ EOF
 		status=$?
 		printf "%s\\n" "$status" > "$status_file"
 		exit 0
-	' vitte "$compiler" "$compiler_target" "$workdir/program.ssa" "$compiler_status_file" "$main_symbol" < "$compile_args_file"; then
+	' vitte "$compiler" "$compiler_target" "$workdir/vitte.o" "$compiler_status_file" "$main_symbol" < "$compile_args_file"; then
 		fail "could not pass source paths to vittec (xargs failed)"
 	fi
 	compiler_status=$(cat "$compiler_status_file")
 	[ "$compiler_status" -eq 0 ] || exit "$compiler_status"
-	"$qbe_command" -t "$qbe_target" -o "$workdir/program.s" "$workdir/program.ssa"
-	assembly=$workdir/program.s
-	if [ "$debug_level" -gt 0 ]; then
-		if [ -x "$script_dir/vitte-dbg" ]; then
-			debugger_tool=$script_dir/vitte-dbg
-		elif [ -x "$checkout_root/.bin/vitte-dbg" ]; then
-			debugger_tool=$checkout_root/.bin/vitte-dbg
-		else
-			debugger_tool=$(command -v vitte-dbg || true)
-		fi
-		[ -n "$debugger_tool" ] && [ -x "$debugger_tool" ] || fail 'debug builds require the vitte-dbg assembly helper'
-		case $(uname -s) in
-		Darwin)
-			debug_format=mach-o
-			command -v dsymutil >/dev/null 2>&1 || fail 'macOS debug builds require dsymutil from Xcode Command Line Tools'
-			;;
-		Linux|FreeBSD|NetBSD|OpenBSD|DragonFly) debug_format=elf ;;
-		*) fail "debug information generation is not supported on $(uname -s)" ;;
-		esac
-		"$debugger_tool" --emit-dwarf-assembly "$workdir/program.s" "$workdir/program.debug.s" "$debug_format"
-		assembly=$workdir/program.debug.s
-	fi
-	if [ "$target_system" = Darwin ]; then
-		# QBE's Apple targets use generic ELF-style section names. Translate
-		# those names to Mach-O sections for Apple's integrated assembler.
-		# QBE does not preserve a const/mutable distinction in its data
-		# section names, so keep all data writable: globals may be mutated.
-		sed -E \
-			-e 's/^\.section "\.data\.[^"]*"$/.section __DATA,__data/' \
-			-e 's/^\.section "\.bss\.[^"]*"$/.section __DATA,__data/' \
-			-e 's/^\.section "\.text\.[^"]*","ax"$/.section __TEXT,__text,regular,pure_instructions/' \
-			-e 's/^\.section "\.init_array"$/.section __DATA,__mod_init_func/' \
-			-e 's/^\.section "\.fini_array"$/.section __DATA,__mod_term_func/' \
-			-e 's/^\.section "\.test_array","aw"$/.section __DATA,__vitte_tests/' \
-			"$assembly" > "$workdir/program.macho.s"
-		assembly=$workdir/program.macho.s
-	fi
 	compile_native_object() {
 		if [ "$debug_level" -gt 0 ]; then
 			"$cc_command" -g "$@"
@@ -1061,7 +1062,6 @@ EOF
 	static)
 		ar_command=${AR:-ar}
 		command -v "$ar_command" >/dev/null 2>&1 || fail "static library output requires ar"
-		compile_native_object -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
 		compile_native_object -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
 		set -- "$workdir/vitte.o" "$workdir/runtime.o"
 		if [ -n "$runtime_io_source" ]; then
@@ -1073,72 +1073,39 @@ EOF
 		;;
 	shared)
 		case $target_system in Darwin) shared_flag=-dynamiclib ;; *) shared_flag=-shared ;; esac
-		if [ "$debug_level" -gt 0 ]; then
-			compile_native_object -fPIC -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
-			compile_native_object -fPIC -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
-			set -- "$workdir/vitte.o" "$workdir/runtime.o"
-			if [ -n "$runtime_io_source" ]; then
-				compile_native_object -fPIC -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
-				set -- "$@" "$workdir/runtime_io.o"
-			fi
-			xargs -0 sh -c '
-				cc=$1; flag=$2; output=$3; shift 3
-				"$cc" -g -fPIC "$flag" "$@" -o "$output"
-			' vitte-link "$cc_command" "$shared_flag" "$link_output" "$@" < "$link_args_file"
-			create_debug_bundle
-		else
-			xargs -0 sh -c '
-			cc=$1; flag=$2; assembly=$3; runtime=$4; io=$5; output=$6
-			shift 6
-			if [ -n "$io" ]; then
-				"$cc" -fPIC "$flag" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$io" "$@" -o "$output"
-			else
-				"$cc" -fPIC "$flag" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
-			fi
-			' vitte-link "$cc_command" "$shared_flag" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" < "$link_args_file"
-		fi
+		xargs -0 sh -c '
+			cc=$1; flag=$2; object=$3; runtime=$4; io=$5; output=$6; debug=$7
+			shift 7
+			set -- -fPIC "$flag" -I"$(dirname -- "$runtime")" "$object" "$runtime" "$@"
+			[ -z "$io" ] || set -- "$@" "$io"
+			[ "$debug" -eq 0 ] || set -- -g "$@"
+			exec "$cc" "$@" -o "$output"
+		' vitte-link "$cc_command" "$shared_flag" "$workdir/vitte.o" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" "$debug_level" < "$link_args_file"
+		create_debug_bundle
 		;;
 	*)
-		if [ "$debug_level" -gt 0 ]; then
-			compile_native_object -I"$runtime_dir" -c "$assembly" -o "$workdir/vitte.o"
-			compile_native_object -I"$runtime_dir" -c "$runtime_dir/vitte.c" -o "$workdir/runtime.o"
-			set -- "$workdir/vitte.o" "$workdir/runtime.o"
-			if [ -n "$runtime_io_source" ]; then
-				compile_native_object -I"$runtime_dir" -c "$runtime_io_source" -o "$workdir/runtime_io.o"
-				set -- "$@" "$workdir/runtime_io.o"
-			fi
-			xargs -0 sh -c '
-				cc=$1; output=$2; shift 2
-				"$cc" -g "$@" -o "$output"
-			' vitte-link "$cc_command" "$link_output" "$@" < "$link_args_file"
-			create_debug_bundle
-		else
-			xargs -0 sh -c '
-			cc=$1; assembly=$2; runtime=$3; io=$4; output=$5
-			shift 5
-			if [ -n "$io" ]; then
-				"$cc" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$io" "$@" -o "$output"
-			else
-				"$cc" -I"$(dirname -- "$runtime")" "$assembly" "$runtime" "$@" -o "$output"
-			fi
-			' vitte-link "$cc_command" "$assembly" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" < "$link_args_file"
-		fi
+		xargs -0 sh -c '
+			cc=$1; object=$2; runtime=$3; io=$4; output=$5; debug=$6
+			shift 6
+			set -- -I"$(dirname -- "$runtime")" "$object" "$runtime" "$@"
+			[ -z "$io" ] || set -- "$@" "$io"
+			[ "$debug" -eq 0 ] || set -- -g "$@"
+			exec "$cc" "$@" -o "$output"
+		' vitte-link "$cc_command" "$workdir/vitte.o" "$runtime_dir/vitte.c" "$runtime_io_source" "$link_output" "$debug_level" < "$link_args_file"
+		create_debug_bundle
 		;;
 	esac
-	if [ -n "$source_map_output" ]; then
-		[ -s "$source_map_output" ] || fail 'debug build did not produce its Vitte source map'
-		cp -p -- "$source_map_output" "$staged_map_output" || fail 'could not stage the Vitte source map'
-		[ -s "$staged_map_output" ] || fail 'staged Vitte source map is empty'
-	fi
-	if [ -n "$staged_map_output" ] && [ -d "$link_output.dSYM" ]; then
+	if [ -d "$link_output.dSYM" ]; then
+		if [ -n "$staged_map" ]; then
+			cli publish-build --output "$output" --staged-output "$link_output" \
+				--staged-map "$staged_map" --staged-debug-bundle "$link_output.dSYM"
+		else
+			cli publish-build --output "$output" --staged-output "$link_output" \
+				--staged-debug-bundle "$link_output.dSYM"
+		fi
+	elif [ -n "$staged_map" ]; then
 		cli publish-build --output "$output" --staged-output "$link_output" \
-			--staged-map "$staged_map_output" --staged-debug-bundle "$link_output.dSYM"
-	elif [ -n "$staged_map_output" ]; then
-		cli publish-build --output "$output" --staged-output "$link_output" \
-			--staged-map "$staged_map_output"
-	elif [ -d "$link_output.dSYM" ]; then
-		cli publish-build --output "$output" --staged-output "$link_output" \
-			--staged-debug-bundle "$link_output.dSYM"
+			--staged-map "$staged_map"
 	else
 		cli publish-build --output "$output" --staged-output "$link_output"
 	fi

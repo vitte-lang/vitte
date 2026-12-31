@@ -1,0 +1,123 @@
+{
+  "schema": "vitte-language-conformance",
+  "schemaVersion": 1,
+  "basis": [
+    "syntax/grammar.ebnf",
+    "syntax/keywords.txt",
+    "docs/language/grammar.md",
+    "docs/language/reference.md",
+    "docs/language/types.md",
+    "docs/language/memory.md"
+  ],
+  "makeTargets": [
+    "check",
+    "native-check",
+    "llvm-native-check",
+    "llvm-abi-check",
+    "llvm-target-matrix-check",
+    "llvm-os-matrix-check",
+    "llvm-verifier-check",
+    "differential-check"
+  ],
+  "coverage": [
+    {
+      "id": "valid-programs-and-modules",
+      "category": "valid-programs",
+      "spec": ["syntax/grammar.ebnf#program", "docs/language/reference.md#source-files-and-layout"],
+      "fixtures": ["tests/parser/productions.vit", "tests/vitte/*.vit", "tests/vitte/modules/*.vitl", "tests/vitte/modules/**/*.vitl"],
+      "verifiedBy": ["check", "native-check"]
+    },
+    {
+      "id": "invalid-programs",
+      "category": "invalid-programs",
+      "spec": ["syntax/grammar.ebnf#program", "docs/language/grammar.md#implementation-boundary"],
+      "fixtures": ["tests/parser/negative/*.vit", "tests/vitte/negative/*.vit"],
+      "verifiedBy": ["check"]
+    },
+    {
+      "id": "lexical-forms-and-utf8",
+      "category": "syntax",
+      "spec": ["syntax/grammar.ebnf#identifier", "syntax/grammar.ebnf#integer", "syntax/grammar.ebnf#string", "syntax/keywords.txt"],
+      "fixtures": ["tests/parser/productions.vit", "tests/vitte/numeric_literals.vit", "tests/vitte/crlf.vit", "tests/vitte/without_final_newline.vit", "tests/vitte/negative/unicode_identifier.vit", "tests/vitte/negative/bad_character.vit", "tests/vitte/negative/unterminated_string.vit"],
+      "verifiedBy": ["check"]
+    },
+    {
+      "id": "layout-declarations-and-expressions",
+      "category": "syntax",
+      "spec": ["syntax/grammar.ebnf#top_level_item", "syntax/grammar.ebnf#statement", "syntax/grammar.ebnf#expression"],
+      "fixtures": ["tests/parser/productions.vit", "tests/parser/negative/*.vit", "tests/vitte/indentation.vit", "tests/vitte/multiline.vit", "tests/vitte/negative/bad_indent_jump.vit", "tests/vitte/negative/colon_block.vit", "tests/vitte/negative/mismatched_delimiter.vit"],
+      "verifiedBy": ["check"]
+    },
+    {
+      "id": "semantic-resolution-and-modules",
+      "category": "semantics",
+      "spec": ["docs/language/reference.md#imports-and-declarations", "docs/language/types.md#inference-and-assignment"],
+      "fixtures": ["tests/vitte/imports.vit", "tests/vitte/local_imports.vit", "tests/vitte/modules/*.vitl", "tests/vitte/modules/**/*.vitl", "tests/vitte/negative/unknown_name.vit", "tests/vitte/negative/duplicate_binding.vit", "tests/vitte/negative/semantic_*.vit", "tests/vitte/negative/missing_module.vit"],
+      "verifiedBy": ["check"]
+    },
+    {
+      "id": "types-conversions-pointers-and-arrays",
+      "category": "types",
+      "spec": ["docs/language/types.md#primitive-types", "docs/language/types.md#arrays-and-slices", "docs/language/types.md#pointers"],
+      "fixtures": ["tests/vitte/primitive_types.vit", "tests/vitte/inference.vit", "tests/vitte/semantic_conversions.vit", "tests/vitte/pointer_array_types.vit", "tests/vitte/negative/semantic_implicit_narrowing.vit", "tests/vitte/negative/semantic_signed_to_unsigned.vit", "tests/vitte/negative/nullable_pointer_dereference.vit", "tests/vitte/negative/semantic_non_integer_index.vit"],
+      "verifiedBy": ["check", "native-check"]
+    },
+    {
+      "id": "numeric-literals-and-runtime-arithmetic",
+      "category": "numerical",
+      "spec": ["docs/language/reference.md#literals", "docs/language/types.md#comparisons-and-arithmetic"],
+      "fixtures": ["tests/vitte/numeric_literals.vit", "tests/vitte/floating_limits.vit", "tests/vitte/negative/bad_number_*.vit", "tests/vitte/negative/bad_*_digit.vit", "tests/llvm/llvm-native.vit", "tests/llvm/differential-runtime.vit"],
+      "verifiedBy": ["check", "llvm-native-check", "differential-check"]
+    },
+    {
+      "id": "execution-control-flow-and-runtime-checks",
+      "category": "execution",
+      "spec": ["syntax/grammar.ebnf#procedure", "syntax/grammar.ebnf#if_statement", "syntax/grammar.ebnf#for_statement", "docs/language/types.md#arrays-and-slices"],
+      "fixtures": ["tests/vitte/native.vit", "tests/vitte/native_semantics.vit", "tests/vitte/pointer_negative_index.vit", "tests/vitte/pointer_index_overflow.vit", "tests/vitte/negative/runtime_array_oob.vit", "tests/llvm/llvm-loop.vit", "tests/llvm/llvm-native.vit"],
+      "verifiedBy": ["native-check", "llvm-native-check", "differential-check"]
+    },
+    {
+      "id": "foreign-function-abi",
+      "category": "abi",
+      "spec": ["docs/language/reference.md#imports-and-declarations", "docs/language/types.md#display-and-foreign-abi", "docs/language/memory.md#allocation-contracts"],
+      "fixtures": ["tests/llvm/abi.vit", "tests/llvm/abi-export.vit", "tests/llvm/abi_host.c", "tests/ffi/run.py", "tests/vitte/native_extern.vit", "tests/vitte/native_struct.vit"],
+      "verifiedBy": ["check", "native-check", "llvm-abi-check"]
+    },
+    {
+      "id": "alignment-structures-and-memory-layout",
+      "category": "alignment-structures",
+      "spec": ["docs/language/types.md#structures-and-generic-forms", "docs/language/memory.md#caller-owned-allocators"],
+      "fixtures": ["tests/vitte/memory.vit", "tests/vitte/native_struct.vit", "tests/vitte/native_struct_host.c", "tests/vitte/struct-field-access.vit", "tests/llvm/abi_host.c", "tests/llvm/verifier-invalid.c"],
+      "verifiedBy": ["native-check", "llvm-abi-check", "llvm-verifier-check"]
+    },
+    {
+      "id": "generic-structures",
+      "category": "generics",
+      "spec": ["syntax/grammar.ebnf#type_atom", "docs/language/types.md#structures-and-generic-forms"],
+      "fixtures": ["tests/vitte/generic_struct.vit", "tests/vitte/native_core_generic_pointer.vit", "tests/vitte/modules/generic.vitl", "tests/vitte/negative/generic_*.vit", "tests/vitte/negative/recursive_generic.vit", "tests/parser/negative/malformed_generic_struct.vit"],
+      "verifiedBy": ["check", "native-check"]
+    },
+    {
+      "id": "target-portability-boundaries",
+      "category": "portability",
+      "spec": ["docs/language/types.md#primitive-types", "docs/language/grammar.md#implementation-boundary"],
+      "fixtures": ["tests/llvm/llvm-native.vit", "tests/llvm/abi-export.vit", "tests/llvm/unsupported-abi-aggregate.vit", "tests/llvm/unsupported-abi-aggregate-return.vit", "tests/llvm/unsupported-abi-string.vit"],
+      "verifiedBy": ["llvm-target-matrix-check", "llvm-os-matrix-check", "llvm-abi-check"]
+    },
+    {
+      "id": "diagnostic-contracts",
+      "category": "diagnostics",
+      "spec": ["docs/language/grammar.md#implementation-boundary", "docs/language/reference.md#current-non-features"],
+      "fixtures": ["tests/diagnostics/run", "tests/vitte/negative/unknown_name.vit", "tests/vitte/negative/incompatible_argument.vit", "tests/vitte/negative/nullable_pointer_dereference.vit", "tests/parser/negative/*.vit"],
+      "verifiedBy": ["check"]
+    },
+    {
+      "id": "regressions-differential-and-ir-verification",
+      "category": "regressions",
+      "spec": ["docs/language/types.md#comparisons-and-arithmetic", "docs/language/grammar.md#implementation-boundary"],
+      "fixtures": ["tests/llvm/differential-check.py", "tests/llvm/reference-native.stdout", "tests/llvm/verifier-invalid.c", "tests/llvm/reference-baseline.md"],
+      "retainedInputs": ["tests/fuzz/regressions/**/*", "tests/fuzz/corpus/**/*"],
+      "verifiedBy": ["check", "differential-check", "llvm-verifier-check"]
+    }
+  ]
+}

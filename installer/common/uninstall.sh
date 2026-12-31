@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 source "$here/lib.sh"
@@ -64,7 +70,7 @@ if (( ! internal )); then
 		[[ ! -d $HOME/.local/state/vitte ]] || rm -rf -- "$HOME/.local/state/vitte"
 		vitte_info 'removed per-user Vitte configuration/state by explicit request'
 	fi
-	vitte_info 'Vitte files removed; system packages such as QBE, GCC and Clang were left installed'
+	vitte_info 'Vitte files removed; system packages such as LLVM, GCC and Clang were left installed'
 	exit 0
 fi
 [[ -f $manifest ]] || { vitte_info 'no Vitte manifest; nothing to remove'; exit 0; }

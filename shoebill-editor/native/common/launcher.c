@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * Native Application Launcher
@@ -138,7 +144,7 @@ typedef struct {
 
     char compiler[SHOEBILL_PATH_CAPACITY];
     char debugger[SHOEBILL_PATH_CAPACITY];
-    char qbe[SHOEBILL_PATH_CAPACITY];
+    char llvm[SHOEBILL_PATH_CAPACITY];
     char git[SHOEBILL_PATH_CAPACITY];
 
     bool initialized;
@@ -2224,12 +2230,12 @@ static void launcher_discover_tools(void)
     };
 
     static const char *const backends[] = {
-        "qbe",
+        "llvm-config",
 
 #if !defined(_WIN32)
-        "/usr/local/bin/qbe",
-        "/opt/local/bin/qbe",
-        "/opt/homebrew/bin/qbe"
+        "/usr/local/bin/llvm-config",
+        "/opt/local/bin/llvm-config",
+        "/opt/homebrew/opt/llvm/bin/llvm-config"
 #endif
     };
 
@@ -2254,11 +2260,11 @@ static void launcher_discover_tools(void)
     );
 
     launcher_discover_tool(
-        "SHOEBILL_QBE",
+        "SHOEBILL_LLVM_CONFIG",
         backends,
         sizeof(backends) / sizeof(backends[0]),
-        launcher_context.qbe,
-        sizeof(launcher_context.qbe)
+        launcher_context.llvm,
+        sizeof(launcher_context.llvm)
     );
 
     launcher_discover_tool(
@@ -2677,8 +2683,8 @@ static bool launcher_export_environment(void)
             launcher_context.debugger
         },
         {
-            "SHOEBILL_QBE",
-            launcher_context.qbe
+            "SHOEBILL_LLVM_CONFIG",
+            launcher_context.llvm
         },
         {
             "SHOEBILL_GIT",
@@ -2816,7 +2822,7 @@ static void launcher_print_help(void)
         "  SHOEBILL_EXTENSIONS\n"
         "  SHOEBILL_COMPILER\n"
         "  SHOEBILL_DEBUGGER\n"
-        "  SHOEBILL_QBE\n"
+        "  SHOEBILL_LLVM_CONFIG\n"
         "  SHOEBILL_GIT\n"
         "\n"
         "All unrecognized arguments are forwarded "
@@ -2866,7 +2872,7 @@ static void launcher_print_information(void)
         "\n"
         "Compiler:       %s\n"
         "Debugger:       %s\n"
-        "QBE:            %s\n"
+        "LLVM:            %s\n"
         "Git:            %s\n"
         "\n"
         "Portable:       %s\n"
@@ -2877,7 +2883,7 @@ static void launcher_print_information(void)
         "GPU:            %s\n",
         launcher_display_path(launcher_context.compiler),
         launcher_display_path(launcher_context.debugger),
-        launcher_display_path(launcher_context.qbe),
+        launcher_display_path(launcher_context.llvm),
         launcher_display_path(launcher_context.git),
         launcher_context.portable ? "enabled" : "disabled",
         launcher_context.safe_mode ? "enabled" : "disabled",
@@ -2935,9 +2941,9 @@ static int32_t launcher_doctor(void)
             launcher_context.debugger
         );
 
-    bool qbe =
+    bool llvm =
         launcher_is_executable(
-            launcher_context.qbe
+            launcher_context.llvm
         );
 
     bool git =
@@ -2978,9 +2984,9 @@ static int32_t launcher_doctor(void)
     );
 
     launcher_doctor_check(
-        "QBE backend",
-        qbe,
-        launcher_context.qbe
+        "LLVM backend",
+        llvm,
+        launcher_context.llvm
     );
 
     launcher_doctor_check(
@@ -2998,7 +3004,7 @@ static int32_t launcher_doctor(void)
         "Required components missing: %d\n"
         "Optional development tools missing: %d\n",
         failures,
-        !compiler + !debugger + !qbe + !git
+        !compiler + !debugger + !llvm + !git
     );
 
     return failures;
@@ -3345,7 +3351,7 @@ enum {
     SHOEBILL_PATH_WORKING_DIRECTORY = 11,
     SHOEBILL_PATH_COMPILER = 12,
     SHOEBILL_PATH_DEBUGGER = 13,
-    SHOEBILL_PATH_QBE = 14,
+    SHOEBILL_PATH_LLVM = 14,
     SHOEBILL_PATH_GIT = 15
 };
 
@@ -3396,8 +3402,8 @@ static const char *launcher_path_by_type(
         case SHOEBILL_PATH_DEBUGGER:
             return launcher_context.debugger;
 
-        case SHOEBILL_PATH_QBE:
-            return launcher_context.qbe;
+        case SHOEBILL_PATH_LLVM:
+            return launcher_context.llvm;
 
         case SHOEBILL_PATH_GIT:
             return launcher_context.git;
@@ -3519,10 +3525,10 @@ bool shoebill_launcher_has_debugger(void)
     );
 }
 
-bool shoebill_launcher_has_qbe(void)
+bool shoebill_launcher_has_llvm(void)
 {
     return launcher_is_executable(
-        launcher_context.qbe
+        launcher_context.llvm
     );
 }
 

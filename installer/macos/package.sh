@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
@@ -53,10 +59,12 @@ Usage: package.sh [--output FILE.pkg] [--adhoc | --production]
 
 Builds one Universal 2 installer named vitte-macos-universal.pkg.
 The package contains the Universal compiler and language server, CLI, package
-manager, QBE backend, C runtime, editor support files, and graphical and
-command-line uninstallers. Package libraries are excluded. Apple Command Line
-Tools are required to build the installer; QBE is built from its pinned source
-archive and included in the installed payload.
+manager, LLVM runtime libraries, C runtime, editor support files, and graphical
+and command-line uninstallers. Package libraries are excluded. Apple Command
+Line Tools, LLVM 23.1.8+ for both arm64 and x86_64, and Rosetta 2 are required
+to build and verify this package. The package builder uses those local LLVM
+installations and does not download LLVM. Homebrew is required to identify the
+owners and copy license texts for every non-system dylib bundled with LLVM.
 --adhoc       (default) signs local Mach-O files ad hoc; the .pkg is unsigned
               and is not notarized or ready for public distribution.
 --production  auto-detects one valid Developer ID Application and Installer
@@ -113,7 +121,7 @@ esac
 [[ $host_arch == arm64 || $host_arch == aarch64 ]] || vitte_die "Universal 2 packaging requires an Apple Silicon build host with the validated cross-target SDK (found $host_arch)"
 [[ $output == *.pkg ]] || vitte_die 'output path must end in .pkg'
 
-for tool in pkgbuild productbuild pkgutil lsbom xattr codesign lipo file security curl tar cpio gzip; do
+for tool in pkgbuild productbuild pkgutil lsbom xattr codesign lipo file security curl tar cpio gzip brew; do
 	command -v "$tool" >/dev/null 2>&1 || vitte_die "required macOS package tool not found: $tool"
 done
 command -v xcrun >/dev/null 2>&1 || vitte_die 'xcrun is required for the macOS SDK and notarization checks'
@@ -121,6 +129,7 @@ if ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
 	vitte_die 'Rosetta 2 is required to execute and test the x86_64 Universal 2 compiler slice on this Apple Silicon build host'
 fi
 if [[ $security_mode == production ]]; then
+	[[ ${VITTE_LICENSE_AUDIT_CONFIRMED:-0} == 1 ]] || vitte_die 'production packaging requires VITTE_LICENSE_AUDIT_CONFIRMED=1 after maintainers resolve the runtime license mismatch recorded in docs/installation/packaging.md'
 	((!skip_tests)) || vitte_die '--production cannot be built with --skip-tests; official releases require the full test suite'
 	[[ -n $notarization_profile ]] || notarization_profile=${VITTE_NOTARY_PROFILE:-}
 	[[ -n $signing_identity ]] || signing_identity=$(select_identity 'Developer ID Installer:' '')
@@ -135,6 +144,8 @@ else
 	[[ -z $notarization_profile ]] || vitte_die 'a notary profile requires --production'
 	[[ -z $notarization_keychain ]] || vitte_die 'a notary keychain requires --production'
 fi
+license_audit_passed=false
+[[ ${VITTE_LICENSE_AUDIT_CONFIRMED:-0} == 1 ]] && license_audit_passed=true
 
 output_dir=$(dirname -- "$output")
 output_name=$(basename -- "$output")
@@ -158,58 +169,23 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 vitte_info "building Vitte $version macOS Universal 2 package"
-vitte_info 'building and testing the arm64 compiler, then cross-building the x86_64 compiler'
-qbe_version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
-qbe_url=$(sed -n 's/^[[:space:]]*"url":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
-qbe_sha=$(sed -n 's/^[[:space:]]*"sha256":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$root/installer/common/qbe.json")
-[[ $qbe_version =~ ^[0-9]+\.[0-9]+$ && $qbe_sha =~ ^[a-f0-9]{64}$ && $qbe_url == https://* ]] ||
-	vitte_die 'invalid pinned QBE metadata in installer/common/qbe.json'
-qbe_archive=${QBE_ARCHIVE:-$work/qbe-$qbe_version.tar.xz}
-if [[ -n ${QBE_ARCHIVE:-} ]]; then
-	[[ -f $qbe_archive ]] || vitte_die "pinned QBE source archive was not found: $qbe_archive"
-else
-	curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
-		--output "$qbe_archive" "$qbe_url" || vitte_die 'unable to download the pinned QBE source archive'
-fi
-actual_qbe_sha=$(vitte_checksum "$qbe_archive") || vitte_die 'a SHA-256 utility is required to verify the QBE source archive'
-[[ $actual_qbe_sha == "$qbe_sha" ]] || vitte_die "QBE source archive checksum mismatch: $actual_qbe_sha"
-tar -xJf "$qbe_archive" -C "$work"
-qbe_source=$work/qbe-$qbe_version
-[[ -f $qbe_source/Makefile && -f $qbe_source/LICENSE ]] || vitte_die 'pinned QBE archive has an unexpected layout or no license file'
-qbe_arm_source=$work/qbe-arm64-source
-qbe_x86_source=$work/qbe-x86_64-source
-mkdir -p "$qbe_arm_source" "$qbe_x86_source"
-ditto --norsrc --noextattr --noqtn --noacl "$qbe_source/." "$qbe_arm_source/"
-ditto --norsrc --noextattr --noqtn --noacl "$qbe_source/." "$qbe_x86_source/"
-make --no-print-directory -C "$qbe_arm_source" clean-gen >/dev/null
-printf '%s\n' '#define Deftgt T_arm64_apple' > "$qbe_arm_source/config.h"
-qbe_jobs=$(sysctl -n hw.ncpu 2>/dev/null || printf '4')
-[[ $qbe_jobs =~ ^[1-9][0-9]*$ ]] || qbe_jobs=4
-MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$qbe_arm_source" -j"$qbe_jobs" \
-	CC="${CC:-clang}" \
-	CFLAGS='-std=c99 -O2 -Wall -Wextra -Wpedantic -arch arm64 -mmacosx-version-min=11.0' \
-	LDFLAGS='-arch arm64 -mmacosx-version-min=11.0' > "$work/qbe-arm64-build.log" 2>&1 || {
-	cat "$work/qbe-arm64-build.log" >&2
-	vitte_die 'QBE arm64 build failed'
-}
-make --no-print-directory -C "$qbe_x86_source" clean-gen >/dev/null
-printf '%s\n' '#define Deftgt T_amd64_apple' > "$qbe_x86_source/config.h"
-MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$qbe_x86_source" -j"$qbe_jobs" \
-	CC="${CC:-clang}" \
-	CFLAGS='-std=c99 -O2 -Wall -Wextra -Wpedantic -arch x86_64 -mmacosx-version-min=11.0' \
-	LDFLAGS='-arch x86_64 -mmacosx-version-min=11.0' > "$work/qbe-x86_64-build.log" 2>&1 || {
-	cat "$work/qbe-x86_64-build.log" >&2
-	vitte_die 'QBE x86_64 build failed'
-}
-qbe=$work/qbe-universal
-lipo -create "$qbe_arm_source/qbe" "$qbe_x86_source/qbe" -output "$qbe"
-qbe_archs=$(lipo -archs "$qbe")
-qbe_normalised=$(tr ' ' '\n' <<< "$qbe_archs" | LC_ALL=C sort | tr '\n' ' ')
-[[ $qbe_normalised == 'arm64 x86_64 ' ]] || vitte_die "QBE is not Universal 2: $qbe_archs"
-file "$qbe" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify QBE as a Universal Mach-O binary'
-arch -arm64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE arm64 slice failed its host smoke test'
-arch -x86_64 "$qbe" -h >/dev/null 2>&1 || vitte_die 'QBE x86_64 slice failed its Rosetta smoke test'
-vitte_info "built QBE $qbe_version as Universal 2 ($qbe_archs)"
+vitte_info 'building and testing independent arm64 and x86_64 LLVM compiler slices'
+llvm_config_arm64=${LLVM_CONFIG_ARM64:-$(python3 "$root/scripts/llvm_toolchain.py" --select --minimum 23.1.8)}
+llvm_config_x86_64=${LLVM_CONFIG_X86_64:-$(python3 "$root/scripts/llvm_toolchain.py" --select --minimum 23.1.8)}
+[[ -x $llvm_config_arm64 ]] || vitte_die "LLVM_CONFIG_ARM64 is not executable: $llvm_config_arm64"
+[[ -x $llvm_config_x86_64 ]] || vitte_die "LLVM_CONFIG_X86_64 is not executable: $llvm_config_x86_64"
+python3 "$root/scripts/llvm_toolchain.py" --llvm-config "$llvm_config_arm64" \
+	--minimum 23.1.8 --link-mode shared >/dev/null || vitte_die 'invalid arm64 LLVM toolchain'
+python3 "$root/scripts/llvm_toolchain.py" --llvm-config "$llvm_config_x86_64" \
+	--minimum 23.1.8 --link-mode shared >/dev/null || vitte_die 'invalid x86_64 LLVM toolchain'
+[[ $($llvm_config_arm64 --host-target) == arm64-* || $($llvm_config_arm64 --host-target) == aarch64-* ]] || \
+	vitte_die 'LLVM_CONFIG_ARM64 must name an arm64 or aarch64-host LLVM installation'
+[[ $($llvm_config_x86_64 --host-target) == x86_64-* ]] || \
+	vitte_die 'LLVM_CONFIG_X86_64 must name an x86_64-host LLVM installation'
+llvm_version_arm64=$($llvm_config_arm64 --version)
+llvm_version_x86_64=$($llvm_config_x86_64 --version)
+[[ $llvm_version_arm64 == "$llvm_version_x86_64" ]] || \
+	vitte_die "Universal compiler slices require one LLVM version (found $llvm_version_arm64 and $llvm_version_x86_64)"
 source_root=$work/source
 mkdir -p "$source_root"
 ditto --norsrc --noextattr --noqtn --noacl "$root/." "$source_root/"
@@ -220,11 +196,11 @@ rm -rf -- "$source_root/.bin" "$source_root/.cache" "$source_root/dist"
 find "$source_root" -type f -name '*.o' -exec rm -f -- {} +
 install_args=(--prefix "$work/prefix" --no-deps --force)
 ((skip_tests)) && install_args+=(--skip-tests)
-MACOSX_DEPLOYMENT_TARGET=11.0 VITTE_ROOT='' QBE="$qbe" \
+
+MACOSX_DEPLOYMENT_TARGET=11.0 VITTE_ROOT='' LLVM_CONFIG="$llvm_config_arm64" \
 	VITTE_INSTALL_LOG="$work/arm64-build.log" CC="${CC:-clang}" \
 	AS="${AS:-as}" LD="${LD:-clang}" \
 	"$source_root/installer/common/install.sh" "${install_args[@]}"
-install -m 755 "$qbe" "$work/prefix/bin/qbe"
 
 x86_source=$work/x86_64-source
 mkdir -p "$x86_source"
@@ -234,7 +210,8 @@ find "$x86_source" -type f -name '*.o' -exec rm -f -- {} +
 x86_cflags='-g -std=c11 -D_XOPEN_SOURCE=700 -Iinclude -Wall -Wextra -Werror -pedantic -Wno-unused-parameter -arch x86_64'
 MACOSX_DEPLOYMENT_TARGET=11.0 make --no-print-directory -C "$x86_source" \
 	-f Makefile -f configs/macos.mk .bin/vittec .bin/vitte-lsp \
-CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" QBE="$qbe" \
+CC="${CC:-clang}" AS="${AS:-as}" LD="${LD:-clang}" \
+	LLVM_CONFIG="$llvm_config_x86_64" \
 	ARCH=x86_64 CFLAGS="$x86_cflags" LDFLAGS='-arch x86_64' >"$work/x86_64-build.log" 2>&1 || {
 	cat "$work/x86_64-build.log" >&2
 	vitte_die 'x86_64 compiler build failed'
@@ -260,6 +237,93 @@ universal_archs=$(lipo -archs "$install_root/bin/vittec")
 normalised_archs=$(tr ' ' '\n' <<< "$universal_archs" | LC_ALL=C sort | tr '\n' ' ')
 [[ $normalised_archs == 'arm64 x86_64 ' ]] || vitte_die "lipo did not produce exactly arm64 and x86_64 slices: $universal_archs"
 file "$install_root/bin/vittec" | grep 'Mach-O universal binary' >/dev/null || vitte_die 'file did not identify vittec as a Universal Mach-O binary'
+bundle_llvm_runtime() {
+	local llvm_config=$1 architecture=$2 compiler_slice=$3 library_dir library_names library_name source_library destination_dir destination_library compiler_llvm_name
+	local dependency dependency_name current changed=1
+	local -a pending=() next=()
+	library_dir=$($llvm_config --link-shared --libdir)
+	library_names=$($llvm_config --link-shared --libnames core analysis bitwriter orcjit passes native target nativecodegen)
+	read -r library_name _ <<< "$library_names"
+	[[ $library_name == libLLVM*.dylib ]] || vitte_die "LLVM $architecture did not provide one shared libLLVM dylib"
+	source_library=$library_dir/$library_name
+	[[ -f $source_library ]] || vitte_die "LLVM shared library is missing: $source_library"
+	destination_dir=$install_root/lib/vitte/llvm/$architecture
+	destination_library=$destination_dir/libLLVM.dylib
+	mkdir -p "$destination_dir"
+	cp -L "$source_library" "$destination_library"
+	install_name_tool -id "@rpath/$architecture/libLLVM.dylib" "$destination_library"
+	pending=("$destination_library")
+	while ((${#pending[@]})); do
+		next=()
+		for current in "${pending[@]}"; do
+			while IFS= read -r dependency; do
+				case $dependency in
+					/System/Library/*|/usr/lib/*|@*) continue ;;
+					/*) ;;
+					*) vitte_die "unsupported LLVM runtime dependency '$dependency' in $current" ;;
+				esac
+				[[ -f $dependency ]] || vitte_die "LLVM runtime dependency is unavailable: $dependency"
+				bundle_runtime_dependency_license "$dependency" "$architecture"
+				dependency_name=$(basename "$dependency")
+				if [[ ! -e $destination_dir/$dependency_name ]]; then
+					cp -L "$dependency" "$destination_dir/$dependency_name"
+					next+=("$destination_dir/$dependency_name")
+				fi
+				install_name_tool -change "$dependency" "@loader_path/$dependency_name" "$current"
+			done < <(otool -L "$current" | awk 'NR > 1 {print $1}')
+		done
+		pending=("${next[@]}")
+	done
+	compiler_llvm_name=$(otool -L "$compiler_slice" | awk 'NR > 1 && $1 ~ /libLLVM/ {print $1; exit}')
+	[[ -n $compiler_llvm_name ]] || vitte_die "could not identify the LLVM runtime dependency in $compiler_slice"
+	install_name_tool -change "$compiler_llvm_name" "@rpath/$architecture/libLLVM.dylib" \
+		-arch "$architecture" "$install_root/bin/vittec"
+}
+bundled_runtime_formulae=()
+bundle_runtime_dependency_license() {
+	local dependency=$1 architecture=$2 resolved_dependency formula_candidate candidate_prefix resolved_prefix
+	local formula= formula_prefix= license_file relative destination license_count=0 license_root
+	resolved_dependency=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$dependency") ||
+		vitte_die "could not resolve bundled LLVM dependency path: $dependency"
+	while IFS= read -r formula_candidate; do
+		[[ -n $formula_candidate ]] || continue
+		candidate_prefix=$(brew --prefix "$formula_candidate" 2>/dev/null) || continue
+		[[ -d $candidate_prefix ]] || continue
+		resolved_prefix=$(CDPATH='' cd -- "$candidate_prefix" && pwd -P) || continue
+		case $resolved_dependency in
+			"$resolved_prefix"/*)
+				formula=$formula_candidate
+				formula_prefix=$resolved_prefix
+				break
+				;;
+		esac
+	done < <(brew list --formula)
+	[[ -n $formula && -n $formula_prefix ]] ||
+		vitte_die "cannot identify a Homebrew formula for bundled LLVM dependency: $dependency"
+	license_root=$install_root/share/doc/vitte/llvm/third-party/$architecture/$formula
+	mkdir -p "$license_root"
+	while IFS= read -r -d '' license_file; do
+		relative=${license_file#"$formula_prefix"/}
+		[[ $relative != "$license_file" && $relative != ../* ]] ||
+			vitte_die "unsafe runtime license path for Homebrew formula $formula"
+		destination=$license_root/$relative
+		mkdir -p "$(dirname -- "$destination")"
+		install -m 644 "$license_file" "$destination"
+		license_count=$((license_count + 1))
+	done < <(find "$formula_prefix" -maxdepth 8 -type f \( \
+		-iname 'LICENSE' -o -iname 'LICENSE.*' -o -iname 'COPYING' -o \
+		-iname 'COPYING.*' -o -iname 'NOTICE' -o -iname 'NOTICE.*' \) -print0)
+	((license_count > 0)) || vitte_die "Homebrew formula $formula has no license text for bundled dependency $dependency"
+	case " ${bundled_runtime_formulae[*]} " in
+		*" $architecture:$formula "*) ;;
+		*) bundled_runtime_formulae+=("$architecture:$formula") ;;
+	esac
+}
+bundle_llvm_runtime "$llvm_config_arm64" arm64 "$source_root/.bin/vittec"
+bundle_llvm_runtime "$llvm_config_x86_64" x86_64 "$x86_vittec"
+install_name_tool -add_rpath '@loader_path/../lib/vitte/llvm' "$install_root/bin/vittec"
+arch -arm64 "$install_root/bin/vittec" -v >/dev/null 2>&1 || vitte_die 'bundled arm64 LLVM compiler slice failed its load test'
+arch -x86_64 "$install_root/bin/vittec" -v >/dev/null 2>&1 || vitte_die 'bundled x86_64 LLVM compiler slice failed its Rosetta load test'
 lipo "$install_root/bin/vitte-lsp" -verify_arch arm64 >/dev/null || vitte_die 'native language-server build is missing arm64'
 lipo -create "$install_root/bin/vitte-lsp" "$x86_lsp" -output "$work/vitte-lsp-universal"
 mv -f "$work/vitte-lsp-universal" "$install_root/bin/vitte-lsp"
@@ -282,10 +346,28 @@ find "$install_root/share/vitte/editors" -type f \( -name '*.o' -o -name '*.a' -
 	-o -name '*.so' -o -name '*.dll' -o -name '*.exe' -o -name '*.pyc' \) -delete
 if [[ -d $install_root/share/doc/vitte ]]; then
 	find "$install_root/share/doc/vitte" -mindepth 1 -maxdepth 1 \
-		! -name COPYING ! -name LICENSE -exec rm -rf -- {} +
+		! -name COPYING ! -name LICENSE ! -name runtime-COPYING ! -name llvm -exec rm -rf -- {} +
 fi
-mkdir -p "$install_root/share/doc/vitte/qbe"
-install -m 644 "$qbe_source/LICENSE" "$install_root/share/doc/vitte/qbe/LICENSE"
+llvm_prefix=$($llvm_config_arm64 --prefix)
+[[ -f $llvm_prefix/LICENSE.TXT ]] || vitte_die "LLVM license file is missing from $llvm_prefix"
+mkdir -p "$install_root/share/doc/vitte/llvm"
+install -m 644 "$llvm_prefix/LICENSE.TXT" "$install_root/share/doc/vitte/llvm/LICENSE.TXT"
+third_party_license_root=$install_root/share/doc/vitte/llvm/third-party
+mkdir -p "$third_party_license_root"
+third_party_license_count=$(find "$third_party_license_root" -type f | awk 'END { print NR + 0 }')
+third_party_notices=$install_root/share/doc/vitte/llvm/THIRD-PARTY-NOTICES.txt
+{
+	cat <<'EOF'
+Vitte macOS package: bundled LLVM runtime notices
+
+LLVM's license is included in LICENSE.TXT. Each non-system dylib copied with
+the LLVM runtime is mapped to its Homebrew formula below. The corresponding
+formula license texts are preserved under third-party/<architecture>/<formula>/.
+EOF
+	for formula_record in "${bundled_runtime_formulae[@]}"; do
+		printf '%s\n' "$formula_record"
+	done | LC_ALL=C sort
+} > "$third_party_notices"
 rm -f "$install_root/share/vitte/install-manifest.json"
 # Remove AppleDouble sidecar files copied as ordinary source files. pkgbuild
 # may encode native extended attributes as AppleDouble payload records itself
@@ -334,11 +416,10 @@ codesign --verify --strict "$install_root/bin/vittec"
 codesign --verify --strict "$install_root/bin/vitte-lsp"
 codesign --verify --deep --strict "$uninstaller_app"
 for signed_target in "$install_root/bin/vittec" "$install_root/bin/vitte-lsp" \
-	"$install_root/bin/qbe" "$uninstaller_app"; do
+	"$uninstaller_app"; do
 	case $signed_target in
 		*/vittec) signature_name=vittec ;;
 		*/vitte-lsp) signature_name=vitte-lsp ;;
-		*/qbe) signature_name=qbe ;;
 		*) signature_name=uninstaller-app ;;
 	esac
 	codesign -d --verbose=4 "$signed_target" 2>"$work/codesign-$signature_name.txt"
@@ -352,9 +433,10 @@ for signed_target in "$install_root/bin/vittec" "$install_root/bin/vitte-lsp" \
 done
 grep -q 'arm64' < <(lipo -archs "$install_root/bin/vittec") || vitte_die 'signed compiler lost its arm64 architecture'
 grep -q 'x86_64' < <(lipo -archs "$install_root/bin/vittec") || vitte_die 'signed compiler lost its x86_64 architecture'
-qbe_signed_archs=$(lipo -archs "$install_root/bin/qbe")
-qbe_signed_normalised=$(tr ' ' '\n' <<< "$qbe_signed_archs" | LC_ALL=C sort | tr '\n' ' ')
-[[ $qbe_signed_normalised == 'arm64 x86_64 ' ]] || vitte_die "signed QBE lost a Universal 2 architecture: $qbe_signed_archs"
+for runtime_arch in arm64 x86_64; do
+	[[ -s $install_root/lib/vitte/llvm/$runtime_arch/libLLVM.dylib ]] ||
+		vitte_die "bundled LLVM $runtime_arch runtime library is missing"
+done
 
 manifest=$install_root/share/vitte/install-manifest.json
 manifest_tmp=$manifest.tmp.$$
@@ -591,8 +673,8 @@ chmod 755 "$package_scripts/postinstall"
 bash -n "$package_scripts/preinstall" "$package_scripts/postinstall" ||
 	vitte_die 'generated package scripts have invalid shell syntax'
 
-VITTE_ROOT='' QBE="$qbe" "$source_root/installer/common/verify.sh" \
-	--prefix "$install_root" --qbe "$install_root/bin/qbe" --arch universal --minimal
+VITTE_ROOT='' "$source_root/installer/common/verify.sh" \
+	--prefix "$install_root" --arch universal --minimal
 
 resources=$work/Resources
 resource_source=$script_dir/resources
@@ -661,7 +743,6 @@ for required in \
 	'./usr/local/bin/vitte' \
 	'./usr/local/bin/vittec' \
 	'./usr/local/bin/vitte-lsp' \
-	'./usr/local/bin/qbe' \
 	'./usr/local/lib/vitte/vitte.c' \
 	'./usr/local/lib/vitte/vitte_io.c' \
 	'./usr/local/lib/vitte/vitte.h' \
@@ -671,7 +752,11 @@ for required in \
 	'./usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte' \
 	'./usr/local/share/doc/vitte/COPYING' \
 	'./usr/local/share/doc/vitte/LICENSE' \
-	'./usr/local/share/doc/vitte/qbe/LICENSE' \
+	'./usr/local/share/doc/vitte/runtime-COPYING' \
+	'./usr/local/share/doc/vitte/llvm/LICENSE.TXT' \
+	'./usr/local/share/doc/vitte/llvm/THIRD-PARTY-NOTICES.txt' \
+	'./usr/local/lib/vitte/llvm/arm64/libLLVM.dylib' \
+	'./usr/local/lib/vitte/llvm/x86_64/libLLVM.dylib' \
 	'./usr/local/share/vitte/installer/macos/uninstall.sh'; do
 	grep -Fqx "$required" <<< "$payload_listing" || vitte_die "package payload is missing $required"
 done
@@ -710,7 +795,9 @@ for required in \
 	'usr/local/bin/vittec' \
 	'usr/local/bin/vitte' \
 	'usr/local/bin/vitte-lsp' \
-	'usr/local/bin/qbe' \
+	'usr/local/lib/vitte/llvm/arm64/libLLVM.dylib' \
+	'usr/local/lib/vitte/llvm/x86_64/libLLVM.dylib' \
+	'usr/local/share/doc/vitte/llvm/THIRD-PARTY-NOTICES.txt' \
 	'usr/local/lib/vitte/cli/vitte_packages.py' \
 	'usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte'; do
 	grep -Fq "$required" <<< "$product_payload_listing" || vitte_die "final product archive is missing $required"
@@ -725,7 +812,7 @@ mkdir -p "$product_payload_root"
 	cat "$work/product-payload-extract.log" >&2
 	vitte_die 'could not extract the product payload for final architecture verification'
 }
-for relative in usr/local/bin/vittec usr/local/bin/vitte-lsp usr/local/bin/qbe \
+for relative in usr/local/bin/vittec usr/local/bin/vitte-lsp \
 	'usr/local/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte'; do
 	executable=$product_payload_root/$relative
 	[[ -f $executable ]] || vitte_die "final product archive could not extract $relative"
@@ -734,8 +821,6 @@ for relative in usr/local/bin/vittec usr/local/bin/vitte-lsp usr/local/bin/qbe \
 	[[ $actual_normalised == 'arm64 x86_64 ' ]] || vitte_die "$relative in the final product is not Universal 2: $actual_arches"
 	file "$executable" | grep 'Mach-O universal binary' >/dev/null || vitte_die "file did not identify final payload $relative as Universal Mach-O"
 done
-grep -Fq 'usr/local/share/doc/vitte/qbe/LICENSE' <<< "$product_payload_listing" ||
-	vitte_die 'final product archive does not contain the QBE license'
 for page in Welcome.html ReadMe.html License.html Conclusion.html; do
 	packaged_page=$expanded_product/Resources/$page
 	[[ -f $packaged_page ]] || vitte_die "product archive is missing $page"
@@ -806,12 +891,12 @@ else
 	gatekeeper_result=rejected-as-expected-for-local-ad-hoc-package
 fi
 metadata_tmp=$work/metadata.json
-python3 - "$metadata_tmp" "$(basename "$output")" "$version" "$package_version" "$sha256" "$signature_label" "$notarized" "$gatekeeper_result" "$skip_tests" "$qbe_version" <<'PY'
+python3 - "$metadata_tmp" "$(basename "$output")" "$version" "$package_version" "$sha256" "$signature_label" "$notarized" "$gatekeeper_result" "$skip_tests" "$llvm_version_arm64" "$third_party_license_count" "$license_audit_passed" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-path, artifact, version, package_version, digest, signature, notarized, gatekeeper, skip_tests, qbe_version = sys.argv[1:]
+path, artifact, version, package_version, digest, signature, notarized, gatekeeper, skip_tests, llvm_version, third_party_license_count, license_audit_passed = sys.argv[1:]
 value = {
     "schemaVersion": 1,
     "product": "Vitte Language macOS installer",
@@ -821,18 +906,20 @@ value = {
     "architectures": ["arm64", "x86_64"],
     "minimumMacOS": "11.0",
     "installPrefix": "/usr/local",
-    "qbeVersion": qbe_version,
+    "llvmVersion": llvm_version,
+    "thirdPartyRuntimeLicenseFiles": int(third_party_license_count),
+    "licenseAuditPassed": license_audit_passed == "true",
     "sha256": digest,
     "machoSignature": "ad-hoc" if signature.startswith("adhoc") else "Developer ID Application",
     "installerSignature": "unsigned" if signature.startswith("adhoc") else "Developer ID Installer",
     "notarized": notarized == "true",
     "gatekeeperAssessment": gatekeeper,
-    "distributionReady": signature == "developer-id-installer" and notarized == "true" and gatekeeper == "accepted",
+    "distributionReady": signature == "developer-id-installer" and notarized == "true" and gatekeeper == "accepted" and license_audit_passed == "true",
     "tests": {
         "fullProjectSuite": "skipped" if skip_tests == "1" else "passed",
         "arm64CompilerAndRuntime": "passed",
         "x86_64CompilerAndRosettaRuntime": "passed",
-        "qbeTargets": ["arm64_apple", "amd64_apple"],
+        "llvmTargets": ["AArch64", "X86"],
         "payloadAndPackageInspection": "passed",
     },
     "optionalPackagesBundled": [],
@@ -850,20 +937,21 @@ report_tmp=$work/verification.txt
 	else
 		printf 'Full project suite: passed in the clean arm64 source build\n'
 	fi
-	printf 'x86_64 compile and Rosetta compiler check: passed\nUniversal arm64 and x86_64 runtime/QBE checks: passed\n'
+	printf 'x86_64 compile and Rosetta compiler check: passed\nUniversal arm64 and x86_64 LLVM/runtime checks: passed\n'
 	printf '\nFull arm64 build and test log:\n'
 	cat "$work/arm64-build.log"
 	printf '\nIndependent x86_64 compiler and editor-tool build log:\n'
 	cat "$work/x86_64-build.log"
 	printf '\nMach-O and application signature details:\n'
-	cat "$work/codesign-vittec.txt" "$work/codesign-vitte-lsp.txt" "$work/codesign-qbe.txt" "$work/codesign-uninstaller-app.txt"
+	cat "$work/codesign-vittec.txt" "$work/codesign-vitte-lsp.txt" "$work/codesign-uninstaller-app.txt"
 	printf '\nInstaller package signature verification (pkgutil):\n'
 	cat "$pkg_signature_log"
 	printf '\nGatekeeper assessment:\n'
 	cat "$spctl_log" 2>/dev/null || true
 	printf '\nVerified minimal payload paths (lsbom):\n%s\n' "$payload_listing"
 	printf '\nFinal product payload paths (pkgutil):\n%s\n' "$product_payload_listing"
-	printf '\nQBE Universal 2 architecture check from extracted final payload: %s\n' "$qbe_signed_archs"
+	printf '\nLLVM shared runtime version: %s (arm64 and x86_64 payloads verified)\n' "$llvm_version_arm64"
+	printf 'Bundled third-party runtime license files: %s\n' "$third_party_license_count"
 	printf 'AppleDouble records are generated by pkgbuild from macOS com.apple.provenance metadata; ordinary source-tree sidecars were removed before packaging.\n'
 	if [[ -f $work/notary-result.json ]]; then printf '\nApple notarytool result:\n'; cat "$work/notary-result.json"; fi
 } > "$report_tmp"

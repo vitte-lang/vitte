@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Black-box regression tests for the native Vitte formatter."""
 
 from __future__ import annotations
@@ -89,6 +95,12 @@ def main() -> int:
                 "generic declaration or type formatting failed", result)
 
         control_flow_expected = (
+            b"# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0\n"
+            b"# VITTEFOUNDATION PUBLIC LICENSE\n"
+            b"# Version 1.0 \xe2\x80\x94 2026\n"
+            b"# Copyright (C) 2026 VitteFoundation\n"
+            b"# https://vitte-lang.org/\n"
+            b"\n"
             b"proc add(left: i32, right: i32) -> i32\n"
             b"    return left + right\n"
             b"\n"
@@ -146,8 +158,7 @@ def main() -> int:
                 ]) + "\n"
             ).encode(), f"fuzz input {iteration} changed the expected layout", formatted)
 
-        qbe = os.environ.get("QBE", "qbe")
-        if driver and driver.is_file() and (shutil.which(qbe) or Path(qbe).is_file()):
+        if driver and driver.is_file():
             runtime_source = (
                 b"extern proc putchar(value:i32)->i32\n"
                 b"\n"

@@ -12,7 +12,7 @@ Vitte exposes low-level memory operations and pointers, with explicit caller obl
 
 ## Storage duration
 
-Fixed-size local arrays and local aggregates are lowered to stack storage. Global declarations become QBE data definitions. The hosted C runtime uses the platform C allocator for heap operations; it does not track all allocations. Values have no implicit default initialization guarantee. Reading an uninitialized mutable binding is not defined as zero initialization.
+Fixed-size local arrays and local aggregates are lowered to stack storage. Global declarations are not yet lowered by the current LLVM backend. The hosted C runtime uses the platform C allocator for heap operations; it does not track all allocations. Values have no implicit default initialization guarantee. Reading an uninitialized mutable binding is not defined as zero initialization.
 
 ## Pointer checks and their limits
 
@@ -44,4 +44,4 @@ Core also provides algorithms for arenas, pools, cursors, and allocation bookkee
 - Bounds-check raw pointer indexes against a separately known allocation length.
 - Test C FFI layouts and error behavior on every supported target.
 
-The language currently cannot enforce these rules. Sanitizers applied to the C runtime do not automatically instrument QBE-generated Vitte code. The repository records host-specific test evidence and explicitly does not claim exhaustive cross-platform memory-safety validation.
+The language currently cannot enforce these rules. Sanitizers applied to the C runtime do not automatically instrument LLVM-generated Vitte code. The repository records host-specific test evidence and explicitly does not claim exhaustive cross-platform memory-safety validation.

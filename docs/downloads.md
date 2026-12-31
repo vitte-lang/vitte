@@ -8,9 +8,15 @@ section_url: /downloads/
 
 # Downloads
 
-The current compiler pre-release has one downloadable compiler installer. No Linux, Windows, FreeBSD, or Solaris compiler installer is attached to that release. Formats supported by source scripts are not published downloads.
+The recorded macOS installer is a historical artifact from the former QBE backend. It is not a package for the LLVM-only compiler in this checkout. No Linux, Windows, FreeBSD, or Solaris compiler installer is attached to that release. Formats supported by source scripts are not published downloads.
 
-## Current compiler asset
+The separate [Debian/Ubuntu APT repository](https://github.com/vitte-lang/apt-vitte) lists a package with source version `1.0_12.2026_4`; its repository README says the binary bundles QBE 1.3. It is not a validated distribution of this checkout's LLVM backend. This page does not present it as an LLVM compiler download.
+
+## Historical compiler asset (QBE backend)
+
+This asset predates the LLVM backend migration. It is listed to identify the
+existing release artifact and its payload; it is not current installation
+guidance and is not being replaced or republished by this change.
 
 | Field | Value |
 | --- | --- |
@@ -30,15 +36,17 @@ The digest is GitHub's published release-asset digest and was confirmed against 
 shasum -a 256 Vitte-Core-1.0_12.2026-macOS_ARM64.pkg
 ```
 
-Open the `.pkg` with macOS Installer. QBE and Xcode Command Line Tools remain external requirements for native builds. The package builder documents these prerequisites in `installer/macos/package.sh`.
+The recorded package bundles QBE and was built for the previous compiler
+pipeline. Do not use it as an LLVM compiler installer. A future LLVM macOS
+package must carry its matching LLVM runtime libraries and dependency notices.
 
 ## MacPorts source installation
 
-Vitte also maintains a separate [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It builds from a pinned Vitte source snapshot and the QBE backend through MacPorts; it is not a downloadable installer or a port in the official `macports-ports` catalogue. The overlay currently declares native ARM64 and Intel builds and does not claim Universal 2 support. See [Installation]({{ '/installation/' | relative_url }}) for setup and update commands.
+Vitte also maintains a separate [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It is not a downloadable installer or a port in the official `macports-ports` catalogue. The overlay lives outside this checkout and its formula must be updated for the LLVM-only compiler before it can be treated as compatible. See [Installation]({{ '/installation/' | relative_url }}) for the current source-install path.
 
 ## Payload audit
 
-The release artifact was inspected with Apple's package tools. Its component BOM contains 579 paths. Besides the compiler, CLI, package helper, and runtime, the payload includes `vitte-dbg`, `vitte-fmt`, and `vitte-lsp`; standard-library source directories for Core, IO, Math and other modules; and bundled documentation and examples. It does not include Shoebill Editor, VFD-E, or Vittesh executables.
+The historical release artifact was inspected with Apple's package tools. Its component BOM contains 579 paths. Besides the compiler, CLI, package helper, and runtime, the payload includes `vitte-dbg`, `vitte-fmt`, and `vitte-lsp`; standard-library source directories for Core, IO, Math and other modules; and bundled documentation and examples. It does not include Shoebill Editor, VFD-E, or Vittesh executables.
 
 This actual payload does **not** meet the lean-installer requirement in this site's brief, which asks for compiler/CLI/package-manager/runtime essentials and excludes Core, IO, Math, other library modules, and separate developer tools. The currently published artifact is documented as shipped; this page does not claim that it already satisfies that packaging requirement. The installer asset is not replaced by a documentation change.
 

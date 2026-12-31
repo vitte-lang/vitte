@@ -6,11 +6,10 @@ BINDIR = $(PREFIX)/bin
 PLATFORM = openbsd
 # Override with ARCH=aarch64 to set the Vitte default target to ARM64.
 ARCH = x86_64
-QBEFLAGS =
 ASFLAGS =
 LDLINKFLAGS = -z nobtcfi
 CFLAGS = -g -std=c11 -D_XOPEN_SOURCE=700 -Iinclude \
-	-Wall -Wextra -Werror -pedantic -Wno-unused-parameter
+	-Wall -Wextra -Werror -pedantic
 LDFLAGS =
 LIBS = -lm
 
@@ -19,7 +18,6 @@ CC = cc
 # OpenBSD: gas is in the binutils package. as from the base system is too old.
 AS = gas
 LD = cc
-QBE = qbe
 
 # build locations
 VITTECACHE = .cache

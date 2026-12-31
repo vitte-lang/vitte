@@ -20,8 +20,7 @@ if ($Help) {
 Usage: dependencies.ps1 [-Install] [-Yes] [-Silent] [-DryRun] [-Offline] [-Prefix DIR] [-LogPath FILE]
 
 Detects WinGet, Chocolatey, Scoop and MSYS2/Pacman, and reports Git, C compiler,
-Make, assembler, linker, C runtime and QBE. It does not install packages while
-the native Vitte Windows backend is unsupported.
+Make, assembler, linker, C runtime and LLVM tooling. It does not install packages while the native Vitte Windows backend is unsupported.
 '@ | Write-Output
     exit 0
 }
@@ -34,7 +33,7 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
 try {
     $log = Start-VitteLog -Path $LogPath -DryRun:$DryRun
     if ($log) { Write-VitteLog -Message ("log file: {0}" -f $log) }
-    $hostInfo = Get-VitteHostInfo -SkipQbeProbe:$DryRun
+    $hostInfo = Get-VitteHostInfo
     Write-VitteHostReport -HostInfo $hostInfo
     if ($Install) {
         Write-VitteLog -Level WARN -Message 'No dependency package was installed: tools alone do not port the compiler POSIX APIs or provide a tested native Windows driver and linker path.'

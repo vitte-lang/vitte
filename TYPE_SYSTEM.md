@@ -2,27 +2,25 @@
 
 Ce document décrit l’implémentation présente dans le dépôt. Il ne présente pas
 les fonctionnalités visées mais absentes comme si elles étaient déjà prises en
-charge. La grammaire reste celle de `syntax/grammar.ebnf` et la génération cible
-QBE.
+charge. La grammaire reste celle de `syntax/grammar.ebnf`. LLVM est le seul backend de génération native; ses limitations ne changent pas les règles du langage.
 
 ## Types primitifs
 
 Les tailles et alignements ci-dessous sont ceux que le compilateur initialise
-pour ses trois cibles QBE reconnues (`aarch64`, `riscv64`, `x86_64`). Ces cibles
-sont toutes 64 bits. `size` et `uintptr` sont donc actuellement des entiers
+pour le modèle 64 bits utilisé par le backend hôte validé. La taille des pointeurs dépend du DataLayout LLVM de la cible. `size` et `uintptr` sont donc actuellement des entiers
 non signés de 64 bits; `int` et `uint` sont des entiers fixes de 32 bits.
 
-| Type | Taille / alignement | Valeurs ou représentation | QBE en valeur | Notes |
+| Type | Taille / alignement | Valeurs ou représentation | Type LLVM lorsque abaissé | Notes |
 | --- | ---: | --- | --- | --- |
-| `Bool` | 1 / 1 | faux ou vrai | `w` | Chargement mémoire non signé d’un octet. |
-| `i8`, `u8` | 1 / 1 | entiers sur 8 bits | `w` | QBE utilise les formes mémoire `sb` et `ub` pour les accès étroits. |
-| `i16`, `u16` | 2 / 2 | entiers sur 16 bits | `w` | QBE utilise les formes mémoire `sh` et `uh`. |
-| `i32`, `u32`, `int`, `uint`, `rune` | 4 / 4 | entiers sur 32 bits | `w` | `rune` occupe 32 bits mais n’est pas classé comme entier numérique. |
-| `i64`, `u64`, `f64` | 8 / 8 | entier signé, entier non signé, IEEE 754 binary64 | `l` pour les entiers, `d` pour `f64` | Alignement de 8 sur les cibles reconnues. |
-| `f32` | 4 / 4 | IEEE 754 binary32 | `s` | Les opérations et constantes utilisent le type flottant interne. |
-| `size`, `uintptr`, pointeur | 8 / 8 | entier non signé ou adresse de 64 bits | type cible de taille ou pointeur | Pas de cible 32 bits reconnue actuellement. |
-| `String` | 24 / 8 | pointeur, longueur, capacité | agrégat de trois mots | Représentation interne; compatibilité ABI C générale non garantie. |
-| `Unit` | 0 / 0 | absence de valeur | aucune valeur QBE | Équivalent interne de `void`. |
+| `Bool` | 1 / 1 | faux ou vrai | `i1` | Le stockage en mémoire suit le layout cible. |
+| `i8`, `u8` | 1 / 1 | entiers sur 8 bits | `i8` | Les opérations signées et non signées restent distinctes sémantiquement. |
+| `i16`, `u16` | 2 / 2 | entiers sur 16 bits | `i16` | Largeur vérifiée à l’abaissement. |
+| `i32`, `u32`, `int`, `uint`, `rune` | 4 / 4 | entiers sur 32 bits | `i32` | `rune` occupe 32 bits mais n’est pas classé comme entier numérique. |
+| `i64`, `u64`, `f64` | 8 / 8 | entier signé, entier non signé, IEEE 754 binary64 | `i64`, `double` | Alignement effectif fourni par le DataLayout LLVM. |
+| `f32` | 4 / 4 | IEEE 754 binary32 | `float` | Les opérations et constantes utilisent le type flottant interne. |
+| `size`, `uintptr`, pointeur | cible | entier non signé ou adresse | entier de largeur pointeur / `ptr` | Les valeurs pointeur ne sont pas encore abaissées de façon générale. |
+| `String` | 3 champs | pointeur, longueur, capacité | `{ ptr, i64, i64 }` on the validated 64-bit host | Lowering limité; compatibilité ABI C générale non garantie. |
+| `Unit` | 0 / 0 | absence de valeur | `void` | Équivalent interne de `void`. |
 
 Les tailles des types scalaires correspondent à leurs largeurs binaires. Les
 constantes entières flexibles sont vérifiées avant leur abaissement vers un type
@@ -134,8 +132,8 @@ des messages.
   alignements et multiplications contre `SIZE_MAX`. Une longueur fixe qui
   entrerait en collision avec le marqueur interne `SIZE_UNDEFINED` est rejetée.
 - Les structures génériques existantes ont un seul paramètre de type. Les
-  structures et tableaux fixes sont représentés en agrégats QBE; les tableaux
-  fixes sont passés et retournés par valeur dans la représentation interne.
+  structures et tableaux fixes existent dans le modèle de types, mais leur
+  lowering LLVM complet et leur passage ABI ne sont pas implémentés.
 - Les procédures génériques, les paramètres génériques constants, plusieurs
   paramètres de type, l’inférence générique explicite et la monomorphisation
   des procédures ne sont pas implémentés. Il ne faut pas contourner ces limites
@@ -154,18 +152,15 @@ des messages.
 
 ## Backend et ABI
 
-QBE représente `i8`/`u8`, `i16`/`u16`, `Bool` et les entiers 32 bits par des
-valeurs `w`; les entiers 64 bits par `l`; les flottants par `s` et `d`. Les
-accès mémoire étroits utilisent les types QBE étendus appropriés. `size` suit
-le type taille de la cible, et `uintptr`/les pointeurs suivent son type pointeur.
+Le backend LLVM utilise les types entiers de largeur exacte, `float`, `double`,
+`ptr` et un agrégat à trois champs pour les chaînes. Cette représentation ne
+constitue pas encore une ABI C générale. Les agrégats, pointeurs, variables
+globales et plusieurs fonctions du runtime restent hors du lowering complet.
 
-Le code contient des configurations `aarch64`, `riscv64` et `x86_64`, mais
-cette liste n’est pas une déclaration de validation exhaustive de l’ABI. Le
-test natif exécuté dans cette tâche est limité à la machine hôte et à son
-assembleur/éditeur de liens. La compatibilité C des agrégats dépend des règles
-ABI de la cible; le backend marque certains agrégats comme non directement
-compatibles au lieu de promettre une ABI C universelle. Windows PE/COFF n’est
-pas une cible QBE native de ce backend.
+La matrice de cibles LLVM sépare la présence d’un backend de la génération
+d’objet, du linker, du runtime et de l’exécution. Dans ce checkout, seul le
+chemin hôte macOS ARM64 est validé de bout en bout pour le sous-ensemble scalaire
+et le contrôle de flux ordinaire.
 
 ## Vérifications réalisées dans cette révision
 
@@ -177,10 +172,7 @@ pas une cible QBE native de ce backend.
   arm64. Ils couvrent les statuts, les tailles nulles, les débordements,
   l’injection d’échec, la conservation de realloc, l’alignement, les
   chevauchements, les comparaisons, la recherche et la permutation.
-- Le programme Vitte mémoire compilé par QBE et exécuté sur macOS arm64 a
-  réussi. Les cas négatifs ont confirmé les erreurs pour index négatif,
-  débordement d’index/adresse, pointeur nul externe, pointeur nullable et
-  écriture via pointeur en lecture seule.
+- Le harnais scalaire et de contrôle de flux compilé par LLVM a passé. Le baseline comparatif et les valeurs attendues sont documentés dans `tests/llvm/reference-baseline.md`. Les programmes mémoire complets restent bloqués par le lowering LLVM des pointeurs et agrégats.
 - Les procédures `numeric_i32_next_prime`, `numeric_i64_next_prime` et
   `arithmetic_next_prime_i32` avaient un `return` inatteignable après une boucle
   infinie; ces retours ont été supprimés. Les conversions d’entiers vers `f64`
@@ -192,7 +184,7 @@ pas une cible QBE native de ce backend.
   que le système de types interdit. Le reste de la suite n’est donc pas annoncé
   comme validé globalement.
 - Les essais natifs end-to-end ne couvrent que Darwin arm64. Le test runtime C
-  Debian arm64 ne valide pas le compilateur ou l’ABI QBE dans ce conteneur.
+  Debian arm64 ne valide pas le compilateur LLVM ou son ABI dans ce conteneur.
 
 ## Limites à traiter
 

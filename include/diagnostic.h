@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #ifndef VITTEC_DIAGNOSTIC_H
 #define VITTEC_DIAGNOSTIC_H
 
@@ -36,6 +42,7 @@ void diagnostic_emitf(enum diagnostic_phase phase,
 void diagnostic_vemitf(enum diagnostic_phase phase,
 	struct location location, const char *format, va_list arguments);
 void diagnostic_flush(void);
+size_t diagnostic_total_count(void);
 const char *diagnostic_explain(const char *code);
 
 #endif

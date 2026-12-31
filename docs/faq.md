@@ -8,9 +8,9 @@ section_url: /about/
 
 # Frequently asked questions
 
-## Is Vitte 1.0 stable?
+## Is Vitte stable?
 
-The compiler version is `1.0_12.2026`, but the current GitHub release is explicitly a pre-release and the format is not SemVer. The number alone is not a stable-release guarantee. Read the [release record]({{ '/releases/' | relative_url }}) and [platform matrix]({{ '/compatibility/' | relative_url }}).
+The source checkout records `2.1_01.2026`, but that version string alone does not establish release status or stability. The public GitHub release page still lists the older `Experimental_Version` pre-release. A separate APT package exists for an older source version; its package README says it bundles QBE 1.3 and it is not a validated distribution of this LLVM-only source tree. Read the [release record]({{ '/releases/' | relative_url }}), [packaging status]({{ '/installation/packaging/' | relative_url }}), and [platform matrix]({{ '/compatibility/' | relative_url }}).
 
 ## Does a reserved word mean the feature exists?
 
@@ -32,9 +32,9 @@ The official registry currently lists Core `1.0.0`, IO `0.1.0`, JSON `0.1.1`, an
 
 The CLI accepts `vitte install core io math`, and all three names currently have compatible compiler-version records in the official registry. The multi-package install path is tested. The releases are source archives, and the registry does not publish an IO or Math platform/architecture matrix; validate the complete native dependency chain on each target you intend to support.
 
-## Why does `vitte build` need QBE and a C compiler?
+## Why does `vitte build` need LLVM and a C compiler?
 
-The Vitte compiler emits QBE IL. QBE produces assembly, and the host C toolchain and linker produce the native program with Vitte's hosted runtime. A QBE target mapping by itself is not a complete OS port.
+LLVM is the only native code generation backend. The host C toolchain and linker build the executable with Vitte's hosted runtime. LLVM target availability by itself does not establish a complete operating-system port.
 
 ## Is Windows supported?
 

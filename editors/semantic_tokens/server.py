@@ -1,3 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Dependency-free stdio Language Server Protocol implementation for Vitte."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

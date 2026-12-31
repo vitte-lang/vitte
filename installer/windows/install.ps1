@@ -67,7 +67,7 @@ try {
 
     $log = Start-VitteLog -Path $LogPath -DryRun:$DryRun
     if ($log) { Write-VitteLog -Message ("log file: {0}" -f $log) }
-    $hostInfo = Get-VitteHostInfo -SkipQbeProbe:$DryRun
+    $hostInfo = Get-VitteHostInfo
     Write-VitteHostReport -HostInfo $hostInfo
     $action = if ($Repair) { 'repair' } elseif ($Update) { 'update' } else { 'install' }
     Write-VitteLog -Message ("requested action={0}; prefix={1}; offline={2}; no-dependencies={3}; force={4}" -f $action, $prefixPath, [bool]$Offline, [bool]$NoDependencies, [bool]$Force)

@@ -1,19 +1,47 @@
-# Vitte Core
+# Vitte
 
 A minimalist native compiler for the Vitte programming language.
 
-**Next source version: 1.0_12.2026_4 (unreleased).** The latest published
-compiler release is `1.0_12.2026_3`; the earlier `1.0_12.2026` build remains
-a pre-release. The supported
-syntax and known gaps below describe the current implementation; they are not a
-claim of full EBNF conformance or production stability.
+**Source checkout version: `2.1_01.2026`.** The separate signed APT repository
+lists an older package (`1.0+202612.4-1`); its package README says it bundles
+QBE 1.3. It is not a validated distribution of this LLVM-only source tree.
+The public GitHub release page still lists the older
+`Experimental_Version` pre-release. The supported syntax and known gaps below
+describe the current implementation; they are not a claim of full EBNF
+conformance or production stability. See
+[`docs/installation/packaging.md`](docs/installation/packaging.md).
 
 Originally derived from Harec, the Hare reference compiler, with its own
 grammar, syntax and language semantics.
 
 `vittec` is a C11 compiler for the Vitte syntax described in
-[`syntax/grammar.ebnf`](syntax/grammar.ebnf). It reuses the existing compiler
-infrastructure and QBE backend. The lexer and parser accept Vitte syntax only.
+[`syntax/grammar.ebnf`](syntax/grammar.ebnf). Native code generation uses the
+LLVM C API. The lexer and parser accept Vitte syntax only; unsupported LLVM
+lowering produces an explicit diagnostic.
+
+## Technical documentation
+
+The website source lives in [`docs/`](docs/); its technical entry points are:
+
+- [Architecture and compilation phases](docs/architecture/compilation-pipeline.md)
+- [Compiler guides and build model](docs/compiler/guides.md)
+- [HIR, MIR, and LLVM IR](docs/ir/index.md)
+- [C ABI and runtime contract](docs/abi/index.md)
+- [Targets and cross-compilation limits](docs/targets/index.md)
+- [Optimization and debugging](docs/optimization/index.md) and
+  [debugging](docs/debugging/index.md)
+- [JIT and incremental compilation](docs/jit/index.md)
+- [Self-hosting bootstrap stages](docs/bootstrap/stages.md) and
+  [proposed Vitte-to-LLVM FFI](docs/backend/llvm/vitte-bindings.md)
+- [LSP protocol and security](docs/protocol/index.md) and
+  [security](docs/security/index.md)
+- [Benchmarks, packaging, and bootstrap](docs/benchmarks/index.md),
+  [packaging](docs/packaging/index.md), and [bootstrap](docs/bootstrap/index.md)
+
+The Jekyll source for [`vitte-lang.org`](https://vitte-lang.org/) lives in
+this repository's `docs/` directory. Release notes and contributor
+instructions are maintained in [`CHANGELOG.md`](CHANGELOG.md) and
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
@@ -22,14 +50,14 @@ terms. See [`COPYING`](COPYING) and [`LICENSE`](LICENSE).
 
 ## Installer tests
 
-Run the installer unit tests (no installation performed, QBE recommended):
+Run the installer unit tests (no installation performed):
 
 ```sh
 make installer-test
 ```
 
-Run the full install/verify/uninstall integration cycle (requires QBE, builds
-the full toolchain):
+Run the full install/verify/uninstall integration cycle (builds the compiler
+with the selected local LLVM toolchain):
 
 ```sh
 make installer-test-integration
@@ -45,10 +73,9 @@ make diagnose-macos
 help/version interfaces, HTML and XML validation of the macOS Installer
 resources, version comparison logic, manifest path validation, transactional
 deployment and rollback, symlinked-prefix rejection, PATH setup idempotency,
-uninstall manifest verification, and — on macOS — arch-specific checks: QBE
-`arm64_apple`/`amd64_apple` code generation, Mach-O section rewriting
-correctness, universal Swift binary production, `vitte_detect_host` arch
-normalisation, and cross-build QBE target selection.
+uninstall manifest verification, and — on macOS — host architecture detection,
+Mach-O artifact checks, universal Swift binary production, and target toolchain
+selection.
 
 ## Build, test, and install
 
@@ -67,19 +94,39 @@ scaffolding, `build`, `run`, `check`, test and diagnostic commands, plus
 `emit-ir`. The complete implemented command inventory and current limits are
 in [`CLI_SYSTEM.md`](CLI_SYSTEM.md). `make check` builds the test binaries,
 runs the runtime, lexer, parser, semantic, compiler, editor-tooling and
-deterministic fuzz-smoke suites, then runs QBE/native tests when QBE is
-available. It continues after suite failures and writes text, Markdown, JSON,
+deterministic fuzz-smoke suites, then runs LLVM/native tests. It continues
+after suite failures and writes text, Markdown, JSON,
 JUnit XML, HTML and per-suite logs under `.cache/test-reports/`. Use
-`make native-check` for only the runtime, QBE, and native execution checks. A
+`make native-check` for only the runtime and native execution checks. A
 successful `make check` only verifies the host and toolchain used for that run;
 see [`TESTING_INFRASTRUCTURE.md`](TESTING_INFRASTRUCTURE.md) for the current
 matrix, commands and known failures.
 
-`make` also builds `.bin/vitte-lsp`; `vitte lsp --stdio` starts the native C
-Language Server. Its current feature set is full document synchronization and
-diagnostics from the real compiler. It does not yet advertise completion,
-hover, navigation, refactoring, formatting, or indexing. See
-[`LSP_SYSTEM.md`](LSP_SYSTEM.md) for tested behavior and platform limits.
+LLVM is now the only native code-generation backend. GNU Make is the complete
+build and installation interface; CMake is a supported developer route for
+building `vittec` only. Both use a locally installed LLVM toolchain and the
+same `scripts/llvm_toolchain.py` validation. CMake can use Ninja as its
+generator; Ninja does not introduce a separate build definition. LLVM
+selection variables and build scope are documented in
+[`docs/build-system.md`](docs/build-system.md).
+`make llvm-check`, `make llvm-native-check`, `make llvm-abi-check`,
+`make llvm-debug-check`, and `make llvm-incremental-check` exercise the current
+backend slice. It covers scalar values, calls, mutable scalar locals, branches,
+range and `while` loops with `break`/`continue`, casts, LLVM IR verification,
+object emission, and the six optimization levels. Initialized scalar globals
+are covered. Aggregates, uninitialized globals, array iteration, broad runtime
+coverage, and most cross-target system links remain unsupported. Such programs
+receive a diagnostic instead of falling back to another backend. See the
+[LLVM backend status](docs/backend/llvm/migration-status.md) for the exact
+boundary and distribution requirements.
+
+`make` also builds `.bin/vitte-lsp`; `vittec serve --stdio` and
+`vitte lsp --stdio` start the persistent native C Language Server. It handles
+document synchronization, compiler diagnostics, formatting and semantic
+queries without loading LLVM. Opening or changing a document runs one compiler
+analysis and stores its snapshot; hover and navigation query that snapshot
+without another compiler process. See
+[`LSP_SYSTEM.md`](LSP_SYSTEM.md) for protocol details and platform limits.
 
 ```sh
 vitte --help
@@ -99,7 +146,8 @@ vitte build -o hello hello.vit
 vitte run hello.vit
 ```
 
-Native commands need QBE and a host C toolchain. The `--link-file` option can
+Native commands need the compiler's LLVM runtime dependency and a host C
+toolchain. The `--link-file` option can
 add one C source or object file to a native build, for example to provide an
 `extern proc` implementation. `make runtime` separately compiles the hosted C
 runtime object.
@@ -124,7 +172,8 @@ outputs from the source tree.
 
 Use `--target TRIPLE` to request an explicit target. The validated cross-build
 path currently covers macOS ARM64 to macOS x86_64; other triples are rejected
-by the build driver even when QBE exposes a matching backend name. For example:
+by the build driver even when LLVM contains a matching code-generation target.
+For example:
 
 ```sh
 vitte build main.vit -o main
@@ -134,15 +183,13 @@ On a macOS ARM64 host, the resulting Mach-O can be run with Rosetta when it is
 installed. `--sdk DIR` and `--sysroot DIR` pass a macOS SDK root to Clang.
 `--cc PATH` selects a Clang-compatible compiler. `--linker` is currently
 rejected because the validated Apple Clang path selects its linker from the
-SDK. `VITTE_TARGET` and `VITTE_QBE_TARGET` remain low-level backend overrides;
-they do not configure a complete cross toolchain.
+SDK. `VITTE_TARGET` selects the host architecture; it does not configure a
+complete cross toolchain.
 
-On macOS, the driver maps QBE's generic section directives to Mach-O section
-directives before invoking Apple's assembler. Linux and the BSD configurations
-use QBE's generic ELF targets and the host C toolchain. The driver recognizes
-Linux, macOS, FreeBSD, NetBSD, OpenBSD, and DragonFly on x86_64; macOS,
-FreeBSD, NetBSD, and OpenBSD also have AArch64 mappings. Linux has an `rv64`
-QBE mapping. Those mappings do not alone establish cross support; see
+LLVM selects target object formats and section directives. The driver
+recognizes Linux, macOS, FreeBSD, NetBSD, OpenBSD, and DragonFly host systems;
+the current checked target link path is narrower and does not establish full
+runtime support. See
 [`CROSS_COMPILATION_SYSTEM.md`](CROSS_COMPILATION_SYSTEM.md) and
 [`docs/platforms.md`](docs/platforms.md).
 
@@ -156,14 +203,15 @@ installation, install an available Core package with `vitte install core`.
 importing source and continues through the colon-separated roots in
 `VITTE_PATH`. The `vitte` driver adds the checkout or installed package root;
 direct `vittec` invocations use `VITTE_PATH`. Imported declarations are
-available by their simple names, and module definitions are included in QBE.
+available by their simple names, and module definitions are included in the
+checked compilation unit.
 
 The repository contains source modules for `core`, `io`, `math`, `string`,
 `mem`, `array`, `fs`, `os`, and `time`. The compiler installer does not bundle
 these modules; packages with a published registry release can be added with
 `vitte install`. Implemented procedures, standalone examples, native
 interfaces, and grammar-driven limitations are listed in [`STDLIB.md`](STDLIB.md).
-Run `make check` to compile and execute each example when QBE is installed.
+Run `make check` to compile and execute the available frontend and LLVM suites.
 
 ## Editor support
 
@@ -199,14 +247,16 @@ A procedure without `-> type` has return type `Unit`; this keeps signatures
 available before function bodies are checked, including for forward and
 recursive calls.
 
-The backend emits QBE IL. The hosted C runtime provides output, string and
+The backend emits verified LLVM IR and native objects for its supported slice.
+The hosted C runtime provides output, string and
 filesystem helpers, process and clock primitives, memory helpers, dynamic
 allocation helpers, and runtime failure reporting. Native execution depends
-on a working QBE target and host C toolchain.
+on a working LLVM host target and host C toolchain.
 
-See [`docs/ebnf-coverage.md`](docs/ebnf-coverage.md) for the production-to-code
-and test-fixture mapping. `./.bin/vittec -v` prints the compiler
-version; source archives without Git metadata use `1.0_12.2026_4`.
+See [`docs/language/grammar.md`](docs/language/grammar.md) and
+[`docs/compiler.md`](docs/compiler.md) for the grammar and implementation
+boundaries. `./.bin/vittec -v` prints the compiler
+version; source archives without Git metadata use `2.1_01.2026`.
 See [`docs/platforms.md`](docs/platforms.md) for the measured validation
 environment, tested host, memory checks, and platform limitations.
 

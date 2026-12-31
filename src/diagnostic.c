@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -21,6 +27,7 @@ static size_t item_count;
 static size_t item_capacity;
 static size_t max_errors;
 static size_t suppressed_errors;
+static size_t total_error_count;
 static enum diagnostic_format output_format = DIAGNOSTIC_TEXT;
 static int color_mode; /* 0 auto, 1 always, 2 never */
 static bool color_explicit;
@@ -200,6 +207,7 @@ diagnostic_emit_coded_message(enum diagnostic_phase phase,
 {
 	if (max_errors && item_count >= max_errors) {
 		++suppressed_errors;
+		if (total_error_count != SIZE_MAX) ++total_error_count;
 		return;
 	}
 	if (item_count == item_capacity) {
@@ -218,6 +226,7 @@ diagnostic_emit_coded_message(enum diagnostic_phase phase,
 		.code = code ? code : code_for(phase, copy),
 		.message = copy,
 	};
+	if (total_error_count != SIZE_MAX) ++total_error_count;
 }
 
 void
@@ -395,6 +404,12 @@ diagnostic_flush(void)
 	free(items);
 	items = NULL;
 	item_count = item_capacity = suppressed_errors = 0;
+}
+
+size_t
+diagnostic_total_count(void)
+{
+	return total_error_count;
 }
 
 const char *

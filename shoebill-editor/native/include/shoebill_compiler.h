@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * Native compiler integration interface
@@ -59,7 +65,7 @@ SHOEBILL_EXTERN_C_BEGIN
 #define SHOEBILL_COMPILER_SOURCE_EXTENSION ".vit"
 #define SHOEBILL_COMPILER_LIBRARY_EXTENSION ".vitl"
 
-#define SHOEBILL_COMPILER_QBE_EXECUTABLE "qbe"
+#define SHOEBILL_COMPILER_LLVM_CONFIG_EXECUTABLE "llvm-config"
 #define SHOEBILL_COMPILER_CLANG_EXECUTABLE "clang"
 #define SHOEBILL_COMPILER_GCC_EXECUTABLE "gcc"
 #define SHOEBILL_COMPILER_CC_EXECUTABLE "cc"
@@ -145,7 +151,7 @@ enum {
 
 enum {
     SHOEBILL_COMPILER_BACKEND_UNKNOWN = 0,
-    SHOEBILL_COMPILER_BACKEND_QBE = 1,
+    SHOEBILL_COMPILER_BACKEND_LLVM = 1,
     SHOEBILL_COMPILER_BACKEND_NATIVE = 2,
     SHOEBILL_COMPILER_BACKEND_C = 3,
     SHOEBILL_COMPILER_BACKEND_INTERPRETER = 4
@@ -189,7 +195,7 @@ enum {
     SHOEBILL_COMPILER_ARTIFACT_STATIC_LIBRARY = 3,
     SHOEBILL_COMPILER_ARTIFACT_SHARED_LIBRARY = 4,
     SHOEBILL_COMPILER_ARTIFACT_ASSEMBLY = 5,
-    SHOEBILL_COMPILER_ARTIFACT_QBE_IR = 6,
+    SHOEBILL_COMPILER_ARTIFACT_LLVM_IR = 6,
     SHOEBILL_COMPILER_ARTIFACT_DEBUG_SYMBOLS = 7,
     SHOEBILL_COMPILER_ARTIFACT_DEPENDENCIES = 8,
     SHOEBILL_COMPILER_ARTIFACT_DIAGNOSTICS = 9
@@ -214,7 +220,7 @@ enum {
     SHOEBILL_COMPILER_PHASE_IR_GENERATION = 11,
     SHOEBILL_COMPILER_PHASE_IR_VALIDATION = 12,
     SHOEBILL_COMPILER_PHASE_OPTIMIZATION = 13,
-    SHOEBILL_COMPILER_PHASE_QBE = 14,
+    SHOEBILL_COMPILER_PHASE_LLVM = 14,
     SHOEBILL_COMPILER_PHASE_ASSEMBLY = 15,
     SHOEBILL_COMPILER_PHASE_LINKING = 16,
     SHOEBILL_COMPILER_PHASE_PACKAGING = 17,
@@ -230,7 +236,7 @@ enum {
 enum {
     SHOEBILL_COMPILER_TOOL_UNKNOWN = 0,
     SHOEBILL_COMPILER_TOOL_VITTE = 1,
-    SHOEBILL_COMPILER_TOOL_QBE = 2,
+    SHOEBILL_COMPILER_TOOL_LLVM = 2,
     SHOEBILL_COMPILER_TOOL_CC = 3,
     SHOEBILL_COMPILER_TOOL_CLANG = 4,
     SHOEBILL_COMPILER_TOOL_GCC = 5,
@@ -292,7 +298,7 @@ enum {
 #define SHOEBILL_COMPILER_CAP_STDERR \
     (UINT64_C(1) << 10)
 
-#define SHOEBILL_COMPILER_CAP_QBE \
+#define SHOEBILL_COMPILER_CAP_LLVM \
     (UINT64_C(1) << 11)
 
 #define SHOEBILL_COMPILER_CAP_EMIT_IR \
@@ -565,7 +571,7 @@ typedef struct ShoebillCompilerToolchain {
     uint32_t abi_version;
 
     ShoebillBool compiler_available;
-    ShoebillBool qbe_available;
+    ShoebillBool llvm_available;
     ShoebillBool cc_available;
     ShoebillBool clang_available;
 
@@ -580,7 +586,7 @@ typedef struct ShoebillCompilerToolchain {
     uint8_t reserved[6];
 
     char compiler[SHOEBILL_COMPILER_MAX_PATH];
-    char qbe[SHOEBILL_COMPILER_MAX_PATH];
+    char llvm[SHOEBILL_COMPILER_MAX_PATH];
     char cc[SHOEBILL_COMPILER_MAX_PATH];
     char assembler[SHOEBILL_COMPILER_MAX_PATH];
     char linker[SHOEBILL_COMPILER_MAX_PATH];
@@ -811,7 +817,7 @@ typedef struct ShoebillCompilerTiming {
     int64_t lowering_ns;
     int64_t ir_generation_ns;
     int64_t optimization_ns;
-    int64_t qbe_ns;
+    int64_t llvm_ns;
     int64_t assembly_ns;
     int64_t linking_ns;
     int64_t execution_ns;
@@ -1237,7 +1243,7 @@ shoebill_compiler_duration_ms(void);
  * ============================================================ */
 
 SHOEBILL_API bool SHOEBILL_CALL
-shoebill_compiler_has_qbe(void);
+shoebill_compiler_has_llvm(void);
 
 SHOEBILL_API bool SHOEBILL_CALL
 shoebill_compiler_has_cc(void);
@@ -1649,7 +1655,7 @@ shoebill_compiler_build_options_init(
         SHOEBILL_COMPILER_ARTIFACT_EXECUTABLE;
 
     options->backend =
-        SHOEBILL_COMPILER_BACKEND_QBE;
+        SHOEBILL_COMPILER_BACKEND_LLVM;
 
     options->flags =
         SHOEBILL_COMPILER_FLAG_DEBUG;
@@ -2663,8 +2669,8 @@ shoebill_compiler_native_capabilities(void)
         SHOEBILL_COMPILER_CAP_STDOUT |
         SHOEBILL_COMPILER_CAP_STDERR;
 
-    if (shoebill_compiler_has_qbe()) {
-        capabilities |= SHOEBILL_COMPILER_CAP_QBE;
+    if (shoebill_compiler_has_llvm()) {
+        capabilities |= SHOEBILL_COMPILER_CAP_LLVM;
     }
 
     return capabilities;
@@ -2876,8 +2882,8 @@ shoebill_compiler_phase_name(uint32_t phase)
         case SHOEBILL_COMPILER_PHASE_OPTIMIZATION:
             return "optimization";
 
-        case SHOEBILL_COMPILER_PHASE_QBE:
-            return "qbe";
+        case SHOEBILL_COMPILER_PHASE_LLVM:
+            return "llvm";
 
         case SHOEBILL_COMPILER_PHASE_ASSEMBLY:
             return "assembly";
@@ -2992,8 +2998,8 @@ shoebill_compiler_artifact_name(uint32_t type)
         case SHOEBILL_COMPILER_ARTIFACT_ASSEMBLY:
             return "assembly";
 
-        case SHOEBILL_COMPILER_ARTIFACT_QBE_IR:
-            return "qbe-ir";
+        case SHOEBILL_COMPILER_ARTIFACT_LLVM_IR:
+            return "llvm-ir";
 
         case SHOEBILL_COMPILER_ARTIFACT_DEBUG_SYMBOLS:
             return "debug-symbols";
@@ -3080,8 +3086,8 @@ shoebill_compiler_tool_name(uint32_t tool)
         case SHOEBILL_COMPILER_TOOL_VITTE:
             return "vitte";
 
-        case SHOEBILL_COMPILER_TOOL_QBE:
-            return "qbe";
+        case SHOEBILL_COMPILER_TOOL_LLVM:
+            return "llvm";
 
         case SHOEBILL_COMPILER_TOOL_CC:
             return "cc";
@@ -3406,9 +3412,9 @@ shoebill_compiler_header_self_test(void)
     SHOEBILL_COMPILER_TEST(
         strcmp(
             shoebill_compiler_tool_name(
-                SHOEBILL_COMPILER_TOOL_QBE
+                SHOEBILL_COMPILER_TOOL_LLVM
             ),
-            "qbe"
+            "llvm"
         ) == 0
     );
 

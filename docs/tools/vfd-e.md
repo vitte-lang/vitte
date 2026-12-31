@@ -16,7 +16,7 @@ The source contains the display string `VFD Editor 1.0_12.2026`. It mirrors the 
 
 ## Build and run
 
-The host build requires Vitte, QBE, Make, and a native C compiler:
+The host build requires Vitte, LLVM 23.1.8 or newer, Make, and a native C compiler. Its source may use language features that the current LLVM backend does not yet lower:
 
 ```sh
 ./vfd-editor/build.sh

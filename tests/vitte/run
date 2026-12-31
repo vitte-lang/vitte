@@ -15,20 +15,20 @@ for source in tests/vitte/*.vit; do
 	}
 done
 
-if ! grep -F 'call $vitte_io_output_string' "$tmpdir/core.vit.ssa" >/dev/null; then
+if ! grep -F 'call i64 @vitte_io_output_string' "$tmpdir/core.vit.ssa" >/dev/null; then
 	echo "Vitte output statements did not generate runtime calls" >&2
 	exit 1
 fi
-if ! grep -F 'call $vitte_strcmp' "$tmpdir/expressions.vit.ssa" >/dev/null; then
+if ! grep -F 'call i1 @vitte_strcmp' "$tmpdir/expressions.vit.ssa" >/dev/null; then
 	echo "Vitte string equality did not generate a runtime call" >&2
 	exit 1
 fi
-if ! grep -F '3-element array of i32' "$tmpdir/inference.vit.ssa" >/dev/null; then
+if ! grep -F '[3 x i32]' "$tmpdir/inference.vit.ssa" >/dev/null; then
 	echo "Inferred array literals did not produce a fixed i32 array type" >&2
 	exit 1
 fi
-if ! grep -F 'function w $child.child_value' "$tmpdir/local_imports.vit.ssa" >/dev/null ||
-	! grep -F 'function w $modules.relative.root.relative_value' "$tmpdir/local_imports.vit.ssa" >/dev/null; then
+if ! grep -F 'define internal i32 @child.child_value(' "$tmpdir/local_imports.vit.ssa" >/dev/null ||
+	! grep -F 'define internal i32 @modules.relative.root.relative_value(' "$tmpdir/local_imports.vit.ssa" >/dev/null; then
 	echo "Vitte imported module definitions were not emitted" >&2
 	exit 1
 fi

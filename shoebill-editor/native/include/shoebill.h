@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * Native public interface
@@ -189,8 +195,8 @@ extern "C" {
 #define SHOEBILL_ENABLE_COMPILER 0
 #endif
 
-#ifndef SHOEBILL_ENABLE_QBE
-#define SHOEBILL_ENABLE_QBE 0
+#ifndef SHOEBILL_ENABLE_LLVM
+#define SHOEBILL_ENABLE_LLVM 0
 #endif
 
 #ifndef SHOEBILL_ENABLE_TERMINAL
@@ -289,8 +295,8 @@ extern "C" {
 #error "DAP requires the debugger subsystem"
 #endif
 
-#if SHOEBILL_ENABLE_QBE && !SHOEBILL_ENABLE_COMPILER
-#error "QBE integration requires the compiler subsystem"
+#if SHOEBILL_ENABLE_LLVM && !SHOEBILL_ENABLE_COMPILER
+#error "LLVM integration requires the compiler subsystem"
 #endif
 
 /* ============================================================
@@ -301,7 +307,7 @@ extern "C" {
 #define SHOEBILL_FEATURE_SDL3           (UINT64_C(1) << 1)
 #define SHOEBILL_FEATURE_SDL3_TTF       (UINT64_C(1) << 2)
 #define SHOEBILL_FEATURE_COMPILER       (UINT64_C(1) << 3)
-#define SHOEBILL_FEATURE_QBE            (UINT64_C(1) << 4)
+#define SHOEBILL_FEATURE_LLVM            (UINT64_C(1) << 4)
 #define SHOEBILL_FEATURE_TERMINAL       (UINT64_C(1) << 5)
 #define SHOEBILL_FEATURE_DEBUGGER       (UINT64_C(1) << 6)
 #define SHOEBILL_FEATURE_DAP            (UINT64_C(1) << 7)
@@ -402,7 +408,7 @@ extern "C" {
 
 #define SHOEBILL_ENV_COMPILER       "SHOEBILL_COMPILER"
 #define SHOEBILL_ENV_DEBUGGER       "SHOEBILL_DEBUGGER"
-#define SHOEBILL_ENV_QBE            "SHOEBILL_QBE"
+#define SHOEBILL_ENV_LLVM_CONFIG     "SHOEBILL_LLVM_CONFIG"
 #define SHOEBILL_ENV_GIT            "SHOEBILL_GIT"
 
 #define SHOEBILL_ENV_PORTABLE       "SHOEBILL_PORTABLE"
@@ -768,8 +774,8 @@ shoebill_public_compiled_features(void)
     features |= SHOEBILL_FEATURE_COMPILER;
 #endif
 
-#if SHOEBILL_ENABLE_QBE
-    features |= SHOEBILL_FEATURE_QBE;
+#if SHOEBILL_ENABLE_LLVM
+    features |= SHOEBILL_FEATURE_LLVM;
 #endif
 
 #if SHOEBILL_ENABLE_TERMINAL
@@ -904,8 +910,8 @@ shoebill_public_feature_name(uint64_t feature)
         case SHOEBILL_FEATURE_COMPILER:
             return "compiler";
 
-        case SHOEBILL_FEATURE_QBE:
-            return "qbe";
+        case SHOEBILL_FEATURE_LLVM:
+            return "llvm";
 
         case SHOEBILL_FEATURE_TERMINAL:
             return "terminal";
@@ -992,8 +998,8 @@ shoebill_public_feature_description(uint64_t feature)
         case SHOEBILL_FEATURE_COMPILER:
             return "Vitte compiler integration";
 
-        case SHOEBILL_FEATURE_QBE:
-            return "QBE backend integration";
+        case SHOEBILL_FEATURE_LLVM:
+            return "LLVM backend integration";
 
         case SHOEBILL_FEATURE_TERMINAL:
             return "Integrated terminal";
@@ -1141,7 +1147,7 @@ shoebill_public_resolve_dependencies(
         features |= SHOEBILL_FEATURE_DEBUGGER;
     }
 
-    if (features & SHOEBILL_FEATURE_QBE) {
+    if (features & SHOEBILL_FEATURE_LLVM) {
         features |= SHOEBILL_FEATURE_COMPILER;
     }
 
@@ -2691,9 +2697,9 @@ shoebill_public_self_test(void)
 
     SB_PUBLIC_TEST(
         shoebill_public_resolve_dependencies(
-            SHOEBILL_FEATURE_QBE
+            SHOEBILL_FEATURE_LLVM
         ) ==
-        (SHOEBILL_FEATURE_QBE |
+        (SHOEBILL_FEATURE_LLVM |
          SHOEBILL_FEATURE_COMPILER)
     );
 

@@ -156,7 +156,7 @@ The POSIX branch uses `read`, `write`, `open`, `pipe`, `dup`, `lseek`, `poll`,
 `isatty`, `ioctl(TIOCGWINSZ)`, PTYs, and ANSI sequences. The current revision's
 runtime tests pass on macOS ARM64 and Debian GNU/Linux ARM64/glibc in a
 container. The compiler frontend successfully checks the IO and time Vitte
-sources in that Linux container, but QBE was unavailable there, so Linux native
+sources in that Linux container, but LLVM was unavailable there, so Linux native
 executable generation was not verified. BSD validation has not been run. The
 Windows CRT branch is present but has not been compiled or run; Windows, BSD,
 x86, and Windows ARM64 compatibility are not claimed. See [IO_SYSTEM.md](../../IO_SYSTEM.md)
@@ -164,8 +164,13 @@ for the test matrix and exact evidence.
 
 ## Tests
 
-`tests/vitte/io.vit` exercises redirected stdin, pipe read/write and EOF, scanner
-validation, UTF-8 validation, and numeric output through the aggregate IO import.
+`tests/vitte/io.vit` records the intended redirected stdin, pipe read/write and
+EOF, scanner validation, UTF-8 validation, and numeric output coverage. The
+current LLVM backend does not lower Vitte pointer types or by-value `String`
+and slice arguments for external C calls, so this source-level integration
+case is not currently executable through LLVM AOT. Runtime behavior is covered
+at the C boundary by `tests/runtime.c`; frontend module checks do not prove
+native ABI compatibility.
 `tests/buffered_writer.vit` verifies buffered state transitions, flush, and close.
 `tests/runtime.c` covers runtime-level EOF, truncation, files and seeking,
 broken pipes, numeric limits, binary data, overlap, UTF-8 edge cases, time

@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Small dependency-free tests for the infrastructure report/exit semantics."""
 
 import unittest
@@ -21,7 +27,7 @@ class RunnerClassificationTests(unittest.TestCase):
     def test_junit_distinguishes_skip_and_failure(self):
         xml = junit_xml(
             [
-                Suite("not-installed", [], {}, status="SKIP", reason="QBE unavailable"),
+                Suite("not-installed", [], {}, status="SKIP", reason="LLVM compiler unavailable"),
                 Suite("known-failure", [], {}, status="XFAIL", reason="expected failure"),
                 Suite("broken", [], {}, status="FAIL", exit_code=1, reason="assertion mismatch"),
                 Suite("unexpected-pass", [], {}, status="XPASS", exit_code=0, reason="unexpected pass"),
@@ -32,7 +38,7 @@ class RunnerClassificationTests(unittest.TestCase):
         )
         self.assertIn('skipped="2"', xml)
         self.assertIn('failures="2"', xml)
-        self.assertIn("QBE unavailable", xml)
+        self.assertIn("LLVM compiler unavailable", xml)
         self.assertIn("assertion mismatch", xml)
 
 

@@ -12,9 +12,10 @@ This page separates the compiler command line from independent tools. A source f
 
 | Component | Role | Version evidence | Distribution state |
 | --- | --- | --- | --- |
-| Vitte compiler and CLI | Check, build, run, manage packages, and diagnose programs | Compiler `{{ site.vitte_version }}` | One macOS ARM64 installer in the current GitHub pre-release. |
-| `vitte-lsp` | C Language Server over stdio | Built with this compiler checkout | Server provides document synchronization, compiler diagnostics and full-document formatting. |
+| Vitte compiler and CLI | Check, build, run, manage packages, and diagnose programs | Source compiler `{{ site.vitte_version }}` | Current public GitHub asset is the older QBE pre-release; the external APT package also bundles QBE. Neither is the LLVM-only compiler from this checkout. |
+| `vitte-lsp` | Persistent C Language Server over stdio | Built with this compiler checkout | Compiler-backed diagnostics, formatting, semantic snapshots and the document requests listed on the [LSP page]({{ '/tools/lsp/' | relative_url }}). |
 | [`vittec --editor-json`]({{ '/tools/compiler-editor-api/' | relative_url }}) | Batch semantic snapshot | Current compiler checkout | Emits checked scopes, symbols, signatures, aggregate member shapes, visibility, source locations, and resolved import-use and collision facts. |
+| [`libvitte`]({{ '/libvitte/' | relative_url }}) | Versioned C API | Static archive and POSIX shared library | Reusable contexts and source sessions for semantic analysis, compilation, cancellation, and diagnostics. |
 | [`vittec --editor-query LINE CHARACTER`]({{ '/tools/compiler-editor-api/' | relative_url }}) | One-position semantic query | Current compiler checkout | Resolves the identifier at a cursor position and returns known references; the compiler still performs a full semantic pass per uncached request. |
 | [Vitte Language Support for Visual Studio Code]({{ '/tools/vscode-extension/' | relative_url }}) | Independent VS Code client and bundled TypeScript language server | See the extension repository's versioned capability matrix | Editor support is source-derived for several requests; only tested capabilities are advertised. |
 | `vitte-fmt` | Native `.vit` / `.vitl` formatter | Built with this compiler checkout | Included in source builds and Linux/macOS installer paths. |
@@ -25,11 +26,20 @@ This page separates the compiler command line from independent tools. A source f
 
 ## Language server
 
-`vitte-lsp --stdio` is implemented in C and uses the compiler to produce diagnostics. It does not currently advertise completion, hover, go-to-definition, refactoring, workspace symbol search, or an index. See the [language server page]({{ '/tools/lsp/' | relative_url }}).
+`vitte-lsp --stdio` implements the LSP lifecycle and a documented set of
+document requests, including hover, completion, signature help, navigation,
+references, rename, symbols, semantic tokens, inlay hints, and formatting.
+It stores the semantic snapshot for an open document version, so semantic
+queries do not start a compiler process per request. A document open or edit
+still runs a full semantic analysis; closed workspace files are not indexed
+exhaustively. The server does not advertise workspace symbols, implementations,
+code actions, code lens, or call/type hierarchy. See the
+[language server page]({{ '/tools/lsp/' | relative_url }}) for capability,
+cancellation, and platform limits.
 
 ## Formatter and debugger
 
-The native formatter accepts parser-valid source and operates on files or directories. Through LSP, it provides full-document formatting, but not range or on-type formatting. The debugger frontend uses the host's available native debugger, and source-level variables and full type locations are not yet emitted by the compiler. See [Formatter]({{ '/tools/formatter/' | relative_url }}), [Language server]({{ '/tools/lsp/' | relative_url }}), and [Debugger]({{ '/tools/debugger/' | relative_url }}).
+The native formatter accepts parser-valid source and operates on files or directories. Through LSP, it provides full-document, range, and newline-triggered on-type formatting under the limits listed on its protocol page. The debugger frontend uses available host debugger tools; current LLVM debug metadata covers lines and selected scalar parameters/locals, not complete source-level values. See [Formatter]({{ '/tools/formatter/' | relative_url }}), [Language server]({{ '/tools/lsp/' | relative_url }}), and [Debugger]({{ '/tools/debugger/' | relative_url }}).
 
 ## Editor integrations
 

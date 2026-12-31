@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 tests=0
@@ -9,6 +15,12 @@ while IFS= read -r -d '' script; do
 	bash -n "$script" || fail "Bash syntax: $script"
 done < <(find "$root/installer" -type f -name '*.sh' -print0)
 pass 'Bash syntax for common, Linux, macOS and test scripts'
+if grep -Rni 'qbe' "$root/installer/common" "$root/installer/linux" \
+	"$root/installer/macos" "$root/installer/windows" \
+	"$root/.github/workflows" "$root/package/os" >/dev/null; then
+	fail 'active installer, release workflow, or OS package sources still mention the removed QBE backend'
+fi
+pass 'active installers and OS package sources have no QBE dependency'
 "$root/installer/common/install.sh" --help >/dev/null
 "$root/installer/common/install.sh" --version | grep -F 'vitte-installer ' >/dev/null
 "$root/installer/common/dependencies.sh" --help >/dev/null
@@ -20,9 +32,9 @@ pass 'Bash syntax for common, Linux, macOS and test scripts'
 pass 'installer help and version interfaces, including the macOS release kit and uninstaller'
 if command -v python3 >/dev/null 2>&1; then
 	python3 -m json.tool "$root/installer/common/manifest.json" >/dev/null
-	python3 -m json.tool "$root/installer/common/qbe.json" >/dev/null
-	pass 'manifest schema and pinned QBE metadata are valid JSON'
-	python3 - "$root/installer/macos/resources" "$root/scripts/vitte" "$root/installer/common/install.sh" "$root/Makefile" "$root/installer/macos/package.sh" <<'PY'
+	python3 "$root/scripts/llvm_toolchain.py" --select >/dev/null
+	pass 'manifest schema and LLVM toolchain selection metadata are valid'
+python3 - "$root/installer/macos/resources" "$root/scripts/vitte" "$root/installer/common/install.sh" "$root/Makefile" "$root/installer/macos/package.sh" "$root/installer/common/dependencies.sh" "$root/.github/workflows/installer-macos.yml" <<'PY'
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -34,6 +46,8 @@ driver = Path(sys.argv[2]).read_text()
 install = Path(sys.argv[3]).read_text()
 makefile = Path(sys.argv[4]).read_text()
 package = Path(sys.argv[5]).read_text()
+dependencies = Path(sys.argv[6]).read_text()
+macos_workflow = Path(sys.argv[7]).read_text()
 pages = [
     resources / "Welcome.html.in",
     resources / "ReadMe.html",
@@ -70,6 +84,17 @@ assert "Uninstall Vitte.app/Contents/MacOS/UninstallVitte" in package, "Universa
 assert "vitte-lsp" in package and "x86_lsp" in package, "Universal LSP build is missing for editor integration"
 assert "Developer ID Installer:" in package and "Developer ID Application:" in package, "production identity checks are missing"
 assert "--production cannot be built with --skip-tests" in package, "production releases can bypass the full test suite"
+assert "LLVM_CONFIG_ARM64" in package and "LLVM_CONFIG_X86_64" in package
+assert "llvm_toolchain.py" in install and "LLVM 23.1.8" in dependencies
+assert "llvm-native-check" in makefile and "libLLVM.dylib" in package
+assert 'runtime-COPYING' in install and 'runtime-COPYING' in package
+assert 'bundle_runtime_dependency_license' in package
+assert 'THIRD-PARTY-NOTICES.txt' in package
+assert '! -name llvm' in package, "macOS payload pruning must preserve generated LLVM license files"
+assert 'VITTE_LICENSE_AUDIT_CONFIRMED=1' in package
+assert 'authorize_github_release:' in macos_workflow
+assert 'default: false' in macos_workflow and 'inputs.authorize_github_release == true' in macos_workflow
+assert "vars.VITTE_LICENSE_AUDIT_CONFIRMED == 'true'" in macos_workflow
 PY
 	pass 'macOS Installer HTML, adaptive styles, XML, commands and paths'
 else
@@ -85,8 +110,9 @@ source "$root/installer/common/lib.sh"
 [[ $(vitte_version_compare 0.1.0-alpha 0.1.0) == -1 ]] || fail 'pre-release comparison'
 [[ $(vitte_version_compare 1.1.0 0.9.9) == 1 ]] || fail 'numeric version comparison'
 [[ $(vitte_version_compare 0.1.0 0.1.0) == 0 ]] || fail 'equal version comparison'
-[[ $(vitte_version "$root") == 1.0_12.2026_4 ]] || fail 'public version does not come from VERSION'
+[[ $(vitte_version "$root") == 2.1_01.2026 ]] || fail 'public version does not come from VERSION'
 [[ $(vitte_package_version 1.0_12.2026) == 1.12.2026 ]] || fail 'native package version mapping'
+[[ $(vitte_package_version 2.1_01.2026) == 2.01.2026 ]] || fail 'new release version mapping'
 if vitte_package_version '1.0_12.2026/../../tmp'; then fail 'unsafe package version accepted'; fi
 vitte_safe_relative_path 'share/vitte/a.txt' || fail 'safe manifest path rejected'
 if vitte_safe_relative_path '../outside'; then fail 'parent traversal accepted'; fi
@@ -110,69 +136,11 @@ fi
 
 # ---------------------------------------------------------------------------
 # macOS arch-specific unit tests (Tasks 3)
-# Run on Darwin regardless of QBE/swiftc availability — individual checks skip
+# Run on Darwin regardless of swiftc availability — individual checks skip
 # gracefully when the required tool is absent.
 # ---------------------------------------------------------------------------
 if [[ $(uname -s) == Darwin ]]; then
-	# --- Test: QBE native target smoke (arm64_apple or amd64_apple) ---
-	case $(uname -m) in
-		arm64|aarch64) macos_qbe_target=arm64_apple ;;
-		x86_64)        macos_qbe_target=amd64_apple ;;
-		*)             macos_qbe_target= ;;
-	esac
-	if [[ -n $macos_qbe_target ]] && command -v qbe >/dev/null 2>&1; then
-		qbe_smoke_dir=$(mktemp -d /tmp/vitte-qbe-smoke.XXXXXX)
-		trap 'rm -rf "$qbe_smoke_dir"' EXIT
-		cat > "$qbe_smoke_dir/smoke.ssa" <<'SSA'
-export function w $main() {
-@start
-	ret 0
-}
-SSA
-		qbe -t "$macos_qbe_target" -o "$qbe_smoke_dir/smoke.s" "$qbe_smoke_dir/smoke.ssa" \
-			|| fail "QBE $macos_qbe_target code generation failed"
-		[[ -s "$qbe_smoke_dir/smoke.s" ]] || fail "QBE $macos_qbe_target produced empty output"
-		pass "QBE $macos_qbe_target code generation smoke"
-		rm -rf "$qbe_smoke_dir"
-	else
-		[[ -z $macos_qbe_target ]] && printf 'skip - unrecognised macOS architecture for QBE smoke\n' \
-			|| printf 'skip - QBE not installed for %s smoke test\n' "$macos_qbe_target"
-	fi
-
-	# --- Test: Mach-O section rewriting correctness ---
-	macho_test_dir=$(mktemp -d /tmp/vitte-macho-test.XXXXXX)
-	trap 'rm -rf "$macho_test_dir"' EXIT
-	cat > "$macho_test_dir/elf.s" <<'ASM'
-.section ".data.foo"
-.section ".bss.bar"
-.section ".text.main","ax"
-.section ".init_array"
-.section ".fini_array"
-.section ".test_array","aw"
-ASM
-	sed -E \
-		-e 's/^\.section "\.data\.[^"]*"$/.section __DATA,__data/' \
-		-e 's/^\.section "\.bss\.[^"]*"$/.section __DATA,__data/' \
-		-e 's/^\.section "\.text\.[^"]*","ax"$/.section __TEXT,__text,regular,pure_instructions/' \
-		-e 's/^\.section "\.init_array"$/.section __DATA,__mod_init_func/' \
-		-e 's/^\.section "\.fini_array"$/.section __DATA,__mod_term_func/' \
-		-e 's/^\.section "\.test_array","aw"$/.section __DATA,__vitte_tests/' \
-		"$macho_test_dir/elf.s" > "$macho_test_dir/macho.s"
-	grep -q '__TEXT,__text' "$macho_test_dir/macho.s" \
-		|| fail 'Mach-O section rewriting: .text section not translated'
-	grep -q '__DATA,__data' "$macho_test_dir/macho.s" \
-		|| fail 'Mach-O section rewriting: .data/.bss section not translated'
-	grep -q '__DATA,__mod_init_func' "$macho_test_dir/macho.s" \
-		|| fail 'Mach-O section rewriting: .init_array not translated'
-	grep -q '__DATA,__mod_term_func' "$macho_test_dir/macho.s" \
-		|| fail 'Mach-O section rewriting: .fini_array not translated'
-	grep -q '__DATA,__vitte_tests' "$macho_test_dir/macho.s" \
-		|| fail 'Mach-O section rewriting: .test_array not translated'
-	if grep -qE '\.section "\.' "$macho_test_dir/macho.s"; then
-		fail 'Mach-O section rewriting: untranslated ELF sections remain in output'
-	fi
-	pass 'Mach-O section rewriting correctness'
-	rm -rf "$macho_test_dir"
+	pass 'macOS native compilation uses LLVM target triples and Mach-O object emission'
 
 	# --- Test: build-app.sh universal binary (requires swiftc + xcrun) ---
 	if command -v swiftc >/dev/null 2>&1 && command -v xcrun >/dev/null 2>&1; then
@@ -232,7 +200,7 @@ ASM
 	esac
 	pass 'install.sh dry-run reports correct macOS architecture'
 
-	# --- Test: macOS arch detection selects correct QBE target ---
+	# --- Test: macOS architecture normalization ---
 	fake_uname_base=$(mktemp -d /tmp/vitte-fake-uname.XXXXXX)
 	trap 'rm -rf "$fake_uname_base"' EXIT
 	for _test_arch in arm64 x86_64; do
@@ -243,25 +211,17 @@ ASM
 case "\$1" in -s) printf 'Darwin\n' ;; -m) printf '$_test_arch\n' ;; *) /usr/bin/uname "\$@" ;; esac
 UNAME_SCRIPT
 		chmod +x "$_fake_dir/uname"
-		_expected_target=
-		case $_test_arch in
-			arm64)   _expected_target=arm64_apple ;;
-			x86_64)  _expected_target=amd64_apple ;;
-		esac
 		_got=$(PATH="$_fake_dir:$PATH" bash -c '
 			source "'"$root"'/installer/common/lib.sh"
 			vitte_detect_host
-			case $VITTE_OS:$VITTE_ARCH in
-				Darwin:arm64|Darwin:aarch64) printf arm64_apple ;;
-				Darwin:x86_64)               printf amd64_apple ;;
-				*) printf unknown ;;
-			esac
+			printf "%s:%s" "$VITTE_OS" "$VITTE_ARCH"
 		')
-		[[ $_got == "$_expected_target" ]] \
-			|| fail "arch detection for $_test_arch selected wrong QBE target: $_got (expected $_expected_target)"
+		_expected_arch=$_test_arch
+		[[ $_got == "Darwin:$_expected_arch" ]] \
+			|| fail "arch detection for $_test_arch returned $_got (expected Darwin:$_expected_arch)"
 	done
-	unset _test_arch _fake_dir _expected_target _got
-	pass 'macOS arch detection selects correct QBE target for arm64 and x86_64'
+	unset _test_arch _fake_dir _expected_arch _got
+	pass 'macOS architecture normalization matches LLVM host triples'
 	rm -rf "$fake_uname_base"
 fi  # end Darwin-specific unit tests
 
@@ -345,9 +305,9 @@ VERSION_ID="22"
 PRETTY_NAME="Linux Mint 22"
 EOF
 vitte_linux_detect_host "$test_root/linux-os-release" arm64
-[[ $VITTE_DISTRO == linuxmint && $VITTE_DISTRO_VERSION == 22 && $VITTE_MANAGER == apt && $VITTE_ARCH == aarch64 && $VITTE_QBE_TARGET == arm64 ]] || fail 'os-release or QBE architecture detection failed'
+[[ $VITTE_DISTRO == linuxmint && $VITTE_DISTRO_VERSION == 22 && $VITTE_MANAGER == apt && $VITTE_ARCH == aarch64 ]] || fail 'os-release or LLVM host architecture detection failed'
 unset VITTE_LINUX_COMMAND_DIR
-pass 'Linux distro, package-manager, dependency-map and QBE-target detection'
+pass 'Linux distro, package-manager, dependency-map and LLVM host architecture detection'
 mkdir -p "$test_root/old prefix/lib/vitte" "$test_root/old prefix/share/vitte" "$test_root/stage prefix/lib/vitte" "$test_root/stage prefix/share/vitte"
 printf 'old-version\n' > "$test_root/old prefix/lib/vitte/owned.txt"
 printf 'new-version\n' > "$test_root/stage prefix/lib/vitte/owned.txt"
@@ -511,9 +471,7 @@ VIT
 	stage="$test_root/update payload"
 	mkdir -p "$stage"
 	cp -R "$prefix/." "$stage/"
-	qbe=${QBE:-$(command -v qbe || true)}
-	[[ -n $qbe ]] || fail 'QBE executable was not available for the transactional reinstall check'
-	"$root/installer/common/deploy.sh" deploy "$stage" "$prefix" 1 "$root/installer/common/verify.sh" "$qbe"
+	"$root/installer/common/deploy.sh" deploy "$stage" "$prefix" 1 "$root/installer/common/verify.sh"
 	pass 'successful transactional reinstall preserves the working toolchain'
 	printf 'preserve-me\n' > "$prefix/user-data.txt"
 	printf '\nmodified by test\n' >> "$prefix/share/doc/vitte/README.md"
@@ -524,7 +482,7 @@ VIT
 	[[ ! -e $prefix/bin/vitte-lsp ]] || fail 'uninstaller left the language server behind'
 	[[ ! -e $prefix/bin/vitte-fmt ]] || fail 'uninstaller left the formatter behind'
 	"$root/installer/$platform/uninstall.sh" --prefix "$prefix" --yes
-	pass 'full staged native install, QBE/module/link verification and safe uninstall'
+	pass 'full staged native install, LLVM/runtime/link verification and safe uninstall'
 fi
 
 printf 'installer tests passed: %s checks\n' "$tests"

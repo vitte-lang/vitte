@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * Native Compiler Integration Bridge
@@ -1142,7 +1148,7 @@ static int32_t compiler_spawn(
 
     /*
      * Isolate the compiler in a process group.
-     * This permits cancellation of QBE, the assembler,
+     * This permits cancellation of LLVM, the assembler,
      * the linker and other child processes that remain
      * in the same process group.
      */
@@ -2434,12 +2440,12 @@ uint64_t shoebill_compiler_duration_ms(void)
  * Backend tool discovery
  * ============================================================ */
 
-bool shoebill_compiler_has_qbe(void)
+bool shoebill_compiler_has_llvm(void)
 {
     char path[SHOEBILL_COMPILER_MAX_PATH];
 
     return compiler_find_in_path(
-        "qbe",
+        "llvm-config",
         path,
         sizeof(path)
     );

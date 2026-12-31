@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -578,6 +584,9 @@ format_lines(const char *source, size_t length, struct source_line *lines,
 		if (!is_blank) indent_depth += line->continuation_depth;
 		if (!is_blank) append_spaces(out, indent_depth * 4);
 		if (line->has_code) {
+			if (line->token_count == 0 || line->first_token > tokens->length
+					|| line->token_count > tokens->length - line->first_token)
+				return 2;
 			for (size_t j = 0; j < line->token_count; ++j) {
 				size_t token_index = line->first_token + j;
 				if (j && space_between(tokens, token_index)) append_char(out, ' ');
@@ -632,8 +641,14 @@ vitte_format_source(const char *source_name, const char *source,
 	}
 	mark_generic_angles(&tokens);
 	struct output out = {0};
-	format_lines(source, source_length, lines, count, &tokens, &out);
+	int format_status = format_lines(source, source_length, lines, count,
+		&tokens, &out);
 	free(lines);
+	if (format_status != 0) {
+		free_tokens(&tokens);
+		free(out.data);
+		return format_status;
+	}
 	int equivalence = validate_pair(source_name, source, source_length,
 		out.data, out.length, &tokens);
 	free_tokens(&tokens);

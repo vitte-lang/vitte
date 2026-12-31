@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * FreeBSD Native Platform Backend
@@ -2698,9 +2704,9 @@ shoebill_freebsd_platform_has_vitte(void)
 }
 
 bool
-shoebill_freebsd_platform_has_qbe(void)
+shoebill_freebsd_platform_has_llvm(void)
 {
-    return shoebill_freebsd_platform_has_command("qbe");
+    return shoebill_freebsd_platform_has_command("llvm-config");
 }
 
 bool
@@ -4434,8 +4440,8 @@ int main(void)
     );
 
     printf(
-        "QBE:          %s\n",
-        shoebill_freebsd_platform_has_qbe()
+        "LLVM:          %s\n",
+        shoebill_freebsd_platform_has_llvm()
             ? "available"
             : "not found"
     );

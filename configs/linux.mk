@@ -6,11 +6,10 @@ BINDIR = $(PREFIX)/bin
 PLATFORM = linux
 # Defaults to x86_64; override with ARCH=aarch64 or riscv64 when needed.
 ARCH = x86_64
-QBEFLAGS =
 ASFLAGS =
 LDLINKFLAGS = --gc-sections -z noexecstack
 CFLAGS = -g -std=c11 -D_XOPEN_SOURCE=700 -Iinclude \
-	-Wall -Wextra -Werror -pedantic -Wno-unused-parameter
+	-Wall -Wextra -Werror -pedantic
 LDFLAGS =
 LIBS = -lm
 
@@ -18,7 +17,6 @@ LIBS = -lm
 CC = cc
 AS = as
 LD = ld
-QBE = qbe
 
 # build locations
 VITTECACHE = .cache

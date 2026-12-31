@@ -11,7 +11,7 @@ fields. New error templates must keep their category mapping in
 The compiler emits one severity today: `error`. Lexer and parser failures stop
 at the first error; semantic analysis can retain multiple errors. Warnings,
 warning configuration, and `--warnings-as-errors` are not available. The
-implementation preserves the existing C frontend and QBE backend.
+implementation preserves the existing C frontend and LLVM backend.
 
 Supported compiler options:
 
@@ -80,7 +80,7 @@ The corresponding JSON entry carries code `E0501`, severity `error`, category
 | E1402 | Output path could not be opened. |
 | E1403 | Unsupported compiler target. |
 | E1404 | Module contains no declarations. |
-| E1405 | QBE IL output could not be written. |
+| E1405 | Compiler output could not be written. |
 
 Codes E0101, E0001, and some catalogue entries are reserved or mapped for
 future errors; a code being documented does not imply every corresponding
@@ -102,7 +102,7 @@ of `make check`; the overall suite currently has an unrelated blocker in
 In the latest `make check`, runtime, lexer, parser, and diagnostic suites passed
 before the semantic-positive run stopped on eight existing errors in
 `package/core/numeric.vitl` (two `never`-flow diagnostics and six rejected
-integer-to-`f64` initializers). The later Vitte, CLI, native/QBE, stdlib, and
+integer-to-`f64` initializers). The later Vitte, CLI, native/LLVM, stdlib, and
 memory execution stages were therefore not reached by that command. The
 focused memory Vitte test was run separately and passed. No Linux, Windows, or
 other-architecture compiler build was performed for this diagnostics change.

@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -438,6 +444,7 @@ type_is_signed(struct context *ctx, const struct type *type)
 		assert(0); // Handled above
 	}
 	assert(0); // Unreachable
+	return false;
 }
 
 bool
@@ -971,6 +978,7 @@ promote_flexible(struct context *ctx,
 	default:
 		assert(0); // Invariant
 	}
+	return NULL;
 }
 
 bool
@@ -1171,6 +1179,7 @@ type_is_assignable(struct context *ctx,
 	}
 
 	assert(0); // Unreachable
+	return false;
 }
 
 static const struct type *
@@ -1327,12 +1336,35 @@ type_is_castable(struct context *ctx, const struct type *to, const struct type *
 	}
 
 	assert(0); // Unreachable
+	return NULL;
 }
 
 void
 builtin_types_init(const char *target)
 {
-	if (strcmp(target, "aarch64") == 0) {
+	if (strcmp(target, "i386") == 0 || strcmp(target, "i686") == 0
+			|| strcmp(target, "armv6") == 0 || strcmp(target, "armv7") == 0
+			|| strcmp(target, "riscv32") == 0 || strcmp(target, "wasm32") == 0) {
+		bool x86_32 = strcmp(target, "i386") == 0
+			|| strcmp(target, "i686") == 0;
+		builtin_type_f64.align = x86_32 ? 4 : 8;
+		builtin_type_int.size = 4;
+		builtin_type_int.align = 4;
+		builtin_type_uint.size = 4;
+		builtin_type_uint.align = 4;
+		builtin_type_uintptr.size = 4;
+		builtin_type_uintptr.align = 4;
+		builtin_type_i64.align = x86_32 ? 4 : 8;
+		builtin_type_u64.align = x86_32 ? 4 : 8;
+		builtin_type_null.size = 4;
+		builtin_type_null.align = 4;
+		builtin_type_size.size = 4;
+		builtin_type_size.align = 4;
+		builtin_type_str.size = 12;
+		builtin_type_str.align = 4;
+		builtin_type_valist.size = 4;
+		builtin_type_valist.align = 4;
+	} else if (strcmp(target, "aarch64") == 0) {
 		builtin_type_f64.align = 8;
 		builtin_type_int.size = 4;
 		builtin_type_int.align = 4;

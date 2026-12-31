@@ -1,5 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <assert.h>
 #include <ctype.h>
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -12,9 +19,33 @@
 #include "identifier.h"
 #include "lex.h"
 #include "parse.h"
+#include "profile_metrics.h"
 #include "types.h"
 #include "utf8.h"
 #include "util.h"
+
+struct parser_recovery {
+	jmp_buf environment;
+	struct parser_recovery *previous;
+	size_t delimiter_depth;
+	size_t indent_depth;
+	int start_line;
+	int start_column;
+};
+
+static struct parser_recovery *active_recovery;
+static bool tolerant_parser;
+static struct token recovery_lookahead;
+static bool has_recovery_lookahead;
+
+static noreturn void
+recover_lexical_error(void)
+{
+	if (tolerant_parser && active_recovery) {
+		longjmp(active_recovery->environment, 1);
+	}
+	abort();
+}
 
 FORMAT(2, 3) static noreturn void
 error(struct location loc, const char *fmt, ...)
@@ -23,6 +54,7 @@ error(struct location loc, const char *fmt, ...)
 	va_start(ap, fmt);
 	diagnostic_vemitf(DIAGNOSTIC_PARSER, loc, fmt, ap);
 	va_end(ap);
+	if (tolerant_parser && active_recovery) longjmp(active_recovery->environment, 1);
 	diagnostic_flush();
 	exit(EXIT_PARSE);
 }
@@ -62,6 +94,11 @@ vsynerr(struct token *tok, va_list ap)
 	}
 	diagnostic_emitf(DIAGNOSTIC_PARSER, tok->loc,
 		"syntax error: expected %s, found '%s'", expected, token_str(tok));
+	if (tolerant_parser && active_recovery) {
+		recovery_lookahead = *tok;
+		has_recovery_lookahead = true;
+		longjmp(active_recovery->environment, 1);
+	}
 	diagnostic_flush();
 	exit(EXIT_PARSE);
 }
@@ -100,6 +137,7 @@ static struct ast_expression *
 mkexpr(struct location loc)
 {
 	struct ast_expression *exp = xcalloc(1, sizeof(struct ast_expression));
+	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	exp->loc = loc;
 	return exp;
 }
@@ -108,6 +146,7 @@ static struct ast_type *
 mktype(struct location loc)
 {
 	struct ast_type *t = xcalloc(1, sizeof(struct ast_type));
+	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	t->loc = loc;
 	return t;
 }
@@ -117,6 +156,7 @@ mkfuncparams(struct location loc)
 {
 	struct ast_function_parameters *p =
 		xcalloc(1, sizeof(struct ast_function_parameters));
+	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	p->loc = loc;
 	return p;
 }
@@ -164,6 +204,7 @@ parse_type_name(struct lexer *lexer)
 {
 	struct token tok;
 	enum lexical_token kind = lex(lexer, &tok);
+	if (kind == T_NONE && tolerant_parser) recover_lexical_error();
 	if (kind != T_NAME && kind != T_RESERVED) {
 		synerr(&tok, T_NAME, T_EOF);
 	}
@@ -299,6 +340,7 @@ parse_arguments(struct lexer *lexer, enum lexical_token closing)
 	for (;;) {
 		struct ast_expression_list *argument =
 			xcalloc(1, sizeof(struct ast_expression_list));
+		vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 		*next = argument;
 		argument->expr = parse_expression_impl(lexer);
 		next = &argument->next;
@@ -356,6 +398,10 @@ parse_primary_expression(struct lexer *lexer)
 		expr->type = EXPR_LITERAL;
 		expr->literal.storage = STORAGE_NULL;
 		break;
+	case T_NONE:
+		if (!tolerant_parser) synerr(&tok, T_LITERAL, T_TRUE, T_FALSE,
+			T_NAME, T_LPAREN, T_LBRACKET, T_EOF);
+		recover_lexical_error();
 	case T_LPAREN:
 		expr = parse_expression_impl(lexer);
 		want(lexer, T_RPAREN, NULL);
@@ -568,6 +614,83 @@ parse_expression_impl(struct lexer *lexer)
 	return parse_or_expression(lexer);
 }
 
+static bool
+recovery_keyword(enum lexical_token token)
+{
+	switch (token) {
+	case T_PROC: case T_EXTERN: case T_STRUCT: case T_CONST: case T_MUT:
+	case T_IMPORT: case T_IF: case T_ELIF: case T_ELSE: case T_WHILE:
+	case T_FOR: case T_PRINTN: case T_PRINTLN: case T_RETURN:
+	case T_BREAK: case T_CONTINUE:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static void
+recover_parser(struct lexer *lexer, const struct parser_recovery *frame)
+{
+	lexer->nun = 0;
+	lexer->ndelimiters = frame->delimiter_depth;
+	if (has_recovery_lookahead) {
+		struct token token = recovery_lookahead;
+		has_recovery_lookahead = false;
+		if (token.token == T_NEWLINE || token.token == T_DEDENT
+				|| token.token == T_EOF
+				|| (token.loc.lineno > frame->start_line
+					&& (recovery_keyword(token.token)
+						|| (frame->start_column > 0
+							&& token.loc.colno <= frame->start_column)))) {
+			unlex(lexer, &token);
+			return;
+		}
+	}
+	for (;;) {
+		struct token token;
+		enum lexical_token kind = lex(lexer, &token);
+		if (kind == T_EOF) { unlex(lexer, &token); return; }
+		if (kind == T_DEDENT) {
+			if (lexer->nindents < frame->indent_depth) {
+				unlex(lexer, &token);
+				return;
+			}
+			continue;
+		}
+		if (kind == T_NEWLINE && lexer->nindents <= frame->indent_depth)
+			return;
+		if (token.loc.lineno > frame->start_line
+				&& (recovery_keyword(kind)
+					|| (frame->start_column > 0
+						&& token.loc.colno <= frame->start_column))) {
+			unlex(lexer, &token);
+			return;
+		}
+	}
+}
+
+static void
+parser_recovered_error(struct location loc, const char *message)
+{
+	if (tolerant_parser) diagnostic_emitf(DIAGNOSTIC_PARSER, loc, "%s", message);
+	else error(loc, "%s", message);
+}
+
+static void
+skip_indented_region(struct lexer *lexer)
+{
+	size_t target_depth = lexer->nindents ? lexer->nindents - 1 : 0;
+	struct token tok;
+	for (;;) {
+		enum lexical_token kind = lex(lexer, &tok);
+		if (kind == T_EOF) { unlex(lexer, &tok); return; }
+		if (kind == T_DEDENT && lexer->nindents <= target_depth) {
+			if (lexer->nindents < target_depth) unlex(lexer, &tok);
+			return;
+		}
+	}
+}
+
 static struct ast_expression *
 parse_indented_block(struct lexer *lexer, bool allow_empty)
 {
@@ -582,6 +705,12 @@ parse_indented_block(struct lexer *lexer, bool allow_empty)
 		empty->compound.list.expr->type = EXPR_YIELD;
 		return empty;
 	}
+	if (tolerant_parser && lexer->nindents > 1
+			&& lexer->indents[lexer->nindents - 1]
+				!= lexer->indents[lexer->nindents - 2] + 4) {
+		parser_recovered_error(tok.loc,
+			"block indentation must increase by four spaces");
+	}
 	struct ast_expression *block = mkexpr(tok.loc);
 	block->type = EXPR_COMPOUND;
 	struct ast_expression_list *head = NULL;
@@ -593,14 +722,35 @@ parse_indented_block(struct lexer *lexer, bool allow_empty)
 		}
 		if (kind == T_EOF) synerr(&tok, T_DEDENT, T_EOF);
 		if (kind == T_INDENT) {
-			error(tok.loc, "unexpected indentation inside block");
+			if (!tolerant_parser) error(tok.loc, "unexpected indentation inside block");
+			parser_recovered_error(tok.loc, "unexpected indentation inside block");
+			skip_indented_region(lexer);
+			continue;
 		}
 		if (kind == T_NEWLINE) continue;
 		unlex(lexer, &tok);
+		struct parser_recovery frame = {
+			.previous = active_recovery,
+			.delimiter_depth = lexer->ndelimiters,
+			.indent_depth = lexer->nindents,
+			.start_line = tok.loc.lineno,
+			.start_column = tok.loc.colno,
+		};
+		struct ast_expression *statement = NULL;
 		bool compound = false;
+		has_recovery_lookahead = false;
+		active_recovery = &frame;
+		if (setjmp(frame.environment) != 0) {
+			active_recovery = frame.previous;
+			recover_parser(lexer, &frame);
+			continue;
+		}
+		statement = parse_statement(lexer, &compound);
+		active_recovery = frame.previous;
 		struct ast_expression_list *item =
 			xcalloc(1, sizeof(struct ast_expression_list));
-		item->expr = parse_statement(lexer, &compound);
+		vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
+		item->expr = statement;
 		*tail = item;
 		tail = &item->next;
 		if (!compound) {
@@ -609,8 +759,13 @@ parse_indented_block(struct lexer *lexer, bool allow_empty)
 				break;
 			}
 			if (kind == T_INDENT) {
-				error(tok.loc,
+				if (!tolerant_parser)
+					error(tok.loc,
+						"unexpected indentation after a simple statement");
+				parser_recovered_error(tok.loc,
 					"unexpected indentation after a simple statement");
+				skip_indented_region(lexer);
+				continue;
 			}
 			if (kind != T_NEWLINE) synerr(&tok, T_NEWLINE, T_DEDENT, T_EOF);
 		}
@@ -779,6 +934,9 @@ parse_statement(struct lexer *lexer, bool *compound)
 	unlex(lexer, &tok);
 	struct ast_expression *left = parse_expression_impl(lexer);
 	lex(lexer, &tok);
+	if (tolerant_parser && tok.token == T_NONE) {
+		recover_lexical_error();
+	}
 	enum binarithm_operator op;
 	if (!parse_assignment_operator(tok.token, &op)) { unlex(lexer, &tok); return left; }
 	struct ast_expression *assign = mkexpr(tok.loc);
@@ -858,6 +1016,12 @@ parse_struct_fields(struct lexer *lexer)
 		unlex(lexer, &tok);
 		return type;
 	}
+	if (tolerant_parser && lexer->nindents > 1
+			&& lexer->indents[lexer->nindents - 1]
+				!= lexer->indents[lexer->nindents - 2] + 4) {
+		parser_recovered_error(tok.loc,
+			"struct field indentation must increase by four spaces");
+	}
 	struct ast_struct_union_field *head = NULL;
 	struct ast_struct_union_field **next = &head;
 	for (;;) {
@@ -865,10 +1029,16 @@ parse_struct_fields(struct lexer *lexer)
 		if (kind == T_DEDENT) break;
 		if (kind == T_NEWLINE) continue;
 		if (kind == T_INDENT) {
-			error(tok.loc, "unexpected indentation in struct declaration");
+			if (!tolerant_parser)
+				error(tok.loc, "unexpected indentation in struct declaration");
+			parser_recovered_error(tok.loc,
+				"unexpected indentation in struct declaration");
+			skip_indented_region(lexer);
+			continue;
 		}
 		if (kind != T_NAME) synerr(&tok, T_NAME, T_DEDENT, T_EOF);
 		struct ast_struct_union_field *field = xcalloc(1, sizeof(*field));
+		vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 		*next = field;
 		next = &field->next;
 		field->name = tok.name;
@@ -926,6 +1096,7 @@ static struct ast_imports *
 parse_import_declaration(struct lexer *lexer, struct token directive)
 {
 	struct ast_imports *import = xcalloc(1, sizeof(*import));
+	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	import->loc = directive.loc;
 	const char *path = full_sources && directive.loc.file >= 0
 		? full_sources[directive.loc.file] : sources[directive.loc.file];
@@ -990,11 +1161,32 @@ parse_program(struct lexer *lexer, struct ast_subunit *subunit)
 {
 	struct ast_decls **next_decl = &subunit->decls;
 	struct ast_imports **next_import = &subunit->imports;
-	struct token tok;
 	for (;;) {
 		parse_separators(lexer);
+		struct parser_recovery frame = {
+			.previous = active_recovery,
+			.delimiter_depth = lexer->ndelimiters,
+			.indent_depth = lexer->nindents,
+			.start_line = lexer->loc.lineno,
+		};
+		has_recovery_lookahead = false;
+		active_recovery = &frame;
+		if (setjmp(frame.environment) != 0) {
+			active_recovery = frame.previous;
+			recover_parser(lexer, &frame);
+			continue;
+		}
+		struct token tok;
 		enum lexical_token kind = lex(lexer, &tok);
-		if (kind == T_EOF) break;
+		if (kind == T_EOF) {
+			active_recovery = frame.previous;
+			break;
+		}
+		if (kind == T_NONE) {
+			active_recovery = frame.previous;
+			recover_parser(lexer, &frame);
+			continue;
+		}
 		if (kind == T_INDENT) {
 			error(tok.loc, "unexpected indentation at top level");
 		}
@@ -1002,26 +1194,23 @@ parse_program(struct lexer *lexer, struct ast_subunit *subunit)
 			error(tok.loc, "unexpected dedentation at top level");
 		}
 		bool compound = kind == T_PROC || kind == T_STRUCT;
+		struct ast_imports *parsed_import = NULL;
+		struct ast_decl parsed_decl = {0};
 		if (kind == T_IMPORT) {
-			struct ast_imports *import =
-				parse_import_declaration(lexer, tok);
-			*next_import = import;
-			next_import = &import->next;
+			if (tok.name && tok.name[0])
+				parsed_import = parse_import_declaration(lexer, tok);
 		} else {
-			struct ast_decls *item = xcalloc(1, sizeof(*item));
-			item->decl.loc = tok.loc;
-			*next_decl = item;
-			next_decl = &item->next;
+			parsed_decl.loc = tok.loc;
 			if (kind == T_EXTERN) {
 				struct token proc;
 				if (lex(lexer, &proc) != T_PROC) synerr(&proc, T_PROC, T_EOF);
-				parse_procedure(lexer, &item->decl, true, tok.loc);
+				parse_procedure(lexer, &parsed_decl, true, tok.loc);
 			} else if (kind == T_PROC) {
-				parse_procedure(lexer, &item->decl, false, tok.loc);
+				parse_procedure(lexer, &parsed_decl, false, tok.loc);
 			} else if (kind == T_STRUCT) {
-				parse_struct_declaration(lexer, &item->decl, tok);
+				parse_struct_declaration(lexer, &parsed_decl, tok);
 			} else if (kind == T_CONST || kind == T_MUT) {
-				parse_global_declaration(lexer, &item->decl, kind);
+				parse_global_declaration(lexer, &parsed_decl, kind);
 			} else {
 				synerr(&tok, T_PROC, T_EXTERN, T_STRUCT, T_CONST, T_MUT,
 					T_IMPORT, T_EOF);
@@ -1035,13 +1224,28 @@ parse_program(struct lexer *lexer, struct ast_subunit *subunit)
 		} else {
 			synerr(&tok, T_NEWLINE, T_EOF);
 		}
+		active_recovery = frame.previous;
+		if (parsed_import) {
+			*next_import = parsed_import;
+			next_import = &parsed_import->next;
+		} else if (kind != T_IMPORT) {
+			struct ast_decls *item = xcalloc(1, sizeof(*item));
+			vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
+			item->decl = parsed_decl;
+			*next_decl = item;
+			next_decl = &item->next;
+		}
 	}
 }
 
 void
 parse(struct lexer *lexer, struct ast_subunit *subunit)
 {
+	tolerant_parser = lexer->tolerant;
+	active_recovery = NULL;
 	parse_program(lexer, subunit);
+	active_recovery = NULL;
+	tolerant_parser = false;
 }
 
 struct ident *

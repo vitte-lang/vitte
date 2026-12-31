@@ -8,7 +8,7 @@ section_url: /language/reference/
 
 # Type system
 
-Vitte uses static types checked before QBE generation. The compiler recognizes the same 64-bit target model for its configured QBE architectures `x86_64`, `aarch64`, and `riscv64`; a target mapping is not a portability certification. Detailed implementation notes are maintained in `TYPE_SYSTEM.md` in the repository.
+Vitte uses static types checked before LLVM lowering. The current backend is validated only for the host configuration exercised by the tests; LLVM target availability is not a portability certification. Detailed implementation notes are maintained in `TYPE_SYSTEM.md` in the repository.
 
 ## Primitive types
 

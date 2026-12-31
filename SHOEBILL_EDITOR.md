@@ -4,7 +4,7 @@
 
 Cette livraison est un premier éditeur graphique natif exécutable, pas l’IDE professionnel complet décrit dans le cahier des charges. Elle valide les fondations de la phase A et une tranche utilisable de la phase B : fenêtre SDL3, texte affiché, édition au clavier, ouverture par chemin, sauvegarde atomique et bundle macOS local.
 
-Le compilateur, sa grammaire et QBE ne sont pas modifiés pour Shoebill. L’application et son interface sont écrites en Vitte ; le C est limité à SDL/SDL_ttf/libpng, aux arguments de processus et aux primitives POSIX de documents partagées avec VFD Editor.
+Le compilateur, sa grammaire et LLVM ne sont pas modifiés pour Shoebill. L’application et son interface sont écrites en Vitte ; le C est limité à SDL/SDL_ttf/libpng, aux arguments de processus et aux primitives POSIX de documents partagées avec VFD Editor.
 
 ## Architecture constatée
 

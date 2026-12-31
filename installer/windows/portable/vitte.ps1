@@ -15,7 +15,6 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Bin = Join-Path $Root 'bin'
 $Compiler = Join-Path $Bin 'vittec.exe'
-$QBE = Join-Path $Bin 'qbe.exe'
 $Runtime = Join-Path $Root 'lib\libvitte.a'
 
 function Invoke-VitteNative {
@@ -48,7 +47,6 @@ if ($Command -eq 'check') {
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $QBE -PathType Leaf)) { throw "QBE executable not found: $QBE" }
 if (-not (Test-Path -LiteralPath $Runtime -PathType Leaf)) { throw "Vitte runtime archive not found: $Runtime" }
 
 $GccCommand = Get-Command 'gcc.exe', 'gcc' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -73,11 +71,9 @@ if (-not (Test-Path -LiteralPath $OutputDirectory -PathType Container)) {
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('vitte-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Work | Out-Null
 try {
-    $IR = Join-Path $Work 'program.ssa'
-    $Assembly = Join-Path $Work 'program.s'
-    Invoke-VitteNative -Program $Compiler -Arguments @('-a', 'x86_64', '-o', $IR, $Source)
-    Invoke-VitteNative -Program $QBE -Arguments @('-t', 'amd64_win', '-o', $Assembly, $IR)
-    Invoke-VitteNative -Program $Gcc -Arguments @($Assembly, $Runtime, '-o', $Output, '-lm')
+    $Object = Join-Path $Work 'program.obj'
+    Invoke-VitteNative -Program $Compiler -Arguments @('--target=x86_64-w64-windows-gnu', '--emit=obj', '--entry-wrapper', '-o', $Object, $Source)
+    Invoke-VitteNative -Program $Gcc -Arguments @($Object, $Runtime, '-o', $Output, '-lm')
     Write-Host "Built: $Output"
 
     if ($Command -eq 'run') {

@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Standard-library helpers for the POSIX Vitte driver."""
 
 from __future__ import annotations
@@ -26,27 +32,27 @@ from urllib.request import url2pathname
 
 SUPPORTED_ENV = (
     "VITTE_ROOT", "VITTE_HOME", "VITTE_PATH", "VITTE_PACKAGE_PATH",
-    "VITTE_CC", "VITTE_QBE", "VITTE_TARGET", "VITTE_PROFILE",
+    "VITTE_CC", "VITTE_LLVM_CONFIG", "VITTE_TARGET", "VITTE_PROFILE",
     "VITTE_CACHE_DIR", "VITTE_CONFIG_DIR", "VITTE_JOBS",
-    "VITTE_QBE_TARGET", "VITTE_COLOR", "VITTEC_COLOR", "VITTEC_DIAGNOSTIC_FORMAT",
+    "VITTE_COLOR", "VITTEC_COLOR", "VITTEC_DIAGNOSTIC_FORMAT",
     "VITTEC_MAX_ERRORS", "VITTE_TEST_TIMEOUT", "VITTE_TEST_SEED",
 )
 _TARGET_SPECS = (
-    ("x86_64-unknown-linux-gnu", "Linux", "x86_64", "gnu", "ELF", "amd64_sysv", True),
-    ("aarch64-unknown-linux-gnu", "Linux", "aarch64", "gnu", "ELF", "arm64", True),
-    ("riscv64-unknown-linux-gnu", "Linux", "riscv64", "gnu", "ELF", "rv64", True),
-    ("x86_64-unknown-linux-musl", "Linux", "x86_64", "musl", "ELF", "amd64_sysv", True),
-    ("aarch64-unknown-linux-musl", "Linux", "aarch64", "musl", "ELF", "arm64", True),
-    ("x86_64-apple-darwin", "Darwin", "x86_64", "darwin", "Mach-O", "amd64_apple", True),
-    ("aarch64-apple-darwin", "Darwin", "aarch64", "darwin", "Mach-O", "arm64_apple", True),
-    ("x86_64-unknown-freebsd", "FreeBSD", "x86_64", "freebsd", "ELF", "amd64_sysv", True),
-    ("aarch64-unknown-freebsd", "FreeBSD", "aarch64", "freebsd", "ELF", "arm64", True),
-    ("x86_64-unknown-netbsd", "NetBSD", "x86_64", "netbsd", "ELF", "amd64_sysv", True),
-    ("aarch64-unknown-netbsd", "NetBSD", "aarch64", "netbsd", "ELF", "arm64", True),
-    ("x86_64-unknown-openbsd", "OpenBSD", "x86_64", "openbsd", "ELF", "amd64_sysv", True),
-    ("aarch64-unknown-openbsd", "OpenBSD", "aarch64", "openbsd", "ELF", "arm64", True),
-    ("x86_64-unknown-dragonfly", "DragonFly", "x86_64", "dragonfly", "ELF", "amd64_sysv", True),
-    ("x86_64-w64-mingw32", "Windows", "x86_64", "mingw", "PE/COFF", "amd64_win", False),
+    ("x86_64-unknown-linux-gnu", "Linux", "x86_64", "gnu", "ELF", "X86", True),
+    ("aarch64-unknown-linux-gnu", "Linux", "aarch64", "gnu", "ELF", "AArch64", True),
+    ("riscv64-unknown-linux-gnu", "Linux", "riscv64", "gnu", "ELF", "RISCV", True),
+    ("x86_64-unknown-linux-musl", "Linux", "x86_64", "musl", "ELF", "X86", True),
+    ("aarch64-unknown-linux-musl", "Linux", "aarch64", "musl", "ELF", "AArch64", True),
+    ("x86_64-apple-darwin", "Darwin", "x86_64", "darwin", "Mach-O", "X86", True),
+    ("aarch64-apple-darwin", "Darwin", "aarch64", "darwin", "Mach-O", "AArch64", True),
+    ("x86_64-unknown-freebsd", "FreeBSD", "x86_64", "freebsd", "ELF", "X86", True),
+    ("aarch64-unknown-freebsd", "FreeBSD", "aarch64", "freebsd", "ELF", "AArch64", True),
+    ("x86_64-unknown-netbsd", "NetBSD", "x86_64", "netbsd", "ELF", "X86", True),
+    ("aarch64-unknown-netbsd", "NetBSD", "aarch64", "netbsd", "ELF", "AArch64", True),
+    ("x86_64-unknown-openbsd", "OpenBSD", "x86_64", "openbsd", "ELF", "X86", True),
+    ("aarch64-unknown-openbsd", "OpenBSD", "aarch64", "openbsd", "ELF", "AArch64", True),
+    ("x86_64-unknown-dragonfly", "DragonFly", "x86_64", "dragonfly", "ELF", "X86", True),
+    ("x86_64-w64-mingw32", "Windows", "x86_64", "mingw", "PE/COFF", "X86", False),
 )
 TARGETS = {
     triple: {
@@ -55,7 +61,7 @@ TARGETS = {
         "architecture": architecture,
         "abi": abi,
         "objectFormat": object_format,
-        "qbeTarget": qbe_target,
+        "llvmTarget": llvm_target,
         "pointerWidth": 64,
         "endianness": "little",
         "configuredInDriver": driver_configured,
@@ -69,7 +75,7 @@ TARGETS = {
             "configured mapping; target toolchain and runtime not validated"
         ),
     }
-    for (triple, system, architecture, abi, object_format, qbe_target, driver_configured)
+    for (triple, system, architecture, abi, object_format, llvm_target, driver_configured)
     in _TARGET_SPECS
 }
 COMMANDS = {
@@ -92,7 +98,7 @@ COMMANDS = {
     "target": "target host|list|info   Show host and configured target mappings",
     "env": "env [VITTE_VARIABLE]    Display Vitte environment settings",
     "completion": "completion SHELL        Generate shell command completions",
-    "emit-ir": "emit-ir [OPTIONS]       Emit QBE intermediate representation",
+    "emit-ir": "emit-ir [OPTIONS]       Emit verified LLVM intermediate representation",
     "add": "add NAME[@VERSION]     Add a registry dependency to this project",
     "install": "install NAME[@VERSION] Install a project dependency",
     "remove": "remove NAME             Remove a project dependency",
@@ -120,9 +126,9 @@ def command_help() -> int:
     print("\nUsage: vitte [global options] <command> [options]\n\nCommands:")
     for description in COMMANDS.values():
         print(f"  {description}")
-    print("\nBuild options:\n  -g0, -g1, -g, --debug  Select available source-debug information\n  --target TRIPLE        Select a target triple (currently validated macOS targets only)\n  --cc PATH              Select the target C compiler\n  --sysroot DIR / --sdk DIR  Select a target SDK/sysroot\n  --link-file PATH       Add a native object or linker input (repeatable)\n  -L DIR -l NAME         Search for and link a native library\n  --export NAME          Export a Vitte procedure as a C symbol\n  --static-lib            Create a static archive\n  --shared-lib            Create a shared library")
+    print("\nBuild options:\n  -g0, -g1, -g, --debug  Select available source-debug information\n  --target TRIPLE        Select a target triple (currently validated macOS targets only)\n  --cc PATH              Select the target C compiler\n  --linker NAME          Select auto, lld, gnu, gold, mold, or apple ld\n  --sysroot DIR / --sdk DIR  Select a target SDK/sysroot\n  --link-file PATH       Add a native object or linker input (repeatable)\n  -L DIR -l NAME         Search for and link a native library\n  --export NAME          Export a Vitte procedure as a C symbol\n  --static-lib            Create a static archive\n  --shared-lib            Create a shared library")
     print("\nGlobal options:\n  -h, --help, -V, --version\n  --diagnostic-format text|simple|json|jsonl|sarif\n  --color auto|always|never\n  --max-errors N")
-    print("\nUse --target TRIPLE for the validated macOS target path; VITTE_TARGET and VITTE_QBE_TARGET are low-level overrides.")
+    print("\nUse --target TRIPLE for an LLVM target; availability depends on the LLVM installation and system toolchain.")
     print("Project commands accept a minimal vitte.toml manifest; see CLI_SYSTEM.md.")
     print("Package commands use the static official registry by default; see PACKAGE_MANAGER.md.")
     return 0
@@ -262,14 +268,16 @@ def run_check_all(args: argparse.Namespace) -> int:
     return status
 
 
-def qbe_targets(qbe: str | None) -> list[str]:
-    if not qbe:
+def llvm_targets(llvm_config: str | None) -> list[str]:
+    if not llvm_config:
         return []
     try:
-        output = subprocess.run([qbe, "-h"], capture_output=True, text=True, timeout=5, check=False)
+        output = subprocess.run([llvm_config, "--targets-built"], capture_output=True, text=True, timeout=5, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return []
-    return re.findall(r"\b(?:amd64_sysv|amd64_apple|amd64_win|arm64|arm64_apple|rv64)\b", output.stdout + output.stderr)
+    if output.returncode != 0:
+        return []
+    return sorted(set(output.stdout.split()))
 
 
 def tool_paths(root: Path) -> dict[str, str | None]:
@@ -285,11 +293,32 @@ def tool_paths(root: Path) -> dict[str, str | None]:
                 break
     if not compiler:
         compiler = shutil.which("vittec")
+    llvm_config = os.environ.get("VITTE_LLVM_CONFIG", os.environ.get("LLVM_CONFIG"))
+    if llvm_config and not Path(llvm_config).is_file():
+        llvm_config = shutil.which(llvm_config)
+    if not llvm_config:
+        llvm_config = shutil.which("llvm-config")
+    if not llvm_config:
+        selector_candidates = [
+            root / "scripts/llvm_toolchain.py",
+            Path(__file__).with_name("llvm_toolchain.py"),
+        ]
+        selector = next((candidate for candidate in selector_candidates if candidate.is_file()), None)
+        if selector:
+            try:
+                selected = subprocess.run(
+                    [sys.executable, str(selector), "--select"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                if selected.returncode == 0 and selected.stdout.strip() != "llvm-config":
+                    llvm_config = selected.stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                pass
     return {
         "compiler": compiler,
         "runtime": str(runtime) if runtime else None,
         "packages": str(packages) if packages else None,
-        "qbe": shutil.which(os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe"))),
+        "llvmConfig": llvm_config,
         "cCompiler": shutil.which(os.environ.get("VITTE_CC", os.environ.get("CC", "cc"))),
         "assembler": shutil.which(os.environ.get("AS", "as")),
         "linker": shutil.which(os.environ.get("LD", "ld")),
@@ -328,6 +357,16 @@ def compiler_version(path: str | None) -> str | None:
         return None
 
 
+def llvm_config_version(path: str | None) -> str | None:
+    if not path:
+        return None
+    try:
+        result = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=5, check=False)
+        return result.stdout.strip() if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 def print_info(root: Path, output_format: str, section: str | None) -> int:
     paths = tool_paths(root)
     values = {
@@ -338,8 +377,8 @@ def print_info(root: Path, output_format: str, section: str | None) -> int:
         **paths,
         "compilerVersion": compiler_version(paths["compiler"]),
         "runtimeVersion": None,
-        "qbeVersion": None,
-        "qbeTargets": qbe_targets(paths["qbe"]),
+        "llvmVersion": llvm_config_version(paths["llvmConfig"]),
+        "llvmTargets": llvm_targets(paths["llvmConfig"]),
         "cacheDirectory": os.environ.get("VITTE_CACHE_DIR", "not active; compilation cache is not implemented"),
         "configurationDirectory": (os.environ.get("VITTE_CONFIG_DIR", "") + " (unused; configuration is not implemented)") if os.environ.get("VITTE_CONFIG_DIR") else "not active; configuration is not implemented",
     }
@@ -353,7 +392,7 @@ def print_info(root: Path, output_format: str, section: str | None) -> int:
         "compiler": ("compiler", "compilerVersion"),
         "runtime": ("runtime", "runtimeVersion"),
         "packages": ("packages",),
-        "backend": ("qbe", "qbeVersion", "qbeTargets", "assembler", "linker"),
+        "backend": ("llvmConfig", "llvmVersion", "llvmTargets", "cCompiler", "linker"),
     }
     keys = sections.get(section, tuple(values)) if section else tuple(values)
     for key in keys:
@@ -371,9 +410,8 @@ def print_env(root: Path, output_format: str, requested: str | None) -> int:
         "VITTE_PATH": os.environ.get("VITTE_PATH", str(root / "package") if (root / "package").is_dir() else ""),
         "VITTE_PACKAGE_PATH": os.environ.get("VITTE_PACKAGE_PATH", os.environ.get("VITTE_PATH", str(root / "package") if (root / "package").is_dir() else "")),
         "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
-        "VITTE_QBE": os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe")),
+        "VITTE_LLVM_CONFIG": os.environ.get("VITTE_LLVM_CONFIG", os.environ.get("LLVM_CONFIG", "auto-detect")),
         "VITTE_TARGET": os.environ.get("VITTE_TARGET", "host default"),
-        "VITTE_QBE_TARGET": os.environ.get("VITTE_QBE_TARGET", "host default"),
         "VITTE_PROFILE": os.environ.get("VITTE_PROFILE", "not used; profile selection is not implemented"),
         "VITTE_CACHE_DIR": (os.environ.get("VITTE_CACHE_DIR", "") + " (unused; compilation cache is not implemented)") if os.environ.get("VITTE_CACHE_DIR") else "not active; compilation cache is not implemented",
         "VITTE_CONFIG_DIR": os.environ.get("VITTE_CONFIG_DIR", "not used by this CLI"),
@@ -409,8 +447,8 @@ def detected_host_target() -> dict[str, object]:
     }.get(machine, machine)
     if system == "Darwin":
         triple = f"{architecture}-apple-darwin"
-        abi, object_format, qbe = "darwin", "Mach-O", {
-            "x86_64": "amd64_apple", "aarch64": "arm64_apple",
+        abi, object_format, llvm_target = "darwin", "Mach-O", {
+            "x86_64": "X86", "aarch64": "AArch64",
         }.get(architecture)
     elif system == "Linux":
         libc_name = platform.libc_ver()[0].lower()
@@ -422,7 +460,7 @@ def detected_host_target() -> dict[str, object]:
         abi = "musl" if libc_name == "musl" else "gnu"
         triple = f"{architecture}-unknown-linux-{abi}"
         object_format = "ELF"
-        qbe = {"x86_64": "amd64_sysv", "aarch64": "arm64", "riscv64": "rv64"}.get(architecture)
+        llvm_target = {"x86_64": "X86", "aarch64": "AArch64", "riscv64": "RISCV"}.get(architecture)
     else:
         names = {"FreeBSD": "freebsd", "NetBSD": "netbsd", "OpenBSD": "openbsd",
                  "DragonFly": "dragonfly", "Windows": "w64-mingw32"}
@@ -430,11 +468,10 @@ def detected_host_target() -> dict[str, object]:
         triple = f"{architecture}-unknown-{suffix}"
         abi = suffix
         object_format = "PE/COFF" if system == "Windows" else "ELF"
-        qbe = {"x86_64": "amd64_win" if system == "Windows" else "amd64_sysv",
-               "aarch64": "arm64"}.get(architecture)
+        llvm_target = {"x86_64": "X86", "aarch64": "AArch64"}.get(architecture)
     return {
         "triple": triple, "system": system, "architecture": architecture,
-        "abi": abi, "objectFormat": object_format, "qbeTarget": qbe,
+        "abi": abi, "objectFormat": object_format, "llvmTarget": llvm_target,
         "pointerWidth": 64 if architecture in {"x86_64", "aarch64", "riscv64"} else None,
         "endianness": sys.byteorder, "isHost": True,
         "configuredInDriver": system in {"Darwin", "Linux", "FreeBSD", "NetBSD", "OpenBSD", "DragonFly"},
@@ -455,9 +492,8 @@ def print_targets(root: Path, action: str, target: str | None, output_format: st
     else:
         records = list(TARGETS.values())
     if installed_only:
-        qbe_path = shutil.which(os.environ.get("VITTE_QBE", os.environ.get("QBE", "qbe")))
-        available = set(qbe_targets(qbe_path))
-        records = [record for record in records if record["qbeTarget"] in available]
+        available = set(llvm_targets(tool_paths(root)["llvmConfig"]))
+        records = [record for record in records if record["llvmTarget"] in available]
     if target and target != "host":
         record = TARGETS.get(target)
         if record is None:
@@ -468,7 +504,7 @@ def print_targets(root: Path, action: str, target: str | None, output_format: st
         print(json.dumps(records, indent=2))
     else:
         for record in records:
-            print(f"{record['triple']}: QBE {record['qbeTarget'] or 'unavailable'}; {record['status']}")
+            print(f"{record['triple']}: LLVM {record['llvmTarget'] or 'unavailable'}; {record['status']}")
     return 0
 
 
@@ -480,7 +516,8 @@ def command_doctor(root: Path, driver: str, output_format: str, verbose: bool) -
         checks.append({"name": name, "status": "PASS" if ok else ("FAIL" if required else "SKIP"), "detail": detail})
 
     add("vittec", bool(paths["compiler"]), str(paths["compiler"] or "not found"))
-    add("QBE", bool(paths["qbe"]), str(paths["qbe"] or "not found"))
+    llvm_config = paths["llvmConfig"]
+    add("LLVM toolchain", bool(llvm_config), str(llvm_config or "llvm-config not found"))
     add("C compiler", bool(paths["cCompiler"]), str(paths["cCompiler"] or "not found"))
     add("hosted C runtime", bool(paths["runtime"]), str(paths["runtime"] or "not found"))
     add("Vitte packages", bool(paths["packages"]), str(paths["packages"] or "not found"))
@@ -509,7 +546,7 @@ def command_doctor(root: Path, driver: str, output_format: str, verbose: bool) -
     add("LLDB DAP adapter", dap_adapter is not None, dap_adapter or "not found", required=False)
     path_command = shutil.which("vitte")
     add("PATH command lookup", path_command is not None, path_command or "vitte is not on PATH; explicit driver path is available", required=False)
-    if all(paths[key] for key in ("compiler", "qbe", "cCompiler", "runtime")):
+    if all(paths[key] for key in ("compiler", "cCompiler", "runtime")):
         with tempfile.TemporaryDirectory(prefix="vitte-doctor-") as temporary:
             source = Path(temporary) / "smoke.vit"
             source.write_text("proc main()\n    return\n", encoding="utf-8")
@@ -521,7 +558,7 @@ def command_doctor(root: Path, driver: str, output_format: str, verbose: bool) -
                 add("native compile and run", False, str(error))
             else:
                 add("native compile and run", result.returncode == 0,
-                    "QBE, assembler, linker and runtime smoke test" if result.returncode == 0 else result.stderr.strip())
+                    "LLVM backend, system linker and runtime smoke test" if result.returncode == 0 else result.stderr.strip())
                 if verbose and result.stdout:
                     checks[-1]["output"] = result.stdout
     else:
@@ -1380,16 +1417,21 @@ def command_project_test(driver: str, raw_args: list[str]) -> int:
 def command_bench(args: argparse.Namespace) -> int:
     bench_args = list(args.bench_args)
     if bench_args and bench_args[0] == "compiler":
-        benchmark = args.root / "benchmarks/compiler/measure.py"
+        industrial = len(bench_args) > 1 and bench_args[1] == "industrial"
+        benchmark = args.root / (
+            "benchmarks/compiler/industrial.py" if industrial
+            else "benchmarks/compiler/measure.py"
+        )
         if not benchmark.is_file():
             print("vitte bench compiler: compiler benchmarks are available from a source checkout", file=sys.stderr)
             return 2
-        command = [sys.executable, str(benchmark), "--root", str(args.root), *bench_args[1:]]
+        remaining = bench_args[2:] if industrial else bench_args[1:]
+        command = [sys.executable, str(benchmark), "--root", str(args.root), *remaining]
         return subprocess.run(command, cwd=args.root, check=False).returncode
     if bench_args and bench_args[0] == "io":
         bench_args.pop(0)
     if bench_args:
-        print("usage: vitte bench [io] | vitte bench compiler [--source FILE] [--iterations N] [--json FILE]", file=sys.stderr)
+        print("usage: vitte bench [io] | vitte bench compiler [--source FILE] [--iterations N] [--json FILE] | vitte bench compiler industrial [--iterations N] [--json FILE]", file=sys.stderr)
         return 2
     benchmark = args.root / "tests/io/benchmark.sh"
     if not benchmark.is_file():

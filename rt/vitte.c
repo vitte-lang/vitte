@@ -1,3 +1,13 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+ * VITTEFOUNDATION PUBLIC LICENSE
+ * Version 1.0 — 2026
+ * Copyright (C) 2026 VitteFoundation
+ * https://vitte-lang.org/
+ *
+ * Vitte's small hosted C runtime.
+ * Copyright (c) 2026 Vitte contributors.
+ */
 
 #ifdef _WIN32
 #include <windows.h>
@@ -28,11 +38,6 @@ vitte_windows_time_utc(struct timespec *now)
 }
 #endif
 
-/*
- * Vitte's small hosted C runtime.
- * Copyright (c) 2026 Vitte contributors.
- * SPDX-License-Identifier: GPL-3.0-or-later
- */
 #include "vitte.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -86,8 +91,12 @@ vitte_runtime_stderr_unlock(void)
 void
 vitte_write(const char *data, size_t length, int newline)
 {
+	if (length != 0 && !data) {
+		errno = EINVAL;
+		return;
+	}
 	if (length != 0) {
-		(void)fwrite(data, 1, length, stdout);
+		if (fwrite(data, 1, length, stdout) != length) return;
 	}
 	if (newline) {
 		(void)fputc('\n', stdout);
@@ -125,6 +134,11 @@ bool
 vitte_strcmp(const struct vitte_string *left,
 	const struct vitte_string *right)
 {
+	if (!left || !right || (left->length && !left->data)
+			|| (right->length && !right->data)) {
+		errno = EINVAL;
+		return false;
+	}
 	if (left->length != right->length) {
 		return false;
 	}
@@ -236,6 +250,10 @@ vitte_ensure(struct vitte_slice *slice, size_t member_size)
 		errno = EINVAL;
 		return false;
 	}
+	if (member_size == 0) {
+		errno = EINVAL;
+		return false;
+	}
 	if (member_size && slice->length > SIZE_MAX / member_size) {
 		errno = EOVERFLOW;
 		return false;
@@ -257,6 +275,10 @@ void
 vitte_unensure(struct vitte_slice *slice, size_t member_size)
 {
 	if (!slice) {
+		errno = EINVAL;
+		return;
+	}
+	if (member_size == 0) {
 		errno = EINVAL;
 		return;
 	}
@@ -292,18 +314,33 @@ vitte_free(void *pointer)
 void *
 vitte_memcpy(void *destination, const void *source, size_t size)
 {
+	if (size == 0) return destination;
+	if (!destination || !source) {
+		errno = EINVAL;
+		return NULL;
+	}
 	return memcpy(destination, source, size);
 }
 
 void *
 vitte_memmove(void *destination, const void *source, size_t size)
 {
+	if (size == 0) return destination;
+	if (!destination || !source) {
+		errno = EINVAL;
+		return NULL;
+	}
 	return memmove(destination, source, size);
 }
 
 void *
 vitte_memset(void *destination, int value, size_t size)
 {
+	if (size == 0) return destination;
+	if (!destination) {
+		errno = EINVAL;
+		return NULL;
+	}
 	return memset(destination, value, size);
 }
 
@@ -654,7 +691,11 @@ int32_t
 vitte_mem_alignment_padding(const void *base, uint64_t offset,
 	uint64_t alignment, uint64_t *padding)
 {
-	if (!base || !padding) {
+	if (!padding) {
+		errno = EINVAL;
+		return VITTE_MEMORY_INVALID_ARGUMENT;
+	}
+	if (!base) {
 		errno = EINVAL;
 		return VITTE_MEMORY_NULL_POINTER;
 	}
@@ -721,7 +762,9 @@ vitte_string_contains(struct vitte_string value,
 static char *
 copy_path(struct vitte_string path)
 {
-	if (path.length == SIZE_MAX || (!path.data && path.length != 0)) {
+	if (path.length == SIZE_MAX || (!path.data && path.length != 0)
+			|| (path.length && memchr(path.data, '\0', path.length))) {
+		errno = EINVAL;
 		return NULL;
 	}
 	char *terminated = malloc(path.length + 1);
@@ -845,9 +888,16 @@ vitte_time_unix_milliseconds(void)
 		return -1;
 	}
 	if (now.tv_sec > INT64_MAX / 1000 || now.tv_sec < INT64_MIN / 1000) {
+		errno = EOVERFLOW;
 		return -1;
 	}
-	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+	int64_t milliseconds = (int64_t)now.tv_sec * 1000;
+	int64_t fraction = now.tv_nsec / 1000000;
+	if (milliseconds > INT64_MAX - fraction) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+	return milliseconds + fraction;
 }
 
 int64_t

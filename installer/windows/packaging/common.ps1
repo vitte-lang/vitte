@@ -121,7 +121,6 @@ function Assert-VittePackageStage {
         'bin\vittec.exe',
         'bin\vitte.ps1',
         'bin\vitte.cmd',
-        'bin\qbe.exe',
         'lib\libvitte.a',
         'lib\vitte\runtime\vitte.c',
         'lib\vitte\runtime\vitte_io.c',
@@ -143,8 +142,7 @@ function Assert-VittePackageStage {
         'share\vitte\installer\preflight-install.ps1',
         'share\licenses\LICENSE',
         'share\licenses\COPYING',
-        'share\licenses\runtime-COPYING',
-        'share\licenses\QBE-LICENSE'
+        'share\licenses\runtime-COPYING'
     )
     foreach ($relative in $required) {
         $path = Join-Path $root $relative
@@ -157,19 +155,17 @@ function Assert-VittePackageStage {
     }
 
     $compiler = Join-Path $root 'bin\vittec.exe'
-    $qbe = Join-Path $root 'bin\qbe.exe'
     $compilerPe = Get-VittePEInfo -Path $compiler
-    $qbePe = Get-VittePEInfo -Path $qbe
-    if ($compilerPe.Architecture -ne 'x86_64' -or $qbePe.Architecture -ne 'x86_64') { throw 'Only an x86_64 Vitte compiler and x86_64 QBE PE/COFF toolchain are currently eligible for packaging.' }
+    if ($compilerPe.Architecture -ne 'x86_64') { throw 'Only an x86_64 Vitte compiler can be considered for Windows packaging.' }
 
     $validationPath = Join-Path $root 'share\vitte\windows-validation.json'
     $validation = Get-Content -LiteralPath $validationPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ([int]$validation.schema_version -ne 1 -or $validation.product -ne 'Vitte' -or $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
+    if ([int]$validation.schema_version -ne 1 -or $validation.product -ne 'Vitte' -or $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.llvm_backend -ne 'LLVM') {
         throw 'Native validation evidence does not identify a validated x86_64 Windows Vitte build.'
     }
     if ($validation.version -ne $packageVersion) { throw 'The staged native validation version does not match the repository release version.' }
     if ($validation.source_revision -ne $sourceRevision) { throw 'The staged native validation source revision does not match the clean checked-out source.' }
-    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
+    foreach ($check in @('compiler_starts', 'llvm_ir_verifies', 'llvm_emits_coff', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
         $property = $validation.checks.PSObject.Properties[$check]
         if (-not $property -or $property.Value -ne $true) { throw "Native end-to-end validation is incomplete: checks.$check must be true." }
     }
@@ -180,8 +176,6 @@ function Assert-VittePackageStage {
     if (-not $SkipLiveProbe) {
         $versionOutput = (& $compiler '-v' 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or -not $versionOutput -or $versionOutput -notmatch [regex]::Escape([string]$validation.version)) { throw "Staged vittec.exe failed its version check for $($validation.version): $versionOutput" }
-        $qbeResult = Get-VitteQbeProbe -QbePath $qbe -Architecture 'x86_64'
-        if (-not $qbeResult.EmitsAssembly) { throw "Staged QBE failed the amd64_win output probe: $($qbeResult.Message)" }
     }
     return [pscustomobject]@{
         Root = $root
@@ -189,7 +183,6 @@ function Assert-VittePackageStage {
         SourceRevision = $sourceRevision
         Architecture = 'x64'
         Compiler = $compiler
-        Qbe = $qbe
         Validation = $validation
     }
 }

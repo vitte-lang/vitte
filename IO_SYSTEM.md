@@ -183,8 +183,8 @@ There is no timer, async event loop, or descriptor timeout API yet.
 
 | Platform / architecture | Status | Evidence and limits |
 | --- | --- | --- |
-| macOS ARM64 | Tested | Current host: C runtime tests, PTY ANSI sequences/dimensions, Vitte IO and time examples, exact stdout/stderr checks, QBE native build and execution. |
-| Debian GNU/Linux ARM64, glibc | Partially tested | Current Docker container: runtime C tests including PTY and buffer/descriptor cases; compiler built from C sources and IO/time Vitte sources passed semantic/IR generation. QBE was unavailable in the container, so Linux executable generation and execution were not verified in this run. |
+| macOS ARM64 | Tested | Current host: C runtime tests, PTY ANSI sequences/dimensions, Vitte IO and time examples, exact stdout/stderr checks, focused LLVM scalar/control-flow build and execution. |
+| Debian GNU/Linux ARM64, glibc | Partially tested | Current Docker container: runtime C tests including PTY and buffer/descriptor cases; compiler built from C sources and IO/time Vitte sources passed semantic/IR generation. the current LLVM backend does not lower the pointer and aggregate features used by the IO packages, so Linux executable generation and execution were not verified in this run. |
 | Linux x86_64 | Not tested in this revision | No current evidence. |
 | FreeBSD and other BSDs | Not tested | POSIX branches are present; no compile or runtime validation was performed. |
 | Windows x86_64 / ARM64 / x86 | Not tested; incomplete | CRT code exists, but no Windows compiler/runtime test was performed. Unicode path conversion, native handle management, raw console mode, reliable ANSI setup, and overlapped IO are absent. Do not treat Windows as supported based on this code alone. |
@@ -244,7 +244,7 @@ run independently.
 - The example suite does not yet contain a separately validated program for
   each requested IO scenario.
 - Windows, FreeBSD, Linux x86_64, and other untested targets need their own
-  compiler/runtime/QBE integration jobs before compatibility can be claimed.
+  compiler/runtime/LLVM integration jobs before compatibility can be claimed.
 
 ## Public procedure signatures
 

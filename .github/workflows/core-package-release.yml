@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   release:
+    if: vars.VITTE_LLVM_PACKAGE_RELEASE_READY == 'true'
     name: Validate, sign, publish, and install Core
     runs-on: macos-15
     timeout-minutes: 45
@@ -23,9 +24,11 @@ jobs:
       - name: Check out the tagged source
         uses: actions/checkout@v4
 
-      - name: Install QBE
+      - name: Install LLVM
         run: |
-          brew install qbe openssl@3
+          brew install llvm openssl@3
+          echo "LLVM_CONFIG=$(brew --prefix llvm)/bin/llvm-config" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
 
       - name: Build the compiler and run package manager integration tests
@@ -95,7 +98,7 @@ jobs:
 
       - name: Confirm the live package data and documentation
         run: |
-          for attempt in $(seq 1 36); do
+          for ((attempt = 1; attempt <= 36; attempt++)); do
             if curl --fail --silent https://vitte-lang.org/api/v1/packages/core/metadata.json -o "$RUNNER_TEMP/core-metadata.json" \
               && grep -q '"name": "core"' "$RUNNER_TEMP/core-metadata.json" \
               && curl --fail --silent https://vitte-lang.org/packages/core/documentation.txt -o "$RUNNER_TEMP/core-documentation.txt" \

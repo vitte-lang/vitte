@@ -27,5 +27,8 @@ From this directory, run:
     vitte package test
     vitte package build
 
-The test suite imports every Core module and exercises representative numeric,
-memory, pointer, allocation, collection, and atomic operations.
+Frontend package checks import every Core module. Runtime coverage is provided
+separately by the C runtime suite and Vitte integration examples. The current
+LLVM backend does not yet lower Vitte pointer values, so pointer, allocation,
+memory, and atomic source APIs are not all executable through LLVM AOT. A
+successful frontend check is not a native ABI check.

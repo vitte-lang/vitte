@@ -1,3 +1,9 @@
+" SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+" VITTEFOUNDATION PUBLIC LICENSE
+" Version 1.0 — 2026
+" Copyright (C) 2026 VitteFoundation
+" https://vitte-lang.org/
+
 " Four-space significant indentation for Vitte.
 if exists("b:did_indent") | finish | endif
 let b:did_indent = 1

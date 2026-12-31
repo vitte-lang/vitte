@@ -15,7 +15,7 @@ try {
     $prefixPath = Get-VitteDefaultPrefix -User:$effectiveUser -System:$System -Prefix $Prefix
     $log = Start-VitteLog -Path $LogPath -DryRun:$DryRun
     if ($log) { Write-VitteLog -Message ("log file: {0}" -f $log) }
-    $hostInfo = Get-VitteHostInfo -SkipQbeProbe:$DryRun
+    $hostInfo = Get-VitteHostInfo
     Write-VitteHostReport -HostInfo $hostInfo
     Write-VitteLog -Message ("requested repair; prefix={0}; offline={1}" -f $prefixPath, [bool]$Offline)
     Write-VitteLog -Level WARN -Message 'Repair is unavailable because no native Windows Vitte installation is supported; no files or settings were changed.'

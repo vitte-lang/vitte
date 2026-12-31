@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,31 +15,19 @@
 #include "types.h"
 #include "util.h"
 
-struct scope_ref {
-	const struct scope *scope;
-	size_t id;
-};
+static const struct struct_field *find_field_named(const struct type *type,
+	const char *name, size_t depth);
 
-static size_t
-scope_hash(const struct scope *scope)
+static char *
+editor_type_name(const struct type *type)
 {
-	uintptr_t value = (uintptr_t)scope;
-	value >>= 4;
-	value *= (uintptr_t)11400714819323198485ull;
-	return (size_t)value;
-}
-
-static size_t
-scope_id(const struct scope_ref *map, size_t capacity,
-	const struct scope *scope)
-{
-	if (!scope) return SIZE_MAX;
-	size_t slot = scope_hash(scope) & (capacity - 1);
-	while (map[slot].scope) {
-		if (map[slot].scope == scope) return map[slot].id;
-		slot = (slot + 1) & (capacity - 1);
+	if (!type) return xstrdup("<invalid type>");
+	switch (type->storage) {
+	case STORAGE_BOOL: return xstrdup("Bool");
+	case STORAGE_STRING: return xstrdup("String");
+	case STORAGE_VOID: return xstrdup("Unit");
+	default: return gen_typename(type);
 	}
-	return SIZE_MAX;
 }
 
 static void
@@ -136,10 +130,10 @@ emit_location(FILE *out, struct location loc)
 
 static void
 emit_function_type(FILE *out, const struct type *type,
-	const struct scope_object *object)
+	const struct scope_object *object,
+	const struct ast_function_parameters *names)
 {
-	const struct ast_function_parameters *names = NULL;
-	if (object->idecl && object->idecl->type == IDECL_DECL
+	if (!names && object->idecl && object->idecl->type == IDECL_DECL
 			&& object->idecl->decl.decl_type == ADECL_FUNC) {
 		names = object->idecl->decl.function.prototype.params;
 	}
@@ -152,7 +146,7 @@ emit_function_type(FILE *out, const struct type *type,
 		fputs("{\"name\":", out);
 		json_string(out, names ? names->name->name : NULL);
 		fputs(",\"type\":", out);
-		char *display = gen_typename(parameter->type);
+		char *display = editor_type_name(parameter->type);
 		json_string(out, display);
 		free(display);
 		fputc('}', out);
@@ -162,7 +156,7 @@ emit_function_type(FILE *out, const struct type *type,
 	if (type->func.variadism == VARIADISM_C) variadism = "c";
 	else if (type->func.variadism == VARIADISM_SLICE) variadism = "slice";
 	fputs("],\"returnType\":", out);
-	char *result = gen_typename(type->func.result);
+	char *result = editor_type_name(type->func.result);
 	json_string(out, result);
 	free(result);
 	fputs(",\"variadism\":", out);
@@ -196,7 +190,7 @@ emit_members(FILE *out, const struct type *type)
 			fputs("{\"name\":", out);
 			json_string(out, field->name);
 			fputs(",\"type\":", out);
-			char *display = gen_typename(field->type);
+			char *display = editor_type_name(field->type);
 			json_string(out, display);
 			free(display);
 			fprintf(out, ",\"offset\":%" PRIuMAX ",\"size\":", (uintmax_t)field->offset);
@@ -230,7 +224,7 @@ emit_nested_type(FILE *out, const struct type *type, size_t depth)
 		fputs("null", out);
 		return;
 	}
-	char *display = gen_typename(type);
+	char *display = editor_type_name(type);
 	fputs("{\"kind\":", out);
 	json_string(out, type_storage_unparse(type->storage));
 	fputs(",\"display\":", out);
@@ -251,14 +245,15 @@ emit_nested_type(FILE *out, const struct type *type, size_t depth)
 }
 
 static void
-emit_type(FILE *out, const struct scope_object *object)
+emit_type_with_parameter_names(FILE *out, const struct scope_object *object,
+	const struct ast_function_parameters *parameter_names)
 {
 	const struct type *type = object_type(object);
 	if (!type) {
 		fputs("null", out);
 		return;
 	}
-	char *display = gen_typename(type);
+	char *display = editor_type_name(type);
 	fputs("{\"kind\":", out);
 	json_string(out, type_storage_unparse(type->storage));
 	fputs(",\"display\":", out);
@@ -274,7 +269,7 @@ emit_type(FILE *out, const struct scope_object *object)
 	else fprintf(out, "%" PRIuMAX, (uintmax_t)type->align);
 	if (type->storage == STORAGE_FUNCTION) {
 		fputs(",\"function\":", out);
-		emit_function_type(out, type, object);
+		emit_function_type(out, type, object, parameter_names);
 	}
 	if (type->storage == STORAGE_ALIAS && type->alias.type) {
 		fputs(",\"underlying\":", out);
@@ -290,6 +285,35 @@ emit_type(FILE *out, const struct scope_object *object)
 	fputc('}', out);
 }
 
+static void
+emit_type(FILE *out, const struct scope_object *object)
+{
+	emit_type_with_parameter_names(out, object, NULL);
+}
+
+static const struct ast_function_parameters *
+hir_symbol_parameter_names(const struct hir_unit *hir,
+	const struct hir_symbol *symbol)
+{
+	if (!hir || !symbol) return NULL;
+	if (symbol->source && symbol->source->decl_type == ADECL_FUNC)
+		return symbol->source->function.prototype.params;
+	for (size_t index = 0; index < hir->declaration_count; ++index) {
+		const struct hir_declaration *declaration = &hir->declarations[index];
+		if (!declaration->source
+				|| declaration->source->decl_type != ADECL_FUNC)
+			continue;
+		bool same_declaration = declaration->checked == symbol->declaration;
+		bool same_resolved_name = symbol->ident && declaration->checked->ident
+			&& ident_equal(symbol->ident, declaration->checked->ident)
+			&& (symbol->module_id == HIR_ID_NONE
+				|| symbol->module_id == declaration->module_id);
+		if (!same_declaration && !same_resolved_name) continue;
+		return declaration->source->function.prototype.params;
+	}
+	return NULL;
+}
+
 static bool
 object_exported(const struct scope_object *object)
 {
@@ -297,84 +321,65 @@ object_exported(const struct scope_object *object)
 		&& object->idecl->decl.exported;
 }
 
-int
-editor_analysis_json(FILE *out, const struct scope *root,
-	const struct unit *unit)
-{
-	if (!out || !root) return -1;
-	const struct scope *arena = root->arena_head;
-	size_t count = 0;
-	for (const struct scope *scope = arena; scope; scope = scope->arena_next) {
-		if (count == SIZE_MAX) return -1;
-		++count;
-	}
-	if (count == 0 || count > SIZE_MAX / 2) return -1;
-	size_t capacity = 8;
-	while (capacity < count * 2) {
-		if (capacity > SIZE_MAX / 2) return -1;
-		capacity *= 2;
-	}
-	const struct scope **scopes = xcalloc(count, sizeof(*scopes));
-	struct scope_ref *map = xcalloc(capacity, sizeof(*map));
-	size_t index = 0;
-	scopes[index++] = root;
-	for (const struct scope *scope = arena; scope; scope = scope->arena_next) {
-		if (scope != root) scopes[index++] = scope;
-	}
-	for (size_t id = 0; id < count; ++id) {
-		size_t slot = scope_hash(scopes[id]) & (capacity - 1);
-		while (map[slot].scope) slot = (slot + 1) & (capacity - 1);
-		map[slot] = (struct scope_ref){scopes[id], id};
-	}
+static void emit_analysis_occurrences(FILE *out, const struct hir_unit *hir);
 
+int
+editor_analysis_json(FILE *out, const struct hir_unit *hir)
+{
+	if (!out || !hir || !hir->semantic_scope || !hir->root) return -1;
 	fputs("{\"schema\":\"vitte.semantic-analysis\",\"schemaVersion\":1,\"complete\":true,\"scopes\":[", out);
-	for (size_t id = 0; id < count; ++id) {
-		if (id) fputc(',', out);
-		const struct scope *scope = scopes[id];
-		size_t parent = scope_id(map, capacity, scope->parent);
-		fprintf(out, "{\"id\":%" PRIuMAX ",\"kind\":", (uintmax_t)id);
+	bool comma = false;
+	for (size_t index = 0; index < hir->scope_count; ++index) {
+		const struct hir_scope *scope_ref = &hir->scopes[index];
+		const struct scope *scope = scope_ref->checked;
+		if (comma) fputc(',', out);
+		comma = true;
+		fprintf(out, "{\"id\":%" PRIuMAX ",\"kind\":",
+			(uintmax_t)scope_ref->id);
 		json_string(out, scope_class_name(scope->class));
 		fputs(",\"parent\":", out);
-		if (parent == SIZE_MAX) fputs("null", out);
-		else fprintf(out, "%" PRIuMAX, (uintmax_t)parent);
+		if (scope_ref->parent_id == HIR_ID_NONE) fputs("null", out);
+		else fprintf(out, "%" PRIuMAX, (uintmax_t)scope_ref->parent_id);
 		fputc('}', out);
 	}
 	fputs("],\"symbols\":[", out);
-	bool comma = false;
-	size_t symbol_id = 0;
-	for (size_t id = 0; id < count; ++id) {
-		const struct scope *scope = scopes[id];
-		if (scope->class == SCOPE_DEFINES) continue;
-		for (const struct scope_object *object = scope->objects;
-				object; object = object->lnext) {
-			if (object->otype == O_SCAN) continue;
-			if (comma) fputc(',', out);
-			comma = true;
-			/* IDs are unique within one response and do not imply source order. */
-			fprintf(out, "{\"id\":%" PRIuMAX ",\"scope\":%" PRIuMAX ",\"name\":", (uintmax_t)symbol_id++, (uintmax_t)id);
-			char *name = ident_unparse(object->name);
-			char *qualified = ident_unparse(object->ident);
-			json_string(out, name);
-			fputs(",\"qualifiedName\":", out);
-			json_string(out, qualified);
-			fputs(",\"kind\":", out);
-			json_string(out, object_kind(object));
-			fputs(",\"type\":", out);
-			emit_type(out, object);
-			struct location loc = object_location(object);
-			fprintf(out, ",\"mutable\":%s,\"exported\":%s,\"threadLocal\":%s,\"location\":",
-				object->otype == O_BIND && !(object->flags & SO_IMMUTABLE) ? "true" : "false",
-				object_exported(object) ? "true" : "false",
-				object->flags & SO_THREADLOCAL ? "true" : "false");
-			emit_location(out, loc);
-			fputc('}', out);
-			free(name);
-			free(qualified);
-		}
+	comma = false;
+	for (size_t index = 0; index < hir->symbol_count; ++index) {
+		const struct hir_symbol *symbol = &hir->symbols[index];
+		const struct scope_object *object = symbol->binding;
+		if (!object || object->otype == O_SCAN
+				|| symbol->scope_id == HIR_ID_NONE
+				|| symbol->scope_id >= hir->scope_count
+				|| hir->scopes[symbol->scope_id].checked->class == SCOPE_DEFINES)
+			continue;
+		if (comma) fputc(',', out);
+		comma = true;
+		fprintf(out, "{\"id\":%" PRIuMAX ",\"scope\":%" PRIuMAX ",\"name\":",
+			(uintmax_t)symbol->id, (uintmax_t)symbol->scope_id);
+		char *name = ident_unparse(object->name);
+		char *qualified = ident_unparse(object->ident);
+		json_string(out, name);
+		fputs(",\"qualifiedName\":", out);
+		json_string(out, qualified);
+		fputs(",\"kind\":", out);
+		json_string(out, object_kind(object));
+		fputs(",\"type\":", out);
+		emit_type_with_parameter_names(out, object,
+			hir_symbol_parameter_names(hir, symbol));
+		struct location loc = object_location(object);
+		fprintf(out, ",\"mutable\":%s,\"exported\":%s,\"threadLocal\":%s,\"location\":",
+			object->otype == O_BIND && !(object->flags & SO_IMMUTABLE) ? "true" : "false",
+			object_exported(object) ? "true" : "false",
+			object->flags & SO_THREADLOCAL ? "true" : "false");
+		emit_location(out, loc);
+		fputc('}', out);
+		free(name);
+		free(qualified);
 	}
 	fputs("],\"imports\":[", out);
 	bool import_comma = false;
-	if (unit && unit->ast) {
+	const struct unit *unit = hir->root;
+	if (unit->ast) {
 		for (const struct ast_subunit *subunit = &unit->ast->subunits;
 				subunit; subunit = subunit->next) {
 			for (const struct ast_imports *import = subunit->imports;
@@ -396,16 +401,13 @@ editor_analysis_json(FILE *out, const struct scope *root,
 			}
 		}
 	}
+	fputs("],\"occurrences\":[", out);
+	emit_analysis_occurrences(out, hir);
 	fputs("]}\n", out);
-	free(map);
-	free(scopes);
 	return ferror(out) ? -1 : 0;
 }
 
-struct editor_object_ref {
-	const struct scope_object *object;
-	size_t id;
-};
+struct analysis_occurrence_writer;
 
 struct editor_query {
 	int source_file;
@@ -426,29 +428,8 @@ struct editor_query {
 	const struct unit **seen;
 	size_t seen_count;
 	size_t seen_capacity;
+	struct analysis_occurrence_writer *occurrence_writer;
 };
-
-static size_t
-object_hash(const struct scope_object *object)
-{
-	uintptr_t value = (uintptr_t)object;
-	value >>= 4;
-	value *= (uintptr_t)11400714819323198485ull;
-	return (size_t)value;
-}
-
-static size_t
-object_id(const struct editor_object_ref *map, size_t capacity,
-	const struct scope_object *object)
-{
-	if (!object) return SIZE_MAX;
-	size_t slot = object_hash(object) & (capacity - 1);
-	while (map[slot].object) {
-		if (map[slot].object == object) return map[slot].id;
-		slot = (slot + 1) & (capacity - 1);
-	}
-	return SIZE_MAX;
-}
 
 static bool
 location_contains(struct location loc, int file, int line, int character,
@@ -903,6 +884,99 @@ visit_unit_accesses(struct editor_query *query, const struct unit *unit,
 	}
 }
 
+struct analysis_occurrence_writer {
+	FILE *out;
+	const struct hir_unit *hir;
+	bool comma;
+};
+
+static void
+emit_analysis_occurrence(struct analysis_occurrence_writer *writer,
+	const struct scope_object *object, const struct struct_field *field,
+	struct location declaration, struct location location, bool is_declaration)
+{
+	const char *name = object && object->name ? object->name->name
+		: field ? field->name : NULL;
+	size_t length = name ? strlen(name) : 0;
+	if (!name || !length || declaration.lineno <= 0 || declaration.colno <= 0
+			|| location.lineno <= 0 || location.colno <= 0) return;
+	hir_id symbol_id = object ? hir_symbol_id_for_object(writer->hir, object)
+		: HIR_ID_NONE;
+	if (object && symbol_id == HIR_ID_NONE) return;
+	if (writer->comma) fputc(',', writer->out);
+	writer->comma = true;
+	fputs("{\"name\":", writer->out);
+	json_string(writer->out, name);
+	fputs(",\"kind\":", writer->out);
+	json_string(writer->out, object ? object_kind(object) : "field");
+	fputs(",\"symbolId\":", writer->out);
+	if (symbol_id == HIR_ID_NONE) fputs("null", writer->out);
+	else fprintf(writer->out, "%" PRIuMAX, (uintmax_t)symbol_id);
+	fputs(",\"definition\":", writer->out);
+	emit_location(writer->out, declaration);
+	fputs(",\"location\":", writer->out);
+	emit_location(writer->out, location);
+	fprintf(writer->out, ",\"length\":%" PRIuMAX
+		",\"declaration\":%s,\"type\":",
+		(uintmax_t)length, is_declaration ? "true" : "false");
+	if (object) emit_type(writer->out, object);
+	else emit_nested_type(writer->out, field->type, 0);
+	fputc('}', writer->out);
+}
+
+static void
+emit_analysis_occurrence_access(void *context,
+	const struct scope_object *object, const struct struct_field *field,
+	struct location declaration, struct location location)
+{
+	struct editor_query *query = context;
+	struct analysis_occurrence_writer *writer = query->occurrence_writer;
+	if (object) declaration = object_location(object);
+	emit_analysis_occurrence(writer, object, field, declaration, location, false);
+}
+
+static void
+emit_analysis_occurrences(FILE *out, const struct hir_unit *hir)
+{
+	struct analysis_occurrence_writer writer = { .out = out, .hir = hir };
+	for (size_t i = 0; i < hir->symbol_count; ++i) {
+		const struct scope_object *object = hir->symbols[i].binding;
+		if (!object || object->otype == O_SCAN) continue;
+		struct location location = object_location(object);
+		emit_analysis_occurrence(&writer, object, NULL, location, location, true);
+	}
+	for (const struct scope *scope = hir->semantic_scope->arena_head; scope;
+			scope = scope->arena_next) {
+		for (const struct scope_object *object = scope->objects; object;
+				object = object->lnext) {
+			if (!object->idecl || object->idecl->type != IDECL_DECL
+					|| object->idecl->decl.decl_type != ADECL_TYPE) continue;
+			const struct ast_type *type = object->idecl->decl.type.type;
+			if (!type || (type->storage != STORAGE_STRUCT
+					&& type->storage != STORAGE_UNION)) continue;
+			for (const struct ast_struct_union_field *field =
+					&type->struct_union.fields; field; field = field->next) {
+				if (!field->name || strcmp(field->name, "_") == 0) continue;
+				const struct struct_field *resolved = find_field_named(
+					object->type, field->name, 0);
+				struct struct_field unresolved = {
+					.name = field->name,
+					.name_file = field->name_loc.file,
+					.name_lineno = field->name_loc.lineno,
+					.name_colno = field->name_loc.colno,
+				};
+				emit_analysis_occurrence(&writer, NULL,
+					resolved ? resolved : &unresolved,
+					field->name_loc, field->name_loc, true);
+			}
+		}
+	}
+	struct editor_query query = { .occurrence_writer = &writer };
+	visit_unit_accesses(&query, hir->root, emit_analysis_occurrence_access,
+		0);
+	free(query.seen);
+}
+
 static void
 find_query_target(void *context, const struct scope_object *object,
 	const struct struct_field *field, struct location declaration,
@@ -1074,12 +1148,15 @@ object_declares_field_at(const struct scope_object *object,
 }
 
 int
-editor_query_json(FILE *out, const struct scope *root, const struct unit *unit,
+editor_query_json(FILE *out, const struct hir_unit *hir,
 	int source_file, int line, int character)
 {
-	if (!out || !root || !unit || source_file <= 0 || line < 0 || character < 0) {
+	if (!out || !hir || !hir->semantic_scope || !hir->root
+			|| source_file <= 0 || line < 0 || character < 0) {
 		return -1;
 	}
+	const struct scope *root = hir->semantic_scope;
+	const struct unit *unit = hir->root;
 	size_t count = 0;
 	for (const struct scope *scope = root->arena_head; scope;
 			scope = scope->arena_next) {
@@ -1092,25 +1169,7 @@ editor_query_json(FILE *out, const struct scope *root, const struct unit *unit,
 			}
 		}
 	}
-	if (count > SIZE_MAX / 2) return -1;
-	size_t capacity = 8;
-	while (capacity < count * 2) {
-		if (capacity > SIZE_MAX / 2) return -1;
-		capacity *= 2;
-	}
-	struct editor_object_ref *map = xcalloc(capacity, sizeof(*map));
-	size_t symbol_id = 0;
-	for (const struct scope *scope = root->arena_head; scope;
-			scope = scope->arena_next) {
-		if (scope->class == SCOPE_DEFINES) continue;
-		for (const struct scope_object *object = scope->objects;
-				object; object = object->lnext) {
-			if (object->otype == O_SCAN) continue;
-			size_t slot = object_hash(object) & (capacity - 1);
-			while (map[slot].object) slot = (slot + 1) & (capacity - 1);
-			map[slot] = (struct editor_object_ref){object, symbol_id++};
-		}
-	}
+	if (count > hir->symbol_count) return -1;
 
 	struct editor_query query = {
 		.source_file = source_file,
@@ -1192,8 +1251,8 @@ editor_query_json(FILE *out, const struct scope *root, const struct unit *unit,
 		visit_unit_accesses(&query, unit, emit_matching_reference, 0);
 		fputs("]}\n", out);
 	} else {
-		size_t id = object_id(map, capacity, query.target);
-		if (id == SIZE_MAX) {
+		hir_id id = hir_symbol_id_for_object(hir, query.target);
+		if (id == HIR_ID_NONE) {
 			fputs("null,\"references\":[]}\n", out);
 		} else {
 			emit_query_symbol(out, query.target, id);
@@ -1218,6 +1277,5 @@ editor_query_json(FILE *out, const struct scope *root, const struct unit *unit,
 		}
 	}
 	free(query.seen);
-	free(map);
 	return ferror(out) ? -1 : 0;
 }

@@ -1,4 +1,10 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
@@ -59,7 +65,7 @@ Architecture: x86_64 Windows
 Build: Docker on macOS, with a Linux cross-compiler container
 Execution checks: Wine in Docker; no native Windows machine was used
 Installer lifecycle: not validated; Wine could not load the 32-bit NSIS setup (status c0000018)
-Windows ARM64: QBE 1.3 has no arm64_win target; qbe -t arm64_win reports unknown target
+Windows LLVM and native PE/COFF support have not been validated; no Windows payload is produced
 MinGW-w64 x86_64 GCC: required separately to compile Vitte programs
 EOF
 

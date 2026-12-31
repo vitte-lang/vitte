@@ -3,8 +3,8 @@
 ## Architecture
 
 The public `vitte` command is the POSIX shell driver in `scripts/vitte`. It
-keeps standalone compilation in the existing `vittec` → QBE → host C toolchain
-pipeline. The Python standard-library helper in `scripts/vitte_cli.py` handles
+uses LLVM for native object generation and the host C toolchain for final
+linking. The Python standard-library helper in `scripts/vitte_cli.py` handles
 project scaffolding, test-runner delegation, tool discovery, and the safe
 artifact manifest. `make install` installs the helper beside the runtime under
 `PREFIX/lib/vitte/cli/`.
@@ -13,8 +13,8 @@ Normal standalone `build` and `run` do not require Python. The driver keeps
 source path arguments NUL-delimited while using the host `xargs -0`, and passes
 application arguments directly to the generated executable. Project manifest
 operations and management commands require Python 3.10 or later; the helper
-uses only the Python standard library. The compiler, grammar, and QBE backend
-were not changed for this CLI work.
+uses only the Python standard library. LLVM is required to build the compiler;
+the current backend does not yet lower every valid Vitte program.
 
 ## Command inventory
 
@@ -32,16 +32,16 @@ were not changed for this CLI work.
 | `lint [SOURCE ...]` | Runs compiler checks on source files or discovered project sources. | Limited to compiler diagnostics; no separate style, ownership, or unused-code lints. |
 | `fmt [OPTIONS] [FILE|DIRECTORY ...]` | Delegates to the native C `vitte-fmt` executable. With no path, scans the current directory recursively. | Implemented for parser-valid `.vit`/`.vitl` on POSIX hosts where the binary is built. See `FORMATTER_SYSTEM.md`; range and on-type formatting are not provided. |
 | `clean [--release] [--dry-run]` | Removes only build outputs listed in `.vitte/artifacts.json`. | Implemented; refuses unsafe paths and symlinks. `--release` only selects recorded paths containing a `release` component. |
-| `info [--compiler|--runtime|--packages|--backend] [--format=json]` | Reports detected toolchain paths, host, version, and QBE target names. | Implemented; QBE does not expose a version through the inspected CLI. |
-| `doctor [--verbose] [--format=json]` | Checks compiler, QBE, C compiler, runtime, packages, driver lookup, a temporary compile/run, and optional debugger frontend/backend availability. | Implemented for the host on which it is run; debugger checks are optional. |
+| `info [--compiler|--runtime|--packages|--backend] [--format=json]` | Reports detected compiler and LLVM toolchain paths, host, versions, and LLVM targets built into the selected installation. | Implemented when `llvm-config` is discoverable; the compiler itself can also be run without `llvm-config` after installation. |
+| `doctor [--verbose] [--format=json]` | Checks compiler, LLVM toolchain discovery, C compiler, runtime, packages, driver lookup, a temporary compile/run, and optional debugger frontend/backend availability. | Backend smoke build is limited to the currently supported lowering slice; debugger checks are optional. |
 | `explain CODE` | Delegates to `vittec explain`. | Uses only diagnostic codes known to the compiler. |
-| `target host` | Reports the detected host triple, architecture, ABI family, object format, and QBE mapping. | Host detection does not certify target support; Linux libc detection is best-effort. |
-| `target list|info [TARGET] [--installed]` | Lists target-triple mappings; `--installed` filters to QBE names reported by the installed backend. | A QBE mapping is not a toolchain, SDK, runtime, or OS support claim. |
-| `build --target TRIPLE [--cc PATH] [--sdk DIR|--sysroot DIR]` | Selects a target for QBE, assembly, runtime compilation, and linking. | The explicit target path is accepted only from an Apple Silicon macOS host and only for Darwin triples. `--linker` is rejected because Apple Clang selects the SDK linker. Cross-architecture `run` is rejected. |
+| `target host` | Reports the detected host triple, architecture, ABI family, and object format. | Host detection does not certify target support; Linux libc detection is best-effort. |
+| `target list|info [TARGET] [--installed]` | Lists registered target triples; `--installed` filters by target backends built into the local LLVM installation. | Backend availability does not establish a matching system linker, sysroot, runtime, or execution support. |
+| `build --target TRIPLE [--cc PATH] [--sdk DIR|--sysroot DIR]` | Selects a target for LLVM object generation, runtime compilation, and linking. | The explicit linked target path is accepted only from an Apple Silicon macOS host and only for Darwin triples. Other LLVM triples may emit objects only where tested. Cross-architecture `run` is rejected. |
 | `env [VARIABLE] [--format=json]` | Prints a curated list of Vitte-specific variables, never the full environment. | Implemented; see variable notes below. |
 | `completion bash|zsh|fish|powershell` | Emits subcommand-name completions from the CLI command list. | Implemented for command names only; no option, file, target, or package completion. |
-| `emit-ir` | Preserves the existing QBE IL emission command. | Implemented. |
-| `lsp` | Starts the installed native C Language Server over stdin/stdout; accepts `--stdio`, `--help`, and `--version`. | Implemented for lifecycle, full document synchronization, and compiler-backed diagnostics; the server does not advertise other language features. See `LSP_SYSTEM.md`. |
+| `emit-ir` | Emits verified LLVM IR; the name remains for CLI compatibility. | Implemented for the backend's current lowering slice. |
+| `lsp` | Starts the installed native C Language Server over stdin/stdout; accepts `--stdio`, `--help`, and `--version`. | Implements persistent semantic queries, diagnostics, formatting, completion, navigation, references, rename, symbols, and type information from cached per-version snapshots. See `LSP_SYSTEM.md`. |
 | `debug [--backend auto|gdb|lldb] PROGRAM` | Launches a native debugger for an executable; a `.vit` source is built temporarily with `-g1`. | Source-line and procedure-name DWARF verified on macOS ARM64 and Debian 13 ARM64; Vitte variables and type locations are not yet emitted. Other targets remain unvalidated; see `DEBUGGER_SYSTEM.md`. |
 | `debug --dap` | Starts the installed LLDB DAP adapter on standard input and output for a DAP client. | DAP launch, source breakpoint, stop, and procedure stack frame tested on macOS ARM64. The adapter is external; GDB DAP and Vitte local-variable metadata are unavailable. |
 | `add` / `install` | Resolves, verifies, and installs an external package into `.vitte/packages/`. | Implemented for the official static TSV and the documented local/JSON registry protocol. No downloaded package script is executed. |
@@ -144,9 +144,9 @@ and a compilation cache does not yet exist to include in a broader cleanup.
 | `VITTE_HOME` | Used as a fallback runtime root when `VITTE_ROOT` is unset. |
 | `VITTE_PATH` | Colon-separated module lookup roots; the driver's bundled package root is prepended. |
 | `VITTE_PACKAGE_PATH` | Alias copied into `VITTE_PATH` when `VITTE_PATH` is unset. |
-| `VITTE_CC`, `VITTE_QBE` | Select the host C compiler and QBE executable; take precedence over `CC` and `QBE`. |
-| `VITTE_TARGET` | Legacy low-level architecture override (`x86_64`, `aarch64`, or Linux `riscv64`); it does not select a complete triple or sysroot. Prefer `build --target` where supported. |
-| `VITTE_QBE_TARGET` | Low-level override for the QBE backend name; it does not configure the C compiler, assembler, ABI, or linker. |
+| `VITTE_CC` | Selects the host C compiler; takes precedence over `CC`. |
+| `VITTE_LLVM_CONFIG`, `LLVM_CONFIG` | Select the local LLVM installation used when building Vitte and reporting toolchain information. |
+| `VITTE_TARGET` | Host architecture override used by the command driver; it does not select a complete target triple or sysroot. Prefer `build --target` where supported. |
 | `VITTE_COLOR` / `VITTEC_COLOR` | Default diagnostic color preference; `--color` takes precedence. |
 | `VITTEC_DIAGNOSTIC_FORMAT` | Compiler diagnostic output: `text`, `simple`, `json`, `jsonl`, or `sarif`. |
 | `VITTEC_MAX_ERRORS` | Positive maximum number of compiler diagnostics. |
@@ -163,7 +163,7 @@ prepended. Project and user configuration layers do not exist yet.
 
 Compiler diagnostics retain the existing `vittec` status and diagnostic code.
 `vitte run` returns the program status; a program terminated by a signal uses
-the shell convention `128 + signal`. QBE and C toolchain failures are returned
+the shell convention `128 + signal`. LLVM lowering and C toolchain failures are returned
 by the host tools. Test-runner suite failures return 1 and invalid runner
 arguments return 2. `doctor` returns 1 for a failed required check. CLI
 argument errors handled by the shell wrapper currently return 1; helper
@@ -182,8 +182,8 @@ the saved reports.
 decorations. `target --format=json` emits registry metadata. The
 `x86_64-apple-darwin` record notes a smoke cross-build executed under Rosetta
 from macOS ARM64; this is not complete ABI/runtime certification. Other
-triples remain unvalidated mappings. QBE's command line does not report its
-version, so `info` reports that field as unavailable rather than guessing.
+triples remain unvalidated mappings. `info` reports the LLVM version only when
+the selected `llvm-config` can be found.
 
 ## Platform compatibility
 
@@ -215,12 +215,9 @@ for the complete evidence matrix and remaining limitations.
   smoke test passed on macOS ARM64.
 - Staged `make install` under a temporary `DESTDIR`, then invoked the staged
   `info`, `doctor`, `new`, and `run` commands successfully.
-- The latest `make check` run reported 16 passing suites and 4 failures:
-  `semantic`,
-  `compiler-language`, and `qbe-native` encounter existing diagnostics in
-  `package/core/numeric.vitl` (two `E0300`, six `E0401`); `stdlib` encounters
-  `E0300` in `package/core/arithmetic.vitl`. Those package/compiler failures
-  are outside this CLI change and remain visible in the report.
+- The latest `make check` result predates the LLVM-only compiler switch and is
+  not evidence for the current native backend. Run the LLVM-specific checks
+  and record the full suite report before claiming broad conformance.
 
 The fixed I/O benchmark was also run on the checked macOS ARM64 host. It
 reports three-round medians for 200,000 bytes, not min/max/mean or a
@@ -231,5 +228,5 @@ sizes were 4.507, 2.759, 2.631, 2.880, and 2.616 ms; direct write was 134.172
 ms. These are one host run and are not portable performance claims. The
 benchmark does not yet report min/max/mean or variability.
 
-The checked host was macOS ARM64, with QBE, Apple Clang, and the installed
-Vitte C runtime. No cross-platform compatibility is inferred from this run.
+The recorded host was macOS ARM64 with Apple Clang and the installed Vitte C
+runtime. No cross-platform compatibility is inferred from that earlier run.

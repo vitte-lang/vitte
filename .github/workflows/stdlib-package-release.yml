@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   release:
+    if: vars.VITTE_LLVM_PACKAGE_RELEASE_READY == 'true'
     name: Validate, sign, publish, and install source packages
     runs-on: macos-15
     timeout-minutes: 90
@@ -39,9 +40,11 @@ jobs:
           print("packages=" + ",".join(selected))
           PY
 
-      - name: Install QBE and OpenSSL
+      - name: Install LLVM and OpenSSL
         run: |
-          brew install qbe openssl@3
+          brew install llvm openssl@3
+          echo "LLVM_CONFIG=$(brew --prefix llvm)/bin/llvm-config" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
 
       - name: Build compiler and run package manager tests
@@ -147,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           IFS=',' read -r -a selected <<< "$RELEASE_PACKAGES"
-          for attempt in $(seq 1 36); do
+          for ((attempt = 1; attempt <= 36; attempt++)); do
             ready=1
             for name in "${selected[@]}"; do
               if ! curl --fail --silent "https://vitte-lang.org/api/v1/packages/$name/metadata.json" \

@@ -24,7 +24,7 @@ try {
     }
     $log = Start-VitteLog -Path $LogPath -DryRun:$DryRun
     if ($log) { Write-VitteLog -Message ("log file: {0}" -f $log) }
-    $hostInfo = Get-VitteHostInfo -SkipQbeProbe:$DryRun
+    $hostInfo = Get-VitteHostInfo
     Write-VitteHostReport -HostInfo $hostInfo
     Write-VitteLog -Message ("requested update; prefix={0}; offline={1}; force={2}" -f $prefixPath, [bool]$Offline, [bool]$Force)
     Write-VitteLog -Level WARN -Message 'Update is unavailable because no native Windows Vitte installation is supported; no files or settings were changed.'

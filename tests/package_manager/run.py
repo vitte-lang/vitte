@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """End-to-end package manager checks against a temporary static registry."""
 
 from __future__ import annotations
@@ -178,7 +184,6 @@ def main() -> int:
         cache = base / "cache"
         env = dict(os.environ)
         env.update({"VITTE_ROOT": str(ROOT), "VITTEC": str(ROOT / ".bin/vittec"),
-                    "VITTE_QBE": os.environ.get("VITTE_QBE", "qbe"),
                     "VITTE_CC": os.environ.get("VITTE_CC", os.environ.get("CC", "cc")),
                     "VITTE_CACHE_DIR": str(cache), "VITTE_CONFIG_DIR": str(base / "config")})
         for standard_package_name in ("core", "io", "math"):

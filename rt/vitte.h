@@ -1,7 +1,12 @@
 /*
+ * SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+ * VITTEFOUNDATION PUBLIC LICENSE
+ * Version 1.0 — 2026
+ * Copyright (C) 2026 VitteFoundation
+ * https://vitte-lang.org/
+ *
  * Vitte's hosted C runtime interface.
  * Copyright (c) 2026 Vitte contributors.
- * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #ifndef VITTE_RUNTIME_H
 #define VITTE_RUNTIME_H
@@ -9,6 +14,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Increment when a change breaks the public C ABI described in
+ * docs/runtime.md. Additive entry points do not change this value. */
+#define VITTE_RUNTIME_ABI_VERSION 1u
 
 struct vitte_string {
 	const char *data;
@@ -59,8 +72,9 @@ void *vitte_memmove(void *destination, const void *source, size_t size);
 void *vitte_memset(void *destination, int value, size_t size);
 
 /* Checked memory and allocation primitives. Size units are bytes unless a
- * count and element size are passed separately. Output pointers are unchanged
- * on failure, except allocation outputs are set to NULL before validation. */
+ * count and element size are passed separately. When output is non-null, an
+ * allocation output is set to NULL before request validation. Other outputs
+ * are unchanged on failure. */
 int32_t vitte_mem_alloc(size_t byte_count, void **output);
 int32_t vitte_mem_alloc_zeroed(size_t count, size_t element_bytes,
 	void **output);
@@ -367,5 +381,9 @@ int64_t vitte_io_format_f64_scientific(double value, int32_t precision,
 	void *buffer, uint64_t capacity);
 int64_t vitte_io_write_formatted(int32_t descriptor, const void *buffer,
 	int64_t length);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

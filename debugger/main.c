@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
@@ -9,7 +15,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "dwarf/line_info.h"
 
 #ifndef VERSION
 #define VERSION "unknown"
@@ -178,16 +183,6 @@ print_backends(void)
 int
 main(int argc, char **argv)
 {
-	if (argc == 5 && strcmp(argv[1], "--emit-dwarf-assembly") == 0) {
-		int mach_o;
-		if (strcmp(argv[4], "mach-o") == 0) mach_o = 1;
-		else if (strcmp(argv[4], "elf") == 0) mach_o = 0;
-		else {
-			fprintf(stderr, "vitte-dbg: unsupported object format for debug info: %s\n", argv[4]);
-			return 2;
-		}
-		return vitte_emit_dwarf_line_unit(argv[2], argv[3], mach_o);
-	}
 	enum debugger_backend requested = BACKEND_AUTO;
 	bool dap_mode = false;
 	int index = 1;

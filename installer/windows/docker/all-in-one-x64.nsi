@@ -1,3 +1,9 @@
+; SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+; VITTEFOUNDATION PUBLIC LICENSE
+; Version 1.0 — 2026
+; Copyright (C) 2026 VitteFoundation
+; https://vitte-lang.org/
+
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -35,7 +41,7 @@ ${Using:StrFunc} UnStrRep
 !define MUI_ICON "${SOURCE_ROOT}/installer/windows/nsis/resources/vitte.ico"
 !define MUI_UNICON "${SOURCE_ROOT}/installer/windows/nsis/resources/vitte.ico"
 !define MUI_WELCOMEPAGE_TITLE "Install Vitte ${PRODUCT_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This single-user x64 installer includes the Vitte compiler, QBE backend, runtime, launchers, documentation and licenses. MinGW-w64 x86_64 GCC is required separately to build programs."
+!define MUI_WELCOMEPAGE_TEXT "This single-user x64 installer includes the Vitte LLVM compiler, runtime, launchers, documentation and licenses. MinGW-w64 x86_64 GCC is required separately to build programs."
 !define MUI_FINISHPAGE_TITLE "Vitte is installed"
 !define MUI_FINISHPAGE_TEXT "Open a new PowerShell window and run vitte version. Build and run commands require MinGW-w64 x86_64 GCC on PATH."
 

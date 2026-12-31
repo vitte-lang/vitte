@@ -13,7 +13,7 @@ From the repository root:
 ./vfd-editor/build.sh
 ```
 
-The build requires the Vitte compiler, QBE, Make, and a native C compiler. It
+The build requires the Vitte compiler, LLVM, Make, and a native C compiler. It
 produces `vfd-editor/build/bin/vfd-e` for the host. This build has been verified
 on macOS Apple Silicon; other operating systems and architectures are not yet
 certified.

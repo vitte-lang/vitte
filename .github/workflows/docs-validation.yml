@@ -57,20 +57,13 @@ jobs:
         run: |
           sudo bash installer/linux/dependencies.sh --install --yes --prefix "$RUNNER_TEMP/vitte-dependencies"
 
-      - name: Select validated QBE
+      - name: Select validated LLVM toolchain
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -x "$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" ]]; then
-            qbe_path="$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe"
-          elif command -v qbe >/dev/null 2>&1; then
-            qbe_path="$(command -v qbe)"
-          else
-            echo "The dependency helper did not leave a validated QBE executable." >&2
-            exit 1
-          fi
-          echo "QBE=$qbe_path" >> "$GITHUB_ENV"
-          dirname "$qbe_path" >> "$GITHUB_PATH"
+          llvm_config=$(python3 scripts/llvm_toolchain.py --select --minimum 23.1.8)
+          echo "LLVM_CONFIG=$llvm_config" >> "$GITHUB_ENV"
+          dirname "$llvm_config" >> "$GITHUB_PATH"
 
       - name: Install Jekyll
         run: |

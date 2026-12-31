@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE 1
 #endif
@@ -142,27 +148,47 @@ write_atomic(const char *path, const struct buffer *source,
 		free(temporary);
 		return false;
 	}
+	int write_error = 0;
 	bool okay = fchmod(fd, snapshot->st_mode & 07777) == 0;
+	if (!okay) write_error = errno;
 	size_t offset = 0;
 	while (okay && offset < length) {
 		ssize_t count = write(fd, formatted + offset, length - offset);
 		if (count < 0 && errno == EINTR) continue;
-		if (count <= 0) { okay = false; break; }
+		if (count <= 0) {
+			write_error = count < 0 ? errno : EIO;
+			okay = false;
+			break;
+		}
 		offset += (size_t)count;
 	}
-	if (okay && fsync(fd) != 0) okay = false;
-	if (close(fd) != 0) okay = false;
-	if (okay && (lstat(path, &current) != 0 || !same_snapshot(snapshot, &current))) {
-		fprintf(stderr, "vitte-fmt: refusing to replace %s because it changed during formatting\n", path);
+	if (okay && fsync(fd) != 0) {
+		write_error = errno;
 		okay = false;
 	}
+	if (close(fd) != 0) {
+		if (!write_error) write_error = errno;
+		okay = false;
+	}
+	bool source_changed = false;
+	if (okay) {
+		if (lstat(path, &current) != 0) {
+			write_error = errno;
+			okay = false;
+		} else if (!same_snapshot(snapshot, &current)) {
+			fprintf(stderr, "vitte-fmt: refusing to replace %s because it changed during formatting\n", path);
+			source_changed = true;
+			okay = false;
+		}
+	}
 	if (okay && rename(temporary, path) != 0) {
-		fprintf(stderr, "vitte-fmt: cannot replace %s: %s\n", path, strerror(errno));
+		write_error = errno;
 		okay = false;
 	}
 	if (!okay) {
-		if (errno && lstat(path, &current) == 0 && same_snapshot(snapshot, &current))
-			fprintf(stderr, "vitte-fmt: write failed for %s: %s\n", path, strerror(errno));
+		if (!source_changed && write_error)
+			fprintf(stderr, "vitte-fmt: cannot write %s: %s\n", path,
+				strerror(write_error));
 		unlink(temporary);
 	}
 	free(temporary);

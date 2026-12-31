@@ -60,7 +60,8 @@ PackageVersion: $packageVersion
 PackageLocale: en-US
 Publisher: VitteFoundation
 PackageName: Vitte
-License: GPL-3.0-only
+License: GPL-3.0-only AND LicenseRef-VFPL-1.0
+LicenseUrl: https://vitte-lang.org/license/
 ShortDescription: Native compiler and runtime for the Vitte language.
 PackageUrl: https://vitte-lang.org/
 ManifestType: defaultLocale
@@ -99,7 +100,7 @@ ManifestVersion: $manifestVersion
         version = $packageVersion
         description = 'Native compiler and runtime for the Vitte language.'
         homepage = 'https://vitte-lang.org/'
-        license = 'GPL-3.0-only'
+        license = 'GPL-3.0-only AND LicenseRef-VFPL-1.0'
         architecture = [ordered]@{ '64bit' = [ordered]@{
             url = "$base/$zipName"
             hash = $zipHash
@@ -128,7 +129,7 @@ ManifestVersion: $manifestVersion
     <authors>VitteFoundation</authors>
     <owners>VitteFoundation</owners>
     <projectUrl>https://vitte-lang.org/</projectUrl>
-    <licenseUrl>https://www.gnu.org/licenses/gpl-3.0.txt</licenseUrl>
+    <licenseUrl>https://vitte-lang.org/license/</licenseUrl>
     <requireLicenseAcceptance>true</requireLicenseAcceptance>
     <description>Native compiler and runtime for the Vitte language.</description>
     <tags>compiler language vitte</tags>

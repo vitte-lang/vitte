@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 source "$here/lib.sh"
-[[ $# -ge 6 && $1 == deploy ]] || vitte_die 'usage: deploy.sh deploy STAGED_PREFIX PREFIX FORCE VERIFY QBE'
-payload=$2 prefix=$3 force=$4 verify=$5 qbe=$6
+[[ $# -ge 5 && $1 == deploy ]] || vitte_die 'usage: deploy.sh deploy STAGED_PREFIX PREFIX FORCE VERIFY'
+payload=$2 prefix=$3 force=$4 verify=$5
 [[ $prefix == /* && $prefix != / && $prefix != *'/../'* && $prefix != */.. ]] || vitte_die 'unsafe installation prefix'
 prefix=${prefix%/}
 [[ -d $payload && ! -L $payload ]] || vitte_die 'staged payload is not a real directory'
@@ -77,7 +83,7 @@ while IFS=$'\t' read -r rel _sha; do
 	install_one "$rel"
 done < <(vitte_manifest_entries "$staged_manifest")
 install_one share/vitte/install-manifest.json
-if ! "$verify" --prefix "$prefix" --qbe "$qbe"; then vitte_die 'live verification failed; restoring previous files'; fi
+if ! "$verify" --prefix "$prefix"; then vitte_die 'live verification failed; restoring previous files'; fi
 if ((old_present)); then
 	while IFS=$'\t' read -r rel expected; do
 		[[ -n $rel ]] || continue
@@ -97,6 +103,6 @@ if ((old_present)); then
 		fi
 	done < <(vitte_manifest_entries "$manifest")
 fi
-if ! "$verify" --prefix "$prefix" --qbe "$qbe"; then vitte_die 'post-update verification failed; restoring previous files'; fi
+if ! "$verify" --prefix "$prefix"; then vitte_die 'post-update verification failed; restoring previous files'; fi
 committed=1
 vitte_info "deployed Vitte files to $prefix and verified the live installation"

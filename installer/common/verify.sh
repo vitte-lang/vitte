@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/lib.sh"
 prefix=
-qbe=${QBE:-}
 verify_arch=
 minimal=0
 
-usage() { printf 'Usage: verify.sh --prefix DIR [--qbe PATH] [--arch arm64|x86_64|universal] [--minimal] [--help]\n'; }
+usage() { printf 'Usage: verify.sh --prefix DIR [--arch arm64|x86_64|universal] [--minimal] [--help]\n'; }
 while (($#)); do
 	case $1 in
 		--prefix) (($# >= 2)) || vitte_die '--prefix needs a directory'; prefix=$2; shift 2 ;;
-		--qbe) (($# >= 2)) || vitte_die '--qbe needs a path'; qbe=$2; shift 2 ;;
 		--arch)
 			(($# >= 2)) || vitte_die '--arch needs arm64, x86_64 or universal'
 			case $2 in
@@ -41,7 +45,7 @@ installed_version=$(vitte_manifest_version "$manifest")
 
 vitte_verify_manifest_files "$prefix" "$manifest" || vitte_die 'manifest file verification failed (missing, modified or unsafe file)'
 
-for license_file in COPYING LICENSE; do
+for license_file in COPYING LICENSE runtime-COPYING; do
 	license_path=$prefix/share/doc/vitte/$license_file
 	[[ -f $license_path && ! -L $license_path ]] || vitte_die "installed license file is missing or unsafe: $license_file"
 done
@@ -53,7 +57,6 @@ formatter=$prefix/bin/vitte-fmt
 debugger=$prefix/bin/vitte-dbg
 if ((minimal)); then
 	[[ -x $compiler && -x $driver && -x $language_server && -f $prefix/lib/vitte/vitte.c && -f $prefix/lib/vitte/vitte_io.c && -f $prefix/lib/vitte/vitte.h ]] || vitte_die 'minimal install is missing compiler, CLI, language server, or runtime sources'
-	[[ -x $prefix/bin/qbe && -f $prefix/share/doc/vitte/qbe/LICENSE ]] || vitte_die 'minimal install is missing its bundled QBE backend or QBE license'
 	[[ -d $prefix/share/vitte/editors && -d $prefix/share/vitte/syntax ]] || vitte_die 'macOS compiler package is missing editor integration files'
 	[[ -x "$prefix/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte" ]] || vitte_die 'macOS compiler package is missing the graphical uninstaller'
 	[[ ! -e $prefix/share/vitte/editors/tests && ! -e $prefix/share/vitte/editors/__pycache__ ]] || vitte_die 'macOS compiler package contains editor development files'
@@ -68,7 +71,7 @@ else
 fi
 if [[ $verify_arch == universal ]]; then
 	command -v lipo >/dev/null 2>&1 || vitte_die 'lipo is required to verify a Universal 2 compiler'
-	for executable in "$compiler" "$language_server" "$prefix/bin/qbe" "$prefix/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte"; do
+	for executable in "$compiler" "$language_server" "$prefix/share/vitte/Uninstall Vitte.app/Contents/MacOS/UninstallVitte"; do
 		actual_arches=$(lipo -archs "$executable")
 		normalised_arches=$(tr ' ' '\n' <<< "$actual_arches" | LC_ALL=C sort | tr '\n' ' ')
 		[[ $normalised_arches == 'arm64 x86_64 ' ]] || vitte_die "$(basename "$executable") is not Universal 2 (found: $actual_arches)"
@@ -87,13 +90,6 @@ fi
 lsp_version=$("$language_server" --version 2>&1) || vitte_die "vitte-lsp --version failed: $lsp_version"
 [[ $lsp_version == "vitte-lsp $installed_version" ]] || vitte_die "vitte-lsp version does not match manifest ($installed_version)"
 
-if [[ -z $qbe ]]; then
-	if [[ -x $prefix/libexec/vitte/qbe ]]; then qbe=$prefix/libexec/vitte/qbe
-	elif [[ -x $prefix/bin/qbe ]]; then qbe=$prefix/bin/qbe
-	else qbe=$(command -v qbe || true); fi
-fi
-[[ -n $qbe ]] || vitte_die 'QBE was not found; set QBE or pass --qbe'
-export QBE=$qbe
 export CC=${CC:-cc}
 # --arch overrides the host uname -m for cross-compiled package verification.
 _verify_os=$(uname -s)
@@ -116,22 +112,6 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-cat > "$work/qbe.ssa" <<'EOF'
-export function w $main() {
-@start
-	ret 0
-}
-EOF
-if [[ ${targets+x} ]]; then
-	for target in "${targets[@]}"; do
-		"$qbe" -t "$target" -o "$work/qbe-$target.s" "$work/qbe.ssa" || vitte_die "QBE failed to generate $target output"
-		[[ -s $work/qbe-$target.s ]] || vitte_die "QBE generated an empty $target output file"
-	done
-else
-	"$qbe" -t "$target" -o "$work/qbe.s" "$work/qbe.ssa" || vitte_die "QBE failed to generate $target output"
-	[[ -s $work/qbe.s ]] || vitte_die 'QBE generated an empty output file'
-fi
-
 cat > "$work/compiler.vit" <<'EOF'
 proc main()
     println("vitte-installed-ok")
@@ -151,4 +131,4 @@ fi
 verify_label=${target:-$verify_arch}
 payload_label=complete
 ((minimal)) && payload_label=minimal
-vitte_info "verified Vitte $installed_version at $prefix ($verify_label, $payload_label compiler payload, QBE, native runtime and linker)"
+vitte_info "verified Vitte $installed_version at $prefix ($verify_label, $payload_label compiler payload, LLVM, native runtime and linker)"

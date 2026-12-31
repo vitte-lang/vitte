@@ -8,16 +8,16 @@ section_url: /about/
 
 # Contributing
 
-Vitte is developed in the public [`vitte-lang/vitte` repository](https://github.com/vitte-lang/vitte). The current checkout does not provide a non-empty root `CONTRIBUTING.md`; this page records repository-backed validation commands and does not invent a review policy.
+Vitte is developed in the public [`vitte-lang/vitte` repository](https://github.com/vitte-lang/vitte). The root [`CONTRIBUTING.md`](https://github.com/vitte-lang/vitte/blob/main/CONTRIBUTING.md) is the contributor workflow source; this page adds the website's package-manual generation and release-evidence notes.
 
 ## Prepare a compiler change
 
-Install QBE and a host C toolchain, choose the platform configuration, build, and run the test suites:
+Install LLVM 23.1.8 or newer and a host C toolchain, choose the platform configuration, build, and run the focused LLVM test suite:
 
 ```sh
 cp configs/macos.mk config.mk
-make
-make check
+make LLVM_CONFIG=/path/to/llvm-config .bin/vittec
+make llvm-native-check
 ```
 
 Use `configs/linux.mk` on Linux. `make check` writes per-suite reports under `.cache/test-reports/` and continues after suite failures. Report the exact exit status and failing suite; the current checkout does not have a clean full `make check` result.

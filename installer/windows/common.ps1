@@ -105,7 +105,7 @@ function Get-VitteToolchain {
     $assembler = Get-VitteFirstCommand -Names @('as.exe', 'as', 'clang.exe', 'clang')
     $linker = Get-VitteFirstCommand -Names @('ld.exe', 'ld', 'link.exe', 'link', 'clang.exe', 'clang')
     $git = Get-VitteFirstCommand -Names @('git.exe', 'git')
-    $qbe = Get-VitteFirstCommand -Names @('qbe.exe', 'qbe')
+    $llvmConfig = Get-VitteFirstCommand -Names @('llvm-config.exe', 'llvm-config')
     $runtimePath = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\ucrtbase.dll' } else { $null }
     $runtime = if ($runtimePath -and (Test-Path -LiteralPath $runtimePath -PathType Leaf)) { [pscustomobject]@{ Name = 'UCRT'; Path = $runtimePath } } else { $null }
     return [pscustomobject]@{
@@ -114,7 +114,7 @@ function Get-VitteToolchain {
         Make = $make
         Assembler = $assembler
         Linker = $linker
-        QBE = $qbe
+        LLVMConfig = $llvmConfig
         CRuntime = $runtime
     }
 }
@@ -122,53 +122,10 @@ function Get-VitteToolchain {
 function Get-VitteMissingNativeBuildDependencies {
     $tools = Get-VitteToolchain
     $missing = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($name in @('CCompiler', 'Assembler', 'Linker', 'CRuntime')) {
+    foreach ($name in @('CCompiler', 'Assembler', 'Linker', 'LLVMConfig', 'CRuntime')) {
         if (-not $tools.$name) { $missing.Add($name) }
     }
     return $missing.ToArray()
-}
-
-function Get-VitteQbeProbe {
-    param([string]$QbePath, [string]$Architecture)
-    if (-not $QbePath) { return [pscustomobject]@{ Target = $null; EmitsAssembly = $false; Message = 'QBE was not found.' } }
-    if ($Architecture -ne 'x86_64') { return [pscustomobject]@{ Target = $null; EmitsAssembly = $false; Message = 'The current QBE build has no Windows target for this architecture.' } }
-
-    $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('vitte-qbe-probe-' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $tempRoot | Out-Null
-    try {
-        $ssaPath = Join-Path $tempRoot 'probe.ssa'
-        $asmPath = Join-Path $tempRoot 'probe.s'
-        $source = "export function w `$main() {`n@start`n`tret 0`n}`n"
-        [IO.File]::WriteAllText($ssaPath, $source, [Text.Encoding]::ASCII)
-        $processInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $processInfo.FileName = $QbePath
-        $processInfo.Arguments = ('-t amd64_win -o "{0}" "{1}"' -f $asmPath, $ssaPath)
-        $processInfo.UseShellExecute = $false
-        $processInfo.CreateNoWindow = $true
-        $processInfo.RedirectStandardOutput = $true
-        $processInfo.RedirectStandardError = $true
-        $process = New-Object System.Diagnostics.Process
-        $process.StartInfo = $processInfo
-        if (-not $process.Start()) { throw 'QBE process did not start.' }
-        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-        $stderrTask = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(15000)) {
-            $process.Kill()
-            $process.WaitForExit()
-            return [pscustomobject]@{ Target = 'amd64_win'; EmitsAssembly = $false; Message = 'QBE Windows-target probe exceeded the 15 second timeout.' }
-        }
-        $null = $stdoutTask.Result
-        $null = $stderrTask.Result
-        $exitCode = $process.ExitCode
-        if ($exitCode -eq 0 -and (Test-Path -LiteralPath $asmPath -PathType Leaf) -and (Get-Item -LiteralPath $asmPath).Length -gt 0) {
-            return [pscustomobject]@{ Target = 'amd64_win'; EmitsAssembly = $true; Message = 'QBE emitted Windows x86_64 assembly; PE/COFF assembly and linking remain unverified.' }
-        }
-        return [pscustomobject]@{ Target = 'amd64_win'; EmitsAssembly = $false; Message = 'QBE was found but failed the amd64_win assembly probe.' }
-    } catch {
-        return [pscustomobject]@{ Target = 'amd64_win'; EmitsAssembly = $false; Message = ('QBE Windows-target probe could not run: ' + $_.Exception.Message) }
-    } finally {
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
 }
 
 function Test-VitteAdministrator {
@@ -201,7 +158,7 @@ function Assert-VitteNoReparsePath {
 }
 
 function Get-VitteHostInfo {
-    param([switch]$SkipQbeProbe)
+    param()
     $versionKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $windows = Get-ItemProperty -LiteralPath $versionKey -ErrorAction SilentlyContinue
     $rawArchitecture = $env:PROCESSOR_ARCHITEW6432
@@ -226,11 +183,6 @@ function Get-VitteHostInfo {
     if ($edition -like 'Windows Server*' -and $installationType -match 'Core') { $edition += ' Core' }
 
     $tools = Get-VitteToolchain
-    if ($SkipQbeProbe) {
-        $qbeProbe = [pscustomobject]@{ Target = $null; EmitsAssembly = $false; Message = 'Not run in dry-run mode.' }
-    } else {
-        $qbeProbe = Get-VitteQbeProbe -QbePath $(if ($tools.QBE) { $tools.QBE.Path } else { $null }) -Architecture $architecture
-    }
     $powershellEdition = if ($PSVersionTable.ContainsKey('PSEdition') -and $PSVersionTable.PSEdition) { [string]$PSVersionTable.PSEdition } else { 'Desktop' }
     return [pscustomobject]@{
         ProductName = $productName
@@ -244,10 +196,9 @@ function Get-VitteHostInfo {
         IsAdministrator = (Test-VitteAdministrator)
         PackageManagers = @(Get-VittePackageManagers)
         Toolchain = $tools
-        QbeProbe = $qbeProbe
         NativeSupported = $false
         NativeStatus = 'Unsupported'
-        NativeReason = 'The current compiler sources use POSIX APIs (including getopt, fmemopen, fstat, fileno, isatty and unistd.h); the build/CLI driver is a Bash script, there is no Windows build configuration, and module search paths use Unix separators. QBE amd64_win output alone does not complete a native PE/COFF build or validate the Windows ABI.'
+        NativeReason = 'The LLVM backend does not yet have a validated Windows-hosted build, Windows driver and path handling, PE/COFF runtime and linker integration, or native execution evidence.'
     }
 }
 
@@ -398,12 +349,11 @@ function Write-VitteHostReport {
     if ($HostInfo.PackageManagers.Count -gt 0) {
         foreach ($manager in $HostInfo.PackageManagers) { Write-VitteLog -Message ("package manager detected: {0} ({1})" -f $manager.Name, $manager.Path) }
     } else { Write-VitteLog -Message 'package managers detected: none' }
-    foreach ($toolName in @('Git', 'CCompiler', 'Make', 'Assembler', 'Linker', 'QBE', 'CRuntime')) {
+    foreach ($toolName in @('Git', 'CCompiler', 'Make', 'Assembler', 'Linker', 'LLVMConfig', 'CRuntime')) {
         $tool = $HostInfo.Toolchain.$toolName
         if ($tool) { Write-VitteLog -Message ("{0}: {1}" -f $tool.Name, $tool.Path) }
         else { Write-VitteLog -Message ("{0}: not found" -f $toolName) }
     }
-    Write-VitteLog -Message ("QBE Windows-target probe: {0} ({1})" -f $HostInfo.QbeProbe.Message, $HostInfo.QbeProbe.Target)
     Write-VitteLog -Level WARN -Message $HostInfo.NativeReason
 }
 

@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -11,6 +17,7 @@
 #include <string.h>
 #include "diagnostic.h"
 #include "lex.h"
+#include "profile_metrics.h"
 #include "util.h"
 
 static const char *tokens[] = {
@@ -60,13 +67,14 @@ is_reserved_keyword(const char *word)
 	return false;
 }
 
-FORMAT(2, 3) static noreturn void
-error(struct location loc, const char *fmt, ...)
+FORMAT(3, 4) static void
+lex_error(struct lexer *lexer, struct location loc, const char *fmt, ...)
 {
 	va_list ap;
 	va_start(ap, fmt);
 	diagnostic_vemitf(DIAGNOSTIC_LEXER, loc, fmt, ap);
 	va_end(ap);
+	if (lexer && lexer->tolerant) return;
 	diagnostic_flush();
 	exit(EXIT_LEX);
 }
@@ -77,6 +85,14 @@ lex_init(struct lexer *lexer, FILE *in, int file, struct intern_table *itbl)
 	*lexer = (struct lexer){ .in = in, .itbl = itbl,
 		.loc = { .file = file, .lineno = 1, .colno = 1 },
 		.indents = {0}, .nindents = 1, .at_bol = true };
+}
+
+void
+lex_init_tolerant(struct lexer *lexer, FILE *in, int file,
+	struct intern_table *itbl)
+{
+	lex_init(lexer, in, file, itbl);
+	lexer->tolerant = true;
 }
 
 void
@@ -100,7 +116,10 @@ peek(struct lexer *lexer, size_t index)
 	assert(index < sizeof(lexer->c) / sizeof(lexer->c[0]));
 	while (lexer->nlook <= index) {
 		uint32_t c = utf8_get(lexer->in);
-		if (c == UTF8_INVALID) error(lexer->loc, "invalid UTF-8");
+		if (c == UTF8_INVALID) {
+			lex_error(lexer, lexer->loc, "invalid UTF-8");
+			c = 0xfffd;
+		}
 		lexer->c[lexer->nlook++] = c;
 	}
 	return lexer->c[index];
@@ -168,7 +187,8 @@ emit_token_state(struct lexer *lexer, struct token *out)
 	case T_LPAREN: case T_LBRACKET:
 		if (lexer->ndelimiters ==
 				sizeof(lexer->delimiters) / sizeof(lexer->delimiters[0])) {
-			error(out->loc, "maximum expression nesting exceeded");
+			lex_error(lexer, out->loc, "maximum expression nesting exceeded");
+			break;
 		}
 		lexer->delimiters[lexer->ndelimiters++] = out->token;
 		break;
@@ -241,22 +261,27 @@ prepare_line(struct lexer *lexer, struct token *out)
 		}
 
 		if (lexer->ndelimiters == 0) {
-			if (has_tab && !lexer->formatter_indentation) {
-				error(out->loc,
+			if (has_tab && !lexer->formatter_indentation && !lexer->tolerant) {
+				lex_error(lexer, out->loc,
 					"tabs are not allowed in indentation; use four spaces");
 			}
-			if (!lexer->formatter_indentation && indent % 4 != 0) {
-				error(out->loc,
+			if (!lexer->formatter_indentation && !lexer->tolerant
+					&& indent % 4 != 0) {
+				lex_error(lexer, out->loc,
 					"indentation must use multiples of four spaces");
 			}
 			size_t current = lexer->indents[lexer->nindents - 1];
 			if (indent > current) {
 				if (lexer->nindents ==
 						sizeof(lexer->indents) / sizeof(lexer->indents[0])) {
-					error(out->loc, "maximum indentation nesting exceeded");
+					lex_error(lexer, out->loc,
+						"maximum indentation nesting exceeded");
+					lexer->at_bol = false;
+					return false;
 				}
-				if (!lexer->formatter_indentation && indent != current + 4) {
-					error(out->loc,
+				if (!lexer->formatter_indentation && !lexer->tolerant
+						&& indent != current + 4) {
+					lex_error(lexer, out->loc,
 						"unexpected indentation; indent blocks by four spaces");
 				}
 				lexer->indents[lexer->nindents++] = indent;
@@ -268,11 +293,16 @@ prepare_line(struct lexer *lexer, struct token *out)
 			if (indent < current) {
 				size_t target = lexer->nindents;
 				for (size_t i = 0; i < lexer->nindents; ++i) {
-					if (lexer->indents[i] == indent) target = i;
+					if (lexer->indents[i] <= indent
+							&& (target == lexer->nindents
+								|| lexer->indents[i] > lexer->indents[target]))
+						target = i;
 				}
-				if (target == lexer->nindents) {
-					error(out->loc,
+				if (target == lexer->nindents || lexer->indents[target] != indent) {
+					lex_error(lexer, out->loc,
 						"dedentation does not match an earlier indentation level");
+					if (target == lexer->nindents) target = 0;
+					if (lexer->tolerant) lexer->discard_line = true;
 				}
 				lexer->pending_dedents = lexer->nindents - target - 2;
 				lexer->nindents = target + 1;
@@ -338,13 +368,19 @@ number(struct lexer *lexer, struct token *out)
 				digits++;
 			}
 			if (digits == 0) {
-				error(out->loc, "expected base-%u digits after integer prefix", base);
+				lex_error(lexer, out->loc,
+					"expected base-%u digits after integer prefix", base);
 			}
 			if (digit(peek(lexer, 0)) && digit_value(peek(lexer, 0)) >= base) {
-				error(out->loc, "invalid digit in base-%u integer literal", base);
+				lex_error(lexer, out->loc,
+					"invalid digit in base-%u integer literal", base);
+				if (lexer->tolerant)
+					while (digit(peek(lexer, 0)) || letter(peek(lexer, 0))) take(lexer);
 			}
 			if (letter(peek(lexer, 0))) {
-				error(out->loc, "invalid numeric suffix or base digit");
+				lex_error(lexer, out->loc, "invalid numeric suffix or base digit");
+				if (lexer->tolerant)
+					while (digit(peek(lexer, 0)) || letter(peek(lexer, 0))) take(lexer);
 			}
 		} else {
 			while (digit(peek(lexer, 0))) append(lexer, take(lexer));
@@ -361,10 +397,15 @@ number(struct lexer *lexer, struct token *out)
 		floating = true;
 		append(lexer, take(lexer));
 		if (peek(lexer, 0) == '+' || peek(lexer, 0) == '-') append(lexer, take(lexer));
-		if (!digit(peek(lexer, 0))) error(out->loc, "expected exponent digits");
+		if (!digit(peek(lexer, 0)))
+			lex_error(lexer, out->loc, "expected exponent digits");
 		while (digit(peek(lexer, 0))) append(lexer, take(lexer));
 	}
-	if (letter(peek(lexer, 0))) error(out->loc, "invalid numeric suffix or base prefix");
+	if (letter(peek(lexer, 0))) {
+		lex_error(lexer, out->loc, "invalid numeric suffix or base prefix");
+		if (lexer->tolerant)
+			while (digit(peek(lexer, 0)) || letter(peek(lexer, 0))) take(lexer);
+	}
 	terminate(lexer);
 	errno = 0;
 	out->token = T_LITERAL;
@@ -376,7 +417,7 @@ number(struct lexer *lexer, struct token *out)
 		out->storage = out->uval > INT64_MAX ? STORAGE_U64 : STORAGE_ICONST;
 	}
 	if (errno == ERANGE && !(floating && out->fval != 0.0 && isfinite(out->fval))) {
-		error(out->loc, "numeric literal out of range");
+		lex_error(lexer, out->loc, "numeric literal out of range");
 	}
 }
 
@@ -385,11 +426,21 @@ string(struct lexer *lexer, struct token *out)
 {
 	take(lexer);
 	lexer->buflen = 0;
+	bool stop_after_escape = false;
 	for (;;) {
-		uint32_t c = take(lexer);
+		uint32_t c = peek(lexer, 0);
+		if (c == C_EOF || c == '\n' || c == '\r') {
+			lex_error(lexer, out->loc, "unterminated string");
+			break;
+		}
+		c = take(lexer);
 		if (c == '"') break;
-		if (c == C_EOF || c == '\n' || c == '\r') error(out->loc, "unterminated string");
 		if (c == '\\') {
+			if (peek(lexer, 0) == C_EOF || peek(lexer, 0) == '\n'
+					|| peek(lexer, 0) == '\r') {
+				lex_error(lexer, out->loc, "unterminated string escape");
+				break;
+			}
 			c = take(lexer);
 			switch (c) {
 			case 'n': c = '\n'; break;
@@ -398,18 +449,36 @@ string(struct lexer *lexer, struct token *out)
 			case '0': c = 0; break;
 			case '\\': case '"': break;
 			case 'x': {
-				unsigned high = digit_value(take(lexer));
-				unsigned low = digit_value(take(lexer));
+				uint32_t high_char = peek(lexer, 0);
+				unsigned high = digit_value(high_char);
+				if (high_char != C_EOF && high_char != '\n' && high_char != '\r')
+					take(lexer);
+				uint32_t low_char = peek(lexer, 0);
+				unsigned low = digit_value(low_char);
+				if (low_char != C_EOF && low_char != '\n' && low_char != '\r')
+					take(lexer);
 				if (high > 15 || low > 15) {
-					error(out->loc, "\\x escape requires exactly two hexadecimal digits");
+					lex_error(lexer, out->loc,
+						"\\x escape requires exactly two hexadecimal digits");
+					if (lexer->tolerant) {
+						c = '?';
+						stop_after_escape = low_char == C_EOF
+							|| low_char == '\n' || low_char == '\r';
+					}
+					else c = high * 16 + low;
+				} else {
+					c = high * 16 + low;
 				}
-				c = high * 16 + low;
 				break;
 			}
-			default: error(out->loc, "invalid string escape");
+			default:
+				lex_error(lexer, out->loc, "invalid string escape");
+				if (lexer->tolerant) c = 0xfffd;
+				break;
 			}
 		}
 		append(lexer, c);
+		if (stop_after_escape) break;
 	}
 	out->token = T_LITERAL;
 	out->storage = STORAGE_STRING;
@@ -417,8 +486,8 @@ string(struct lexer *lexer, struct token *out)
 	out->string.len = lexer->buflen;
 }
 
-enum lexical_token
-lex(struct lexer *lexer, struct token *out)
+static enum lexical_token
+lex_next(struct lexer *lexer, struct token *out)
 {
 	if (lexer->nun) { *out = lexer->un[--lexer->nun]; return out->token; }
 	*out = (struct token){0};
@@ -429,6 +498,20 @@ lex(struct lexer *lexer, struct token *out)
 			out->source_start = out->source_end = lexer->byte_offset;
 			return out->token = T_DEDENT;
 		}
+		if (lexer->discard_line) {
+			while (peek(lexer, 0) != C_EOF && peek(lexer, 0) != '\n'
+					&& peek(lexer, 0) != '\r') take(lexer);
+			lexer->discard_line = false;
+			lexer->line_has_tokens = false;
+			if (peek(lexer, 0) == '\n' || peek(lexer, 0) == '\r') {
+				out->loc = lexer->loc;
+				out->source_start = lexer->byte_offset;
+				newline(lexer);
+				out->source_end = lexer->byte_offset;
+				lexer->at_bol = true;
+				return out->token = T_NEWLINE;
+			}
+		}
 		if (prepare_line(lexer, out)) {
 			return out->token;
 		}
@@ -436,6 +519,7 @@ lex(struct lexer *lexer, struct token *out)
 		if (c == ' ' || c == '\t') { take(lexer); continue; }
 		out->loc = lexer->loc;
 		if (c == C_EOF) {
+			if (lexer->tolerant) lexer->ndelimiters = 0;
 			if (lexer->line_has_tokens && !lexer->eof_newline_emitted
 					&& lexer->ndelimiters == 0) {
 				lexer->line_has_tokens = false;
@@ -473,11 +557,29 @@ lex(struct lexer *lexer, struct token *out)
 		while (letter(peek(lexer, 0)) || digit(peek(lexer, 0))) append(lexer, take(lexer));
 		if (strcmp(terminate(lexer), "import") == 0) {
 			while (peek(lexer, 0) == ' ' || peek(lexer, 0) == '\t') take(lexer);
-			if (take(lexer) != '<') error(out->loc, "expected '<' after #import");
+			if (peek(lexer, 0) != '<') {
+				lex_error(lexer, out->loc, "expected '<' after #import");
+				if (lexer->tolerant) {
+					out->name = intern_copy(lexer->itbl, "");
+					out->token = T_IMPORT;
+					emit_token_state(lexer, out);
+					return out->token;
+				}
+			}
+			take(lexer);
 			lexer->buflen = 0;
 			while (peek(lexer, 0) != '>') {
 				c = peek(lexer, 0);
-				if (c == C_EOF || c == '\n' || c == '\r' || c == '<') error(out->loc, "invalid or unterminated import path");
+				if (c == C_EOF || c == '\n' || c == '\r' || c == '<') {
+					lex_error(lexer, out->loc,
+						"invalid or unterminated import path");
+					if (lexer->tolerant) {
+						out->name = intern_copy(lexer->itbl, "");
+						out->token = T_IMPORT;
+						emit_token_state(lexer, out);
+						return out->token;
+					}
+				}
 				append(lexer, take(lexer));
 			}
 			take(lexer);
@@ -541,7 +643,24 @@ lex(struct lexer *lexer, struct token *out)
 			emit_token_state(lexer, out); return out->token;
 		}
 	}
-	error(out->loc, "unexpected character U+%04" PRIX32, c);
+	lex_error(lexer, out->loc, "unexpected character U+%04" PRIX32, c);
+	if (lexer->tolerant) {
+		take(lexer);
+		out->token = T_NONE;
+		emit_token_state(lexer, out);
+		return out->token;
+	}
+	return T_NONE;
+}
+
+enum lexical_token
+lex(struct lexer *lexer, struct token *out)
+{
+	bool replaying = lexer->nun != 0;
+	enum lexical_token token = lex_next(lexer, out);
+	if (!replaying && token != T_EOF && token != T_NONE)
+		vitte_profile_counter_add(VITTE_PROFILE_TOKENS, 1);
+	return token;
 }
 
 void

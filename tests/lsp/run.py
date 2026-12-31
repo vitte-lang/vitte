@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Black-box protocol checks for the native Vitte language server."""
 
 from __future__ import annotations
@@ -15,11 +21,12 @@ from pathlib import Path
 
 
 class Client:
-    def __init__(self, server: str, compiler: str, package_path: str) -> None:
+    def __init__(self, server: str, compiler: str, package_path: str,
+                 server_args: list[str] | None = None) -> None:
         environment = dict(os.environ)
         environment.update({"VITTEC": compiler, "VITTE_PATH": package_path, "VITTEC_COLOR": "never"})
         self.process = subprocess.Popen(
-            [server, "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [server, *(server_args if server_args is not None else ["--stdio"])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=environment,
         )
 
@@ -193,6 +200,59 @@ def package_import_smoke(server: str, compiler: str, package_path: str) -> None:
         expect(client.close() == 0, "package import session did not exit cleanly")
 
 
+def hover_smoke(server: str, compiler: str, package_path: str) -> None:
+    with tempfile.TemporaryDirectory(prefix="vitte-lsp-hover-") as temporary:
+        client = Client(server, compiler, package_path)
+        root = Path(temporary)
+        uri = (root / "hover.vit").as_uri()
+        client.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "rootUri": root.as_uri(), "capabilities": {},
+        }})
+        client.receive()
+        client.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        source = "proc main()\n    const answer: i32 = 42\n    println(answer)\n"
+        client.send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "languageId": "vitte", "version": 1,
+                             "text": source},
+        }})
+        client.receive()
+        client.send({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": uri}, "position": {"line": 2, "character": 14},
+        }})
+        hover = client.receive()
+        result = hover.get("result")
+        expect(hover.get("id") == 2 and isinstance(result, dict),
+               f"hover response was not a valid JSON object: {hover}")
+        contents = result.get("contents")
+        expect(isinstance(contents, dict) and "answer : i32" in contents.get("value", ""),
+               f"hover did not return the resolved type: {result}")
+        expect(result.get("range", {}).get("start") == {"line": 2, "character": 12},
+               f"hover range did not identify the symbol: {result}")
+        client.send({"jsonrpc": "2.0", "id": 3, "method": "vitte/statistics", "params": None})
+        before = client.receive().get("result", {})
+        expect(before.get("schema") == "vitte.server-statistics" and before.get("analysisRuns", 0) > 0,
+               f"server statistics did not report the document analysis: {before}")
+        request_count = 24
+        for request_id in range(4, 4 + request_count):
+            client.send({"jsonrpc": "2.0", "id": request_id, "method": "textDocument/hover", "params": {
+                "textDocument": {"uri": uri}, "position": {"line": 2, "character": 14},
+            }})
+            repeated = client.receive()
+            expect(repeated.get("id") == request_id and isinstance(repeated.get("result"), dict),
+                   f"repeated hover did not use the open document snapshot: {repeated}")
+        final_stats_id = 4 + request_count
+        client.send({"jsonrpc": "2.0", "id": final_stats_id, "method": "vitte/statistics", "params": None})
+        after = client.receive().get("result", {})
+        expect(after.get("analysisRuns") == before.get("analysisRuns"),
+               f"hover requests reran compiler analysis: before={before} after={after}")
+        expect(after.get("semanticRequests", 0) >= before.get("semanticRequests", 0) + request_count,
+               f"semantic request counter did not include cached hovers: before={before} after={after}")
+        client.send({"jsonrpc": "2.0", "id": final_stats_id + 1, "method": "shutdown", "params": None})
+        client.receive()
+        client.send({"jsonrpc": "2.0", "method": "exit"})
+        expect(client.close() == 0, "hover session did not exit cleanly")
+
+
 def formatting_smoke(server: str, compiler: str, package_path: str) -> None:
     with tempfile.TemporaryDirectory(prefix="vitte-lsp-format-") as temporary:
         root = Path(temporary)
@@ -249,18 +309,26 @@ def main() -> int:
         client = Client(server, compiler, package_path)
         client.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "rootUri": Path(temporary).as_uri(),
+            "experimental": {"vitte": {"protocolVersion": 1}},
             "capabilities": {"general": {"positionEncodings": ["utf-16", "utf-8"]}},
         }}, fragment=True)
         initialized = client.receive()
         expect(initialized.get("id") == 1, "initialize response id was not preserved")
         capabilities = initialized["result"]["capabilities"]
+        vitte_protocol = initialized["result"]["experimental"]["vitte"]
+        expect(vitte_protocol.get("protocolVersion") == 1 and vitte_protocol.get("negotiated") is True,
+               "Vitte protocol version was not negotiated")
         expect(capabilities.get("positionEncoding") == "utf-16", "client position encoding was not negotiated")
         expect(capabilities.get("textDocumentSync") == {
             "openClose": True, "change": 1, "save": {"includeText": True},
         }, "server advertised an unexpected document synchronization capability")
         expect(capabilities.get("documentFormattingProvider") is True,
                "native formatting capability was not advertised")
-        expect("completionProvider" not in capabilities, "unimplemented completion was advertised")
+        completion_capability = capabilities.get("completionProvider")
+        expect(isinstance(completion_capability, dict)
+               and completion_capability.get("resolveProvider") is True
+               and completion_capability.get("triggerCharacters") == [".", ":", "#"],
+               "implemented completion and resolve capabilities were not advertised accurately")
         client.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         invalid_source = 'proc main()\n    const label = "😀" + missing_symbol\n'
         client.send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
@@ -286,6 +354,18 @@ def main() -> int:
         cleared = client.receive()
         expect(cleared["params"].get("version") == 2 and cleared["params"]["diagnostics"] == [],
                "fixing the source did not clear diagnostics at the current version")
+        client.send({"jsonrpc": "2.0", "id": 3, "method": "textDocument/completion", "params": {
+            "textDocument": {"uri": uri}, "position": {"line": 1, "character": 15},
+        }})
+        completions = client.receive()
+        items = completions.get("result", {}).get("items", [])
+        expect(completions.get("id") == 3 and any(item.get("label") == "label" for item in items),
+               f"valid-source completion did not resolve the local binding: {completions}")
+        label_item = next(item for item in items if item.get("label") == "label")
+        client.send({"jsonrpc": "2.0", "id": 4, "method": "completionItem/resolve", "params": label_item})
+        resolved = client.receive()
+        expect(resolved.get("id") == 4 and resolved.get("result", {}).get("label") == "label",
+               f"completion resolve did not preserve the checked item: {resolved}")
         client.send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
             "textDocument": {"uri": uri, "version": 1},
             "contentChanges": [{"text": invalid_source}],
@@ -302,6 +382,26 @@ def main() -> int:
         client.send({"jsonrpc": "2.0", "method": "exit"})
         expect(client.close() == 0, f"clean shutdown failed: {client.stderr_text()}")
 
+    editor_source = (
+        "proc format_label(label: String) -> Bool\n"
+        "    return true\n"
+        "proc no_result()\n"
+        "    return\n"
+    )
+    editor_result = subprocess.run(
+        [compiler, "--editor-json", "-"], input=editor_source,
+        capture_output=True, text=True, check=True,
+        env={**os.environ, "VITTE_PATH": package_path},
+    )
+    editor_analysis = json.loads(editor_result.stdout)
+    editor_symbols = {symbol["name"]: symbol for symbol in editor_analysis["symbols"]}
+    format_type = editor_symbols["format_label"]["type"]["function"]
+    expect(format_type["parameters"][0]["type"] == "String"
+           and format_type["returnType"] == "Bool",
+           f"editor type spellings diverged from the public language: {format_type}")
+    expect(editor_symbols["no_result"]["type"]["function"]["returnType"] == "Unit",
+           "the editor protocol must use the public Unit spelling for procedures without a result")
+
     malformed = Client(server, compiler, package_path)
     malformed.send({"jsonrpc": "2.0", "method": "initialize", "params": {}})
     malformed.no_message()
@@ -313,22 +413,36 @@ def main() -> int:
     error = malformed.receive()
     expect(error.get("id") is None and error.get("error", {}).get("code") == -32600,
            f"invalid JSON-RPC request was not rejected: {error}")
-    malformed.send({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {}})
-    expect(malformed.receive().get("id") == 3, "server did not recover after an invalid request")
-    malformed.send({"jsonrpc": "2.0", "id": 4, "method": "textDocument/hover", "params": {}})
+    malformed.send({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": []})
+    init_error = malformed.receive()
+    expect(init_error.get("id") == 3 and init_error.get("error", {}).get("code") == -32602,
+           "invalid initialize params were not rejected")
+    malformed.send({"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {
+        "experimental": {"vitte": {"protocolVersion": 99}}, "capabilities": {},
+    }})
+    version_error = malformed.receive()
+    expect(version_error.get("id") == 4 and version_error.get("error", {}).get("code") == -32004,
+           "unsupported Vitte protocol version was not rejected")
+    malformed.send({"jsonrpc": "2.0", "id": 5, "method": "initialize", "params": {"capabilities": {}}})
+    expect(malformed.receive().get("id") == 5, "server did not recover after rejected initialization")
+    malformed.send({"jsonrpc": "2.0", "id": 6, "method": "textDocument/hover", "params": {}})
     error = malformed.receive()
-    expect(error.get("id") == 4 and error.get("error", {}).get("code") == -32601,
-           f"unimplemented request was not reported accurately: {error}")
-    malformed.send({"jsonrpc": "2.0", "id": 5, "method": "workspace/executeCommand", "params": {}})
+    expect(error.get("id") == 6 and error.get("error", {}).get("code") == -32602,
+           f"invalid hover params were not rejected accurately: {error}")
+    malformed.send({"jsonrpc": "2.0", "id": 7, "method": "textDocument/unknownRequest", "params": {}})
     error = malformed.receive()
-    expect(error.get("id") == 5 and error.get("error", {}).get("code") == -32601,
+    expect(error.get("id") == 7 and error.get("error", {}).get("code") == -32601,
+           f"unknown text document request was left unanswered: {error}")
+    malformed.send({"jsonrpc": "2.0", "id": 8, "method": "workspace/executeCommand", "params": {}})
+    error = malformed.receive()
+    expect(error.get("id") == 8 and error.get("error", {}).get("code") == -32601,
            f"unsupported workspace request was left unanswered: {error}")
     malformed.send({"jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": {}})
     malformed.no_message()
     malformed.send({"jsonrpc": "2.0", "method": "shutdown", "params": None})
     malformed.no_message()
-    malformed.send({"jsonrpc": "2.0", "id": 6, "method": "shutdown", "params": None})
-    expect(malformed.receive().get("id") == 6, "shutdown after invalid request failed")
+    malformed.send({"jsonrpc": "2.0", "id": 9, "method": "shutdown", "params": None})
+    expect(malformed.receive().get("id") == 9, "shutdown after invalid request failed")
     malformed.send({"jsonrpc": "2.0", "method": "exit"})
     expect(malformed.close() == 0, "second server session did not exit cleanly")
 
@@ -345,9 +459,18 @@ def main() -> int:
     position_encoding_smoke(server, compiler, package_path, "utf-8")
     position_encoding_smoke(server, compiler, package_path, "utf-32")
     package_import_smoke(server, compiler, package_path)
+    hover_smoke(server, compiler, package_path)
     formatting_smoke(server, compiler, package_path)
+    serve = Client(compiler, compiler, package_path, ["serve", "--stdio"])
+    serve.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}})
+    serve_initialized = serve.receive()
+    expect(serve_initialized.get("id") == 1, "vittec serve did not start its persistent LSP")
+    serve.send({"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None})
+    expect(serve.receive().get("id") == 2, "vittec serve shutdown request failed")
+    serve.send({"jsonrpc": "2.0", "method": "exit"})
+    expect(serve.close() == 0, "vittec serve process did not stop cleanly")
     emacs_client_smoke(server, compiler, package_path)
-    print("PASS: native LSP framing, lifecycle, diagnostics, UTF-8/16/32 positions, package imports, formatting and clearing")
+    print("PASS: native LSP framing, protocol negotiation, lifecycle, diagnostics, UTF-8/16/32 positions, package imports, formatting, clearing and vittec serve")
     return 0
 
 

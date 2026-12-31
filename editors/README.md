@@ -8,28 +8,28 @@ indentation and `#` line comments, as in the compiler grammar.
 ## Available integrations
 
 The native `vitte-lsp` executable is implemented in C and is installed next to
-`vittec` by the Linux and macOS installers. At this stage it provides the LSP
-3.17 lifecycle, full document synchronization, negotiated UTF-8/16/32 position
-encodings, and diagnostics produced by `vittec --check`. It deliberately does
-not advertise completion, hover, navigation, refactoring, semantic tokens,
-formatting, or indexing until those features use compiler-owned semantic data.
-See `LSP_SYSTEM.md` for the tested scope and platform limits.
+`vittec` by the Linux and macOS installers. It implements the LSP lifecycle,
+versioned full-document synchronization, negotiated UTF-8/16/32 position
+encodings, compiler diagnostics, formatting, and the semantic document
+requests listed in `LSP_SYSTEM.md`. It keeps a semantic snapshot for an open
+document version; each open or edit still runs a full compiler semantic pass,
+while hover and navigation read the resident snapshot. Closed workspace files
+are not indexed exhaustively. See `LSP_SYSTEM.md` for exact capabilities and
+platform limits.
 
 - **Vim/Neovim:** add `editors/vim` to `runtimepath`; file detection,
   highlighting, indentation, completion, quickfix `check`, and helper commands
-  for build, run, QBE IR, formatting, and symbols.
+  for build, run, LLVM IR, formatting, and symbols.
 - **Emacs:** load `editors/emacs/vitte-mode.el`; highlighting, indentation,
   completion, formatting, check/build/run/IR commands, and optional Eglot LSP.
 - **Geany:** install with `./editors/geany/install_geany.sh`; filetype,
   snippets, compiler actions, and the helper LSP service.
 - **Nano:** load `editors/nano/vitte.nanorc`.
-- **VS Code/VSCodium:** the extension source and TextMate grammar are in
-  `vscode/VitteLangVsCode-main`; extension installation is performed by that
-  editor's extension manager. The Windows helper accepts only a local VSIX and
-  verifies its publisher, name, and SHA-256 before invoking the editor CLI.
-  The extension uses its bundled TypeScript service by default. Its optional
-  `vitte.lsp.path` setting can launch the native C server for diagnostics;
-  that external client connection has not yet been smoke-tested in VS Code.
+- **VS Code/VSCodium:** the official extension is maintained in the separate
+  `vitte-lang/VitteLangVsCode` repository. Its client and TypeScript language
+  server are separate from this native C LSP. It can select an external stdio
+  server; see the extension's versioned capability and test documentation
+  before treating that integration or a platform as validated.
 - **Neovim:** a manual Neovim 0.11+ configuration example is in
   `editors/neovim/vitte-lsp.lua`.
 - **Helix:** a manual language-server stanza is in

@@ -28,7 +28,7 @@ The DAP frontend delegates its stdio stream to an installed `lldb-dap` or legacy
 
 ## Limits
 
-Debug builds write a versioned `.vitte-map.json` beside the executable. It records compiler source IDs, source paths, procedure symbols, and the Vitte line/column locations emitted into QBE. The platform DWARF line table remains authoritative for mapping native program counters to source locations; the map resolves module paths for DAP breakpoints and runtime reports. A source build can set breakpoints in imported `.vitl` files when its sidecar map is available.
+Debug builds write a versioned `.vitte-map.json` beside the executable. It records compiler source IDs, source paths, procedure symbols, and the Vitte line/column locations lowered into LLVM debug information. The platform DWARF line table remains authoritative for mapping native program counters to source locations; the map resolves module paths for DAP breakpoints and runtime reports. A source build can set breakpoints in imported `.vitl` files when its sidecar map is available.
 
 When a debuggee exits through a compiler-generated runtime failure with source metadata, the hosted runtime emits an opt-in structured record when `VITTE_DEBUG_EVENTS=1`. The separately maintained VS Code DAP adapter enables this only for its debuggee and emits a standard DAP `output` event with source, line, column, and versioned error data. Direct calls to `vitte_assert` and `vitte_core_abort` have no source metadata, so their records do not identify a source location. The adapter does not promise resumable execution after an abort or signal; its integration is not changed by this compiler update.
 

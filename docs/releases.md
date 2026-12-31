@@ -10,9 +10,9 @@ section_url: /releases/
 
 ## Compiler
 
-The root `VERSION` file is **`1.0_12.2026_4`**, now available as the signed stable APT package `1.0+202612.4-1` for Debian and Ubuntu on AMD64 and ARM64. The latest tagged compiler release remains **Vitte Lang - Version 2026.12**, tag `1.0_12.2026_3`, published **2026-12-23**. It includes a macOS Universal `.pkg` and a Debian ARM64 `.deb`, with SHA-256 assets listed on [Downloads]({{ '/downloads/' | relative_url }}). The earlier `Experimental_Version` release for `1.0_12.2026` remains a pre-release.
+The root `VERSION` file is **`2.1_01.2026`**. No public release artifact for this source version is recorded here. The separate [signed APT repository](https://github.com/vitte-lang/apt-vitte) lists the older package `1.0+202612.4-1` for Debian and Ubuntu on AMD64 and ARM64, but its README says the package bundles QBE 1.3. It is not a validated distribution of the LLVM-only source in this checkout. The public [GitHub release page](https://github.com/vitte-lang/vitte/releases) still lists the older `Experimental_Version` pre-release, whose macOS ARM64 artifact predates this backend. The compiler version format is not SemVer; a version string alone does not establish backend or platform compatibility.
 
-The compiler version uses a project-specific format and is not SemVer. Do not compare it as a package version or imply a stable compiler release from the `1.0` prefix.
+Compiler versions use a project-specific format and are not SemVer. Do not compare them as package versions or infer a stable compiler release from the `1.0` prefix.
 
 ## Packages in the official Vitte registry
 

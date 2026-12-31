@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Run Vitte's existing test suites and preserve a machine-readable report.
 
 This deliberately reports suite invocations, not individual assertions hidden
@@ -30,7 +36,6 @@ class Suite:
     name: str
     command: list[str]
     env: dict[str, str]
-    requires_qbe: bool = False
     status: str = "PENDING"
     duration_seconds: float = 0.0
     exit_code: int | None = None
@@ -98,7 +103,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--list", action="store_true", help="List suite names without running them")
     parser.add_argument("--quiet", action="store_true", help="Print only the final summary and report location")
     parser.add_argument("--verbose", action="store_true", help="Print captured output for successful suites")
-    parser.add_argument("--qbe", default=os.environ.get("QBE", "qbe"))
+    parser.add_argument("--llvm-config", default=os.environ.get("LLVM_CONFIG", "llvm-config"))
     parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
     parser.add_argument("--compiler", default=".bin/vittec")
     parser.add_argument("--driver", default=".bin/vitte")
@@ -137,7 +142,7 @@ def main() -> int:
     lsp = path(args.lsp)
     formatter = path(args.formatter)
     debugger = path(args.debugger)
-    qbe = shutil.which(args.qbe)
+    llvm_config = shutil.which(args.llvm_config)
     cc = shutil.which(args.cc) or args.cc
     try:
         version_result = subprocess.run([cc, "--version"], capture_output=True, text=True, timeout=5, check=False)
@@ -147,8 +152,7 @@ def main() -> int:
     common_env = {
         "VITTE_ROOT": str(root),
         "VITTEC": compiler,
-        "QBE": qbe or args.qbe,
-        "VITTE_QBE": qbe or args.qbe,
+        "LLVM_CONFIG": llvm_config or args.llvm_config,
         "CC": cc,
         "UBSAN_OPTIONS": (os.environ.get("UBSAN_OPTIONS", "") + ":halt_on_error=1").lstrip(":"),
     }
@@ -165,19 +169,19 @@ def main() -> int:
         Suite("lexer-c", [lexer], common_env),
         Suite("parser", ["sh", "tests/parser/run", parser_test], common_env),
         Suite("diagnostics", ["sh", "tests/diagnostics/run", compiler], common_env),
-        Suite("core", ["sh", "tests/core/run", driver], common_env, requires_qbe=True),
+        Suite("core", ["sh", "tests/core/run", driver], common_env),
         Suite("semantic", ["sh", "tests/semantic/run", compiler], common_env),
         Suite("compiler-language", ["sh", "tests/vitte/run", compiler], common_env),
         Suite("cli", ["sh", "tests/cli/run", compiler], common_env),
-        Suite("package-manager", [sys.executable, "tests/package_manager/run.py"], common_env, requires_qbe=True),
+        Suite("package-manager", [sys.executable, "tests/package_manager/run.py"], common_env),
         Suite("lsp", [sys.executable, "tests/lsp/run.py", lsp, compiler], common_env),
         Suite("formatter", [sys.executable, "tests/formatter/run.py", formatter, driver], common_env),
-        Suite("debugger", [sys.executable, "tests/debugger/run.py", debugger, driver], common_env, requires_qbe=True),
+        Suite("debugger", [sys.executable, "tests/debugger/run.py", debugger, driver], common_env),
         Suite("editor-tools", [sys.executable, "editors/tests/test_tools.py"], common_env),
-        Suite("qbe-native", ["sh", "tests/vitte/native", driver], common_env, requires_qbe=True),
-        Suite("ffi", [sys.executable, "tests/ffi/run.py", driver, cc], common_env, requires_qbe=True),
-        Suite("stdlib", ["sh", "tests/stdlib/run", driver], common_env, requires_qbe=True),
-        Suite("memory-vitte", ["sh", "tests/memory/run", driver], common_env, requires_qbe=True),
+        Suite("llvm-native", ["sh", "tests/vitte/native", driver], common_env),
+        Suite("ffi", [sys.executable, "tests/ffi/run.py", driver, cc], common_env),
+        Suite("stdlib", ["sh", "tests/stdlib/run", driver], common_env),
+        Suite("memory-vitte", ["sh", "tests/memory/run", driver], common_env),
     ]
     if args.build_status is not None:
         build_log = Path(args.build_log)
@@ -229,7 +233,7 @@ def main() -> int:
                 "ffi": "ffi",
                 "stdlib": "stdlib",
                 "runtime": "runtime-c,memory-runtime-c",
-                "vitte": "semantic,compiler-language,qbe-native,stdlib,memory-vitte",
+                "vitte": "semantic,compiler-language,llvm-native,stdlib,memory-vitte",
             }
             category_filter = categories.get(category)
             if category_filter:
@@ -287,11 +291,6 @@ def main() -> int:
             continue
         if args.fail_fast and failed:
             suite.status, suite.reason = "SKIP", "not run after --fail-fast failure"
-            if not args.quiet:
-                print(f"SKIP  {suite.name}: {suite.reason}")
-            continue
-        if suite.requires_qbe and not qbe:
-            suite.status, suite.reason = "SKIP", f"QBE executable not found ({args.qbe})"
             if not args.quiet:
                 print(f"SKIP  {suite.name}: {suite.reason}")
             continue
@@ -388,8 +387,7 @@ def main() -> int:
         "compiler": compiler,
         "cCompiler": cc,
         "cCompilerVersion": c_compiler_version,
-        "qbe": qbe,
-        "qbeVersion": None,
+        "llvmConfig": llvm_config,
         "counts": counts,
         "accountingNote": "Counts are suite invocations; individual assertions inside legacy shell suites are not independently enumerated.",
         "suites": [asdict(suite) for suite in suites],
@@ -402,7 +400,7 @@ def main() -> int:
         f"- Started: `{started_at}`",
         f"- Platform: `{report['platform']}` ({report['architecture']})",
         f"- Vitte version: `{report['vitteVersion']}`",
-        f"- QBE: `{qbe or 'unavailable'}`",
+        f"- LLVM config: `{llvm_config or 'not found'}`",
         f"- Duration: {duration:.2f}s",
         f"- Suite invocations: {len(suites)} (legacy scripts do not expose per-assertion counts)",
         "",
@@ -419,7 +417,7 @@ def main() -> int:
         f"Started: {started_at}",
         f"Platform: {report['platform']} ({report['architecture']})",
         f"Version: {report['vitteVersion']}",
-        f"QBE: {qbe or 'unavailable; version not exposed by the CLI'}",
+        f"LLVM config: {llvm_config or 'unavailable'}",
         f"Duration: {duration:.2f}s",
         f"Suite invocations: {len(suites)}; PASS {counts['PASS']}; FAIL {counts['FAIL']}; SKIP {counts['SKIP']}; XFAIL {counts['XFAIL']}; XPASS {counts['XPASS']}; TIMEOUT {counts['TIMEOUT']}; CRASH {counts['CRASH']}; ERROR {counts['ERROR']}",
         "Individual assertions inside legacy shell suites are not independently enumerated.",

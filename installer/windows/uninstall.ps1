@@ -183,7 +183,7 @@ try {
         $directoryProperty = $manifest.PSObject.Properties['installed_directories']
         if ($directoryProperty) { $ownedDirectories = @($manifest.installed_directories | Sort-Object { ([string]$_).Length } -Descending) }
         Remove-VitteEmptyDirectories -PrefixPath $prefixPath -OwnedDirectories $ownedDirectories
-        Write-VitteLog -Message 'Removed unchanged manifest-owned Vitte files. Shared compiler, QBE and package-manager dependencies were left installed.'
+        Write-VitteLog -Message 'Removed unchanged manifest-owned Vitte files. Shared compiler and package-manager dependencies were left installed.'
     }
 
     if ($Complete) {

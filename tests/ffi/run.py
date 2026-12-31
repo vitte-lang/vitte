@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 """Exercise native C/Vitte calls and static/shared linking on the host."""
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ def main() -> int:
         native_c.write_text(
             "#include <stdbool.h>\n#include <stdint.h>\n"
             "int32_t host_sum(int32_t a, int32_t b) { return a + b; }\n"
+            "int32_t *host_pointer_identity(int32_t *value) { return value; }\n"
             "double host_scale(double value) { return value * 2.0; }\n"
             "bool host_truth(int32_t value) { return value == 42; }\n"
             "void host_unit(void) {}\n",
@@ -79,6 +86,26 @@ def main() -> int:
         output = run([str(app)], cwd=work).stdout
         if output != "vitte-to-c-ok\n":
             raise RuntimeError(f"Vitte-to-C object-link output mismatch: {output!r}")
+
+        pointer_app_source = work / "pointer-roundtrip.vit"
+        pointer_app_source.write_text(
+            "extern proc host_pointer_identity(value: *i32) -> *i32\n\n"
+            "proc main()\n"
+            "    mut value: i32 = 41\n"
+            "    const pointer = host_pointer_identity(&mut value)\n"
+            "    *pointer = *pointer + 1\n"
+            "    if *pointer == 42 and value == 42\n"
+            "        println(\"pointer-abi-ok\")\n"
+            "    else\n"
+            "        println(\"pointer-abi-failed\")\n",
+            encoding="utf-8",
+        )
+        pointer_app = work / "pointer-roundtrip"
+        run([driver, "build", "-o", str(pointer_app), "--link-file",
+             str(obj), str(pointer_app_source)], cwd=root)
+        pointer_output = run([str(pointer_app)], cwd=work).stdout
+        if pointer_output != "pointer-abi-ok\n":
+            raise RuntimeError(f"Vitte/C pointer ABI result mismatch: {pointer_output!r}")
 
         archive_app = work / "call-c-archive"
         run(

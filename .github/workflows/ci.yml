@@ -1,0 +1,147 @@
+name: Compiler CI
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/**"
+      - "Makefile"
+      - "config.mk"
+      - "configs/**"
+      - "CMakeLists.txt"
+      - "installer/**"
+      - "src/**"
+      - "include/**"
+      - "lsp/**"
+      - "formatter/**"
+      - "debugger/**"
+      - "rt/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package/**"
+      - "editors/**"
+      - "vfd-editor/**"
+      - "shoebill-editor/**"
+      - "docs/**"
+      - "README.md"
+      - "syntax/**"
+      - "TESTING_INFRASTRUCTURE.md"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "Makefile"
+      - "config.mk"
+      - "configs/**"
+      - "CMakeLists.txt"
+      - "installer/**"
+      - "src/**"
+      - "include/**"
+      - "lsp/**"
+      - "formatter/**"
+      - "debugger/**"
+      - "rt/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package/**"
+      - "editors/**"
+      - "vfd-editor/**"
+      - "shoebill-editor/**"
+      - "docs/**"
+      - "README.md"
+      - "syntax/**"
+      - "TESTING_INFRASTRUCTURE.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vitte-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick-linux:
+    name: Fast compiler, unit, ABI, and CMake checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VITTE_ROOT: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install LLVM and native dependencies
+        run: sudo bash installer/linux/dependencies.sh --install --yes --prefix "$RUNNER_TEMP/vitte-dependencies"
+
+      - name: Select and report LLVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_config=$(python3 scripts/llvm_toolchain.py --select --minimum 23.1.8)
+          echo "LLVM_CONFIG=$llvm_config" >> "$GITHUB_ENV"
+          dirname "$llvm_config" >> "$GITHUB_PATH"
+          "$llvm_config" --version
+          "$llvm_config" --host-target
+
+      - name: Build all Make products from this runner's toolchain
+        run: make -B -j2
+
+      - name: Build fast-suite test executables
+        run: >-
+          make -B -j2 .bin/vitte-runtime-test .bin/vitte-memory-runtime-test
+          .bin/vitte-lexer-test .bin/vitte-parser-test
+
+      - name: Run fast unit and integration suites
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          python3 tests/infrastructure/run.py
+          --filter test-runner,cli-python,fuzz-smoke,runtime-c,memory-runtime-c,lexer-c,parser,diagnostics,semantic,package-manager,formatter,editor-tools
+          --jobs 2 --report-dir .cache/test-reports/ci-fast
+
+      - name: Run semantic, scheduler, LLVM verifier, native, and ABI checks
+        run: >-
+          make hardware-profile-check semantic-index-check incremental-check
+          llvm-verifier-check llvm-native-check llvm-abi-check
+
+      - name: Run Clang static analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r -a llvm_cflags <<< "$("$LLVM_CONFIG" --cflags)"
+          for source in src/*.c; do
+            clang-23 --analyze -o /dev/null -std=c11 -D_XOPEN_SOURCE=700 \
+              -DVITTE_HAS_LLVM -DVERSION='"ci"' -DDEFAULT_TARGET='"x86_64"' \
+              -Iinclude "${llvm_cflags[@]}" -Wall -Wextra -Werror "$source"
+          done
+          read -r -a llvm_cxxflags <<< "$("$LLVM_CONFIG" --cxxflags)"
+          clang++-23 --analyze -o /dev/null -std=c++17 -Iinclude \
+            "${llvm_cxxflags[@]}" -Wall -Wextra -Werror src/llvm_target.cpp
+
+      - name: Build CMake Release with Ninja
+        run: |
+          cmake -S . -B .cache/ci-cmake-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVITTE_LLVM_CONFIG="$LLVM_CONFIG" \
+            -DVITTE_LLVM_VERSION="$("$LLVM_CONFIG" --version)"
+          cmake --build .cache/ci-cmake-release --parallel 2
+          .cache/ci-cmake-release/bin/vittec -v
+
+      - name: Verify and hash the compiler artifact
+        run: |
+          file .bin/vittec
+          .bin/vittec -v
+          .bin/vittec capabilities --format=json > .cache/ci-capabilities.json
+          sha256sum .bin/vittec .cache/ci-cmake-release/bin/vittec > .cache/ci-binaries.sha256
+
+      - name: Upload compiler and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitte-ci-fast-linux-x64
+          if-no-files-found: warn
+          path: |
+            .bin/vittec
+            .cache/ci-capabilities.json
+            .cache/ci-binaries.sha256
+            .cache/test-reports/ci-fast/**

@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 /*
  * Shoebill IDE
  * Native Application Binary Interface
@@ -817,7 +823,7 @@ enum {
     SHOEBILL_BACKEND_VULKAN = 25,
     SHOEBILL_BACKEND_OPENGL = 26,
     SHOEBILL_BACKEND_DIRECT3D = 27,
-    SHOEBILL_BACKEND_QBE = 28
+    SHOEBILL_BACKEND_LLVM = 28
 };
 
 /* ============================================================
@@ -912,7 +918,7 @@ typedef uint64_t ShoebillCapabilities;
 #define SHOEBILL_CAP_COMPILER \
     (UINT64_C(1) << 27)
 
-#define SHOEBILL_CAP_QBE \
+#define SHOEBILL_CAP_LLVM \
     (UINT64_C(1) << 28)
 
 #define SHOEBILL_CAP_DEBUGGER \

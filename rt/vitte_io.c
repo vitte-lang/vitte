@@ -1,7 +1,12 @@
 /*
+ * SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+ * VITTEFOUNDATION PUBLIC LICENSE
+ * Version 1.0 — 2026
+ * Copyright (C) 2026 VitteFoundation
+ * https://vitte-lang.org/
+ *
  * Vitte descriptor I/O runtime.
  * Copyright (c) 2026 Vitte contributors.
- * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "vitte.h"
 #include <ctype.h>
@@ -448,8 +453,9 @@ static int64_t
 vitte_io_format_float(double value, int32_t precision, bool scientific,
 	void *buffer, uint64_t capacity)
 {
-	if (!buffer || capacity == 0 || precision < 0 || precision > 100
-			|| capacity > INT_MAX) { errno = EINVAL; return -1; }
+	if (precision < 0 || precision > 100) { errno = EINVAL; return -1; }
+	if (!vitte_io_valid_buffer(buffer, capacity)) return -1;
+	if (capacity == 0) { errno = EINVAL; return -1; }
 	int length = snprintf(buffer, (size_t)capacity,
 		scientific ? "%.*e" : "%.*f", precision, value);
 	if (length < 0) { errno = EILSEQ; return -1; }
@@ -468,12 +474,16 @@ static int64_t
 vitte_io_output_bytes(int32_t descriptor, const void *data, uint64_t length,
 	int32_t newline)
 {
-	if ((descriptor != 1 && descriptor != 2) || (newline != 0 && newline != 1)
-			|| length > (uint64_t)INT64_MAX - (uint64_t)newline
-			|| !vitte_io_valid_buffer(data, length)) {
+	if ((descriptor != 1 && descriptor != 2)
+			|| (newline != 0 && newline != 1)) {
 		errno = EINVAL;
 		return -1;
 	}
+	if (length > (uint64_t)INT64_MAX - (uint64_t)newline) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+	if (!vitte_io_valid_buffer(data, length)) return -1;
 	if (length && vitte_io_write_all(descriptor, data, length) < 0)
 		return -1;
 	if (newline) {
@@ -750,6 +760,10 @@ vitte_io_write_all(int32_t descriptor, const void *buffer, uint64_t length)
 	if (!vitte_io_valid_buffer(buffer, length)) {
 		return -1;
 	}
+	if (length > (uint64_t)INT64_MAX) {
+		errno = EOVERFLOW;
+		return -1;
+	}
 	uint64_t offset = 0;
 	while (offset < length) {
 		int64_t count = vitte_io_write(descriptor,
@@ -882,9 +896,8 @@ static int32_t
 vitte_io_read_until_impl(int32_t descriptor, void *buffer, uint64_t capacity,
 	int delimiter, bool line, uint64_t *read_count)
 {
-	if (!read_count || !vitte_io_valid_buffer(buffer, capacity)) {
-		errno = EINVAL; return -1;
-	}
+	if (!read_count) { errno = EINVAL; return -1; }
+	if (!vitte_io_valid_buffer(buffer, capacity)) return -1;
 	*read_count = 0;
 	for (;;) {
 		if (*read_count == capacity) {
@@ -925,10 +938,8 @@ int32_t
 vitte_io_read_token(int32_t descriptor, void *buffer, uint64_t capacity,
 	uint64_t *read_count)
 {
-	if (!read_count || !vitte_io_valid_buffer(buffer, capacity)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!read_count) { errno = EINVAL; return -1; }
+	if (!vitte_io_valid_buffer(buffer, capacity)) return -1;
 	*read_count = 0;
 	for (;;) {
 		/* As with bounded line reads, leave the next byte untouched when full. */
@@ -960,9 +971,8 @@ int32_t
 vitte_io_read_all(int32_t descriptor, void *buffer, uint64_t capacity,
 	uint64_t *read_count)
 {
-	if (!read_count || !vitte_io_valid_buffer(buffer, capacity)) {
-		errno = EINVAL; return -1;
-	}
+	if (!read_count) { errno = EINVAL; return -1; }
+	if (!vitte_io_valid_buffer(buffer, capacity)) return -1;
 	*read_count = 0;
 	while (*read_count < capacity) {
 		int64_t count = vitte_io_read(descriptor,
@@ -1002,7 +1012,11 @@ vitte_io_duplicate(int32_t descriptor)
 bool
 vitte_io_pipe(int32_t *read_descriptor, int32_t *write_descriptor)
 {
-	if (!read_descriptor || !write_descriptor) { errno = EINVAL; return false; }
+	if (!read_descriptor || !write_descriptor
+			|| read_descriptor == write_descriptor) {
+		errno = EINVAL;
+		return false;
+	}
 #if defined(_WIN32)
 	int descriptors[2];
 	if (_pipe(descriptors, 4096, _O_BINARY) != 0) return false;
@@ -1019,7 +1033,7 @@ static int
 vitte_io_open(struct vitte_string path, int flags)
 {
 	char *terminated = vitte_io_copy_path(path);
-	if (!terminated) { errno = ENOMEM; return -1; }
+	if (!terminated) return -1;
 	if (memchr(terminated, '\0', path.length) != NULL) {
 		free(terminated); errno = EINVAL; return -1;
 	}
@@ -1089,7 +1103,7 @@ vitte_io_key_available(int32_t descriptor)
 bool
 vitte_io_terminal_size(int32_t descriptor, uint64_t *rows, uint64_t *columns)
 {
-	if (!rows || !columns) { errno = EINVAL; return false; }
+	if (!rows || !columns || rows == columns) { errno = EINVAL; return false; }
 #if defined(_WIN32)
 	if (!vitte_io_is_terminal(descriptor)) return false;
 	HANDLE handle = (HANDLE)_get_osfhandle(descriptor);
@@ -1393,10 +1407,10 @@ vitte_io_buffered_read_byte(int32_t descriptor, void *buffer,
 	uint64_t capacity, uint64_t *position, uint64_t *available)
 {
 	if (!position || !available || *position > *available
-			|| *available > capacity || capacity == 0
-			|| !vitte_io_valid_buffer(buffer, capacity)) {
+			|| *available > capacity || capacity == 0) {
 		errno = EINVAL; return -2;
 	}
+	if (!vitte_io_valid_buffer(buffer, capacity)) return -2;
 	if (*position == *available) {
 		int64_t count = vitte_io_read(descriptor, buffer, capacity);
 		if (count < 0) return -2;
@@ -1411,10 +1425,12 @@ int64_t
 vitte_io_buffered_write(int32_t descriptor, void *buffer, uint64_t capacity,
 	uint64_t *length, const void *data, uint64_t data_length)
 {
-	if (!length || *length > capacity || !vitte_io_valid_buffer(buffer, capacity)
-			|| !vitte_io_valid_buffer(data, data_length)) {
+	if (!length || *length > capacity) {
 		errno = EINVAL; return -1;
 	}
+	if (!vitte_io_valid_buffer(buffer, capacity)
+			|| !vitte_io_valid_buffer(data, data_length)) return -1;
+	if (data_length > (uint64_t)INT64_MAX) { errno = EOVERFLOW; return -1; }
 	if (capacity == 0 && data_length != 0) { errno = ENOBUFS; return -1; }
 	uint64_t accepted = 0;
 	while (accepted < data_length) {
@@ -1734,6 +1750,7 @@ vitte_io_buffer_find(struct vitte_slice buffer, size_t length,
 {
 	if (!vitte_io_buffer_valid(buffer) || length > buffer.capacity
 			|| !vitte_io_valid_slice(needle)) { errno = EINVAL; return -1; }
+	if (length > (size_t)INT64_MAX) { errno = EOVERFLOW; return -1; }
 	if (needle.length == 0) return 0;
 	if (needle.length > length) return -1;
 	const unsigned char *data = buffer.data;
@@ -1816,6 +1833,7 @@ vitte_io_buffer_extract(struct vitte_slice buffer, size_t length,
 			|| position > length || count > length - position
 			|| !vitte_io_valid_slice(destination)
 			|| count > destination.length) { errno = EINVAL; return -1; }
+	if (count > (size_t)INT64_MAX) { errno = EOVERFLOW; return -1; }
 	if (count) memmove(destination.data,
 		(unsigned char *)buffer.data + position, count);
 	return (int64_t)count;

@@ -6,11 +6,10 @@ BINDIR = $(PREFIX)/bin
 PLATFORM = dragonfly
 # DragonFly currently targets x86_64 only.
 ARCH = x86_64
-QBEFLAGS =
 ASFLAGS =
 LDLINKFLAGS = --gc-sections -z noexecstack
 CFLAGS = -g -std=c11 -Iinclude \
-	-Wall -Wextra -Werror -pedantic -Wno-unused-parameter
+	-Wall -Wextra -Werror -pedantic
 LDFLAGS =
 LIBS = -lm
 
@@ -18,7 +17,6 @@ LIBS = -lm
 CC = cc
 AS = as
 LD = ld
-QBE = qbe
 
 # build locations
 VITTECACHE = .cache

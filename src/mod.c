@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include "compat/windows.h"
 
 #ifdef _WIN32
@@ -16,9 +22,11 @@
 #include "identifier.h"
 #include "lex.h"
 #include "mod.h"
+#include "profile_metrics.h"
 #include "parse.h"
 #include "scope.h"
 #include "util.h"
+#include "vfs.h"
 
 static char *
 path_in_root(const char *root, size_t rootlen, const char *module,
@@ -40,12 +48,18 @@ path_in_root(const char *root, size_t rootlen, const char *module,
 
 static FILE *
 open_candidate(const char *root, size_t rootlen, const char *module,
-	const char *suffix, char **outpath)
+	const char *suffix, char **outpath, bool *masked)
 {
 	char *path = path_in_root(root, rootlen, module, suffix);
-	FILE *file = fopen(path, "r");
+	FILE *file = vfs_compiler_open_path(path, masked);
 	if (file) {
-		*outpath = path;
+		char *canonical = vfs_path_canonicalize(path);
+		*outpath = canonical ? canonical : path;
+		if (canonical) free(path);
+	} else if (masked && *masked) {
+		char *canonical = vfs_path_canonicalize(path);
+		*outpath = canonical ? canonical : path;
+		if (canonical) free(path);
 	} else {
 		free(path);
 	}
@@ -102,12 +116,15 @@ open_module_candidate(const char *root, size_t rootlen,
 {
 	*is_package = false;
 	*package_root = NULL;
-	FILE *file = open_candidate(root, rootlen, module, ".vitl", outpath);
-	if (file) {
+	bool masked = false;
+	FILE *file = open_candidate(root, rootlen, module, ".vitl", outpath,
+		&masked);
+	if (file || masked) {
 		return file;
 	}
-	file = open_candidate(root, rootlen, module, "/mod.vitl", outpath);
-	if (file) {
+	file = open_candidate(root, rootlen, module, "/mod.vitl", outpath,
+		&masked);
+	if (file || masked) {
 		return file;
 	}
 	const char *basename = strrchr(module, '/');
@@ -115,9 +132,9 @@ open_module_candidate(const char *root, size_t rootlen,
 	size_t len = strlen(module) + strlen(basename) + 2;
 	char *entry = xcalloc(len, 1);
 	snprintf(entry, len, "%s/%s", module, basename);
-	file = open_candidate(root, rootlen, entry, ".vitl", outpath);
+	file = open_candidate(root, rootlen, entry, ".vitl", outpath, &masked);
 	free(entry);
-	if (file) return file;
+	if (file || masked) return file;
 
 	char *directory = path_in_root(root, rootlen, module, "");
 	struct stat st;
@@ -232,9 +249,11 @@ package_ast(struct context *ctx, struct ident *ident, const char *directory,
 
 	char *anchor = path_in_root(root, strlen(root), ".vitte-package", ".vitl");
 	struct ast_unit *unit = xcalloc(1, sizeof(*unit));
+	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	struct ast_imports **next = &unit->subunits.imports;
 	for (size_t i = 0; i < count; ++i) {
 		struct ast_imports *import = xcalloc(1, sizeof(*import));
+		vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 		import->loc = (struct location){ .file = 0, .lineno = 1, .colno = 1 };
 		import->source_path = xstrdup(anchor);
 		import->ident = intern_ident(ctx->itbl,
@@ -281,6 +300,8 @@ module_resolve(struct context *ctx, const struct ast_decls *defines,
 	struct ast_unit *aunit = is_package
 		? package_ast(ctx, ident, path, package_root)
 		: xcalloc(1, sizeof(struct ast_unit));
+	if (!is_package && aunit)
+		vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	if (!aunit) {
 		free(package_root);
 		free(path);

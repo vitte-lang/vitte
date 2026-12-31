@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <stdint.h>
 #include <errno.h>
 #include <stdio.h>
@@ -20,6 +26,14 @@ main(void)
 	expect(errno == EINVAL);
 	vitte_unensure(NULL, 1);
 	expect(errno == EINVAL);
+	struct vitte_slice zero_sized_elements = {
+		.data = (void *)(uintptr_t)1, .length = 1, .capacity = 1,
+	};
+	expect(!vitte_ensure(&zero_sized_elements, 0));
+	expect(errno == EINVAL);
+	vitte_unensure(&zero_sized_elements, 0);
+	expect(errno == EINVAL);
+	expect(zero_sized_elements.data == (void *)(uintptr_t)1);
 	struct vitte_slice overflow_slice = {
 		.data = NULL,
 		.length = SIZE_MAX / 2 + 1,
@@ -31,6 +45,11 @@ main(void)
 	struct vitte_slice zero_slice = { .data = NULL, .length = 0, .capacity = 0 };
 	expect(vitte_ensure(&zero_slice, 1));
 	expect(zero_slice.data != NULL && zero_slice.capacity == 0);
+	void *zero_slice_storage = zero_slice.data;
+	errno = 0;
+	vitte_unensure(&zero_slice, 0);
+	expect(errno == EINVAL && zero_slice.data == zero_slice_storage
+		&& zero_slice.capacity == 0);
 	zero_slice.length = 0;
 	vitte_unensure(&zero_slice, 1);
 	expect(zero_slice.data == NULL && zero_slice.capacity == 0);
@@ -62,6 +81,13 @@ main(void)
 	expect(owner == NULL);
 	expect(vitte_mem_free(&owner) == VITTE_MEMORY_OK);
 	expect(vitte_mem_free(NULL) == VITTE_MEMORY_INVALID_ARGUMENT);
+	expect(vitte_memcpy(NULL, NULL, 0) == NULL);
+	errno = 0;
+	expect(vitte_memcpy(NULL, "x", 1) == NULL && errno == EINVAL);
+	errno = 0;
+	expect(vitte_memmove("x", NULL, 1) == NULL && errno == EINVAL);
+	errno = 0;
+	expect(vitte_memset(NULL, 0, 1) == NULL && errno == EINVAL);
 
 	void *zeroed = NULL;
 	expect(vitte_mem_alloc_zeroed(16, 2, &zeroed) == VITTE_MEMORY_OK);
@@ -137,6 +163,10 @@ main(void)
 	expect(invalid_padding == 123);
 	expect(vitte_mem_alignment_padding(NULL, 0, 8, &padding)
 		== VITTE_MEMORY_NULL_POINTER);
+	errno = 0;
+	expect(vitte_mem_alignment_padding(storage, 0, 8, NULL)
+		== VITTE_MEMORY_INVALID_ARGUMENT);
+	expect(errno == EINVAL);
 	expect(vitte_mem_alignment_padding((void *)(UINTPTR_MAX - 1), 8, 8,
 		&padding) == VITTE_MEMORY_OVERFLOW);
 	expect(vitte_mem_copy((void *)(UINTPTR_MAX - 1), right, 8)

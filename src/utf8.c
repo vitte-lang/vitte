@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0 AND MIT
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include <stdint.h>
 #include <stdio.h>
 #include "utf8.h"
@@ -56,7 +62,7 @@ utf8_encode(char *str, uint32_t ch)
 uint32_t
 utf8_get(FILE *f)
 {
-	char buffer[UTF8_MAX_SIZE];
+	char buffer[UTF8_MAX_SIZE + 1] = {0};
 	int c = fgetc(f);
 	if (c == EOF) {
 		return ferror(f) ? UTF8_INVALID : UTF8_EOF;

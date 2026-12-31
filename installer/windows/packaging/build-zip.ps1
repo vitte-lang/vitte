@@ -28,7 +28,7 @@ try {
         $readme = @"
 Vitte portable distribution $version (Windows x64)
 
-This archive contains the validated native compiler, runtime, QBE, documentation,
+This archive contains the validated native LLVM compiler, runtime, documentation,
 examples, and licenses. Library packages are installed separately. Extract this folder anywhere; no registry
 entries or machine-wide settings are created.
 

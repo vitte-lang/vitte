@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 
 if ! declare -F vitte_info >/dev/null 2>&1; then
 	common_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../common" && pwd -P)
@@ -145,12 +151,6 @@ vitte_linux_detect_host() {
 	esac
 	VITTE_LIBC=$(vitte_linux_detect_libc)
 	VITTE_MANAGER=$(vitte_linux_manager_for_id "$VITTE_DISTRO" "$VITTE_DISTRO_LIKE" || true)
-	VITTE_QBE_TARGET=
-	case $VITTE_ARCH in
-		x86_64) VITTE_QBE_TARGET=amd64_sysv ;;
-		aarch64) VITTE_QBE_TARGET=arm64 ;;
-		riscv64) VITTE_QBE_TARGET=rv64 ;;
-	esac
 }
 
 vitte_linux_activate_nix_profile() {
@@ -181,15 +181,6 @@ vitte_linux_package_list() {
 	esac
 }
 
-vitte_linux_qbe_package() {
-	case $1 in
-		portage) printf 'sys-devel/qbe\n' ;;
-		nix) printf 'nixpkgs#qbe\n' ;;
-		apt|dnf|yum|pacman|zypper|apk|xbps|eopkg|slackpkg) printf 'qbe\n' ;;
-		*) return 1 ;;
-	esac
-}
-
 vitte_linux_command_path() {
 	local command_name=$1 path
 	path=$(command -v "$command_name" 2>/dev/null || true)
@@ -197,24 +188,7 @@ vitte_linux_command_path() {
 	case $path in /*) printf '%s\n' "$path" ;; *) printf '%s/%s\n' "$PWD" "$path" ;; esac
 }
 
-vitte_linux_qbe_check() {
-	local qbe=$1 work=${2:-${TMPDIR:-/tmp}} check_dir
-	check_dir=$(mktemp -d "$work/vitte-qbe-check.XXXXXX") || return 1
-	cat > "$check_dir/qbe.ssa" <<'EOF'
-export function w $main() {
-@start
-	ret 0
-}
-EOF
-	if "$qbe" -t "$VITTE_QBE_TARGET" -o "$check_dir/qbe.s" "$check_dir/qbe.ssa" >/dev/null 2>&1 && [[ -s $check_dir/qbe.s ]]; then
-		rm -rf -- "$check_dir"
-		return 0
-	fi
-	rm -rf -- "$check_dir"
-	return 1
-}
-
 vitte_linux_report_platform() {
 	vitte_info "Linux distribution: $VITTE_DISTRO_NAME (id=$VITTE_DISTRO, version=$VITTE_DISTRO_VERSION)"
-	vitte_info "package manager: ${VITTE_MANAGER:-unsupported}; architecture: $VITTE_ARCH; libc: $VITTE_LIBC; QBE target: ${VITTE_QBE_TARGET:-unsupported}"
+	vitte_info "package manager: ${VITTE_MANAGER:-unsupported}; architecture: $VITTE_ARCH; libc: $VITTE_LIBC; required compiler backend: LLVM 23.1.8+"
 }

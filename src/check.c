@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #include "compat/windows.h"
 #include <assert.h>
 #include <errno.h>
@@ -62,6 +68,7 @@ mkstrliteral(struct expression *expr, const char *fmt, ...)
 char *
 gen_typename(const struct type *type)
 {
+	if (!type) return xstrdup("<invalid type>");
 	size_t sz = 0;
 	char *ptr = NULL;
 	#ifdef _WIN32
@@ -294,8 +301,7 @@ find_field_declaration_location(struct context *ctx, const struct type *type,
 static void
 check_expr_access(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = EXPR_ACCESS;
 	expr->access.type = aexpr->access.type;
@@ -583,8 +589,7 @@ assignment_base_is_literal(const struct expression *object)
 static void
 check_expr_assign(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = EXPR_ASSIGN;
 	expr->result = &builtin_type_void;
@@ -844,6 +849,7 @@ type_promote(struct context *ctx, const struct type *a, const struct type *b)
 		assert(0);
 	}
 	assert(0);
+	return NULL;
 }
 
 static void resolve_enum_field(struct context *ctx, struct scope_object *obj);
@@ -851,8 +857,7 @@ static void resolve_enum_field(struct context *ctx, struct scope_object *obj);
 static void
 check_expr_binarithm(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = EXPR_BINARITHM;
 	expr->binarithm.op = aexpr->binarithm.op;
@@ -968,8 +973,7 @@ create_unpack_bindings(struct context *ctx,
 static void
 check_expr_binding(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	assert(aexpr->type == EXPR_BINDING || aexpr->type == EXPR_DEFINE);
 	expr->type = aexpr->type;
@@ -1072,7 +1076,6 @@ check_expr_binding(struct context *ctx,
 			if (!eval_expr(ctx, initializer, value)) {
 				error(ctx, initializer->loc, value,
 					"Unable to evaluate constant initializer at compile time");
-				type = &builtin_type_invalid;
 			}
 			binding->initializer = value;
 			assert(abinding->names.name != NULL);
@@ -1157,8 +1160,7 @@ done:
 static void
 check_expr_call(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = EXPR_CALL;
 	if (aexpr->call.lvalue->type == EXPR_ACCESS
@@ -1588,8 +1590,7 @@ check_expr_literal(struct context *ctx,
 static void
 check_expr_control(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = aexpr->type;
 	expr->result = &builtin_type_never;
@@ -1621,7 +1622,7 @@ check_expr_control(struct context *ctx,
 			msg = "No eligible expression to yield from";
 			break;
 		default:
-			assert(0); // Invariant
+			abort(); // Invariant
 		}
 		error(ctx, aexpr->loc, NULL, "%s", msg);
 		// No need to continue checking, because we won't have the right
@@ -2024,8 +2025,7 @@ check_expr_if(struct context *ctx,
 static void
 check_expr_return(struct context *ctx,
 	const struct ast_expression *aexpr,
-	struct expression *expr,
-	const struct type *hint)
+	struct expression *expr)
 {
 	expr->type = EXPR_RETURN;
 	expr->result = &builtin_type_never;
@@ -2211,25 +2211,25 @@ check_expression(struct context *ctx,
 
 	switch (aexpr->type) {
 	case EXPR_ACCESS:
-		check_expr_access(ctx, aexpr, expr, hint);
+		check_expr_access(ctx, aexpr, expr);
 		break;
 	case EXPR_ASSIGN:
-		check_expr_assign(ctx, aexpr, expr, hint);
+		check_expr_assign(ctx, aexpr, expr);
 		break;
 	case EXPR_BINARITHM:
-		check_expr_binarithm(ctx, aexpr, expr, hint);
+		check_expr_binarithm(ctx, aexpr, expr);
 		break;
 	case EXPR_BINDING:
 	case EXPR_DEFINE:
-		check_expr_binding(ctx, aexpr, expr, hint);
+		check_expr_binding(ctx, aexpr, expr);
 		break;
 	case EXPR_BREAK:
 	case EXPR_CONTINUE:
 	case EXPR_YIELD:
-		check_expr_control(ctx, aexpr, expr, hint);
+		check_expr_control(ctx, aexpr, expr);
 		break;
 	case EXPR_CALL:
-		check_expr_call(ctx, aexpr, expr, hint);
+		check_expr_call(ctx, aexpr, expr);
 		break;
 	case EXPR_CAST:
 		expr->type = EXPR_CAST;
@@ -2273,7 +2273,7 @@ check_expression(struct context *ctx,
 		check_expr_output(ctx, aexpr, expr);
 		break;
 	case EXPR_RETURN:
-		check_expr_return(ctx, aexpr, expr, hint);
+		check_expr_return(ctx, aexpr, expr);
 		break;
 	case EXPR_STRUCT:
 		abort(); // Source struct literals are not part of Vitte.
@@ -3617,6 +3617,32 @@ check_internal(type_store *ts,
 	return ctx.unit;
 }
 
+static struct scope *
+check_with_mode(type_store *ts,
+	bool is_test,
+	const char *mainsym,
+	struct ident *mainident,
+	const struct ast_decls *defines,
+	const struct ast_unit *aunit,
+	struct unit *unit,
+	struct intern_table *itbl,
+	bool scan_only)
+{
+	struct modcache *modcache[MODCACHE_BUCKETS] = {0};
+	struct scope *scopes = NULL;
+	struct scope *scope = check_internal(ts, modcache, &scopes, is_test, mainsym,
+		mainident, defines, aunit, unit, itbl, scan_only);
+	for (size_t i = 0; i < MODCACHE_BUCKETS; ++i) {
+		struct modcache *item = modcache[i];
+		while (item) {
+			struct modcache *next = item->next;
+			free(item);
+			item = next;
+		}
+	}
+	return scope;
+}
+
 struct scope *
 check(type_store *ts,
 	bool is_test,
@@ -3627,17 +3653,20 @@ check(type_store *ts,
 	struct unit *unit,
 	struct intern_table *itbl)
 {
-	struct modcache *modcache[MODCACHE_BUCKETS] = {0};
-	struct scope *scopes = NULL;
-	struct scope *scope = check_internal(ts, modcache, &scopes, is_test, mainsym,
-		mainident, defines, aunit, unit, itbl, false);
-	for (size_t i = 0; i < MODCACHE_BUCKETS; ++i) {
-		struct modcache *item = modcache[i];
-		while (item) {
-			struct modcache *next = item->next;
-			free(item);
-			item = next;
-		}
-	}
-	return scope;
+	return check_with_mode(ts, is_test, mainsym, mainident, defines, aunit,
+		unit, itbl, false);
+}
+
+struct scope *
+check_editor(type_store *ts,
+	bool is_test,
+	const char *mainsym,
+	struct ident *mainident,
+	const struct ast_decls *defines,
+	const struct ast_unit *aunit,
+	struct unit *unit,
+	struct intern_table *itbl)
+{
+	return check_with_mode(ts, is_test, mainsym, mainident, defines, aunit,
+		unit, itbl, true);
 }

@@ -1,3 +1,9 @@
+; SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+; VITTEFOUNDATION PUBLIC LICENSE
+; Version 1.0 — 2026
+; Copyright (C) 2026 VitteFoundation
+; https://vitte-lang.org/
+
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -48,7 +54,7 @@ Var PowerShell
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install Vitte"
-!define MUI_WELCOMEPAGE_TEXT "Vitte is a compiler and runtime for the Vitte language. This package contains the validated x86_64 compiler and QBE. Library packages are installed separately; x86_64 MinGW-w64 GCC is required to build programs."
+!define MUI_WELCOMEPAGE_TEXT "Vitte is a compiler and runtime for the Vitte language. This package contains the validated x86_64 LLVM compiler. Library packages are installed separately; x86_64 MinGW-w64 GCC is required to build programs."
 !define MUI_FINISHPAGE_TITLE "Vitte is installed"
 !define MUI_FINISHPAGE_TEXT "Open a new PowerShell window so PATH changes take effect. Run vittec.exe -h for compiler options. Documentation is at $INSTDIR\share\vitte\README.md when selected."
 
@@ -187,7 +193,7 @@ Function PrerequisitesPage
     ${If} $ScopeDialog == error
         Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 100% 34u "This installer requires a validated Windows x64 payload. QBE is included; x86_64 MinGW-w64 GCC and its runtime libraries must be installed separately to build programs. Library packages are installed separately. This installer does not install shared build tools."
+    ${NSD_CreateLabel} 0 0 100% 34u "This installer requires a validated Windows x64 payload. LLVM runtime is included; x86_64 MinGW-w64 GCC and its runtime libraries must be installed separately to build programs. Library packages are installed separately. This installer does not install shared build tools."
     Pop $0
     ${NSD_CreateLabel} 0 48u 100% 44u "An administrator is needed only for an all-users install. This package never changes PowerShell execution policy. Open a new PowerShell window after installation to load the updated PATH."
     Pop $0

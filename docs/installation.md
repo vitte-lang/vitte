@@ -1,6 +1,6 @@
 ---
 title: Installation & Package Managers
-description: Compare the verified Vitte installation methods for MacPorts, APT, Homebrew, and source builds.
+description: Supported source installation and the current package migration status for Vitte.
 permalink: /installation/
 section: Learn
 section_url: /getting-started/
@@ -8,154 +8,88 @@ section_url: /getting-started/
 
 # Installation & Package Managers
 
-The package-manager guides use commands from the maintained repositories. The
-signed Vitte APT repository is available for Debian and Ubuntu on amd64 and
-arm64. Its official installer checks the archive-key fingerprint, configures
-the signed source, and installs Vitte.
+The compiler in this checkout uses LLVM as its native code generation backend.
+It requires LLVM 23.1.8 or newer for a source build. Several package recipes
+live in separate repositories and still describe the former QBE backend; those
+recipes and their published artifacts are not validated for this compiler.
+See the [package status and LLVM strategy]({{ '/installation/packaging/' | relative_url }})
+before using a package-manager installation.
 
-If the APT source is already configured and you install Vitte manually, run
-`sudo apt update` before `sudo apt install vitte`. APT may otherwise try a
-cached package version whose archive is no longer available; see the
-[APT troubleshooting guide]({{ '/installation/apt/#troubleshooting-a-404-for-an-older-version' | relative_url }}).
+## Current installation status
 
-## Compare installation methods
+| Method | Status |
+| --- | --- |
+| Linux source installer | Development install path is present. It requires LLVM 23.1.8 or newer; full release qualification is blocked by current LLVM backend test failures. |
+| macOS source installer | Development install path is present. It requires LLVM 23.1.8 or newer; full release qualification is blocked by current LLVM backend test failures. |
+| Debian and Ubuntu APT | External Debian recipe still uses QBE and its stable suite is not validated for the LLVM backend. |
+| Homebrew | External formula still depends on QBE. |
+| MacPorts | External overlay still defines a QBE port and depends on it. |
+| RPM, Fedora, openSUSE, Arch, Gentoo, FreeBSD Ports, Chocolatey | No Vitte package recipe is present in this checkout. |
+| Windows installer | Native Windows capability is false; package builders fail closed without validated payload evidence. |
+| macOS `.pkg` | A Universal 2 builder exists. It needs both LLVM architecture toolchains and a passing full project suite; see [packaging details]({{ '/installation/packaging/' | relative_url }}). |
 
-| Method | Systems and architectures | Version status | Install |
-| --- | --- | --- | --- |
-| [MacPorts]({{ '/installation/macports/' | relative_url }}) | macOS ARM64 and Intel x86_64; native builds, no Universal 2 package | Portfile pins `1.0_12.2026_3`; current native CI passed on both architectures | Clone the [Vitte MacPorts overlay](https://github.com/vitte-lang/macports-vitte), then run its setup script |
-| [APT]({{ '/installation/apt/' | relative_url }}) | Debian and Ubuntu, amd64 and arm64 | Signed `stable` repository; package `1.0+202612.4-1` | <code>curl -fsSL https://vitte-lang.org/install.sh &#124; sudo bash</code> |
-| [Homebrew]({{ '/installation/homebrew/' | relative_url }}) | macOS ARM64/x86_64 and Linux ARM64/x86_64; native source builds | Formula `1.0_12.2026`, revision 3; current four-platform CI passed | `brew tap vitte-lang/vitte && brew trust vitte-lang/vitte && brew install vitte` |
-| Source | Use a supported host toolchain and the repository's platform configuration | Version follows the checked-out source | See the macOS and Linux build sections below |
-
-### Choose a method
-
-- **macOS Apple Silicon or Intel:** choose Homebrew for a tap-managed install,
-  or MacPorts if you already use MacPorts. Both build for the native host.
-- **Linux ARM64 or x86_64:** the current Homebrew formula and signed APT
-  repository support both architectures. APT is available for Debian and
-  Ubuntu.
-- **Windows or other CPU architectures:** these package-manager repositories
-  do not claim support. Check the [platform compatibility record]({{ '/compatibility/' | relative_url }})
-  before choosing a source build.
-
-## Dedicated package-manager guides
-
-- [Install with MacPorts]({{ '/installation/macports/' | relative_url }})
-- [Install with APT]({{ '/installation/apt/' | relative_url }}) — signed repository setup and supported systems
-- [Install with Homebrew]({{ '/installation/homebrew/' | relative_url }})
-
-The site search index includes these guides. The website's code blocks provide
-copy buttons, the page layout builds a clickable contents list, and the shared
-theme supports light and dark modes.
-
-## Published installer
-
-At the time of this site build, the GitHub pre-release contains one compiler installer: `Vitte-Core-1.0_12.2026-macOS_ARM64.pkg`. Its exact byte size, upload date, release URL, and SHA-256 digest are on the [Downloads page]({{ '/downloads/' | relative_url }}). The published file is not a Windows or Linux installer, and no additional platform files are inferred from packaging scripts in the repository.
-
-The artifact is distributed through GitHub Releases. Before installation, compare its SHA-256 digest with the release asset metadata. The asset does not have a separately published detached signature. The package registry's signed Core source archive is a different artifact and does not sign this installer.
-
-After installing, open a new terminal and run:
-
-```sh
-vitte --version
-vitte doctor
-```
-
-The compiler version is `1.0_12.2026`. It is not a SemVer string. Package versions such as Core `1.0.0` are managed independently.
-
-## Install with Homebrew
-
-The [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte) builds the pinned compiler source for a native Homebrew host. The formula maps macOS ARM64 and x86_64, and Linux AArch64 and x86_64; check the tap's [compatibility record](https://github.com/vitte-lang/homebrew-vitte/blob/main/docs/compatibility.md) for completed validation on each architecture. This is a per-host native build, not a Universal 2 binary, and it is separate from the macOS `.pkg` listed above.
-
-```sh
-brew tap vitte-lang/vitte
-brew trust vitte-lang/vitte
-brew install vitte
-vitte --version
-```
-
-The formula installs the compiler, CLI, package manager, and required runtime files; it does not bundle Core, IO, Math, or editor software. It depends on Homebrew QBE, Python 3.14, and OpenSSL 4. Native program builds also need the host C compiler, assembler, and linker. The installed compiler includes the batch `vittec --editor-json` semantic snapshot and the one-position `vittec --editor-query LINE CHARACTER` API; see the [editor API reference]({{ '/tools/compiler-editor-api/' | relative_url }}) for schemas, position units and limits.
-
-Homebrew tap trust applies to every current and future formula, cask, and external command in this tap. See [Homebrew's tap trust guide](https://docs.brew.sh/Tap-Trust) for the trust scope and management commands.
-
-## Install with MacPorts
-
-The Vitte project maintains a [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It is a Vitte-maintained third-party source and is not part of the official `macports-ports` catalogue. MacPorts builds Vitte from its pinned source snapshot for the host architecture; the port does not provide a Universal 2 binary.
-
-After installing MacPorts from the [official MacPorts download page](https://www.macports.org/install.php), clone the overlay and generate its index:
-
-```sh
-sudo port selfupdate
-git clone https://github.com/vitte-lang/macports-vitte.git
-cd macports-vitte
-portindex
-```
-
-Review the local-source line before enabling it, then register the checkout:
-
-```sh
-./scripts/setup.sh
-sudo ./scripts/setup.sh --apply
-port search vitte
-port info vitte
-```
-
-The script preserves the existing `sources.conf` entries and puts the local source first. Install Vitte with MacPorts:
-
-```sh
-sudo port install vitte
-vitte --version
-vitte doctor
-```
-
-The Vitte port declares native Apple Silicon `arm64` and Intel `x86_64` builds. It depends on the overlay's QBE 1.3 port, Python 3.13, and MacPorts OpenSSL. Apple's Command Line Tools provide the native C compiler, assembler, and linker. If the `python3` command is not already selected, run `sudo port select --set python3 python313`; the port does not change a user's existing Python selection.
-
-The overlay is a local Git source marked `[nosync]`. MacPorts `selfupdate` does not update that Git checkout. To update the overlay and then upgrade Vitte:
-
-```sh
-cd macports-vitte
-./scripts/update.sh
-sudo port upgrade vitte
-```
-
-Remove Vitte with `sudo port uninstall vitte`. MacPorts may retain dependencies that other installed ports use. The port does not install Core, IO, Math, JSON, editor applications, or other optional Vitte packages; those remain separate Vitte registry packages. See the overlay's [README](https://github.com/vitte-lang/macports-vitte#readme) for troubleshooting and its current CI results.
+No package from this migration has been published. The signed APT repository,
+Homebrew tap, and MacPorts overlay are separate repositories; this checkout
+does not change or publish them.
 
 ## Build from source on macOS
 
-The repository Makefile selects platform configuration explicitly. On macOS, a source build uses Apple Clang and the macOS configuration:
+Install Apple Command Line Tools and a compatible LLVM development toolchain,
+then run:
 
 ```sh
+xcode-select --install
+bash installer/macos/dependencies.sh --check
 cp configs/macos.mk config.mk
 make
 make check
 ```
 
-The compiler and command driver are built in `.bin/`. Native `build` and `run` need QBE, a working assembler and linker, and the host C compiler. `make check` runs the project suites and reports failures in `.cache/test-reports/`; a nonzero result must be investigated rather than treated as a successful install check.
+To select a particular toolchain, pass its `llvm-config` explicitly:
+
+```sh
+LLVM_CONFIG=/path/to/llvm-config make
+```
 
 ## Build from source on Linux
 
+Install a C compiler, assembler, linker, Make, Python 3, and LLVM 23.1.8 or
+newer development files, then run:
+
 ```sh
+bash installer/linux/dependencies.sh --check
 cp configs/linux.mk config.mk
 make
 make check
 ```
 
-Use the [platform table]({{ '/compatibility/' | relative_url }}) for evidence by architecture. Linux AArch64 has full installer and test evidence in multiple containers. The x86_64 result is limited by nested emulation and is not equivalent to a native host validation.
+The source installer can offer to install host dependencies when run with
+`--install`; it does not download LLVM itself. Package names vary by
+distribution, and installation fails if the selected package source cannot
+provide the required LLVM interfaces.
 
 ## Install to a user-owned prefix
 
-The Makefile supports installation without writing to a system prefix:
+The Makefile can install into a user-owned directory:
 
 ```sh
 make PREFIX="$HOME/.local" BINDIR="$HOME/.local/bin" install
 ```
 
-Ensure `$HOME/.local/bin` is on `PATH`. Use the same `PREFIX` and `BINDIR` values for the `uninstall` target. Consult `installer/README.md` in the repository for platform-specific installers, dependency handling, rollback behavior, and the exact tested distribution list.
+Add `$HOME/.local/bin` to `PATH`. Use the same `PREFIX` and `BINDIR` values for
+the `uninstall` target. The source install includes the compiler, CLI,
+language server, formatter, debugger front end, native runtime files, package
+manager helpers, and license texts. It does not install LLVM or optional Vitte
+registry packages into the prefix.
 
-The compiler installer does not copy package `.vitl` sources into the installation. `vitte install NAME` adds a package with a compatible release from the configured registry. Core `1.0.0`, IO `0.1.0`, and Math `0.1.0` are published source archives; JSON `0.1.1` is also listed. IO and Math declare Core as a dependency and publish no platform or architecture entries of their own. Core declares macOS AArch64. These fields do not establish end-to-end native compatibility on other targets.
+## Package and runtime scope
 
-## Build prerequisites and package scope
+The compiler needs LLVM at build time and, with the default shared link mode,
+when the compiler process starts. Generated native programs do not load LLVM;
+they link against the host C runtime and any explicitly requested external
+libraries. `libvitte` does not depend on LLVM.
 
-The native pipeline requires a compatible QBE binary and a host C toolchain. The Makefile and source-tree installer can acquire or build QBE on supported paths. Python 3.10 or later is used by project/package management commands and repository test tooling. The package manager is project-local: it places resolved package modules under `.vitte/packages/` and records dependencies in `vitte.toml` and `vitte.lock`.
-
-The Core, IO, and Math releases are not embedded into the compiler download page as separate installer assets. Core is a separately signed registry package; IO and Math are source packages without published releases in the current registry. See the [package catalogue]({{ '/packages/' | relative_url }}).
+Vitte packages such as Core, IO, and Math remain separate source packages. The
+compiler package does not embed those modules. For package-specific details,
+see the [package catalogue]({{ '/packages/' | relative_url }}) and the
+[LLVM dependency and redistribution matrix]({{ '/installation/packaging/' | relative_url }}).

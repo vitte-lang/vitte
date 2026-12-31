@@ -6,7 +6,7 @@ Le dépôt contient `vitte-fmt`, un formateur natif en C et la commande
 `vitte fmt`. Il s’appuie sur le lexer et le parseur du compilateur et conserve
 le texte des tokens plutôt que de régénérer le programme depuis un AST qui ne
 contient pas les commentaires. Il ne modifie ni la grammaire, ni l’AST, ni le
-backend QBE.
+backend LLVM.
 
 La version vérifiée dans ce checkout est celle de `VERSION`. La compilation et
 les tests rapportés ici ont été exécutés sur macOS Apple Silicon. Linux et
@@ -102,7 +102,7 @@ Une modification concurrente après la dernière vérification mais avant le
 
 La validation garantit une séquence lexicale et de layout identique qui passe
 le même parser. Elle ne lance pas `vittec` en compilation complète, le backend
-QBE, l’éditeur de liens ou le programme. Une équivalence observable à
+le backend LLVM, l’éditeur de liens ou le programme. Une équivalence observable à
 l’exécution n’a donc pas été mesurée.
 
 ## Configuration et limites
@@ -135,14 +135,14 @@ vérification, le diff, le stdin, l’idempotence, le rejet des sources
 syntaxiquement invalides et UTF-8 invalides sans écriture, les commentaires,
 Unicode, LF/CRLF/CR, tabs, BOM, permissions et exclusions récursives. Il
 exécute aussi 64 variantes déterministes d’espacement et d’indentation et
-vérifie leur idempotence. Quand QBE et le driver sont disponibles, le test compile et
+vérifie leur idempotence. Quand LLVM et le pilote sont disponibles, le test compile et
 exécute les versions avant/après d’un programme utilisant putchar; les codes
 de sortie, stdout et stderr sont comparés. Ce test a passé localement avec
 stdout = H et un code de sortie nul.
 
 tests/lsp/run.py passe, y compris le TextEdit de formatage et la convention
 UTF-16. make check compile tous les binaires mais la suite complète se termine
-avec quatre échecs préexistants dans semantic, compiler-language, qbe-native
+avec quatre échecs préexistants dans semantic, compiler-language, llvm-native
 et stdlib, liés aux erreurs sémantiques de package/core/numeric.vitl,
 tests/vitte/array_algorithms.vit et package/core/arithmetic.vitl; les tests
 formatter et LSP réussissent.

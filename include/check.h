@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+// VITTEFOUNDATION PUBLIC LICENSE
+// Version 1.0 — 2026
+// Copyright (C) 2026 VitteFoundation
+// https://vitte-lang.org/
+
 #ifndef VITTE_CHECK_H
 #define VITTE_CHECK_H
 #include <stdbool.h>
@@ -155,6 +161,17 @@ void wrap_resolver(struct context *ctx,
 	struct scope_object *obj, resolvefn resolver);
 
 struct scope *check(type_store *ts,
+	bool is_test,
+	const char *mainsym,
+	struct ident *mainident,
+	const struct ast_decls *defines,
+	const struct ast_unit *aunit,
+	struct unit *unit,
+	struct intern_table *itbl);
+
+/* Editor checks keep an empty recovered unit usable without an extra
+ * "module contains no declarations" diagnostic. */
+struct scope *check_editor(type_store *ts,
 	bool is_test,
 	const char *mainsym,
 	struct ident *mainident,

@@ -8,13 +8,13 @@ section_url: /releases/
 
 # Changelog
 
-This page records versioned changes that are present in release or package history. The `Unreleased` section tracks source changes that have not yet been published; versioned compiler entries are added only after the release is available. The compiler repository has no separate root changelog file; published compiler release notes are also kept on its GitHub Release page.
+This page records versioned compiler and package changes that are present in release history. Repository-level source changes are summarized in the root [CHANGELOG.md](https://github.com/vitte-lang/vitte/blob/main/CHANGELOG.md); compiler release assets and package records are also listed on the [release page]({{ '/releases/' | relative_url }}).
 
-## 2026-12-28 · Vitte 1.0_12.2026_4 (APT 1.0+202612.4-1)
+## 2026-12-28 · Vitte 1.0_12.2026_4 (APT package 1.0+202612.4-1)
 
 Package installation now moves staged package trees across filesystem boundaries. This fixes `vitte install` when the system temporary directory and project directory are mounted on different filesystems, and applies to registry and manual-archive installs.
 
-The project-test API also discovers top-level zero-argument `test_*` procedures as separate cases and runs each procedure as the selected native entry point through a generated C launcher. The source version is available in the signed stable APT repository for Debian and Ubuntu on AMD64 and ARM64.
+The project-test API also discovers top-level zero-argument `test_*` procedures as separate cases and runs each procedure as the selected native entry point through a generated C launcher. The separate APT repository lists this source version for Debian and Ubuntu on AMD64 and ARM64, but its package README says its binary bundles QBE 1.3. That package is not validated as a distribution of the LLVM-only compiler described by this checkout.
 
 ## 2026-12-23 · Vitte 1.0_12.2026_3
 

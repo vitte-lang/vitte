@@ -24,12 +24,16 @@ expect_status 4 "$compiler" --check --diagnostic-format=json \
 	tests/vitte/negative/unknown_name.vit
 python3 - "$tmpdir/stderr" <<'PY'
 import json, sys
+from pathlib import Path
 with open(sys.argv[1], encoding="utf-8") as source:
     report = json.load(source)
 item = report["diagnostics"][0]
+source_lines = Path("tests/vitte/negative/unknown_name.vit").read_text(encoding="utf-8").splitlines()
+expected_line = next(index for index, line in enumerate(source_lines, 1)
+                     if "missing_value" in line)
 assert item["code"] == "E0501", item
 assert item["category"] == "semantic", item
-assert item["range"]["start"] == {"line": 2, "column": 12}, item
+assert item["range"]["start"] == {"line": expected_line, "column": 12}, item
 PY
 
 mkdir "$tmpdir/modules"
@@ -98,12 +102,16 @@ expect_status 4 "$compiler" --check --diagnostic-format=sarif \
 	tests/vitte/negative/unknown_name.vit
 python3 - "$tmpdir/stderr" <<'PY'
 import json, sys
+from pathlib import Path
 with open(sys.argv[1], encoding="utf-8") as source:
     report = json.load(source)
 assert report["version"] == "2.1.0"
 result = report["runs"][0]["results"][0]
+source_lines = Path("tests/vitte/negative/unknown_name.vit").read_text(encoding="utf-8").splitlines()
+expected_line = next(index for index, line in enumerate(source_lines, 1)
+                     if "missing_value" in line)
 assert result["ruleId"] == "E0501", result
-assert result["locations"][0]["physicalLocation"]["region"]["startLine"] == 2
+assert result["locations"][0]["physicalLocation"]["region"]["startLine"] == expected_line
 PY
 
 expect_status 2 "$compiler" --check --diagnostic-format=jsonl \

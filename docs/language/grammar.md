@@ -8,7 +8,7 @@ section_url: /language/reference/
 
 # Grammar specification
 
-This is an English rendering of the active grammar in `syntax/grammar.ebnf`. The repository file remains authoritative for exact parser productions. The grammar describes lexical and syntactic acceptance; it does not guarantee that semantic analysis, QBE lowering, or native execution succeeds for every parsed form.
+This is an English rendering of the active grammar in `syntax/grammar.ebnf`. The repository file remains authoritative for exact parser productions. The grammar describes lexical and syntactic acceptance; it does not guarantee that semantic analysis, LLVM lowering, or native execution succeeds for every parsed form.
 
 ## Notation
 

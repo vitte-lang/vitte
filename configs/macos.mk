@@ -6,11 +6,10 @@ BINDIR = $(PREFIX)/bin
 PLATFORM = macos
 # Defaults to Apple Silicon; use make ARCH=x86_64 on Intel macOS.
 ARCH = aarch64
-QBEFLAGS =
 ASFLAGS =
 LDLINKFLAGS =
 CFLAGS = -g -std=c11 -D_XOPEN_SOURCE=700 -Iinclude \
-	-Wall -Wextra -Werror -pedantic -Wno-unused-parameter
+	-Wall -Wextra -Werror -pedantic
 LDFLAGS =
 LIBS = -lm
 
@@ -18,7 +17,6 @@ LIBS = -lm
 CC = clang
 AS = as
 LD = clang
-QBE = qbe
 
 # build locations
 VITTECACHE = .cache

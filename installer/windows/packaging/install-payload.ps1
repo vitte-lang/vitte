@@ -82,12 +82,12 @@ function Assert-VitteInstallPayload {
     $hostArchitecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     if ($hostArchitecture -notin @('AMD64', 'x64')) { throw "This payload supports only validated x86_64 Windows hosts; detected '$hostArchitecture'." }
     $required = @(
-        'bin\vittec.exe', 'bin\vitte.ps1', 'bin\qbe.exe',
+        'bin\vittec.exe', 'bin\vitte.ps1',
         'lib\vitte\runtime\vitte.c', 'lib\vitte\runtime\vitte_io.c', 'lib\vitte\runtime\vitte.h',
         'share\vitte\windows-validation.json', 'share\vitte\install-manifest.json',
         'share\vitte\installer\common.ps1', 'share\vitte\installer\uninstall.ps1',
         'share\vitte\installer\configure-install.ps1', 'share\vitte\installer\install-payload.ps1',
-        'share\licenses\COPYING', 'share\licenses\QBE-LICENSE'
+        'share\licenses\COPYING', 'share\licenses\runtime-COPYING'
     )
     foreach ($relative in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $Root $relative) -PathType Leaf)) { throw "Native Vitte payload file is missing: $relative" }
@@ -107,14 +107,14 @@ function Assert-VitteInstallPayload {
     if ($version -notmatch '^(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|\d+\.\d+_\d+\.\d+(?:_\d+)?)$') { throw "Invalid package version in manifest: $version" }
     $validation = Get-Content -LiteralPath (Join-Path $Root 'share\vitte\windows-validation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ([int]$validation.schema_version -ne 1 -or $validation.product -ne 'Vitte' -or $validation.version -ne $version -or
-        $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.qbe_target -ne 'amd64_win') {
+        $validation.architecture -ne 'x86_64' -or $validation.native_windows -ne $true -or $validation.llvm_backend -ne 'LLVM') {
         throw 'The package has no matching native x86_64 Windows validation record.'
     }
-    foreach ($check in @('compiler_starts', 'qbe_emits_amd64_win_assembly', 'assembler_generates_pe_coff_objects', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
+    foreach ($check in @('compiler_starts', 'llvm_ir_verifies', 'llvm_emits_coff', 'linker_generates_pe', 'generated_executable_runs', 'compiler_only_smoke', 'memory_runtime', 'external_calls')) {
         $property = $validation.checks.PSObject.Properties[$check]
         if (-not $property -or $property.Value -ne $true) { throw "The native end-to-end validation record is incomplete: checks.$check." }
     }
-    foreach ($binary in @('bin\vittec.exe', 'bin\qbe.exe')) {
+    foreach ($binary in @('bin\vittec.exe')) {
         $pe = Get-VittePEInfo -Path (Join-Path $Root $binary)
         if ($pe.Architecture -ne 'x86_64') { throw "$binary is $($pe.Architecture); this payload only supports x86_64 Windows." }
     }
@@ -126,8 +126,6 @@ function Assert-VitteInstallPayload {
         $compiler = Join-Path $Root 'bin\vittec.exe'
         $versionOutput = (& $compiler '-v' 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch [regex]::Escape($version)) { throw "vittec.exe failed its version probe: $versionOutput" }
-        $probe = Get-VitteQbeProbe -QbePath (Join-Path $Root 'bin\qbe.exe') -Architecture 'x86_64'
-        if (-not $probe.EmitsAssembly) { throw "QBE failed its amd64_win probe: $($probe.Message)" }
     }
     return $manifest
 }

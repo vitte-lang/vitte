@@ -29,18 +29,13 @@ jobs:
       - name: Install native build dependencies
         run: sudo bash installer/linux/dependencies.sh --install --yes --prefix "$RUNNER_TEMP/vitte-dependencies"
 
-      - name: Select validated QBE
+      - name: Select validated LLVM toolchain
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -x "$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" ]]; then
-            echo "QBE=$RUNNER_TEMP/vitte-dependencies/libexec/vitte/qbe" >> "$GITHUB_ENV"
-          elif command -v qbe >/dev/null 2>&1; then
-            echo "QBE=$(command -v qbe)" >> "$GITHUB_ENV"
-          else
-            echo "The dependency helper did not leave a validated QBE executable." >&2
-            exit 1
-          fi
+          llvm_config=$(python3 scripts/llvm_toolchain.py --select --minimum 23.1.8)
+          echo "LLVM_CONFIG=$llvm_config" >> "$GITHUB_ENV"
+          dirname "$llvm_config" >> "$GITHUB_PATH"
 
       - name: Run installer unit tests
         run: bash installer/tests/run.sh

@@ -1,35 +1,28 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
-# shellcheck source=lib.sh
 source "$here/lib.sh"
-if [[ $(uname -s) == Linux ]]; then
-	exec "$root/installer/linux/dependencies.sh" "$@"
-fi
-qbe_version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$here/qbe.json")
-qbe_url=$(sed -n 's/^[[:space:]]*"url":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$here/qbe.json")
-qbe_sha=$(sed -n 's/^[[:space:]]*"sha256":[[:space:]]*"\([^"]*\)"[,]*$/\1/p' "$here/qbe.json")
-[[ $qbe_version =~ ^[0-9]+\.[0-9]+$ && $qbe_sha =~ ^[a-f0-9]{64}$ && $qbe_url == https://* ]] || vitte_die 'invalid pinned QBE metadata in common/qbe.json'
+source "$here/detection/host.sh"
 
-mode=check
-prefix=${HOME:-/tmp}/.local
-yes=0 dry_run=0 offline=0
-record_file=
-
+mode=check prefix=${HOME:-/tmp}/.local yes=0 dry_run=0 offline=0 record_file=
 usage() {
 	cat <<'EOF'
 Usage: dependencies.sh [--check|--install] [--prefix DIR] [--yes]
-                       [--dry-run] [--offline] [--record FILE] [--help|--version]
+                       [--dry-run] [--offline] [--record FILE] [--help]
 
-Checks or installs only the native build tools used by Vitte: make, a C
-compiler, assembler, linker and QBE. Installed dependencies are not owned by
-Vitte and are never removed by its uninstaller. --prefix is used only when
-building the pinned QBE fallback (default: ~/.local).
+Checks for LLVM 23.1.8 or newer and the native C build tools required by Vitte.
+LLVM is selected from local llvm-config/CMake installations; the helper does
+not download LLVM. Package-manager installation is used only when requested.
 EOF
 }
-
 while (($#)); do
 	case $1 in
 		--check) mode=check; shift ;;
@@ -45,138 +38,143 @@ while (($#)); do
 	esac
 done
 
+if ((yes)); then export VITTE_YES=1; fi
 vitte_detect_host
 case $VITTE_OS in
 	Darwin)
 		[[ $VITTE_ARCH == arm64 || $VITTE_ARCH == x86_64 ]] || vitte_die "unsupported macOS architecture: $VITTE_ARCH"
-		if ! xcode-select -p >/dev/null 2>&1; then
-			vitte_error 'Xcode Command Line Tools are missing. Run: xcode-select --install'
-			exit 1
-		fi
-		required=(make clang as ld)
+		command -v xcode-select >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1 ||
+			vitte_die 'Xcode Command Line Tools are missing; run xcode-select --install'
+		required=(make clang as python3)
 		;;
 	Linux)
 		case $VITTE_ARCH in x86_64|aarch64|riscv64) ;; *) vitte_die "unsupported Linux architecture: $VITTE_ARCH" ;; esac
-		required=(make cc as ld)
+		case $VITTE_LIBC in glibc|musl) ;; *) vitte_die 'could not identify glibc or musl' ;; esac
+		required=(make cc as ld python3)
 		;;
 	*) vitte_die "native Vitte installs are supported only on Linux and macOS (found $VITTE_OS)" ;;
 esac
 
+toolchain_error() {
+	local selected=$1
+	if [[ -z $selected ]]; then
+		printf 'no compatible llvm-config was found (Vitte requires LLVM >= 23.1.8)\n' >&2
+		return 1
+	fi
+	python3 "$root/scripts/llvm_toolchain.py" --llvm-config "$selected" \
+		--minimum 23.1.8 --link-mode shared >/dev/null 2>&1
+}
+
+select_llvm() {
+	python3 "$root/scripts/llvm_toolchain.py" --select \
+		--llvm-config "${LLVM_CONFIG:-}" --minimum 23.1.8 2>/dev/null || true
+}
+
+install_package_set() {
+	local -a packages=() command_line=()
+	case $VITTE_OS:$VITTE_MANAGER in
+		Darwin:brew)
+			packages=(llvm)
+			command_line=(brew install "${packages[@]}")
+			;;
+		Linux:apt)
+			packages=(build-essential binutils make python3 llvm-23 llvm-23-dev clang-23 lld-23)
+			command_line=(apt-get install -y "${packages[@]}")
+			;;
+		Linux:dnf|Linux:yum)
+			packages=(gcc make binutils python3 llvm-devel clang lld)
+			command_line=($VITTE_MANAGER install -y "${packages[@]}")
+			;;
+		Linux:pacman)
+			packages=(base-devel llvm clang lld python)
+			command_line=(pacman -S --needed --noconfirm "${packages[@]}")
+			;;
+		Linux:zypper)
+			packages=(gcc make binutils python3 llvm-devel clang lld)
+			command_line=(zypper --non-interactive install "${packages[@]}")
+			;;
+		Linux:apk)
+			packages=(build-base llvm-dev clang lld python3)
+			command_line=(apk add --no-interactive "${packages[@]}")
+			;;
+		Linux:portage)
+			packages=(sys-devel/gcc sys-devel/binutils dev-build/make dev-lang/python sys-devel/llvm sys-devel/clang sys-devel/lld)
+			command_line=(emerge --ask=n --quiet "${packages[@]}")
+			;;
+		Linux:xbps)
+			packages=(base-devel gcc binutils make python3 llvm llvm-devel clang lld)
+			command_line=(xbps-install -Syu "${packages[@]}")
+			;;
+		Linux:nix)
+			packages=(nixpkgs#gcc nixpkgs#binutils nixpkgs#gnumake nixpkgs#python3 nixpkgs#llvmPackages_23.llvm nixpkgs#clang nixpkgs#lld)
+			command_line=(nix profile install --extra-experimental-features 'nix-command flakes' "${packages[@]}")
+			;;
+		Linux:eopkg)
+			packages=(system.devel llvm-devel llvm clang lld python3)
+			command_line=(eopkg install -y "${packages[@]}")
+			;;
+		Linux:slackpkg)
+			packages=(gcc gcc-g++ make binutils python3 llvm clang lld)
+			command_line=(slackpkg -dialog=off -batch=on -default_answer=y install "${packages[@]}")
+			;;
+		*) vitte_die "no LLVM package installation mapping for $VITTE_OS/$VITTE_MANAGER; install LLVM 23.1.8+ and set LLVM_CONFIG" ;;
+	esac
+	if ((dry_run)); then
+		printf '[vitte-installer] would run:'
+		printf ' %q' "${command_line[@]}"
+		printf '\n'
+		return 0
+	fi
+	vitte_confirm "Install LLVM 23 and native build tools using $VITTE_MANAGER?" ||
+		vitte_die 'dependency installation cancelled'
+	if [[ $VITTE_OS == Linux && $VITTE_MANAGER == apt ]]; then
+		local -a privilege=()
+		if [[ $(id -u) -ne 0 ]]; then
+			command -v sudo >/dev/null 2>&1 || vitte_die 'sudo is required to configure apt.llvm.org'
+			privilege=(sudo)
+			[[ ${VITTE_YES:-0} != 1 ]] || privilege+=( -n )
+		fi
+		"${privilege[@]}" apt-get update
+		"${privilege[@]}" apt-get install -y --no-install-recommends ca-certificates curl gnupg
+		"${privilege[@]}" python3 "$root/installer/linux/add-llvm-apt-repository.py"
+	fi
+	if [[ $VITTE_OS == Linux && $(id -u) -ne 0 ]]; then
+		command -v sudo >/dev/null 2>&1 || vitte_die 'sudo is required to install system packages'
+		if [[ ${VITTE_YES:-0} == 1 ]]; then sudo -n "${command_line[@]}"; else sudo "${command_line[@]}"; fi
+	else
+		"${command_line[@]}"
+	fi
+	if [[ -n $record_file ]]; then
+		for package in "${packages[@]}"; do printf '%s\t%s\n' "$package" "$VITTE_MANAGER" >> "$record_file"; done
+	fi
+}
+
 missing=()
 for tool in "${required[@]}"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
-qbe_command=${QBE:-qbe}
-if ! command -v "$qbe_command" >/dev/null 2>&1; then missing+=(qbe); fi
+llvm_config=$(select_llvm)
+llvm_valid=0
+if [[ -n $llvm_config ]] && toolchain_error "$llvm_config"; then llvm_valid=1; fi
 
 if [[ $mode == check ]]; then
-	if ((${#missing[@]})); then
-		vitte_error "missing dependencies: ${missing[*]}"
-		vitte_info 'run the platform dependencies.sh --install, or install these tools with your package manager'
-		exit 1
-	fi
-	vitte_info "dependencies available: make, $([[ $VITTE_OS == Darwin ]] && printf clang || printf cc), as, ld, qbe"
+	((${#missing[@]} == 0)) || vitte_die "missing native build tools: ${missing[*]}"
+	((llvm_valid)) || vitte_die 'LLVM 23.1.8+ with Core, Analysis, Passes, BitWriter and the host target is required; set LLVM_CONFIG to select it (ORC LLJIT is optional)'
+	vitte_info "dependencies available: ${required[*]}, LLVM $($llvm_config --version) at $llvm_config"
 	exit 0
 fi
 
-if ((${#missing[@]})); then
+if ((!llvm_valid || ${#missing[@]})); then
 	if ((offline)); then
-		other_missing=()
-		for tool in "${missing[@]}"; do [[ $tool == qbe ]] || other_missing+=("$tool"); done
-		((${#other_missing[@]} == 0)) || vitte_die "offline mode cannot install missing system packages: ${other_missing[*]}"
-		archive=${QBE_ARCHIVE:-$root/installer/cache/qbe-$qbe_version.tar.xz}
-		[[ -f $archive ]] || vitte_die "offline QBE archive not found: $archive"
+		vitte_die 'offline install needs LLVM 23.1.8+ and all native build tools already installed'
 	fi
-	if ! ((offline || dry_run)); then
-		if ((yes)); then export VITTE_YES=1; fi
-	fi
-	if ((offline)); then :; else
-	case $VITTE_OS:$VITTE_MANAGER in
-		Darwin:brew)
-			for tool in "${missing[@]}"; do
-				case $tool in qbe) ;; *) vitte_die "missing $tool; install Xcode Command Line Tools first" ;; esac
-			done
-			brew_json=$(brew info --json=v2 qbe 2>/dev/null || true)
-			if ! grep -Fq "\"stable\": \"$qbe_version\"" <<< "$brew_json" || ! grep -Fq "\"checksum\": \"$qbe_sha\"" <<< "$brew_json"; then
-				vitte_info "Homebrew does not offer the pinned QBE $qbe_version archive; using the verified upstream source archive."
-			else
-				if ((dry_run)); then vitte_info 'would run: brew install qbe'; exit 0; fi
-				vitte_confirm 'Install QBE with Homebrew?' || vitte_die 'dependency installation cancelled'
-				brew install qbe
-				[[ -z $record_file ]] || printf 'qbe\tbrew\n' >> "$record_file"
-			fi
-			;;
-		Linux:*)
-			packages=()
-			need_build_tools=0
-			for tool in "${missing[@]}"; do [[ $tool == qbe ]] || need_build_tools=1; done
-			if ((need_build_tools)); then
-				case $VITTE_MANAGER in
-					apt-get) packages+=(build-essential binutils make) ;;
-				dnf|yum) packages+=(gcc make binutils) ;;
-				pacman) packages+=(base-devel) ;;
-				zypper) packages+=(gcc make binutils) ;;
-				apk) packages+=(build-base binutils) ;;
-				*) vitte_die "no supported package manager found for $VITTE_DISTRO" ;;
-				esac
-			fi
-			# Build QBE from the SHA-256-pinned official archive instead of taking
-			# an unpinned distribution package or Git branch.
-			if ((${#packages[@]})); then
-				case $VITTE_MANAGER in
-					apt-get) package_command=(apt-get install -y "${packages[@]}") ;;
-					dnf) package_command=(dnf install -y "${packages[@]}") ;;
-					yum) package_command=(yum install -y "${packages[@]}") ;;
-					pacman) package_command=(pacman -S --needed --noconfirm "${packages[@]}") ;;
-					zypper) package_command=(zypper --non-interactive install "${packages[@]}") ;;
-					apk) package_command=(apk add "${packages[@]}") ;;
-					*) vitte_die "unsupported package manager: $VITTE_MANAGER" ;;
-				esac
-				if ((dry_run)); then printf '[vitte-installer] would run:'; printf ' %q' "${package_command[@]}"; printf '\n'; exit 0; fi
-				vitte_confirm "Install required packages: ${packages[*]}?" || vitte_die 'dependency installation cancelled'
-				vitte_admin "${package_command[@]}"
-				if [[ -n $record_file ]]; then
-					for package in "${packages[@]}"; do printf '%s\t%s\n' "$package" "$VITTE_MANAGER" >> "$record_file"; done
-				fi
-			fi
-			;;
-		*) vitte_die "cannot install missing dependencies on $VITTE_OS without a supported package manager ($VITTE_MANAGER)" ;;
-	esac
-	fi
+	install_package_set
+	llvm_config=$(select_llvm)
+	llvm_valid=0
+	if [[ -n $llvm_config ]] && toolchain_error "$llvm_config"; then llvm_valid=1; fi
+	missing=()
+	for tool in "${required[@]}"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+	((${#missing[@]} == 0)) || vitte_die "required build tools remain unavailable: ${missing[*]}"
+	((llvm_valid)) || vitte_die 'package setup did not provide compatible LLVM 23.1.8+; install a compatible toolchain and set LLVM_CONFIG'
 fi
 
-qbe_command=${QBE:-qbe}
-if ! command -v "$qbe_command" >/dev/null 2>&1; then
-	if ((offline)); then
-		archive=${QBE_ARCHIVE:-$root/installer/cache/qbe-$qbe_version.tar.xz}
-		[[ -f $archive ]] || vitte_die "offline QBE archive not found: $archive"
-	elif ((!offline)); then
-		((dry_run)) && { vitte_info "would download, verify and build QBE $qbe_version into $prefix"; exit 0; }
-		archive=$(mktemp "${TMPDIR:-/tmp}/vitte-qbe-$qbe_version.XXXXXX.tar.xz")
-		trap 'rm -f "${archive:-}"; [[ -n ${work:-} ]] && rm -rf "$work"' EXIT
-		if command -v curl >/dev/null 2>&1; then
-				curl --fail --location --proto '=https' --tlsv1.2 --output "$archive" "$qbe_url" || vitte_die 'unable to fetch QBE over HTTPS; check network and CA certificates'
-		elif command -v wget >/dev/null 2>&1; then
-				wget --https-only -O "$archive" "$qbe_url" || vitte_die 'unable to fetch QBE over HTTPS; check network and CA certificates'
-		else
-			vitte_die 'curl or wget is required to fetch the pinned QBE source archive'
-		fi
-	fi
-	if ((offline)); then trap '[[ -z ${work:-} ]] || rm -rf -- "$work"' EXIT; fi
-	command -v tar >/dev/null 2>&1 || vitte_die 'tar is required to unpack the verified QBE source archive'
-	actual=$(vitte_checksum "$archive") || vitte_die 'a SHA-256 tool (shasum or sha256sum) is required'
-	[[ $actual == "$qbe_sha" ]] || vitte_die "QBE archive checksum mismatch: $actual"
-	if ((dry_run)); then vitte_info "would build verified QBE $qbe_version into $prefix"; exit 0; fi
-	vitte_confirm "Build and install verified QBE $qbe_version into $prefix/bin?" || vitte_die 'dependency installation cancelled'
-	work=$(mktemp -d "${TMPDIR:-/tmp}/vitte-qbe-build.XXXXXX")
-	tar -xJf "$archive" -C "$work"
-	qbe_source=$work/qbe-$qbe_version
-	[[ -d $qbe_source ]] || vitte_die 'QBE archive has an unexpected layout'
-	make -C "$qbe_source" CC="${CC:-cc}"
-	install_command=(install -d "$prefix/bin")
-	if ! vitte_path_writable "$prefix" && [[ $(id -u) -ne 0 ]]; then vitte_admin "${install_command[@]}"; else "${install_command[@]}"; fi
-	if ! vitte_path_writable "$prefix" && [[ $(id -u) -ne 0 ]]; then vitte_admin install -m 755 "$qbe_source/qbe" "$prefix/bin/qbe"; else install -m 755 "$qbe_source/qbe" "$prefix/bin/qbe"; fi
-	[[ -z $record_file ]] || printf 'qbe-%s\tpinned-source\n' "$qbe_version" >> "$record_file"
-	qbe_command=$prefix/bin/qbe
-fi
-
-[[ -x $qbe_command ]] || command -v "$qbe_command" >/dev/null 2>&1 || vitte_die 'QBE is not executable after dependency setup'
-vitte_info 'native build dependencies are ready'
+((dry_run)) && { vitte_info 'dry run complete; no files or packages were changed'; exit 0; }
+vitte_info "native dependencies are ready: LLVM $($llvm_config --version) ($llvm_config)"

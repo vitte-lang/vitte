@@ -6,6 +6,12 @@ on:
     tags: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      authorize_github_release:
+        description: Explicitly authorize publishing the validated macOS package to the GitHub release
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,9 +37,11 @@ jobs:
         if: matrix.arch == 'arm64'
         run: softwareupdate --install-rosetta --agree-to-license
 
-      - name: Install QBE and OpenSSL 4
+      - name: Install LLVM and OpenSSL 4
         run: |
-          brew install qbe openssl@4
+          brew install llvm openssl@4
+          echo "LLVM_CONFIG=$(brew --prefix llvm)/bin/llvm-config" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix openssl@4)/bin" >> "$GITHUB_PATH"
 
       - name: Check native dependencies
@@ -50,7 +58,7 @@ jobs:
 
   signed-universal-release:
     name: signed and notarized Universal 2 release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' && inputs.authorize_github_release == true && vars.VITTE_LICENSE_AUDIT_CONFIRMED == 'true' && vars.VITTE_MACOS_UNIVERSAL_LLVM_READY == 'true'
     needs: installer-tests
     runs-on: macos-26
     timeout-minutes: 90
@@ -62,6 +70,16 @@ jobs:
 
       - name: Install Rosetta 2
         run: softwareupdate --install-rosetta --agree-to-license
+
+      - name: Require matching arm64 and x86_64 LLVM toolchains
+        env:
+          LLVM_CONFIG_ARM64: ${{ vars.VITTE_LLVM_CONFIG_ARM64 }}
+          LLVM_CONFIG_X86_64: ${{ vars.VITTE_LLVM_CONFIG_X86_64 }}
+        run: |
+          test -x "$LLVM_CONFIG_ARM64"
+          test -x "$LLVM_CONFIG_X86_64"
+          echo "LLVM_CONFIG_ARM64=$LLVM_CONFIG_ARM64" >> "$GITHUB_ENV"
+          echo "LLVM_CONFIG_X86_64=$LLVM_CONFIG_X86_64" >> "$GITHUB_ENV"
 
       - name: Require production credentials
         env:
@@ -125,6 +143,7 @@ jobs:
         env:
           VITTE_NOTARY_PROFILE: vitte-notary
           VITTE_NOTARY_KEYCHAIN: ${{ runner.temp }}/vitte-release.keychain-db
+          VITTE_LICENSE_AUDIT_CONFIRMED: ${{ vars.VITTE_LICENSE_AUDIT_CONFIRMED }}
         run: installer/macos/package.sh --production --output dist/macos/vitte-macos-universal.pkg
 
       - name: Verify release artifact and metadata
@@ -141,6 +160,7 @@ jobs:
           from pathlib import Path
           data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["distributionReady"] is True
+          assert data["licenseAuditPassed"] is True
           assert data["notarized"] is True
           assert data["architectures"] == ["arm64", "x86_64"]
           assert data["tests"]["fullProjectSuite"] == "passed"

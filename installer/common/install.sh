@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
 set -euo pipefail
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
@@ -63,7 +69,7 @@ case $VITTE_OS in
 		;;
 	Linux)
 		config=$root/configs/linux.mk
-		vitte_linux_supported_arch || vitte_die "QBE does not support Linux architecture '$VITTE_ARCH'; supported native targets are x86_64, aarch64 and riscv64"
+		vitte_linux_supported_arch || vitte_die "LLVM native builds are not currently validated for Linux architecture '$VITTE_ARCH'"
 		case $VITTE_LIBC in glibc|musl) ;; *) vitte_die 'could not identify glibc or musl; refusing to claim native Linux compatibility' ;; esac
 		arch=$VITTE_ARCH
 		;;
@@ -141,7 +147,6 @@ if ((no_deps)); then
 	"$here/dependencies.sh" --check --prefix "$prefix"
 else
 	deps=(--install --prefix "$prefix" --record "$record")
-	if [[ $VITTE_OS == Linux ]]; then deps+=(--qbe-output "$payload/libexec/vitte/qbe"); fi
 	((yes)) && deps+=(--yes)
 	((dry)) && deps+=(--dry-run)
 	((offline)) && deps+=(--offline)
@@ -156,26 +161,9 @@ case $VITTE_OS in
 esac
 as=${AS:-$(command -v as || true)}
 [[ -n $cc && -n $ld && -n $as ]] || vitte_die 'C compiler, assembler and linker are required after dependency setup'
-qbe=
-if [[ -x $payload/libexec/vitte/qbe ]]; then qbe=$payload/libexec/vitte/qbe
-elif [[ -n ${QBE:-} ]]; then qbe=$QBE
-fi
-if [[ -z $qbe && -x $prefix/libexec/vitte/qbe ]]; then
-	if [[ -f $installed_manifest ]]; then
-		while IFS=$'\t' read -r owned_path _ignored_sha; do
-			if [[ $owned_path == libexec/vitte/qbe ]]; then
-				mkdir -p "$payload/libexec/vitte"
-				cp -p "$prefix/libexec/vitte/qbe" "$payload/libexec/vitte/qbe"
-				qbe=$payload/libexec/vitte/qbe
-				break
-			fi
-		done < <(vitte_manifest_entries "$installed_manifest")
-	fi
-	[[ -n $qbe ]] || qbe=$prefix/libexec/vitte/qbe
-fi
-if [[ -z $qbe && -x $prefix/bin/qbe ]]; then qbe=$prefix/bin/qbe; fi
-[[ -n $qbe ]] || qbe=$(command -v qbe || true)
-[[ -n $qbe && -x $qbe ]] || vitte_die 'QBE command not found after dependency check'
+llvm_config=$(python3 "$root/scripts/llvm_toolchain.py" --select \
+	--llvm-config "${LLVM_CONFIG:-}" --minimum 23.1.8) ||
+	vitte_die 'LLVM 23.1.8+ was not found after dependency setup'
 
 free_kb=$(df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print $4 }')
 if [[ $free_kb =~ ^[0-9]+$ ]] && ((free_kb < 200000)); then vitte_warn "less than 200 MB free on build filesystem ($free_kb KB)"; fi
@@ -183,21 +171,21 @@ cd "$root"
 if ((skip_tests)); then
 	vitte_warn 'full project tests explicitly skipped; building tools and running Core/stdlib smoke suites'
 	make -f Makefile -f "$config" .bin/vittec .bin/vitte .bin/vitte-lsp .bin/vitte-fmt .bin/vitte-dbg \
-		CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH="$arch"
-	QBE="$qbe" VITTE_ROOT="$root" VITTE_PATH="$root/package" sh "$root/tests/core/run" "$root/.bin/vitte"
-	QBE="$qbe" VITTE_ROOT="$root" VITTE_PATH="$root/package" sh "$root/tests/stdlib/run" "$root/.bin/vitte"
+		CC="$cc" AS="$as" LD="$ld" LLVM_CONFIG="$llvm_config" ARCH="$arch"
+	VITTE_ROOT="$root" VITTE_PATH="$root/package" make -f Makefile -f "$config" llvm-native-check LLVM_CONFIG="$llvm_config" ARCH="$arch"
 else
 	vitte_info 'step 1/4: build and run the complete test suite'
-	make -f Makefile -f "$config" check CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH="$arch"
+	make -f Makefile -f "$config" check CC="$cc" AS="$as" LD="$ld" LLVM_CONFIG="$llvm_config" ARCH="$arch"
 fi
 
 vitte_info 'step 2/4: stage compiler tools, native runtime and package manager'
-make -f Makefile -f "$config" install CC="$cc" AS="$as" LD="$ld" QBE="$qbe" ARCH="$arch" PREFIX="$prefix" BINDIR="$prefix/bin" DESTDIR="$stage"
+make -f Makefile -f "$config" install CC="$cc" AS="$as" LD="$ld" LLVM_CONFIG="$llvm_config" ARCH="$arch" PREFIX="$prefix" BINDIR="$prefix/bin" DESTDIR="$stage"
 mkdir -p "$payload/share/doc/vitte" "$payload/share/vitte/examples" "$payload/share/vitte/editors" "$payload/share/vitte/syntax"
 install -m 644 "$root/README.md" "$payload/share/doc/vitte/README.md"
 install -m 644 "$root/STDLIB.md" "$payload/share/doc/vitte/STDLIB.md"
 install -m 644 "$root/COPYING" "$payload/share/doc/vitte/COPYING"
 install -m 644 "$root/LICENSE" "$payload/share/doc/vitte/LICENSE"
+install -m 644 "$root/rt/COPYING" "$payload/share/doc/vitte/runtime-COPYING"
 # The repository contains identical docs/LICENSE and docs/license trees. They
 # also collide with the installed LICENSE text file on a case-insensitive
 # macOS volume. That text license and the Installer license pane are shipped,
@@ -306,10 +294,10 @@ manifest="$payload/share/vitte/install-manifest.json"
 		printf '],\n  "environment": {"modified": false, "recommended_path": "%s/bin"}\n}\n' "$(vitte_json_escape "$prefix")"
 	fi
 } > "$manifest"
-"$here/verify.sh" --prefix "$payload" --qbe "$qbe"
+"$here/verify.sh" --prefix "$payload"
 
 vitte_info 'step 4/4: deploy verified payload; rollback on failure'
-args=(deploy "$payload" "$prefix" "$force" "$here/verify.sh" "$qbe")
+args=(deploy "$payload" "$prefix" "$force" "$here/verify.sh")
 if ! vitte_path_writable "$prefix" && [[ $(id -u) -ne 0 ]]; then
 	vitte_admin "$here/deploy.sh" "${args[@]}"
 else
