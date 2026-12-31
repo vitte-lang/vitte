@@ -89,7 +89,7 @@ def release(registry: Path, name: str, version: str, digest: str, archive_rel: s
         "description": description,
         "license": "MIT",
         "authors": ["Vitte test fixture"],
-        "compatibility": {"vitte": "1.0_12.2026"},
+        "compatibility": {"vitte": "2.1_01.2026"},
         "dependencies": dependencies or {},
         "archive": archive_rel,
         "sha256": digest,
@@ -151,6 +151,8 @@ def main() -> int:
         if version_satisfies(version, constraint) is not expected:
             fail(f"SemVer constraint {version} {constraint} expected {expected}")
     for current, required, expected in (
+        ("2.1_01.2026", "2.1_01.2026", True),
+        ("2.1_01.2026", "2.0_12.2026", False),
         ("1.0_12.2026_3", "1.0_12.2026_2", True),
         ("1.0_12.2026_4", "1.0_12.2026_3", True),
         ("1.0_12.2026_2", "1.0_12.2026_3", False),
@@ -163,7 +165,7 @@ def main() -> int:
         "schemaVersion": 1,
         "name": "remote-fixture",
         "version": "1.0.0",
-        "compatibility": {"vitte": "1.0_12.2026"},
+        "compatibility": {"vitte": "2.1_01.2026"},
         "archive": "https://registry.example/registry/releases/remote-fixture-1.0.0.tar.gz",
         "sha256": "a" * 64,
     }).encode("utf-8")

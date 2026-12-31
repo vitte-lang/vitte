@@ -2400,7 +2400,8 @@ check_function(struct context *ctx,
 		return;
 	}
 
-	struct declaration _decl, *decl = &_decl;
+	struct declaration _decl = {0};
+	struct declaration *decl = &_decl;
 	decl->decl_type = DECL_FUNC;
 	decl->func.type = obj->type;
 	decl->func.flags = afndecl->flags;

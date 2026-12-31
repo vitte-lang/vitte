@@ -711,6 +711,8 @@ llvm-native-check: $(BINOUT)/vittec
 	@set -eu; \
 		tmpdir=$$(mktemp -d "$${TMPDIR:-/tmp}/vitte-native-check.XXXXXX"); \
 		trap 'rm -rf "$$tmpdir"' EXIT HUP INT TERM; \
+		VITTE_PATH="$(CURDIR)/package" $(BINOUT)/vittec --check \
+			tests/llvm/import-memory-prototype.vit; \
 		for optimization in O0 O1 O2 O3 Os Oz; do \
 			object="$$tmpdir/$$optimization.o"; executable="$$tmpdir/native-$$optimization"; \
 			$(BINOUT)/vittec -e vitte_answer -e vitte_wide -e vitte_float -e vitte_negative \
