@@ -3402,7 +3402,7 @@ vittec_main(int argc, char *argv[])
 		return EXIT_USER;
 	}
 	if ((emit_llvm_sharedlib || (emit_llvm_executable
-			&& llvm_pie == LLVM_DRIVER_PIE_ENABLED)) && !llvm_relocation_set)
+			&& llvm_pie != LLVM_DRIVER_PIE_DISABLED)) && !llvm_relocation_set)
 		llvm_relocation = LLVM_BACKEND_RELOC_PIC;
 #else
 	if (llvm_abi || llvm_relocation_set || llvm_code_model_set) {

@@ -3090,7 +3090,7 @@ requested_target_is_host(const char *requested, const char *triple)
 {
 	const char *dash = strchr(triple, '-');
 	size_t arch_length = dash ? (size_t)(dash - triple) : strlen(triple);
-	bool host_arm64 = (arch_length == 6 && strncmp(triple, "aarch64", 6) == 0)
+	bool host_arm64 = (arch_length == 7 && strncmp(triple, "aarch64", 7) == 0)
 		|| (arch_length == 5 && strncmp(triple, "arm64", 5) == 0);
 	bool host_x64 = (arch_length == 6 && strncmp(triple, "x86_64", 6) == 0);
 	if (host_arm64)

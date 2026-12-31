@@ -987,6 +987,11 @@ llvm-link-check: $(BINOUT)/vittec
 		$(BINOUT)/vittec build tests/llvm/llvm-lto-workload.vit "$$@" -o "$$program"; \
 		"$$program" > "$$tmpdir/output"; \
 		grep -Fx '24995000' "$$tmpdir/output" >/dev/null || { echo 'llvm-link-check: linked executable output mismatch' >&2; exit 1; }; \
+		default_program="$$tmpdir/default executable"; \
+		$(BINOUT)/vittec build tests/llvm/llvm-lto-workload.vit \
+			--emit=exe -o "$$default_program"; \
+		"$$default_program" > "$$tmpdir/default.out"; \
+		grep -Fx '24995000' "$$tmpdir/default.out" >/dev/null || { echo 'llvm-link-check: default executable output mismatch' >&2; exit 1; }; \
 		link_file_program="$$tmpdir/link-file"; \
 		$(BINOUT)/vittec build tests/llvm/link-input.vit \
 			--target="$$host_triple" --linker=auto \
