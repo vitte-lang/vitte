@@ -1605,7 +1605,7 @@ incremental_build_linked_modules(const struct hir_unit *hir,
 	if (!tasks_succeeded) {
 		for (size_t i = 0; i < count; ++i) {
 			if (work[i].result != LLVM_BACKEND_SUCCESS) {
-				(void)snprintf(error, error_size, "module %s: %s",
+				(void)snprintf(error, error_size, "module %.240s: %.240s",
 					units[i]->source_path ? units[i]->source_path : "<root>",
 					work[i].error[0] ? work[i].error : "incremental LLVM emission failed");
 				break;

@@ -136,7 +136,8 @@ want(struct lexer *lexer, enum lexical_token ltok, struct token *tok)
 static struct ast_expression *
 mkexpr(struct location loc)
 {
-	struct ast_expression *exp = xcalloc(1, sizeof(struct ast_expression));
+	struct ast_expression * volatile exp =
+		xcalloc(1, sizeof(struct ast_expression));
 	vitte_profile_counter_add(VITTE_PROFILE_AST_NODES, 1);
 	exp->loc = loc;
 	return exp;
@@ -1159,8 +1160,8 @@ parse_global_declaration(struct lexer *lexer, struct ast_decl *decl,
 static void
 parse_program(struct lexer *lexer, struct ast_subunit *subunit)
 {
-	struct ast_decls **next_decl = &subunit->decls;
-	struct ast_imports **next_import = &subunit->imports;
+	struct ast_decls ** volatile next_decl = &subunit->decls;
+	struct ast_imports ** volatile next_import = &subunit->imports;
 	for (;;) {
 		parse_separators(lexer);
 		struct parser_recovery frame = {
