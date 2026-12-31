@@ -833,11 +833,13 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 			}
 		}
 	}
-	/* Clang accepts -Xclang target-feature switches; GCC does not. The LLVM
-	 * object already uses this feature set, so a GCC runtime build can stay at
-	 * its selected CPU without receiving Clang-only syntax. */
+	/* LLVM's CPU catalogue can be newer than the selected C compiler. Keep
+	 * runtime compilation at the C driver's default CPU unless its Clang
+	 * interface is explicit; LLVM-generated objects still use the full
+	 * selected CPU and feature set. */
+	bool clang_driver = strstr(driver, "clang") != NULL;
 	bool clang_target_features = options && options->features
-		&& *options->features && strstr(driver, "clang") != NULL;
+		&& *options->features && clang_driver;
 	char *runtime = find_runtime(requested_runtime, compiler_path);
 	if (requested_runtime && !runtime) {
 		set_error(error, error_size,
@@ -1018,7 +1020,7 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 		(void)snprintf(abi_option, sizeof(abi_option), "-mabi=%s", abi);
 		arguments[count++] = abi_option;
 	}
-	if (options && options->cpu && *options->cpu
+	if (clang_driver && options && options->cpu && *options->cpu
 			&& strcmp(options->cpu, "generic") != 0) {
 		bool x86 = target_triple
 			? strncmp(target_triple, "x86_64", 6) == 0

@@ -88,11 +88,11 @@ triples. `--linker=NAME` chooses a linker and `--linker=PATH` chooses a
 target-capable compiler driver (normally Clang); see the
 [linker guide]({{ '/backend/llvm/linkers/' | relative_url }}). `--runtime=DIR`
 selects a Vitte runtime source directory. When
-linking, the selected CPU is also passed to compilation of the C runtime. The
-feature list is forwarded with Clang's `-Xclang -target-feature` options only
-when a Clang driver is selected. GCC-compatible drivers do not receive those
-Clang-only options; the Vitte LLVM object still uses the selected LLVM feature
-set.
+LLVM code generation always uses the selected CPU and feature set. When a
+Clang driver path is selected, those target options are also forwarded to the
+C runtime compilation. GCC-compatible drivers compile the C runtime with their
+default CPU because LLVM may know CPU names that the selected GCC release does
+not; the emitted Vitte object still uses the requested LLVM configuration.
 
 ```sh
 vittec build main.vit --target=aarch64-unknown-linux-gnu \
