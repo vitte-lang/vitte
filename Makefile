@@ -781,7 +781,9 @@ llvm-native-check: $(BINOUT)/vittec
 		$(BINOUT)/vittec --lto=off --emit=llvm-bc \
 			-o "$$tmpdir/module.bc" tests/llvm/llvm-native.vit; \
 		bitcode_magic=$$(od -An -tx1 -N4 "$$tmpdir/module.bc" | tr -d ' \n'); \
-		[ "$$bitcode_magic" = dec0170b ] || { echo "llvm-native-check: bad LLVM bitcode magic" >&2; exit 1; }; \
+		case "$$bitcode_magic" in dec0170b|4243c0de) ;; \
+			*) echo "llvm-native-check: bad LLVM bitcode magic ($$bitcode_magic)" >&2; exit 1 ;; \
+		esac; \
 		$(BINOUT)/vittec --emit=asm \
 			-o "$$tmpdir/module.s" tests/llvm/llvm-native.vit; \
 		test -s "$$tmpdir/module.s" || { echo "llvm-native-check: empty assembly output" >&2; exit 1; }; \
