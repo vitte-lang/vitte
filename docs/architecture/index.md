@@ -18,7 +18,7 @@ relevant implementation entry point is [Compiler architecture]({{
 1. The driver selects source files, import roots, target options, and output
    mode. The VFS canonicalizes file identities and can provide editor overlays.
 2. The lexer turns source into tokens; the parser builds the syntax tree using
-   [`syntax/grammar.ebnf`](../../syntax/grammar.ebnf).
+   [`syntax/grammar.ebnf`](https://github.com/vitte-lang/vitte/blob/main/syntax/grammar.ebnf).
 3. Semantic checking resolves scopes, declarations, imports, and types. It
    produces the checked typed graph consumed by later stages.
 4. HIR records typed declarations, expressions, IDs, and source locations.
@@ -50,12 +50,12 @@ standalone optimized instruction stream.
 
 ## Subsystem guides
 
-- [Compiler phases and contracts](compilation-pipeline.md)
-- [Typed graph and HIR](typed-ir.md)
+- [Compiler phases and contracts]({{ '/architecture/compilation-pipeline/' | relative_url }})
+- [Typed graph and HIR]({{ '/architecture/typed-ir/' | relative_url }})
 - [MIR and CFG invariants]({{ '/backend/llvm/mir/' | relative_url }})
-- [Semantic identifiers](semantic-identifiers.md)
-- [Semantic index](semantic-index.md)
-- [Virtual file system](vfs.md)
+- [Semantic identifiers]({{ '/architecture/semantic-identifiers/' | relative_url }})
+- [Semantic index]({{ '/architecture/semantic-index/' | relative_url }})
+- [Virtual file system]({{ '/architecture/vfs/' | relative_url }})
 - [Runtime and ABI]({{ '/abi/' | relative_url }})
 - [LLVM backend status]({{ '/backend/llvm/migration-status/' | relative_url }})
 

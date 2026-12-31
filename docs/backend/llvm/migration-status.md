@@ -1,3 +1,11 @@
+---
+title: LLVM native backend status
+description: Current LLVM backend architecture, verified toolchains, and explicit migration limits.
+permalink: /backend/llvm/migration-status/
+section: Implementation
+section_url: /compiler/
+---
+
 # LLVM native backend status
 
 LLVM is the only native code-generation backend in the compiler build. Make and
@@ -14,7 +22,7 @@ and emits explicit diagnostics for unsupported constructs. The full language
 surface and all target-specific C ABI classifications are not yet covered.
 
 The checked typed graph is exposed as an indexed, LLVM-independent HIR snapshot
-for lowering and editor semantic output. See [the HIR snapshot design](hir.md).
+for lowering and editor semantic output. See [the HIR snapshot design]({{ '/backend/llvm/hir/' | relative_url }}).
 
 ## Toolchain selection
 
@@ -168,7 +176,7 @@ standard-library, LLVM native, ABI, memory, and LSP suites, passed on the local
 macOS arm64 host after the current backend fixes. Cross-target object emission
 is available only when LLVM contains the requested target; target runtime,
 ABI, linker, and execution support are not implied by that fact. See the
-[cross compilation guide](cross-compilation.md) for CPU/feature selection and
+[cross compilation guide]({{ '/backend/llvm/cross-compilation/' | relative_url }}) for CPU/feature selection and
 the current link boundary.
 
 LTO and instrumentation PGO use a Clang-compatible link driver and the

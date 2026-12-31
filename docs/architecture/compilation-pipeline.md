@@ -24,7 +24,7 @@ hold virtual text, but does not itself supply relative disk imports.
 
 `src/lex.c` produces tokens with source positions, indentation, and logical
 line boundaries. `src/parse.c` builds the syntax tree described by
-[`syntax/grammar.ebnf`](../../syntax/grammar.ebnf). Ordinary compilation
+[`syntax/grammar.ebnf`](https://github.com/vitte-lang/vitte/blob/main/syntax/grammar.ebnf). Ordinary compilation
 reports lexical or syntax errors. Editor analysis uses parser recovery to
 retain valid neighboring declarations and statements while reporting the
 malformed region; this path does not change the official grammar.

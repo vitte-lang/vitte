@@ -1,3 +1,11 @@
+---
+title: Objectifs de performance de Vitte
+description: Seuils mesurables pour le compilateur, les requêtes éditeur, l'incrémental et la mémoire.
+permalink: /performance-targets/
+section: Performance
+section_url: /benchmarks/
+---
+
 # Objectifs de performance de Vitte
 
 Ces seuils sont des objectifs à vérifier. Ils ne décrivent pas des garanties de
@@ -13,14 +21,14 @@ P50, P95, P99 et les valeurs brutes. Pour les seuils de latence, le critère
 principal est P95 sur au moins 100 requêtes mesurées après échauffement. Les
 mesures d'un hôte ne sont comparées qu'à des mesures du même hôte et de la même
 charge. Les rapports et leur méthode sont décrits dans
-[`../benchmarks/compiler/README.md`](../benchmarks/compiler/README.md).
+[`benchmarks/compiler/README.md`](https://github.com/vitte-lang/vitte/blob/main/benchmarks/compiler/README.md).
 
 Les mesures du 30 décembre 2026 proviennent d'un Apple M4, macOS 25.6, avec
 101 échantillons mesurés et un échauffement. Elles portent sur de petites
 fixtures. Elles servent de point de départ local, pas de résultat portable ni
 de preuve pour un grand espace de travail. Le dernier rapport, qui comprend
 completion et le contrôle des compteurs LSP, est
-[`../benchmarks/compiler/results/after-2026-12-30-macos-arm64-objectives.json`](../benchmarks/compiler/results/after-2026-12-30-macos-arm64-objectives.json).
+[`after-2026-12-30-macos-arm64-objectives.json`](https://github.com/vitte-lang/vitte/blob/main/benchmarks/compiler/results/after-2026-12-30-macos-arm64-objectives.json).
 
 ## Cibles et état des preuves
 

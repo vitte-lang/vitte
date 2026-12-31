@@ -1,3 +1,11 @@
+---
+title: Vitte high-level IR
+description: Immutable, indexed typed HIR snapshots shared by the LLVM backend and editor semantic queries.
+permalink: /backend/llvm/hir/
+section: Implementation
+section_url: /compiler/
+---
+
 # Vitte high-level IR
 
 ## Snapshot and ownership
@@ -39,7 +47,7 @@ before the backend uses the snapshot.
 projection before emitting LLVM. Declaration passes iterate HIR declaration
 ranges, then reach body and initializer payloads through HIR expression IDs.
 The editor's semantic JSON and symbol query use HIR scope and symbol IDs, so
-their identities match the compiler snapshot. See [the MIR and CFG invariants](mir.md).
+their identities match the compiler snapshot. See [the MIR and CFG invariants]({{ '/backend/llvm/mir/' | relative_url }}).
 
 LLVM lowering uses entry-block `alloca` storage for mutable locals and lets
 LLVM's optimization passes promote memory to SSA values. Control-flow values

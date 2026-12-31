@@ -1,3 +1,11 @@
+---
+title: LLVM target ABI and C interoperability
+description: Current target data layout, C calling convention, exported symbols, and aggregate ABI rules.
+permalink: /backend/llvm/abi/
+section: Implementation
+section_url: /compiler/
+---
+
 # Vitte native ABI and C interoperability
 
 ## Scope
@@ -20,7 +28,7 @@ selected target before emitting LLVM code.
 
 The hosted runtime's public C API is declared in `rt/vitte.h` and currently
 uses `VITTE_RUNTIME_ABI_VERSION == 1`. Its ownership, lifecycle, concurrency,
-and platform limits are documented in [Hosted runtime](../../runtime.md).
+and platform limits are documented in [Hosted runtime]({{ '/runtime/' | relative_url }}).
 
 ## Scalar representation
 
@@ -144,5 +152,5 @@ builds query an i386 target for 32-bit pointer width and emit an ELF32 object
 for that target; they query a PowerPC64 target for big-endian layout. These
 checks do not claim ABI coverage for other operating systems or architectures.
 
-See [LLVM and Vitte-specific optimization boundaries](optimizations.md) for
+See [LLVM and Vitte-specific optimization boundaries]({{ '/backend/llvm/optimizations/' | relative_url }}) for
 the tested pipelines and the transformations that remain in the frontend.

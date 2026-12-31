@@ -118,7 +118,7 @@ grow that subset without changing expected results to force agreement.
 - A Vitte implementation of compiler components and a Stage 0-compatible
   compiler entry point.
 - A documented, versioned Vitte-to-LLVM FFI boundary; see
-  [LLVM bindings](../backend/llvm/vitte-bindings.md).
+  [LLVM bindings]({{ '/backend/llvm/vitte-bindings/' | relative_url }}).
 - A Vitte memory and error model suitable for compiler-owned data, without
   requiring a garbage collector.
 - Deterministic source, target, LLVM, runtime, linker, and SDK selection.

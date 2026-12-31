@@ -1,3 +1,11 @@
+---
+title: LLVM runtime and native debugging
+description: Hosted runtime linking and currently available native debug information.
+permalink: /backend/llvm/runtime-debugging/
+section: Implementation
+section_url: /compiler/
+---
+
 # LLVM runtime and native debugging
 
 ## Runtime boundary

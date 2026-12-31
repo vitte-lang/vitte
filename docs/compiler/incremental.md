@@ -1,7 +1,15 @@
+---
+title: Incremental query engine
+description: Backend-independent dependency graph, fingerprints, persistent query cache, and reuse limits.
+permalink: /compiler/incremental/
+section: Implementation
+section_url: /compiler/
+---
+
 # Incremental query engine
 
 The bounded dependency-aware task scheduler used by module emission is
-documented in [Parallel compilation scheduler](parallel.md).
+documented in [Parallel compilation scheduler]({{ '/compiler/parallel/' | relative_url }}).
 
 `include/incremental.h` and `src/incremental.c` implement the query graph and
 persistent query cache without including LLVM headers or calling LLVM APIs.
@@ -115,4 +123,4 @@ incrementally rebuilt object with a full object build.
 The build stamps use SHA-256 over sorted source paths and contents plus the
 configured compiler and LLVM versions. Byte reproducibility scopes, normalized
 diagnostic comparisons, archive metadata, and residual path and linker
-variation are recorded in the [reproducibility guide](reproducibility.md).
+variation are recorded in the [reproducibility guide]({{ '/compiler/reproducibility/' | relative_url }}).

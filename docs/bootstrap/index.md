@@ -17,7 +17,7 @@ teach it to compile a constrained Vitte compiler source, then use that compiler
 to rebuild the same source through Stage 2 and Stage 3. This is a design and
 readiness plan, not an implemented bootstrap command. The concrete stages,
 gates, reproducibility checks, and reasons the first stage is not ready are in
-[Bootstrap stages](stages.md).
+[Bootstrap stages]({{ '/bootstrap/stages/' | relative_url }}).
 
 ## Host requirements
 

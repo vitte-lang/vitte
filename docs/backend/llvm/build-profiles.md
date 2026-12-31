@@ -46,7 +46,7 @@ For `release-pgo`, the training build and optimized build use the same named
 profile with different instrumentation options. Run the training executable
 with `LLVM_PROFILE_FILE` set, merge raw files with the matching
 `llvm-profdata`, then supply the merged file with `--profile-use`. This
-workflow is described in the [LTO and PGO guide](lto-pgo.md).
+workflow is described in the [LTO and PGO guide]({{ '/backend/llvm/lto-pgo/' | relative_url }}).
 
 ## Compatibility rules
 
@@ -68,7 +68,7 @@ workflow is described in the [LTO and PGO guide](lto-pgo.md).
 - LeakSanitizer requires an executable output. The JIT does not load
   sanitizer runtimes. ThreadSanitizer and MemorySanitizer require a compatible
   target runtime and link driver as detailed in the
-  [sanitizer guide](sanitizers.md).
+  [sanitizer guide]({{ '/backend/llvm/sanitizers/' | relative_url }}).
 - A `--hardware-profile` can be used with a build profile. The build profile
   controls optimization and debug information; the hardware profile continues
   to control memory budgets, caches, indexing, and concurrency.

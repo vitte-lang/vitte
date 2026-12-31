@@ -580,7 +580,8 @@ def main() -> int:
             collect_phase(memory, "llvmIrProcessPeakRssBytes", item["profile"],
                           "process-total-peak-rss-bytes")
 
-        object_command = [compiler, f"-{args.optimization}", "--emit=obj",
+        object_command = [compiler, f"-{args.optimization}",
+                          "--relocation-model=pic", "--emit=obj",
                           "--entry-wrapper", "-o", str(work / "generated.o"),
                           str(workload)]
         commands["nativeObject"] = object_command

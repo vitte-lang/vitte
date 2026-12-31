@@ -1,3 +1,11 @@
+---
+title: Système de build
+description: Build Make principal, configuration LLVM, CMake développeur, installation et validation.
+permalink: /build-system/
+section: Implementation
+section_url: /compiler/
+---
+
 # Système de build
 
 ## Interface principale

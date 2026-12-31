@@ -1,3 +1,11 @@
+---
+title: Checked Vitte representation
+description: Typed frontend graph invariants, ownership, and current lowering limits.
+permalink: /architecture/typed-ir/
+section: Implementation
+section_url: /compiler/
+---
+
 # Checked Vitte representation
 
 ## Boundary

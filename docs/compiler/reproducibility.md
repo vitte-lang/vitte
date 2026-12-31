@@ -1,3 +1,11 @@
+---
+title: Reproductibilité des builds
+description: Empreintes, ordre stable, archives déterministes et variations restantes.
+permalink: /compiler/reproducibility/
+section: Implementation
+section_url: /compiler/
+---
+
 # Reproductibilité
 
 Une compilation est reproductible si, avec les mêmes sources, options, cible,
@@ -19,7 +27,7 @@ Les diagnostics sont émis selon le parcours déterministe du frontend et des
 modules. JSON et JSONL conservent cet ordre. Les identifiants sémantiques
 reposent sur des clés canoniques; certains indices compacts HIR peuvent changer
 si une déclaration antérieure est insérée. Voir les garanties détaillées des
-[identifiants sémantiques](../architecture/semantic-identifiers.md).
+[identifiants sémantiques]({{ '/architecture/semantic-identifiers/' | relative_url }}).
 
 ## Empreintes et caches
 
@@ -30,7 +38,7 @@ dépendance sont ordonnées par identité stable. Les objets et le bitcode sont
 vérifiés comme des octets exacts avant réutilisation.
 
 Les tampons de construction Make sont calculés par
-[`scripts/build_fingerprint.py`](../../scripts/build_fingerprint.py). Ils
+[`scripts/build_fingerprint.py`](https://github.com/vitte-lang/vitte/blob/main/scripts/build_fingerprint.py). Ils
 incluent le contenu des sources C et des en-têtes ainsi que les options et les
 versions rapportées par les compilateurs C/C++ et `llvm-config`. Les caches de
 modules restent isolés par identité de projet. Leurs dates d’accès servent à

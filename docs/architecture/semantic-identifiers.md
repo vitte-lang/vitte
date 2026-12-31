@@ -9,7 +9,7 @@ section_url: /compiler/
 # Semantic identifiers
 
 Vitte exposes twelve distinct 64-bit identifier types in
-[`include/semantic_ids.h`](../../include/semantic_ids.h). Zero is invalid. The
+[`include/semantic_ids.h`](https://github.com/vitte-lang/vitte/blob/main/include/semantic_ids.h). Zero is invalid. The
 types cannot be mixed accidentally in C, and each ID is derived from a
 domain-separated canonical identity key. `hir_id` remains a compact index into
 one HIR snapshot; it is not a persistent semantic identity.

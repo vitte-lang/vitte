@@ -15,7 +15,7 @@ binary layout for all targets.
 ## Current contracts
 
 - The hosted runtime exposes `VITTE_RUNTIME_ABI_VERSION == 1` from
-  [`rt/vitte.h`](../../rt/vitte.h). It uses the platform C ABI and explicit
+  [`rt/vitte.h`](https://github.com/vitte-lang/vitte/blob/main/rt/vitte.h). It uses the platform C ABI and explicit
   allocation ownership. See [Runtime ABI]({{ '/runtime/' | relative_url }}).
 - The LLVM backend tests scalar calls between Vitte and C, pointers, small
   integer structures, and indirect `String` parameters/results on the recorded

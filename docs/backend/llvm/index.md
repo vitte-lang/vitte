@@ -15,21 +15,21 @@ linker, runtime, standard library, or executable on that target.
 
 ## Guides
 
-- [Cross compilation, CPU baselines, and target features](cross-compilation.md)
-- [Named build profiles and compatibility rules](build-profiles.md)
-- [Freestanding feasibility and current bare-metal boundary](freestanding.md)
-- [Linker selection, system libraries, RPATH, PIE, and response files](linkers.md)
-- [LTO and profile-guided optimization](lto-pgo.md)
-- [Vitte ABI and C interoperability](abi.md)
-- [Vitte-facing LLVM binding design](vitte-bindings.md)
-- [HIR, MIR, and control-flow invariants](hir.md) and [MIR details](mir.md)
-- [LLVM optimization boundaries](optimizations.md)
-- [Generated-code safety and LLVM poison](safety.md)
-- [Executable hardening and target limits](hardening.md)
-- [Sanitizers for the compiler and generated programs](sanitizers.md)
-- [JIT and incremental artifact caching](jit-incremental.md)
-- [Runtime and native debugging](runtime-debugging.md)
-- [Migration status and tested boundaries](migration-status.md)
+- [Cross compilation, CPU baselines, and target features]({{ '/backend/llvm/cross-compilation/' | relative_url }})
+- [Named build profiles and compatibility rules]({{ '/backend/llvm/build-profiles/' | relative_url }})
+- [Freestanding feasibility and current bare-metal boundary]({{ '/backend/llvm/freestanding/' | relative_url }})
+- [Linker selection, system libraries, RPATH, PIE, and response files]({{ '/backend/llvm/linkers/' | relative_url }})
+- [LTO and profile-guided optimization]({{ '/backend/llvm/lto-pgo/' | relative_url }})
+- [Vitte ABI and C interoperability]({{ '/backend/llvm/abi/' | relative_url }})
+- [Vitte-facing LLVM binding design]({{ '/backend/llvm/vitte-bindings/' | relative_url }})
+- [HIR, MIR, and control-flow invariants]({{ '/backend/llvm/hir/' | relative_url }}) and [MIR details]({{ '/backend/llvm/mir/' | relative_url }})
+- [LLVM optimization boundaries]({{ '/backend/llvm/optimizations/' | relative_url }})
+- [Generated-code safety and LLVM poison]({{ '/backend/llvm/safety/' | relative_url }})
+- [Executable hardening and target limits]({{ '/backend/llvm/hardening/' | relative_url }})
+- [Sanitizers for the compiler and generated programs]({{ '/backend/llvm/sanitizers/' | relative_url }})
+- [JIT and incremental artifact caching]({{ '/backend/llvm/jit-incremental/' | relative_url }})
+- [Runtime and native debugging]({{ '/backend/llvm/runtime-debugging/' | relative_url }})
+- [Migration status and tested boundaries]({{ '/backend/llvm/migration-status/' | relative_url }})
 
 Use the [compatibility matrix]({{ '/compatibility/' | relative_url }}) for
 separate evidence about LLVM targets, object emission, linking, runtime

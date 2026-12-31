@@ -1,3 +1,11 @@
+---
+title: Vitte MIR and control-flow graph
+description: Typed, target-independent CFG invariants between HIR and LLVM emission.
+permalink: /backend/llvm/mir/
+section: Implementation
+section_url: /compiler/
+---
+
 # Vitte MIR and control-flow graph
 
 ## Role
@@ -61,4 +69,4 @@ post-dominator analysis to diagnose every path that misses a return.
 MIR IDs live for one compilation snapshot. The current pass does not yet
 perform general liveness, register allocation, alias analysis, or independent
 optimization. Aggregate, pointer, slice, and iterator lowering retain the
-native backend limits described in [the migration status](migration-status.md).
+native backend limits described in [the migration status]({{ '/backend/llvm/migration-status/' | relative_url }}).

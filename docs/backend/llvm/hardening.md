@@ -50,7 +50,7 @@ notes. Passing only a C compiler flag would protect the C runtime but leave
 generated Vitte functions outside that protection.
 
 Sanitizer support is split between `vittec` and Vitte programs. See the
-[sanitizer guide](sanitizers.md) for the exact coverage and runtime checks.
+[sanitizer guide]({{ '/backend/llvm/sanitizers/' | relative_url }}) for the exact coverage and runtime checks.
 Generated ASan and UBSan are not exposed because this LLVM C backend does not
 yet instrument all generated operations for those sanitizers. TSan and Linux
 MSan have verified LLVM instrumentation; LSan is enabled by the final link.

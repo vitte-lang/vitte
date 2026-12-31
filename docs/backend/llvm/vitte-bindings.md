@@ -15,13 +15,13 @@ calls LLVM's public C API directly. `src/llvm_target.cpp` is a small C++ bridge
 for target CPU and feature validation. `include/libvitte.h` is a separate,
 versioned embedding API whose implementation launches a child `vittec`
 process; it is not an LLVM object API. The hosted runtime header
-[`rt/vitte.h`](../../rt/vitte.h) is another C ABI and does not expose LLVM.
+[`rt/vitte.h`](https://github.com/vitte-lang/vitte/blob/main/rt/vitte.h) is another C ABI and does not expose LLVM.
 
 There is no Vitte LLVM binding module or stable binding ABI in this checkout.
 The FFI is not yet a sufficient general bridge: the current backend ABI guide
 records only the verified scalar calling convention. Pointer, slice, string
 aggregate, and general structure ABI lowering remain outside that contract.
-See [native ABI limits](abi.md) and [the bootstrap stages](../../bootstrap/stages.md).
+See [native ABI limits]({{ '/backend/llvm/abi/' | relative_url }}) and [the bootstrap stages]({{ '/bootstrap/stages/' | relative_url }}).
 
 ## Boundary to design
 

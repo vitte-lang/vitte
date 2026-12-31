@@ -215,4 +215,4 @@ callers and to future backend bridges.
 
 The LLVM AOT runtime boundary, current standard-library coverage, DWARF flags,
 and VS Code DAP handoff are tracked in the [LLVM runtime and debugging
-notes](backend/llvm/runtime-debugging.md).
+notes]({{ '/backend/llvm/runtime-debugging/' | relative_url }}).

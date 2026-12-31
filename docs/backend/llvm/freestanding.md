@@ -80,6 +80,6 @@ covering at least:
 
 The current target matrix validates selected object emission and one narrow
 hosted link path. It does not satisfy this freestanding evidence list. See
-the [LLVM target guide](cross-compilation.md), [ABI guide](abi.md), and
-[runtime debugging guide](runtime-debugging.md) for the adjacent current
+the [LLVM target guide]({{ '/backend/llvm/cross-compilation/' | relative_url }}), [ABI guide]({{ '/backend/llvm/abi/' | relative_url }}), and
+[runtime debugging guide]({{ '/backend/llvm/runtime-debugging/' | relative_url }}) for the adjacent current
 contracts.

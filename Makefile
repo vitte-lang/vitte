@@ -727,7 +727,8 @@ llvm-native-check: $(BINOUT)/vittec
 				-e vitte_cast_float_to_u8 -e vitte_struct_temporary_field \
 				-e vitte_and_skips_rhs -e vitte_or_skips_rhs \
 				-e vitte_and_calls_rhs -e vitte_or_calls_rhs \
-				-$$optimization --emit-llvm-obj -o "$$object" tests/llvm/llvm-native.vit; \
+				-$$optimization --relocation-model=pic --emit-llvm-obj \
+				-o "$$object" tests/llvm/llvm-native.vit; \
 			$(CC) -o "$$executable" tests/llvm/native_host.c "$$object"; \
 			"$$executable" > "$$tmpdir/$$optimization.output"; \
 			if [ "$$optimization" = O0 ]; then \
@@ -762,7 +763,8 @@ llvm-native-check: $(BINOUT)/vittec
 		executable="$$tmpdir/loops-$$optimization"; \
 			$(BINOUT)/vittec -e vitte_range_loop -e vitte_while_loop \
 				-e vitte_break_loop -e vitte_continue_loop -$$optimization \
-				--emit=obj -o "$$object" tests/llvm/llvm-loop.vit; \
+				--relocation-model=pic --emit=obj -o "$$object" \
+				tests/llvm/llvm-loop.vit; \
 			$(CC) -o "$$executable" tests/llvm/loop_host.c "$$object"; \
 			"$$executable"; \
 		done; \
@@ -770,7 +772,8 @@ llvm-native-check: $(BINOUT)/vittec
 			object="$$tmpdir/globals-$$optimization.o"; \
 			executable="$$tmpdir/globals-$$optimization"; \
 			$(BINOUT)/vittec -e vitte_global_read -e vitte_global_add \
-				-e vitte_global_reset -$$optimization --emit=obj \
+				-e vitte_global_reset -$$optimization --relocation-model=pic \
+				--emit=obj \
 				-o "$$object" tests/llvm/llvm-global.vit; \
 			$(CC) -o "$$executable" tests/llvm/global_host.c "$$object"; \
 			"$$executable"; \

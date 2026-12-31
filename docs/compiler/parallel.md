@@ -1,3 +1,11 @@
+---
+title: Parallel compilation scheduler
+description: Backend-independent task DAG, bounded queue, priorities, cancellation, and worker lifecycle.
+permalink: /compiler/parallel/
+section: Implementation
+section_url: /compiler/
+---
+
 # Parallel compilation scheduler
 
 `incremental_task_pool` in `include/incremental.h` and `src/incremental.c`
@@ -60,4 +68,4 @@ make llvm-incremental-check
 
 The exact byte-comparison scopes for clean builds and the remaining
 path-sensitive linker outputs are documented in the
-[reproducibility guide](reproducibility.md).
+[reproducibility guide]({{ '/compiler/reproducibility/' | relative_url }}).

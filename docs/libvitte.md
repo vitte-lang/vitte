@@ -1,10 +1,18 @@
+---
+title: libvitte C API
+description: Versioned C API for Vitte compiler contexts, sessions, diagnostics, analysis, and compilation.
+permalink: /libvitte/
+section: Tools
+section_url: /tools/
+---
+
 # libvitte C API
 
 `libvitte` exposes a versioned C interface for applications that need to keep
 compiler sessions and unsaved source revisions. The first ABI is
 `VITTE_ABI_VERSION == 1` (`VITTE_LIBRARY_VERSION_MAJOR == 1`). ABI-compatible
 additions may increase the library minor version. A breaking change requires a
-new ABI major. The public declarations are in [`include/libvitte.h`](../include/libvitte.h).
+new ABI major. The public declarations are in [`include/libvitte.h`](https://github.com/vitte-lang/vitte/blob/main/include/libvitte.h).
 
 The current implementation is a process-isolated facade over `vittec`. A
 session keeps its VFS document and source revision in the library, then runs

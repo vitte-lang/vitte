@@ -12,7 +12,7 @@ The native language server speaks JSON-RPC 2.0 over stdio with LSP
 `Content-Length` framing. Stdout is protocol-only; diagnostics and service
 logs are written to stderr. The implementation and current capability table
 are maintained on the [Language Server]({{ '/tools/lsp/' | relative_url }})
-page and in [`LSP_SYSTEM.md`](../../LSP_SYSTEM.md).
+page and in [`LSP_SYSTEM.md`](https://github.com/vitte-lang/vitte/blob/main/LSP_SYSTEM.md).
 
 ## Session and text model
 

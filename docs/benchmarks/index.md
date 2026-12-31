@@ -11,7 +11,7 @@ section_url: /compiler/
 Performance goals are targets, not achieved guarantees. The current benchmark
 protocol records the host, source and artifact hashes, compiler/LLVM/toolchain
 versions, options, raw samples, CPU/RSS observations, and P50/P95/P99. See the
-[suite description](../../benchmarks/compiler/README.md) for what each timer
+[suite description](https://github.com/vitte-lang/vitte/blob/main/benchmarks/compiler/README.md) for what each timer
 measures and which work is not separated.
 
 Run the industrial suite from a source checkout:

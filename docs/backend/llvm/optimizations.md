@@ -1,3 +1,11 @@
+---
+title: LLVM and Vitte optimization boundaries
+description: LLVM pass pipelines, target code generation levels, and optimization correctness boundaries.
+permalink: /backend/llvm/optimizations/
+section: Implementation
+section_url: /compiler/
+---
+
 # LLVM and Vitte optimization boundaries
 
 ## LLVM pipelines

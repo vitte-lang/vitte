@@ -1,3 +1,11 @@
+---
+title: LLVM JIT and incremental artifact cache
+description: Current ORC JIT boundary and persistent native artifact cache behavior.
+permalink: /backend/llvm/jit-incremental/
+section: Implementation
+section_url: /compiler/
+---
+
 # LLVM JIT and incremental artifact cache
 
 ## One-shot JIT
@@ -39,7 +47,7 @@ correct REPL implementation.
 ## Incremental compilation
 
 The generic query engine, fingerprint contract, and persistent payload format
-are documented in [Incremental query engine](../../compiler/incremental.md).
+are documented in [Incremental query engine]({{ '/compiler/incremental/' | relative_url }}).
 
 With an explicit output path, linked LLVM builds can cache module objects and
 bitcode:
@@ -89,7 +97,7 @@ Independent cache misses emit through a bounded dependency-aware thread pool.
 `VITTEC_PARALLEL_MEMORY_BYTES` to set the estimated in-flight memory budget
 (default 512 MiB). The scheduler orders ready modules by priority, respects
 module imports, and stops queued work after a failure while joining active
-workers. See [Parallel compilation scheduler](../../compiler/parallel.md) for
+workers. See [Parallel compilation scheduler]({{ '/compiler/parallel/' | relative_url }}) for
 the queue, cancellation, and LLVM isolation contract. The dependency graph and
 fingerprinting code do not depend on LLVM. `--incremental` also retains its
 exact whole-artifact cache for LLVM IR, bitcode, assembly, and a single
