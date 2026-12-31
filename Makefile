@@ -636,7 +636,8 @@ llvm-abi-check: $(BINOUT)/vittec $(BINOUT)/vitte-runtime.o
 			Linux) shared_suffix=.so; library_path=LD_LIBRARY_PATH ;; \
 			*) echo "llvm-abi-check: shared ABI execution needs macOS or Linux" >&2; exit 1 ;; \
 		esac; \
-		$(BINOUT)/vittec build $(llvm_abi_exports) tests/llvm/abi.vit \
+		$(BINOUT)/vittec build $(llvm_abi_exports) \
+			--relocation-model=pic tests/llvm/abi.vit \
 			--emit=staticlib -o "$$tmpdir/libvitte-abi.a"; \
 		$(CC) -std=c11 -I. tests/llvm/abi_host.c \
 			"$$tmpdir/libvitte-abi.a" -o "$$tmpdir/abi-static"; \
