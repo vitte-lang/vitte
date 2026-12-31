@@ -147,6 +147,7 @@ ftrunc(struct context *ctx, const struct type *type, double val)
 		return (float)val;
 	}
 	assert(type_is_float(ctx, type));
+	(void)ctx;
 	return val;
 }
 
@@ -525,6 +526,7 @@ eval_expand_array(const struct type *intype, const struct type *outtype,
 	assert(out->type == EXPR_LITERAL);
 	assert(intype->storage == STORAGE_ARRAY);
 	assert(outtype->storage == STORAGE_ARRAY);
+	(void)intype;
 	struct array_literal *array_in = in->literal.array;
 	struct array_literal **next = &out->literal.array;
 	for (size_t i = 0; i < outtype->array.length; i++) {
@@ -709,6 +711,7 @@ eval_cast(struct context *ctx,
 	}
 
 	assert(0); // Unreachable
+	abort();
 }
 
 static bool
@@ -1164,4 +1167,5 @@ eval_expr(struct context *ctx,
 		return false;
 	}
 	assert(0); // Unreachable
+	abort();
 }
