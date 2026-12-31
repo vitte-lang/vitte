@@ -4379,7 +4379,7 @@ vittec_main(int argc, char *argv[])
 							&& replace_output_file(artifact_path, output) != 0) {
 						backend_result = LLVM_BACKEND_FAILURE;
 						(void)snprintf(backend_error, sizeof(backend_error),
-							"could not publish %s: %s", output, strerror(errno));
+							"could not publish %.380s: %.96s", output, strerror(errno));
 					}
 					cleanup_stable_stage(stage_directory, artifact_path);
 					free(artifact_path);
@@ -4395,7 +4395,7 @@ vittec_main(int argc, char *argv[])
 						&& replace_output_file(temporary_path, output) != 0) {
 					backend_result = LLVM_BACKEND_FAILURE;
 					(void)snprintf(backend_error, sizeof(backend_error),
-						"could not replace %s: %s", output, strerror(errno));
+							"could not replace %.380s: %.96s", output, strerror(errno));
 				}
 			}
 		}
