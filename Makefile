@@ -992,6 +992,12 @@ llvm-link-check: $(BINOUT)/vittec
 			--emit=exe -o "$$default_program"; \
 		"$$default_program" > "$$tmpdir/default.out"; \
 		grep -Fx '24995000' "$$tmpdir/default.out" >/dev/null || { echo 'llvm-link-check: default executable output mismatch' >&2; exit 1; }; \
+		case "$$host_triple" in x86_64-*|i386-*|i486-*|i586-*|i686-*) host_feature=+sse2 ;; *) host_feature=+neon ;; esac; \
+		cc_program="$$tmpdir/cc executable"; \
+		CC=cc $(BINOUT)/vittec build tests/llvm/llvm-lto-workload.vit \
+			--cpu=generic --features="$$host_feature" --emit=exe -o "$$cc_program"; \
+		"$$cc_program" > "$$tmpdir/cc.out"; \
+		grep -Fx '24995000' "$$tmpdir/cc.out" >/dev/null || { echo 'llvm-link-check: GCC-compatible driver output mismatch' >&2; exit 1; }; \
 		link_file_program="$$tmpdir/link-file"; \
 		$(BINOUT)/vittec build tests/llvm/link-input.vit \
 			--target="$$host_triple" --linker=auto \
@@ -1037,7 +1043,7 @@ llvm-link-check: $(BINOUT)/vittec
 			--linker=lld -o "$$project_program"; \
 		"$$project_program" > "$$tmpdir/project.out"; \
 		grep -Fx '24995000' "$$tmpdir/project.out" >/dev/null || { echo 'llvm-link-check: project-driver LLD output mismatch' >&2; exit 1; }; \
-		echo 'llvm-link-check: LLD selection, project-driver selection, libraries, RPATH, PIE, response files, and missing-driver diagnostics passed'
+		echo 'llvm-link-check: link-driver selection, Clang/GCC feature compatibility, libraries, RPATH, PIE, response files, and diagnostics passed'
 
 llvm-hardening-check: $(BINOUT)/vittec
 	@set -eu; \

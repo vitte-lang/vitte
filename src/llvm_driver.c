@@ -827,10 +827,17 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 				driver = getenv("CC");
 				if (!driver || !*driver) driver = getenv("CLANG");
 				if (!driver || !*driver)
-					driver = target_triple || linker_option ? "clang" : "cc";
+					driver = (target_triple || linker_option
+						|| (options && options->features && *options->features))
+						&& executable_on_path("clang") ? "clang" : "cc";
 			}
 		}
 	}
+	/* Clang accepts -Xclang target-feature switches; GCC does not. The LLVM
+	 * object already uses this feature set, so a GCC runtime build can stay at
+	 * its selected CPU without receiving Clang-only syntax. */
+	bool clang_target_features = options && options->features
+		&& *options->features && strstr(driver, "clang") != NULL;
 	char *runtime = find_runtime(requested_runtime, compiler_path);
 	if (requested_runtime && !runtime) {
 		set_error(error, error_size,
@@ -917,7 +924,7 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 	}
 	size_t args_per_object = use_lto ? 5 : 1;
 	size_t feature_count = 0;
-	if (options && options->features && *options->features) {
+	if (clang_target_features) {
 		feature_count = 1;
 		for (const char *feature = options->features; *feature; ++feature)
 			if (*feature == ',') ++feature_count;

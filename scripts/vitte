@@ -1014,7 +1014,10 @@ EOF
 		printf '%s\0' -g1 >> "$compile_args_file"
 		printf '%s\0%s\0' --source-map-output "$staged_map" >> "$compile_args_file"
 	fi
-	if [ "$library_mode" = shared ]; then printf '%s\0' --relocation-model=pic >> "$compile_args_file"; fi
+	# Native C linkers commonly produce PIE executables by default. Keep the
+	# intermediate LLVM object position-independent for executable and archive
+	# outputs as well as shared libraries.
+	printf '%s\0' --relocation-model=pic >> "$compile_args_file"
 	if [ -n "$requested_target" ]; then printf '%s\0%s\0' --target "$requested_target" >> "$compile_args_file"; fi
 cat "$export_args_file" >> "$compile_args_file"
 if [ -n "$main_symbol" ]; then printf '%s\0%s\0' -e "$main_symbol" >> "$compile_args_file"; fi
