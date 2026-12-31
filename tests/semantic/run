@@ -28,13 +28,16 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     analysis = json.load(stream)
 
 assert analysis["schema"] == "vitte.semantic-analysis"
-assert analysis["schemaVersion"] == 1
+assert analysis["schemaVersion"] == 2
 assert analysis["complete"] is True
 symbols = analysis["symbols"]
 functions = [symbol for symbol in symbols if symbol["name"] == "editor_sum"]
 assert len(functions) == 1
 function = functions[0]
 assert function["kind"] == "function"
+assert function["stableId"].startswith("symbol:")
+assert function["typeId"].startswith("type:")
+assert function["functionId"].startswith("function:")
 assert function["type"]["function"]["parameters"] == [
     {"name": "point", "type": "EditorPoint"},
     {"name": "delta", "type": "i32"},
@@ -59,6 +62,15 @@ assert any(symbol["mutable"] for symbol in locals_)
 assert any(scope["kind"] == "function" for scope in analysis["scopes"])
 assert all(scope["parent"] is None or isinstance(scope["parent"], int)
     for scope in analysis["scopes"])
+occurrences = analysis["occurrences"]
+assert any(occurrence["stableId"].startswith("field:")
+    and occurrence["typeId"].startswith("type:") for occurrence in occurrences)
+calls = analysis["calls"]
+assert len(calls) == 1
+assert calls[0]["callerId"].startswith("function:")
+assert calls[0]["calleeId"].startswith("function:")
+assert calls[0]["targetSymbolId"].startswith("symbol:")
+assert calls[0]["calleeName"] == "editor_sum"
 PY
 
 query_line=$(python3 - <<'PY'
@@ -79,6 +91,8 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 
 assert query["schema"] == "vitte.semantic-query"
 assert query["symbol"]["name"] == "selected"
+assert query["symbol"]["stableId"].startswith(("symbol:", "field:"))
+assert query["symbol"]["typeId"].startswith("type:")
 assert query["symbol"]["type"]["display"] == "i64"
 source_lines = Path("tests/vitte/editor_nested_fields.vit").read_text(encoding="utf-8").splitlines()
 expected_line = next(index for index, line in enumerate(source_lines)

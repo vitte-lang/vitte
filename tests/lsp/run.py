@@ -406,6 +406,18 @@ def main() -> int:
         cleared = client.receive()
         expect(cleared["params"].get("version") == 2 and cleared["params"]["diagnostics"] == [],
                "fixing the source did not clear diagnostics at the current version")
+        client.send({"jsonrpc": "2.0", "id": 5, "method": "vitte/semanticSnapshot", "params": {
+            "textDocument": {"uri": uri},
+        }})
+        semantic_snapshot = client.receive()
+        semantic_result = semantic_snapshot.get("result", {})
+        expect(semantic_snapshot.get("id") == 5
+               and semantic_result.get("schema") == "vitte.semantic-analysis"
+               and semantic_result.get("schemaVersion") == 2
+               and any(symbol.get("stableId", "").startswith("symbol:")
+                       and symbol.get("functionId", "").startswith("function:")
+                       for symbol in semantic_result.get("symbols", [])),
+               f"persistent semantic snapshot omitted stable compiler identities: {semantic_snapshot}")
         client.send({"jsonrpc": "2.0", "id": 3, "method": "textDocument/completion", "params": {
             "textDocument": {"uri": uri}, "position": {"line": 1, "character": 15},
         }})

@@ -973,7 +973,7 @@ store_document_analysis(struct document *document, char *analysis_json,
 	valid = valid && json_string_equals(&parsed, schema,
 		"vitte.semantic-analysis")
 		&& json_number_i64(&parsed, version, &schema_version)
-		&& schema_version == 1
+		&& (schema_version == 1 || schema_version == 2)
 		&& complete >= 0 && parsed.tokens[complete].kind == JSON_TRUE;
 	if (!valid) {
 		if (parsed.tokens) json_document_destroy(&parsed);
@@ -1348,7 +1348,7 @@ initialize_request(struct server *server, const struct json_document *document,
 		"\"declaration\",\"typeDefinition\",\"references\",\"documentHighlight\","
 		"\"documentLinks\",\"foldingRanges\",\"selectionRanges\",\"inlayHints\","
 		"\"rename\",\"documentSymbols\",\"typeInformation\",\"semanticTokens\","
-		"\"statistics\"],\"negotiated\":");
+		"\"semanticSnapshot\",\"statistics\"],\"negotiated\":");
 	buffer_string(&result, server->protocol_negotiated ? "true}}," : "false}},");
 	buffer_string(&result, "\"serverInfo\":{\"name\":\"vitte-lsp\",\"version\":");
 	buffer_json_string(&result, VERSION, strlen(VERSION));
@@ -2250,6 +2250,16 @@ inlay_hint_request(struct server *server, const struct json_document *request,
 static bool
 same_occurrence_symbol(const struct json_document *analysis, int left, int right)
 {
+	int left_stable = token_field(analysis, left, "stableId");
+	int right_stable = token_field(analysis, right, "stableId");
+	if (left_stable >= 0 && right_stable >= 0
+			&& analysis->tokens[left_stable].kind == JSON_STRING
+			&& analysis->tokens[right_stable].kind == JSON_STRING) {
+		const struct json_token *a = &analysis->tokens[left_stable];
+		const struct json_token *b = &analysis->tokens[right_stable];
+		return a->string_length == b->string_length
+			&& memcmp(a->string, b->string, a->string_length) == 0;
+	}
 	int left_id = token_field(analysis, left, "symbolId");
 	int right_id = token_field(analysis, right, "symbolId");
 	if (left_id >= 0 && right_id >= 0
@@ -3309,6 +3319,24 @@ statistics_request(struct server *server, const struct json_document *request,
 }
 
 static bool
+semantic_snapshot_request(struct server *server,
+	const struct json_document *request, int id, int params)
+{
+	int text_document = token_field(request, params, "textDocument");
+	char *uri = token_string(request, text_document, "uri");
+	struct document *document = uri ? find_document(server, uri) : NULL;
+	free(uri);
+	if (!document || !document->analysis_valid || !document->analysis_json)
+		return send_response(server, request, id, "null");
+	size_t length = strlen(document->analysis_json);
+	if (length > LSP_MAX_MESSAGE - 256)
+		return send_error(server, request, id, -32005,
+			"Semantic snapshot exceeds the LSP response limit");
+	statistics_add(&server->semantic_requests, 1);
+	return send_response(server, request, id, document->analysis_json);
+}
+
+static bool
 workspace_folders_changed(struct server *server,
 	const struct json_document *document, int params)
 {
@@ -3777,6 +3805,8 @@ process_message(struct server *server, const char *body, size_t length)
 		if (!notification) sent = semantic_tokens_request(server, &document, id, params);
 	} else if (strcmp(method, "vitte/typeInformation") == 0) {
 		if (!notification) sent = type_information_request(server, &document, id, params);
+	} else if (strcmp(method, "vitte/semanticSnapshot") == 0) {
+		if (!notification) sent = semantic_snapshot_request(server, &document, id, params);
 	} else if (strcmp(method, "vitte/statistics") == 0) {
 		if (!notification) sent = statistics_request(server, &document, id);
 	} else if (strcmp(method, "vitte/session") == 0) {

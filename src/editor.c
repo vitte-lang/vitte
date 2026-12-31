@@ -321,13 +321,32 @@ object_exported(const struct scope_object *object)
 		&& object->idecl->decl.exported;
 }
 
+static void
+emit_semantic_id(FILE *out, const char *domain, uint64_t value)
+{
+	if (!value) {
+		fputs("null", out);
+		return;
+	}
+	fprintf(out, "\"%s:%016" PRIx64 "\"", domain, value);
+}
+
+static uint64_t
+stable_type_id_for_type(const struct hir_unit *hir, const struct type *type)
+{
+	hir_id type_index = hir_type_id_for_type(hir, type);
+	return type_index < hir->type_count
+		? hir->types[type_index].stable_id.value : 0;
+}
+
 static void emit_analysis_occurrences(FILE *out, const struct hir_unit *hir);
+static bool emit_analysis_calls(FILE *out, const struct hir_unit *hir);
 
 int
 editor_analysis_json(FILE *out, const struct hir_unit *hir)
 {
 	if (!out || !hir || !hir->semantic_scope || !hir->root) return -1;
-	fputs("{\"schema\":\"vitte.semantic-analysis\",\"schemaVersion\":1,\"complete\":true,\"scopes\":[", out);
+	fputs("{\"schema\":\"vitte.semantic-analysis\",\"schemaVersion\":2,\"complete\":true,\"scopes\":[", out);
 	bool comma = false;
 	for (size_t index = 0; index < hir->scope_count; ++index) {
 		const struct hir_scope *scope_ref = &hir->scopes[index];
@@ -343,6 +362,14 @@ editor_analysis_json(FILE *out, const struct hir_unit *hir)
 		fputc('}', out);
 	}
 	fputs("],\"symbols\":[", out);
+	if (hir->symbol_count > SIZE_MAX / sizeof(FunctionId)) return -1;
+	FunctionId *function_ids = hir->symbol_count
+		? xcalloc(hir->symbol_count, sizeof(*function_ids)) : NULL;
+	for (size_t index = 0; index < hir->declaration_count; ++index) {
+		const struct hir_declaration *declaration = &hir->declarations[index];
+		if (declaration->symbol_id < hir->symbol_count && declaration->function_id.value)
+			function_ids[declaration->symbol_id] = declaration->function_id;
+	}
 	comma = false;
 	for (size_t index = 0; index < hir->symbol_count; ++index) {
 		const struct hir_symbol *symbol = &hir->symbols[index];
@@ -359,6 +386,16 @@ editor_analysis_json(FILE *out, const struct hir_unit *hir)
 		char *name = ident_unparse(object->name);
 		char *qualified = ident_unparse(object->ident);
 		json_string(out, name);
+		fputs(",\"stableId\":", out);
+		emit_semantic_id(out, "symbol", symbol->stable_id.value);
+		fputs(",\"typeId\":", out);
+		uint64_t stable_type = symbol->type_id < hir->type_count
+			? hir->types[symbol->type_id].stable_id.value : 0;
+		emit_semantic_id(out, "type", stable_type);
+		fputs(",\"functionId\":", out);
+		FunctionId function_id = symbol->id < hir->symbol_count
+			? function_ids[symbol->id] : (FunctionId){0};
+		emit_semantic_id(out, "function", function_id.value);
 		fputs(",\"qualifiedName\":", out);
 		json_string(out, qualified);
 		fputs(",\"kind\":", out);
@@ -376,6 +413,7 @@ editor_analysis_json(FILE *out, const struct hir_unit *hir)
 		free(name);
 		free(qualified);
 	}
+	free(function_ids);
 	fputs("],\"imports\":[", out);
 	bool import_comma = false;
 	const struct unit *unit = hir->root;
@@ -403,6 +441,8 @@ editor_analysis_json(FILE *out, const struct hir_unit *hir)
 	}
 	fputs("],\"occurrences\":[", out);
 	emit_analysis_occurrences(out, hir);
+	fputs("],\"calls\":[", out);
+	if (!emit_analysis_calls(out, hir)) return -1;
 	fputs("]}\n", out);
 	return ferror(out) ? -1 : 0;
 }
@@ -903,6 +943,16 @@ emit_analysis_occurrence(struct analysis_occurrence_writer *writer,
 	hir_id symbol_id = object ? hir_symbol_id_for_object(writer->hir, object)
 		: HIR_ID_NONE;
 	if (object && symbol_id == HIR_ID_NONE) return;
+	uint64_t stable_symbol = object
+		? writer->hir->symbols[symbol_id].stable_id.value : 0;
+	uint64_t stable_field = 0;
+	const struct type *occurrence_type = object ? object_type(object)
+		: field ? field->type : NULL;
+	if (field) {
+		hir_id field_index = hir_field_index_for_field(writer->hir, field);
+		if (field_index < writer->hir->field_count)
+			stable_field = writer->hir->fields[field_index].stable_id.value;
+	}
 	if (writer->comma) fputc(',', writer->out);
 	writer->comma = true;
 	fputs("{\"name\":", writer->out);
@@ -912,6 +962,12 @@ emit_analysis_occurrence(struct analysis_occurrence_writer *writer,
 	fputs(",\"symbolId\":", writer->out);
 	if (symbol_id == HIR_ID_NONE) fputs("null", writer->out);
 	else fprintf(writer->out, "%" PRIuMAX, (uintmax_t)symbol_id);
+	fputs(",\"stableId\":", writer->out);
+	if (object) emit_semantic_id(writer->out, "symbol", stable_symbol);
+	else emit_semantic_id(writer->out, "field", stable_field);
+	fputs(",\"typeId\":", writer->out);
+	emit_semantic_id(writer->out, "type",
+		stable_type_id_for_type(writer->hir, occurrence_type));
 	fputs(",\"definition\":", writer->out);
 	emit_location(writer->out, declaration);
 	fputs(",\"location\":", writer->out);
@@ -977,6 +1033,87 @@ emit_analysis_occurrences(FILE *out, const struct hir_unit *hir)
 	free(query.seen);
 }
 
+static bool
+emit_analysis_calls(FILE *out, const struct hir_unit *hir)
+{
+	if (hir->symbol_count > SIZE_MAX / sizeof(FunctionId)
+			|| hir->expression_count > SIZE_MAX / sizeof(hir_id)
+			|| hir->expression_count > SIZE_MAX / sizeof(uint64_t)) return false;
+	FunctionId *functions = hir->symbol_count
+		? xcalloc(hir->symbol_count, sizeof(*functions)) : NULL;
+	uint64_t *seen = hir->expression_count
+		? xcalloc(hir->expression_count, sizeof(*seen)) : NULL;
+	hir_id *stack = hir->expression_count
+		? xcalloc(hir->expression_count, sizeof(*stack)) : NULL;
+	for (size_t index = 0; index < hir->declaration_count; ++index) {
+		const struct hir_declaration *declaration = &hir->declarations[index];
+		if (declaration->symbol_id < hir->symbol_count)
+			functions[declaration->symbol_id] = declaration->function_id;
+	}
+	uint64_t epoch = 0;
+	bool comma = false;
+	for (size_t index = 0; index < hir->declaration_count; ++index) {
+		const struct hir_declaration *caller = &hir->declarations[index];
+		if (!caller->function_id.value
+				|| caller->body_expression_id >= hir->expression_count) continue;
+		if (epoch == UINT64_MAX) {
+			memset(seen, 0, hir->expression_count * sizeof(*seen));
+			epoch = 0;
+		}
+		++epoch;
+		size_t stack_count = 0;
+		stack[stack_count++] = caller->body_expression_id;
+		seen[caller->body_expression_id] = epoch;
+		while (stack_count) {
+			hir_id expression_id = stack[--stack_count];
+			const struct hir_expression *expression = &hir->expressions[expression_id];
+			if (expression->first_child > hir->expression_edge_count
+					|| expression->child_count > hir->expression_edge_count
+						- expression->first_child)
+				continue;
+			if (expression->kind == EXPR_CALL && expression->child_count) {
+				hir_id callee_expression_id = hir->expression_edges[
+					expression->first_child].child;
+				if (callee_expression_id < hir->expression_count) {
+					const struct hir_expression *callee_expression =
+						&hir->expressions[callee_expression_id];
+					hir_id target_index = callee_expression->symbol_id;
+					if (target_index < hir->symbol_count
+							&& functions[target_index].value) {
+						const struct hir_symbol *target = &hir->symbols[target_index];
+						const char *name = target->binding && target->binding->name
+							? target->binding->name->name : NULL;
+						if (comma) fputc(',', out);
+						comma = true;
+						fputs("{\"callerId\":", out);
+						emit_semantic_id(out, "function", caller->function_id.value);
+						fputs(",\"calleeId\":", out);
+						emit_semantic_id(out, "function", functions[target_index].value);
+						fputs(",\"targetSymbolId\":", out);
+						emit_semantic_id(out, "symbol", target->stable_id.value);
+						fputs(",\"calleeName\":", out);
+						json_string(out, name);
+						fprintf(out, ",\"length\":%" PRIuMAX ",\"location\":",
+							(uintmax_t)(name ? strlen(name) : 0));
+						emit_location(out, expression->location);
+						fputc('}', out);
+					}
+				}
+			}
+			for (size_t child_index = 0; child_index < expression->child_count;
+					++child_index) {
+				hir_id child = hir->expression_edges[
+					expression->first_child + child_index].child;
+				if (child >= hir->expression_count || seen[child] == epoch) continue;
+				seen[child] = epoch;
+				stack[stack_count++] = child;
+			}
+		}
+	}
+	free(functions); free(seen); free(stack);
+	return !ferror(out);
+}
+
 static void
 find_query_target(void *context, const struct scope_object *object,
 	const struct struct_field *field, struct location declaration,
@@ -1027,7 +1164,8 @@ emit_matching_reference(void *context, const struct scope_object *object,
 }
 
 static void
-emit_query_symbol(FILE *out, const struct scope_object *object, size_t id)
+emit_query_symbol(FILE *out, const struct hir_unit *hir,
+	const struct scope_object *object, size_t id)
 {
 	fputs("{\"id\":", out);
 	fprintf(out, "%" PRIuMAX ",\"name\":", (uintmax_t)id);
@@ -1038,6 +1176,13 @@ emit_query_symbol(FILE *out, const struct scope_object *object, size_t id)
 	json_string(out, qualified);
 	fputs(",\"kind\":", out);
 	json_string(out, object_kind(object));
+	hir_id symbol_index = hir_symbol_id_for_object(hir, object);
+	fputs(",\"stableId\":", out);
+	if (symbol_index < hir->symbol_count)
+		emit_semantic_id(out, "symbol", hir->symbols[symbol_index].stable_id.value);
+	else fputs("null", out);
+	fputs(",\"typeId\":", out);
+	emit_semantic_id(out, "type", stable_type_id_for_type(hir, object_type(object)));
 	fputs(",\"type\":", out);
 	emit_type(out, object);
 	fprintf(out, ",\"mutable\":%s,\"exported\":%s,\"location\":",
@@ -1050,14 +1195,22 @@ emit_query_symbol(FILE *out, const struct scope_object *object, size_t id)
 }
 
 static void
-emit_query_field(FILE *out, const struct struct_field *field,
+emit_query_field(FILE *out, const struct hir_unit *hir,
+	const struct struct_field *field,
 	struct location declaration, bool exported)
 {
 	fputs("{\"id\":0,\"name\":", out);
 	json_string(out, field->name);
 	fputs(",\"qualifiedName\":", out);
 	json_string(out, field->name);
-	fprintf(out, ",\"kind\":\"field\",\"exported\":%s,\"type\":",
+	fputs(",\"kind\":\"field\",\"stableId\":", out);
+	hir_id field_index = hir_field_index_for_field(hir, field);
+	if (field_index < hir->field_count)
+		emit_semantic_id(out, "field", hir->fields[field_index].stable_id.value);
+	else fputs("null", out);
+	fputs(",\"typeId\":", out);
+	emit_semantic_id(out, "type", stable_type_id_for_type(hir, field->type));
+	fprintf(out, ",\"exported\":%s,\"type\":",
 		exported ? "true" : "false");
 	emit_nested_type(out, field->type, 0);
 	fputs(",\"location\":", out);
@@ -1229,7 +1382,7 @@ editor_query_json(FILE *out, const struct hir_unit *hir,
 	if (!query.target && !query.target_field) {
 		fputs("null,\"references\":[]}\n", out);
 	} else if (query.target_field) {
-		emit_query_field(out, query.target_field,
+		emit_query_field(out, hir, query.target_field,
 			query.target_field_location,
 			query.target_field_exported);
 		if (query.expression_type) {
@@ -1255,7 +1408,7 @@ editor_query_json(FILE *out, const struct hir_unit *hir,
 		if (id == HIR_ID_NONE) {
 			fputs("null,\"references\":[]}\n", out);
 		} else {
-			emit_query_symbol(out, query.target, id);
+			emit_query_symbol(out, hir, query.target, id);
 			if (query.expression_type) {
 				fputs(",\"expression\":{\"kind\":", out);
 				json_string(out, query.expression_kind);
