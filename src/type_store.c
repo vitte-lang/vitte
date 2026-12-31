@@ -221,6 +221,7 @@ builtin_type_for_storage(enum type_storage storage)
 		return NULL;
 	}
 	assert(0); // Unreachable
+	abort();
 }
 
 static const struct type *

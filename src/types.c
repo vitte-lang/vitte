@@ -277,6 +277,7 @@ type_storage_unparse(enum type_storage storage)
 		return "done";
 	}
 	assert(0);
+	abort();
 }
 
 bool
@@ -328,6 +329,7 @@ type_is_integer(struct context *ctx, const struct type *type)
 		return type_is_integer(ctx, type_dealias(ctx, type));
 	}
 	assert(0); // Unreachable
+	abort();
 }
 
 bool
@@ -379,6 +381,7 @@ type_is_numeric(struct context *ctx, const struct type *type)
 		return type_is_numeric(ctx, type_dealias(ctx, type));
 	}
 	assert(0); // Unreachable
+	abort();
 }
 
 bool
@@ -693,6 +696,7 @@ type_equal(const struct type *a, const struct type *b)
 		return a == b;
 	}
 	assert(0); // Unreachable
+	abort();
 }
 
 void
