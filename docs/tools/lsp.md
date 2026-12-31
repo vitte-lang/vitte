@@ -31,10 +31,13 @@ version is rejected. The server also provides `vitte/session`,
 `vitte/statistics` reports analysis durations, counts, diagnostics, semantic
 requests, document invalidations, cancellation notifications, process CPU, and
 peak RSS. The server reports resident document snapshots but does not yet
-measure snapshot cache hits or misses. Cancellation counts are received
-notifications; requests are synchronous and may already have completed. See
-the [observability guide]({{ '/observability/' | relative_url }}) for field
-definitions and the distinction between server and compiler process metrics.
+measure general snapshot cache hits or misses. `semanticReuse` counts one
+narrow case: adding or removing trailing whitespace or a line comment in a
+valid document with no imports reuses its snapshot and diagnostics. Cancellation
+counts are received notifications; requests are synchronous and may already
+have completed. See the [observability guide]({{ '/observability/' | relative_url }})
+for field definitions and the distinction between server and compiler process
+metrics.
 
 ## Semantic requests
 
@@ -49,8 +52,11 @@ completed has no effect. Compiler analysis is bounded by a five-second timeout.
 
 Opening or changing a document runs the compiler's parse and semantic check for
 that new document version and stores the resulting semantic snapshot in the
-server process. Hover, navigation, references, rename, symbols, and type
-information then read that snapshot without starting another compiler process.
+server process, except for the narrow trailing-trivia reuse case described
+above. Code edits still rerun the full compiler frontend; parser, type-checker,
+and HIR objects are not incrementally reused across them. Hover, navigation,
+references, rename, symbols, and type information then read the current
+snapshot without starting another compiler process.
 Analysis uses `vittec --editor-json`, which does not emit LLVM IR. Unsaved text
 from `didOpen`, `didChange`, and `didSave` is the input. A point-in-time VFS
 snapshot carries open imported documents into the compiler process, so their

@@ -32,9 +32,17 @@ disque; les modifications non sauvegardées des modules importés sont visibles
 par le contrôle sémantique.
 
 Une nouvelle version déclenche encore une passe sémantique complète pour le
-document. Cette analyse est synchrone et limitée à cinq secondes. Le serveur ne
-partage pas d’objets LLVM entre threads et n’initialise pas LLVM. Le serveur
-traite un message à la fois. Il n’indexe pas les fichiers fermés du workspace.
+document après une modification de code. Cas réutilisable sûr : pour un
+document valide sans import, l’ajout ou le retrait de blancs ou de commentaires
+à la fin conserve le snapshot sémantique et ses diagnostics, car les positions source
+déjà publiées ne bougent pas. Le serveur avance alors la révision sans relancer
+vittec. Il ne réutilise pas les objets du parseur, du typage ou du HIR pour les
+autres modifications; celles-ci reprennent l’analyse complète. Les compteurs
+`semanticReuse.total` et `semanticReuse.trailingTrivia` dans
+`vitte/statistics` rendent ce raccourci observable. L’analyse est synchrone et
+limitée à cinq secondes. Le serveur ne partage pas d’objets LLVM entre threads
+et n’initialise pas LLVM. Le serveur traite un message à la fois. Il n’indexe
+pas les fichiers fermés du workspace.
 
 ## Protocole et capacités
 

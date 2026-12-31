@@ -72,6 +72,10 @@ struct document {
 	char *analysis_json;
 	struct json_document analysis;
 	bool analysis_valid;
+	char *analysis_diagnostics;
+	size_t analysis_diagnostics_length;
+	RevisionId analysis_revision_id;
+	bool analysis_reuse_ready;
 	uint64_t analysis_generation;
 	long long version;
 	bool versioned;
@@ -93,6 +97,8 @@ struct server {
 	uint64_t analysis_failures;
 	uint64_t analysis_duration_total_ms;
 	uint64_t analysis_duration_max_ms;
+	uint64_t semantic_reuses;
+	uint64_t semantic_reuse_trailing_trivia;
 	uint64_t document_invalidations;
 	uint64_t published_diagnostics;
 	uint64_t error_diagnostics;
@@ -945,7 +951,12 @@ clear_document_analysis(struct document *document)
 {
 	if (document->analysis.tokens) json_document_destroy(&document->analysis);
 	free(document->analysis_json);
+	free(document->analysis_diagnostics);
 	document->analysis_json = NULL;
+	document->analysis_diagnostics = NULL;
+	document->analysis_diagnostics_length = 0;
+	document->analysis_revision_id = (RevisionId){0};
+	document->analysis_reuse_ready = false;
 	document->analysis_valid = false;
 }
 
@@ -976,6 +987,75 @@ store_document_analysis(struct document *document, char *analysis_json,
 	document->analysis_valid = true;
 	++document->analysis_generation;
 	return true;
+}
+
+/*
+ * Adding or removing only whitespace and line comments at the end cannot
+ * change an already complete source unit. Keep this deliberately narrow:
+ * edits before the end, imports, invalid prior analyses, and documents with
+ * dependencies all use the ordinary compiler pipeline.
+ */
+static bool
+trailing_trivia_only(const char *text, size_t length)
+{
+	for (size_t offset = 0; offset < length;) {
+		unsigned char byte = (unsigned char)text[offset];
+		if (byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n') {
+			++offset;
+			continue;
+		}
+		if (byte != '#') return false;
+		size_t word_start = ++offset;
+		while (offset < length) {
+			byte = (unsigned char)text[offset];
+			if (!((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+					|| (byte >= '0' && byte <= '9') || byte == '_')) break;
+			++offset;
+		}
+		bool import_word = offset - word_start == sizeof("import") - 1
+			&& memcmp(text + word_start, "import", sizeof("import") - 1) == 0;
+		bool next_is_identifier = offset < length
+			&& (((unsigned char)text[offset] >= 'a' && (unsigned char)text[offset] <= 'z')
+				|| ((unsigned char)text[offset] >= 'A' && (unsigned char)text[offset] <= 'Z')
+				|| ((unsigned char)text[offset] >= '0' && (unsigned char)text[offset] <= '9')
+				|| text[offset] == '_');
+		if (import_word && !next_is_identifier) return false;
+		while (offset < length && text[offset] != '\n' && text[offset] != '\r')
+			++offset;
+	}
+	return true;
+}
+
+static bool
+document_can_reuse_trailing_trivia(const struct document *document,
+	const char *next_text, size_t next_length)
+{
+	if (!document || !document->analysis_valid || !document->analysis_reuse_ready
+			|| !document->text || !next_text
+			|| document->analysis_revision_id.value != document->revision_id.value)
+		return false;
+	if (next_length >= document->text_length) {
+		if (memcmp(document->text, next_text, document->text_length) != 0
+				|| !trailing_trivia_only(next_text + document->text_length,
+					next_length - document->text_length)) return false;
+	} else if (memcmp(document->text, next_text, next_length) != 0
+			|| !trailing_trivia_only(document->text + next_length,
+				document->text_length - next_length)) return false;
+	int imports = json_object_get(&document->analysis, document->analysis.root,
+		"imports");
+	return imports >= 0 && document->analysis.tokens[imports].kind == JSON_ARRAY
+		&& document->analysis.tokens[imports].first_child < 0;
+}
+
+static bool
+publish_reused_trailing_trivia(struct server *server, struct document *document)
+{
+	document->analysis_revision_id = document->revision_id;
+	statistics_add(&server->semantic_reuses, 1);
+	statistics_add(&server->semantic_reuse_trailing_trivia, 1);
+	return publish_compiler_diagnostics(server, document,
+		document->analysis_diagnostics, document->analysis_diagnostics_length,
+		0, false);
 }
 
 static bool
@@ -1016,6 +1096,7 @@ analyze_and_publish(struct server *server, struct document *document)
 			"Compiler analysis could not be started");
 	}
 	if (compiler_status != 0) statistics_add(&server->analysis_failures, 1);
+	bool semantic_snapshot_valid = false;
 	if (compiler_status == 0) {
 		char *owned_analysis = analysis;
 		analysis = NULL;
@@ -1023,12 +1104,24 @@ analyze_and_publish(struct server *server, struct document *document)
 			statistics_add(&server->analysis_failures, 1);
 			log_message("compiler returned an invalid semantic snapshot for %s",
 				document->uri);
-		}
+		} else semantic_snapshot_valid = true;
 	} else {
 		clear_document_analysis(document);
 	}
 	bool result = publish_compiler_diagnostics(server, document, diagnostics,
 		diagnostic_length, compiler_status, timed_out);
+	if (semantic_snapshot_valid && !timed_out) {
+		char *diagnostic_copy = malloc(diagnostic_length + 1);
+		if (diagnostic_copy) {
+			if (diagnostic_length)
+				memcpy(diagnostic_copy, diagnostics, diagnostic_length);
+			diagnostic_copy[diagnostic_length] = '\0';
+			document->analysis_diagnostics = diagnostic_copy;
+			document->analysis_diagnostics_length = diagnostic_length;
+			document->analysis_revision_id = document->revision_id;
+			document->analysis_reuse_ready = true;
+		}
+	}
 	free(analysis);
 	free(diagnostics);
 	return result;
@@ -3205,8 +3298,11 @@ statistics_request(struct server *server, const struct json_document *request,
 	buffer_format(&result,
 		",\"cache\":{\"residentDocumentSnapshots\":%" PRIu64
 		",\"analysisHits\":null,\"analysisMisses\":null,\"persistent\":false},"
+		"\"semanticReuse\":{\"total\":%" PRIu64
+		",\"trailingTrivia\":%" PRIu64 "},"
 		"\"availability\":{\"analysisCacheHitCounts\":false}}",
-		analysed);
+		analysed, server->semantic_reuses,
+		server->semantic_reuse_trailing_trivia);
 	bool sent = !result.failed && send_response(server, request, id, result.data);
 	free(result.data);
 	return sent;
@@ -3508,9 +3604,16 @@ dispatch_document_notification(struct server *server,
 			return true;
 		}
 		int text_token = json_object_get(document, change, "text");
-		if (text_token < 0 || document->tokens[text_token].kind != JSON_STRING
-				|| !set_document_text(open, document->tokens[text_token].string,
-					document->tokens[text_token].string_length)) {
+		if (text_token < 0
+				|| document->tokens[text_token].kind != JSON_STRING) {
+			free(uri);
+			return true;
+		}
+		const char *next_text = document->tokens[text_token].string;
+		size_t next_length = document->tokens[text_token].string_length;
+		bool reuse_trailing_trivia = document_can_reuse_trailing_trivia(open,
+			next_text, next_length);
+		if (!set_document_text(open, next_text, next_length)) {
 			free(uri);
 			return true;
 		}
@@ -3521,7 +3624,9 @@ dispatch_document_notification(struct server *server,
 		}
 		(void)refresh_document_ids(server, open);
 		statistics_add(&server->document_invalidations, 1);
-		bool ok = analyze_and_publish(server, open);
+		bool ok = reuse_trailing_trivia
+			? publish_reused_trailing_trivia(server, open)
+			: analyze_and_publish(server, open);
 		free(uri);
 		return ok;
 	}

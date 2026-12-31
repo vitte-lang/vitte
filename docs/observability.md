@@ -70,12 +70,17 @@ and reports open/analyzed documents, analysis run count and duration, failures,
 diagnostics, semantic requests, document invalidations, cancellation
 notifications, server-process CPU time, and server peak RSS. The `cache`
 object reports resident document snapshots; analysis hit/miss counts are
-currently `null` because the server does not measure them separately.
+currently `null` because the server does not measure them separately. The
+`semanticReuse` object counts semantic snapshot reuse, currently limited to
+adding or removing trailing whitespace or line comments in a successfully
+analyzed document without imports. That case reuses the checked snapshot and diagnostic payload;
+it does not cache or incrementally rebuild parser, type-checker, or HIR objects.
 
 `analysisRuns`, durations, and diagnostic counts are cumulative for the server
-session. `documentInvalidations` counts open-document analyses triggered by
-document changes, saves, or workspace/file changes. `publishedDiagnostics`
-counts diagnostic entries sent over the session, and `errorDiagnostics` counts
+session. `documentInvalidations` counts open documents marked for refresh by
+document changes, saves, or workspace/file changes; a trailing-trivia semantic
+reuse still counts as a document invalidation. `publishedDiagnostics` counts
+diagnostic entries sent over the session, and `errorDiagnostics` counts
 entries with error severity.
 
 `cancellationNotifications` counts notifications received. Semantic handlers

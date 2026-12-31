@@ -194,7 +194,20 @@ def package_import_smoke(server: str, compiler: str, package_path: str) -> None:
         }})
         diagnostics = client.receive()["params"]["diagnostics"]
         expect(not diagnostics, f"workspace package import produced diagnostics: {diagnostics}")
-        client.send({"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None})
+        client.send({"jsonrpc": "2.0", "id": 2, "method": "vitte/statistics", "params": None})
+        before = client.receive().get("result", {})
+        client.send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": (root / "main.vit").as_uri(), "version": 2},
+            "contentChanges": [{"text": source + "# trailing comment\n"}],
+        }})
+        expect(client.receive().get("params", {}).get("diagnostics") == [],
+               "trailing comment changed package import diagnostics")
+        client.send({"jsonrpc": "2.0", "id": 3, "method": "vitte/statistics", "params": None})
+        after = client.receive().get("result", {})
+        expect(after.get("analysisRuns") == before.get("analysisRuns", 0) + 1
+               and after.get("semanticReuse", {}).get("total") == 0,
+               f"imported document skipped dependency-aware analysis: {before} {after}")
+        client.send({"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": None})
         client.receive()
         client.send({"jsonrpc": "2.0", "method": "exit"})
         expect(client.close() == 0, "package import session did not exit cleanly")
@@ -232,22 +245,61 @@ def hover_smoke(server: str, compiler: str, package_path: str) -> None:
         before = client.receive().get("result", {})
         expect(before.get("schema") == "vitte.server-statistics" and before.get("analysisRuns", 0) > 0,
                f"server statistics did not report the document analysis: {before}")
+        client.send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": source + "# trailing comment\n"}],
+        }})
+        trailing_diagnostics = client.receive().get("params", {}).get("diagnostics")
+        expect(trailing_diagnostics == [],
+               f"appending a source comment changed diagnostics: {trailing_diagnostics}")
+        client.send({"jsonrpc": "2.0", "id": 4, "method": "vitte/statistics", "params": None})
+        after_trivia = client.receive().get("result", {})
+        expect(after_trivia.get("analysisRuns") == before.get("analysisRuns"),
+               f"trailing trivia reran the compiler pipeline: before={before} after={after_trivia}")
+        reuse = after_trivia.get("semanticReuse", {})
+        expect(reuse.get("trailingTrivia") == 1,
+               f"trailing trivia semantic reuse was not counted: {after_trivia}")
+        client.send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [{"text": source}],
+        }})
+        removed_trivia_diagnostics = client.receive().get("params", {}).get("diagnostics")
+        expect(removed_trivia_diagnostics == [],
+               f"removing trailing trivia changed diagnostics: {removed_trivia_diagnostics}")
+        client.send({"jsonrpc": "2.0", "id": 5, "method": "vitte/statistics", "params": None})
+        after_trivia_removal = client.receive().get("result", {})
+        expect(after_trivia_removal.get("analysisRuns") == before.get("analysisRuns")
+               and after_trivia_removal.get("semanticReuse", {}).get("trailingTrivia") == 2,
+               f"removing trailing trivia reran semantic analysis: {after_trivia_removal}")
         request_count = 24
-        for request_id in range(4, 4 + request_count):
+        for request_id in range(6, 6 + request_count):
             client.send({"jsonrpc": "2.0", "id": request_id, "method": "textDocument/hover", "params": {
                 "textDocument": {"uri": uri}, "position": {"line": 2, "character": 14},
             }})
             repeated = client.receive()
             expect(repeated.get("id") == request_id and isinstance(repeated.get("result"), dict),
                    f"repeated hover did not use the open document snapshot: {repeated}")
-        final_stats_id = 4 + request_count
+        final_stats_id = 6 + request_count
         client.send({"jsonrpc": "2.0", "id": final_stats_id, "method": "vitte/statistics", "params": None})
         after = client.receive().get("result", {})
         expect(after.get("analysisRuns") == before.get("analysisRuns"),
                f"hover requests reran compiler analysis: before={before} after={after}")
         expect(after.get("semanticRequests", 0) >= before.get("semanticRequests", 0) + request_count,
                f"semantic request counter did not include cached hovers: before={before} after={after}")
-        client.send({"jsonrpc": "2.0", "id": final_stats_id + 1, "method": "shutdown", "params": None})
+        changed_source = source.replace("= 42", "= 43")
+        client.send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 4},
+            "contentChanges": [{"text": changed_source}],
+        }})
+        changed_diagnostics = client.receive().get("params", {}).get("diagnostics")
+        expect(changed_diagnostics == [],
+               f"valid semantic edit produced diagnostics: {changed_diagnostics}")
+        client.send({"jsonrpc": "2.0", "id": final_stats_id + 1,
+                     "method": "vitte/statistics", "params": None})
+        after_code_edit = client.receive().get("result", {})
+        expect(after_code_edit.get("analysisRuns") == after.get("analysisRuns", 0) + 1,
+               f"semantic code edit did not run a fresh compiler analysis: {after} {after_code_edit}")
+        client.send({"jsonrpc": "2.0", "id": final_stats_id + 2, "method": "shutdown", "params": None})
         client.receive()
         client.send({"jsonrpc": "2.0", "method": "exit"})
         expect(client.close() == 0, "hover session did not exit cleanly")
