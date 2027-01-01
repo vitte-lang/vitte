@@ -1,6 +1,6 @@
 ---
 title: Vitte via APT
-description: Current APT packaging status for the LLVM backend.
+description: Install the published Debian and Ubuntu package and understand its QBE backend status.
 permalink: /installation/apt/
 section: Installation & Package Managers
 section_url: /installation/
@@ -8,27 +8,57 @@ section_url: /installation/
 
 # Vitte via APT
 
-The Debian packaging source is maintained in the separate
-[vitte-lang/apt-vitte repository](https://github.com/vitte-lang/apt-vitte).
-Its checked-in Debian recipe still builds and ships the former QBE backend.
-The repository's own status page also says its signed stable suite is not
-published. The package recipe and prior release assets are therefore not a
-supported installation path for the LLVM backend in this checkout.
+## Published stable package
 
-Do not add the repository, install its old `.deb` files, or disable APT
-signature checks to work around missing or stale package metadata. The
-previously documented bootstrap command and package versions were not current
-validation evidence and have been removed from this guide.
+The signed [Vitte APT repository](https://github.com/vitte-lang/apt-vitte)
+publishes Debian package `1.0+202612.4-1`, built from the QBE-based source
+snapshot `1.0_12.2026_4`. The repository currently targets Debian and Ubuntu
+on `amd64` and `arm64`. It is a real installation path for that stable QBE
+compiler; it does not install the current LLVM source candidate `2.1_01.2026`.
 
-## LLVM dependency plan
+Install from the official Vitte bootstrap script:
 
-A future Debian or Ubuntu package should build against LLVM 23.1.8 or newer
-development packages and declare the corresponding shared LLVM runtime in
-`Depends`. It should not bundle a second system LLVM copy. Native builds and
-clean install, upgrade, removal, generated-program, and dependency checks must
-pass on every declared Debian or Ubuntu release and architecture before
-publishing.
+```sh
+curl -fsSL https://vitte-lang.org/install.sh | sudo bash
+vitte --version
+```
 
-Use the [source installation instructions]({{ '/installation/' | relative_url }})
-until the external recipe and signed stable repository have been migrated and
-validated. See the [full LLVM packaging strategy]({{ '/installation/packaging/' | relative_url }}).
+The bootstrap configures the signed repository, verifies the archive key
+fingerprint `8C7F22510A9D1D6CE6CA3E986BEE4D8922E6CA47`, installs the keyring and
+compiler packages, and checks that APT has a candidate. It uses `Signed-By`;
+it does not turn off APT signature checks. If you prefer to inspect the
+bootstrap before running it, download [`install.sh`](https://vitte-lang.org/install.sh)
+and [`install-apt-repository.sh`](https://github.com/vitte-lang/apt-vitte/blob/main/scripts/install-apt-repository.sh)
+first.
+
+To update after a repository release:
+
+```sh
+sudo apt update
+sudo apt install --only-upgrade vitte
+```
+
+For package history, source builds, architecture evidence, and repository
+signing details, see the [APT repository README](https://github.com/vitte-lang/apt-vitte#readme).
+
+## LLVM candidate status
+
+The compiler checkout currently identifies itself as `2.1_01.2026` and uses
+LLVM. The APT repository has a separate unpublished candidate configuration
+for that source, but it is not the signed stable package above. Do not select
+a `testing` or `nightly` suite for this candidate unless the APT project has
+published and documented it. A package version or a local `.deb` alone is not
+evidence of a public, verified installation channel.
+
+The `2.1_01.2026` candidate needs LLVM 23.1.8 or newer at build time and a
+matching shared LLVM runtime when the compiler starts. Ordinary native
+programs produced by Vitte do not load LLVM. The current published APT package
+uses QBE instead. Follow the [source installation guide]({{ '/installation/' | relative_url }})
+if you need to build the LLVM checkout locally.
+
+## Package scope
+
+APT installs the compiler driver, compiler, runtime support, package-manager
+helpers, manuals, and license notices. Core, IO, Math, JSON, editor programs,
+and editor extensions remain separate packages or projects. APT does not
+claim compatibility with i386 or 32-bit ARM.

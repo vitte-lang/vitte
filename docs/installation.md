@@ -8,12 +8,12 @@ section_url: /getting-started/
 
 # Installation & Package Managers
 
-The compiler in this checkout uses LLVM as its native code generation backend.
-It requires LLVM 23.1.8 or newer for a source build. Several package recipes
-live in separate repositories and still describe the former QBE backend; those
-recipes and their published artifacts are not validated for this compiler.
-See the [package status and LLVM strategy]({{ '/installation/packaging/' | relative_url }})
-before using a package-manager installation.
+The current source checkout is the unpublished compiler candidate
+`2.1_01.2026`, which uses LLVM 23.1.8 or newer. Package managers do not all
+ship that candidate. The APT, FreeBSD, Homebrew, and MacPorts releases listed
+below still use the earlier QBE compiler; RPM has a tested Fedora candidate,
+but no public repository or package. Check the per-manager pages before
+installing and do not infer LLVM support from a package name alone.
 
 ## Current installation status
 
@@ -21,16 +21,19 @@ before using a package-manager installation.
 | --- | --- |
 | Linux source installer | Development install path is present. It requires LLVM 23.1.8 or newer; full release qualification is blocked by current LLVM backend test failures. |
 | macOS source installer | Development install path is present. It requires LLVM 23.1.8 or newer; full release qualification is blocked by current LLVM backend test failures. |
-| Debian and Ubuntu APT | External Debian recipe still uses QBE and its stable suite is not validated for the LLVM backend. |
-| Homebrew | External formula still depends on QBE. |
-| MacPorts | External overlay still defines a QBE port and depends on it. |
-| RPM, Fedora, openSUSE, Arch, Gentoo, FreeBSD Ports, Chocolatey | No Vitte package recipe is present in this checkout. |
+| [Debian and Ubuntu APT]({{ '/installation/apt/' | relative_url }}) | A signed public stable suite installs `1.0_12.2026_4` for amd64 and arm64. It uses QBE, not the LLVM candidate. |
+| [FreeBSD Ports]({{ '/installation/freebsd/' | relative_url }}) | An out-of-tree port candidate pins the older QBE compiler. No public `pkg` repository exists and FreeBSD-native build/install tests have not been run. |
+| [RPM]({{ '/installation/rpm/' | relative_url }}) | A `2.1_01.2026` LLVM candidate passed Fedora 45 build and install smoke checks on x86_64 and aarch64. Publication is disabled; there is no public repository or install command. |
+| [Homebrew]({{ '/installation/homebrew/' | relative_url }}) | The public tap formula is still the QBE-based `1.0_12.2026_3`. A local LLVM 2.1 candidate is not published or validated across its host matrix. |
+| [MacPorts]({{ '/installation/macports/' | relative_url }}) | The public overlay still installs the QBE-based `1.0_12.2026_3`. Its local LLVM candidate requires MacPorts LLVM 23.1.8 or newer; current port-index evidence is below that minimum. |
+| Arch, Gentoo, Chocolatey | No installable package is published for the current compiler candidate. |
 | Windows installer | Native Windows capability is false; package builders fail closed without validated payload evidence. |
 | macOS `.pkg` | A Universal 2 builder exists. It needs both LLVM architecture toolchains and a passing full project suite; see [packaging details]({{ '/installation/packaging/' | relative_url }}). |
 
-No package from this migration has been published. The signed APT repository,
-Homebrew tap, and MacPorts overlay are separate repositories; this checkout
-does not change or publish them.
+The APT stable suite is published, but it contains the earlier QBE release.
+The LLVM `2.1_01.2026` source is not an official compiler release and has no
+public package artifact. Candidate validation and publication status are
+separate; see the [packaging matrix]({{ '/installation/packaging/' | relative_url }}).
 
 ## Build from source on macOS
 

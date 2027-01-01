@@ -1,6 +1,6 @@
 ---
 title: Vitte via Homebrew
-description: Current Homebrew tap status for the LLVM backend.
+description: Install the published Homebrew formula and distinguish it from the LLVM candidate.
 permalink: /installation/homebrew/
 section: Installation & Package Managers
 section_url: /installation/
@@ -8,21 +8,47 @@ section_url: /installation/
 
 # Vitte via Homebrew
 
-The Vitte tap is maintained in the separate
-[vitte-lang/homebrew-vitte repository](https://github.com/vitte-lang/homebrew-vitte).
-The current formula still declares `qbe` as a dependency and describes the
-QBE-based compiler source. It has not been migrated to the LLVM backend in
-this checkout. Do not treat the tap's existing formula or bottles as a
-validated LLVM release.
+## Published tap formula
 
-A future formula should pin an immutable Vitte source revision, depend on the
-Homebrew `llvm` formula for headers and the shared runtime, and build natively
-for each bottle architecture. It should not bundle LLVM in the formula keg.
-Each bottle target needs compiler, native object, host link, runtime, and
-generated-program checks.
+The public [Vitte Homebrew tap](https://github.com/vitte-lang/homebrew-vitte)
+currently pins the legacy `1.0_12.2026_3` source and depends on QBE. It builds
+from source for Homebrew hosts; it is not the LLVM compiler candidate
+`2.1_01.2026`.
 
-For a local source build, install LLVM 23.1.8 or newer and the native build
-tools, then follow the [source installation instructions]({{ '/installation/' | relative_url }}).
-The source installer selects LLVM through `llvm-config` and does not download
-LLVM automatically. The complete [packaging strategy]({{ '/installation/packaging/' | relative_url }})
-records the current target matrix and runtime dependency rules.
+To install the currently published formula:
+
+```sh
+brew tap vitte-lang/vitte
+brew trust vitte-lang/vitte
+brew install vitte
+vitte --version
+vitte doctor
+```
+
+This installs the QBE-based formula. Update and uninstall it with:
+
+```sh
+brew update
+brew upgrade vitte
+brew uninstall vitte
+```
+
+The tap supports native macOS ARM64 and Intel x86_64 builds, plus Linux
+AArch64 and x86_64 formula builds. A Homebrew build host is not a blanket
+compatibility claim for every macOS or Linux distribution version; check the
+tap's [compatibility record](https://github.com/vitte-lang/homebrew-vitte/blob/main/docs/compatibility.md)
+for the exact source revision and runner evidence.
+
+## LLVM candidate status
+
+A local formula candidate pins Vitte `2.1_01.2026` and LLVM 23. It is not in
+the published tap formula and its four-host validation is pending. Do not
+assume that `brew install vitte` installs this candidate or that the previous
+QBE formula's CI results validate it. The candidate must pass the source build,
+compiler suite, native executable, registry, and formula install tests on each
+declared Homebrew runner before a release or bottle is advertised.
+
+For the current LLVM source checkout, use the
+[source installation guide]({{ '/installation/' | relative_url }}). The
+compiler needs LLVM 23.1.8 or newer at build time and the compatible LLVM
+shared runtime when it starts.

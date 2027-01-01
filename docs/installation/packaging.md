@@ -37,14 +37,14 @@ does not link LLVM.
 
 | Target | Recipe status in this checkout | LLVM strategy for a future package |
 | --- | --- | --- |
-| Debian and Ubuntu APT | The Debian recipe is in the separate `vitte-lang/apt-vitte` repository. Its checked-in recipe still names QBE, so it is not compatible with this LLVM backend. No package was rebuilt or published here. | Build with a matching `llvm-23-dev` toolchain. Depend on the matching `libllvm23` runtime, or a provider's equivalent, when linking shared. Do not copy LLVM into a `.deb` when the repository can resolve the runtime dependency. |
-| RPM, Fedora, openSUSE | No Vitte RPM spec is present. | Build with the matching LLVM development package. Add a runtime dependency on the exact shared-library ABI package, commonly an LLVM `libs` package. Keep LLVM as an external system dependency. |
+| Debian and Ubuntu APT | Public stable `1.0_12.2026_4` is available for amd64 and arm64 and still uses QBE. A local `2.1_01.2026` LLVM candidate is unpublished. See the [APT page]({{ '/installation/apt/' | relative_url }}). | Build with LLVM 23.1.8 or newer and depend on the matching LLVM runtime ABI package when linking shared. Keep system LLVM under the distribution package manager. |
+| RPM / Fedora | The `2.1_01.2026` LLVM RPM candidate passed build and install smoke checks on Fedora 45 x86_64 and aarch64. Publication is disabled; no public key or repository endpoint is configured. No claim is made for other RPM distributions. See the [RPM page]({{ '/installation/rpm/' | relative_url }}). | Build with `llvm-devel` and declare the matching shared runtime package, currently `llvm-libs`, as a dependency. Do not bundle system LLVM in the RPM. |
 | Arch Linux | No `PKGBUILD` is present. | Build with `llvm` development files and depend on the same repository's LLVM runtime package. Let pacman own LLVM updates. |
 | Gentoo | No ebuild is present. | Depend on a system LLVM slot that satisfies the minimum version, with the C/C++ toolchain and Python build tools. Keep the LLVM slot and shared runtime aligned. |
-| Homebrew | The formula is in the separate `vitte-lang/homebrew-vitte` tap and still depends on QBE. It needs a source-pin and LLVM migration before use with this backend. | Depend on Homebrew `llvm` as a build and runtime dependency. Build a native bottle per supported macOS or Linux architecture; do not bundle a second LLVM copy in a formula keg. |
-| MacPorts | The overlay is in the separate `vitte-lang/macports-vitte` repository and still defines `vitte-qbe`. It needs a source-pin and LLVM migration before use with this backend. | Use MacPorts' versioned LLVM port for headers and shared runtime. Build per host architecture and declare that port as both build and runtime dependency. |
+| Homebrew | The public tap formula is still QBE-based `1.0_12.2026_3`. A local formula candidate pins the LLVM source but is not published and its four-host validation is pending. See the [Homebrew page]({{ '/installation/homebrew/' | relative_url }}). | Depend on Homebrew `llvm@23` at 23.1.8 or newer for build and runtime. Build and validate a native bottle per declared macOS or Linux architecture; do not bundle a second LLVM copy in the keg. |
+| MacPorts | The public overlay still installs QBE-based `1.0_12.2026_3`. A local `2.1_01.2026` LLVM candidate requires 23.1.8; the audited MacPorts port index provided 23.1.6, so the candidate's pre-build check blocks it. See the [MacPorts page]({{ '/installation/macports/' | relative_url }}). | Use MacPorts `llvm-23` only when its `llvm-config` is at least 23.1.8; keep that same LLVM runtime as a declared dependency and build per host architecture. |
 | Chocolatey and Windows installers | The Windows capability manifest currently says native Windows support is unavailable. Packaging scripts fail closed unless a validated Windows payload is supplied. | Do not publish a package until a Windows-hosted LLVM build, DLL loading, COFF, system linker, and native execution suite pass. Then either declare a compatible LLVM runtime dependency or bundle the required DLLs with their notices. |
-| FreeBSD Ports | No Vitte port is present and the native installer does not support FreeBSD. | First validate the FreeBSD host compiler, LLVM shared-library ABI, linker, runtime, and generated program execution. Then use the system LLVM package and declare its runtime dependency. |
+| FreeBSD Ports | An out-of-tree QBE port candidate exists for the older `1.0_12.2026_3` source. Native FreeBSD build/install tests have not been run, and there is no public signed `pkg` repository. The LLVM candidate is not ported. See the [FreeBSD page]({{ '/installation/freebsd/' | relative_url }}). | First validate the compiler, LLVM shared-library ABI, linker, runtime, and generated executable on native FreeBSD. Then declare the system LLVM runtime dependency. |
 | Linux standalone archive | No independently qualified Linux compiler archive is present. | Prefer a system LLVM runtime dependency in a distro archive. A self-contained archive needs a compatible LLVM shared library and complete transitive dependency closure, plus a recorded glibc/musl baseline. |
 | macOS installer package | A Universal 2 builder exists, but it requires matching arm64 and x86_64 LLVM toolchains, Rosetta, a passing full project suite, and production signing/notarization for public distribution. The full suite currently fails in the LLVM migration slice. | The builder links shared LLVM and embeds both architecture-specific LLVM dylibs and their non-system dylib closure. It uses Homebrew's installed formula inventory to include bundled dependency license texts, and fails if it cannot identify a dependency or find its license. Both slices still need release validation. |
 
@@ -85,8 +85,11 @@ and each bundled dependency's license.
 
 ## Publication boundary
 
-No package from this migration has been uploaded to APT, Homebrew, MacPorts,
-Chocolatey, a distro repository, or a release. The macOS release workflow has
+No `2.1_01.2026` LLVM package from this migration has been uploaded to APT,
+Homebrew, MacPorts, an RPM repository, or a compiler release. The separate APT
+stable suite still publishes the earlier QBE compiler. RPM Fedora 45 CI
+validation is candidate evidence only; publication remains disabled. The
+macOS release workflow has
 an explicit `authorize_github_release` input that defaults to false. External
 publication requires an affirmative dispatch input and the normal signing and
 validation prerequisites.

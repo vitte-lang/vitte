@@ -697,6 +697,7 @@ archive_objects(const char *const *object_paths, size_t object_count,
 #endif
 	for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
 		if (!candidates[i] || !*candidates[i]) continue;
+		if (!executable_on_path(candidates[i])) continue;
 		if (object_count > (SIZE_MAX / sizeof(char *)) - 4) {
 			free(archive_environment);
 			return -1;
@@ -832,6 +833,12 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 						&& executable_on_path("clang") ? "clang" : "cc";
 			}
 		}
+	}
+	if (!executable_on_path(driver)) {
+		set_error(error, error_size,
+				"cannot start target link driver '%s': not found or not executable",
+				driver);
+		return -1;
 	}
 	/* LLVM's CPU catalogue can be newer than the selected C compiler. Keep
 	 * runtime compilation at the C driver's default CPU unless its Clang
@@ -1056,6 +1063,8 @@ llvm_driver_build_many_impl(enum llvm_driver_output output,
 	}
 	if (output == LLVM_DRIVER_SHARED_LIBRARY)
 		arguments[count++] = darwin ? "-dynamiclib" : "-shared";
+	if (output == LLVM_DRIVER_SHARED_LIBRARY && !windows)
+		arguments[count++] = "-fPIC";
 	if (options && options->pie != LLVM_DRIVER_PIE_DEFAULT) {
 		if (output != LLVM_DRIVER_EXECUTABLE) {
 			set_error(error, error_size,

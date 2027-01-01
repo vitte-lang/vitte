@@ -66,6 +66,28 @@ current checkout compiler. The local recording was tested on macOS arm64; the
 course does not claim that its native executions were tested on Linux or
 Windows.
 
+## Vitte Advanced Math — Lesson 1
+
+A 2 h 29 min English workshop builds a real Kepler-equation calculator in Vitte.
+It covers checked arithmetic, floating-point tolerances, roots, trigonometry,
+exponentials, logarithms, convergence, and residual checks. The code is typed
+progressively in a real VHS terminal capture, then checked and run with the
+repository compiler. English SRT and WebVTT subtitles are available; the
+captioned MP4 carries a selectable subtitle track. Narration uses the local
+macOS Samantha speech synthesizer, not a human voice recording.
+
+[![Preview Vitte Advanced Math — Lesson 1](courses/advanced-math/lesson-01/video/thumbnail.png)](courses/advanced-math/lesson-01/video/vitte-advanced-math-preview.gif)
+
+- [Animated preview](courses/advanced-math/lesson-01/video/vitte-advanced-math-preview.gif)
+- [English SRT](courses/advanced-math/lesson-01/video/lesson-01.en.srt) · [English WebVTT](courses/advanced-math/lesson-01/video/lesson-01.en.vtt)
+- [Full narration and regeneration instructions](courses/advanced-math/lesson-01/README.md)
+
+The 2:29:20 MP4 and selectable-caption MP4 are generated locally as
+`courses/advanced-math/lesson-01/video/lesson-01.mp4` and
+`lesson-01-captioned.mp4`. They are excluded from Git to keep the repository
+small. No public video host has been selected, so the README links only to
+the small in-repository preview and subtitle files.
+
 ## License
 
 GNU General Public License v3.0 only, with applicable Vitte Core supplemental

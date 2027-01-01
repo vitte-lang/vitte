@@ -1,0 +1,4007 @@
+1
+00:00:00,000 --> 00:00:00,458
+Welcome.
+
+2
+00:00:00,458 --> 00:00:13,284
+Today we are going to write numerical software in Vitte, inspect the mathematics behind it, and solve a real orbital calculation instead of stopping at a list of
+
+3
+00:00:13,284 --> 00:00:14,200
+calculator buttons.
+
+4
+00:00:14,200 --> 00:00:18,323
+Our main equation is Kepler's equation for an ellipse.
+
+5
+00:00:18,323 --> 00:00:29,774
+Given eccentricity e and mean anomaly M, we need to find eccentric anomaly E such that E minus e times sine of E equals M.
+
+6
+00:00:29,774 --> 00:00:35,729
+Then we can turn that solution into a distance from the central body.
+
+7
+00:00:35,729 --> 00:00:45,348
+It is a useful problem because it connects arithmetic, trigonometry, nonlinear equations, convergence, and error checks in one small executable program.
+
+8
+00:00:45,348 --> 00:00:51,761
+The goal is not to pretend that one output proves a numerical method correct.
+
+9
+00:00:51,761 --> 00:01:04,129
+We will state the domain, inspect the iteration count, check the equation's residual, compare bisection with Newton's method, and compare the result with an independently calculated reference.
+
+10
+00:01:04,129 --> 00:01:08,709
+When a function reports a status, we will read it.
+
+11
+00:01:08,709 --> 00:01:20,619
+When a floating-point value looks right on screen, we will still test it with a tolerance instead of treating the rounded display as the full value.
+
+12
+00:01:20,619 --> 00:01:23,368
+The Math package contains many modules.
+
+13
+00:01:23,368 --> 00:01:31,613
+We will use a small verified subset: checked integer arithmetic, roots, trigonometry, exponentials, logarithms, factorials, and number theory.
+
+14
+00:01:31,613 --> 00:01:39,858
+The functions have long explicit names, and several return structures that contain both a value and a status.
+
+15
+00:01:39,858 --> 00:01:44,438
+Those names and structures are part of the teaching point.
+
+16
+00:01:44,438 --> 00:01:57,264
+The package does not provide a single magical function named math dot square root; the imported source has to be inspected and the exact exported procedure has to
+
+17
+00:01:57,264 --> 00:01:57,722
+compile.
+
+18
+00:01:57,722 --> 00:02:04,593
+There is a package compatibility issue in this environment, and we will show it directly.
+
+19
+00:02:04,593 --> 00:02:09,632
+The compiler checked into this repository is version 2.1_01.2026.
+
+20
+00:02:09,632 --> 00:02:18,793
+The published Math archive is version 0.1.0 and its registry metadata currently declares compatibility with 1.0_12.2026.
+
+21
+00:02:18,793 --> 00:02:22,000
+Therefore the real install command refuses it.
+
+22
+00:02:22,000 --> 00:02:27,954
+I will not hide that result or claim that a registry install succeeded.
+
+23
+00:02:27,954 --> 00:02:40,322
+We can still study and compile the repository's Math source through Vitte's supported module search path, and we will label that workflow as a local source import.
+
+24
+00:02:40,322 --> 00:02:43,070
+This is a live terminal workshop.
+
+25
+00:02:43,070 --> 00:02:54,980
+I will type at a readable pace, inspect files, run the actual compiler, and leave the commands visible when the mathematics needs a moment of explanation.
+
+26
+00:02:54,980 --> 00:03:00,477
+If I make a mistake, the program will produce its real diagnostic.
+
+27
+00:03:00,477 --> 00:03:06,432
+I will read the message, correct the source, and run the command again.
+
+28
+00:03:06,432 --> 00:03:14,219
+The terminal theme is simple and high contrast so the source remains readable on a smaller screen.
+
+29
+00:03:14,219 --> 00:03:26,128
+By the end, we will have a project that finds the orbit's eccentric anomaly, reports both numerical methods, calculates the radius, and checks its own results.
+
+30
+00:03:26,128 --> 00:03:32,541
+Along the way, we will solve a set of smaller exact and approximate problems.
+
+31
+00:03:32,541 --> 00:03:41,703
+You can pause before each exercise and compare your answer with the separate solution notes after you have tried it.
+
+32
+00:03:41,703 --> 00:03:49,948
+Before we touch the first file, I want to make the standard of evidence for this session concrete.
+
+33
+00:03:49,948 --> 00:03:54,986
+A command returning zero tells us that one particular operation completed.
+
+34
+00:03:54,986 --> 00:04:02,315
+A type check tells us that the compiler accepted the source under the rules it implemented.
+
+35
+00:04:02,315 --> 00:04:09,186
+A run tells us that the program produced the output we saw on this machine.
+
+36
+00:04:09,186 --> 00:04:15,599
+A numerical assertion tells us that a particular value met a particular comparison rule.
+
+37
+00:04:15,599 --> 00:04:19,722
+Those are useful facts, but they are not interchangeable.
+
+38
+00:04:19,722 --> 00:04:28,883
+I will say which one I am showing instead of turning every green line into a broad claim about correctness.
+
+39
+00:04:28,883 --> 00:04:32,090
+Keep a small notebook beside the terminal.
+
+40
+00:04:32,090 --> 00:04:38,502
+For each experiment, write down the input, expected result, observed result, status, and units.
+
+41
+00:04:38,502 --> 00:04:45,373
+When a result does not match, also write down the compiler version and the command.
+
+42
+00:04:45,373 --> 00:04:51,786
+That little record often saves more time than immediately changing three pieces of code.
+
+43
+00:04:51,786 --> 00:05:03,696
+If you are following along on a different operating system, your formatting may differ, and the published package compatibility problem may appear at a different command.
+
+44
+00:05:03,696 --> 00:05:09,193
+The source and test are the same; the local environment is not.
+
+45
+00:05:09,193 --> 00:05:13,223
+First I want to make the executable choice explicit.
+
+46
+00:05:13,223 --> 00:05:19,043
+On this machine the global command named vitte points to an older installation.
+
+47
+00:05:19,043 --> 00:05:23,969
+The compiler binary built in this checkout reports 2.1_01.2026.
+
+48
+00:05:23,969 --> 00:05:34,267
+If I typed only vitte and trusted the first match on PATH, I could record one compiler version and silently test with another.
+
+49
+00:05:34,267 --> 00:05:40,536
+So I will ask the repository toolchain directly for its version and help text.
+
+50
+00:05:40,536 --> 00:05:45,461
+The help command is useful for discovering the real command family.
+
+51
+00:05:45,461 --> 00:05:50,835
+It lists project creation, package installation, checking, building, running, and diagnostic tools.
+
+52
+00:05:50,835 --> 00:06:00,685
+In this CLI, a subcommand followed by the global help flag prints the common usage page rather than a unique detailed page.
+
+53
+00:06:00,685 --> 00:06:05,611
+That is a small interface detail worth seeing rather than assuming.
+
+54
+00:06:05,611 --> 00:06:18,148
+The displayed signatures tell us that init can initialize the current folder, new can create a named folder, and install accepts a package name with an optional version.
+
+55
+00:06:18,148 --> 00:06:26,208
+We will use init here because I have already entered a fresh folder with a valid project name.
+
+56
+00:06:26,208 --> 00:06:31,581
+Before typing init, I will show the current directory and its contents.
+
+57
+00:06:31,581 --> 00:06:38,297
+A temporary directory created by the operating system often includes random punctuation in its name.
+
+58
+00:06:38,297 --> 00:06:48,596
+Vitte derives a project name from the current directory when no name is supplied, so that generated path can fail the project-name rule.
+
+59
+00:06:48,596 --> 00:06:52,178
+I hit exactly that case during this audit.
+
+60
+00:06:52,178 --> 00:07:02,029
+The compiler returned a real message saying that the name must begin with a letter or digit and then contain only letters,
+
+61
+00:07:02,029 --> 00:07:03,820
+digits, underscores, or hyphens.
+
+62
+00:07:03,820 --> 00:07:09,193
+I created a valid child folder called vitte-advanced-math and ran init there.
+
+63
+00:07:09,193 --> 00:07:17,253
+That is a real setup correction, and it keeps random scratch directory names out of the project manifest.
+
+64
+00:07:17,253 --> 00:07:23,969
+The command has created vitte.toml, src/main.vit, a README, and an ignore file.
+
+65
+00:07:23,969 --> 00:07:27,551
+Let us inspect those exact generated files now.
+
+66
+00:07:27,551 --> 00:07:40,089
+The manifest identifies the package as a binary project, records its project version, points to src/main.vit as the entry point, and names the default output path.
+
+67
+00:07:40,089 --> 00:07:46,357
+We did not add fields for runtime libraries, extra targets, or a Math dependency.
+
+68
+00:07:46,357 --> 00:07:53,522
+The compiler did not generate those fields, so I will not invent them in the lesson.
+
+69
+00:07:53,522 --> 00:07:57,104
+I will also show the initial source file.
+
+70
+00:07:57,104 --> 00:08:01,134
+It is a small program that prints a greeting.
+
+71
+00:08:01,134 --> 00:08:06,059
+That gives us a clean baseline before the Math imports arrive.
+
+72
+00:08:06,059 --> 00:08:12,328
+The project is real and is the same directory used by the final capstone.
+
+73
+00:08:12,328 --> 00:08:21,283
+We can run the version command, inspect the manifest, check the starter program, and run it before changing the project.
+
+74
+00:08:21,283 --> 00:08:29,790
+Each of those operations gives us a known-good point to return to if a later edit breaks the build.
+
+75
+00:08:29,790 --> 00:08:35,611
+Now I am typing the first command into the terminal: ./.bin/vitte --version.
+
+76
+00:08:35,611 --> 00:08:37,402
+Notice the explicit path.
+
+77
+00:08:37,402 --> 00:08:45,910
+I am choosing the binary inside this checkout rather than asking the shell to search every directory in PATH.
+
+78
+00:08:45,910 --> 00:08:52,179
+That distinction is not a trick for the video; it is a reproducibility choice.
+
+79
+00:08:52,179 --> 00:09:03,373
+If your own shell prints a different version, stop here and inspect command -v vitte, then compare it with the path you intend to use.
+
+80
+00:09:03,373 --> 00:09:09,194
+Do not silently continue with one compiler while recording the version of another.
+
+81
+00:09:09,194 --> 00:09:13,671
+Next I type the check command for the starter file.
+
+82
+00:09:13,671 --> 00:09:23,970
+The program is tiny, but the result tells us that the project can pass through the compiler before a Math import is involved.
+
+83
+00:09:23,970 --> 00:09:25,761
+Then I run it.
+
+84
+00:09:25,761 --> 00:09:32,030
+We have separated “the project can be analyzed” from “the executable can be launched”.
+
+85
+00:09:32,030 --> 00:09:38,746
+On a development machine those are both normal commands, but they answer slightly different questions.
+
+86
+00:09:38,746 --> 00:09:49,940
+If the check succeeds and the run fails, the new evidence points us toward linking or execution rather than a syntax error in the starter.
+
+87
+00:09:49,940 --> 00:09:56,656
+I also want to show the environment variable in full when we reach package source.
+
+88
+00:09:56,656 --> 00:10:03,373
+It is scoped to one command in the examples: VITTE_PACKAGE_PATH="$PWD/package" ./.bin/vitte run ....
+
+89
+00:10:03,373 --> 00:10:11,880
+The shell expands the current repository directory, and the compiler uses that directory as an additional source lookup root.
+
+90
+00:10:11,880 --> 00:10:19,045
+This does not modify the registry, rewrite the package manifest, or make the dependency globally available.
+
+91
+00:10:19,045 --> 00:10:22,179
+It is a transparent local development input.
+
+92
+00:10:22,179 --> 00:10:32,925
+Seven-minute hands-on check: create a fresh child directory with a valid project name, initialize it, inspect every generated file, and run the starter program.
+
+93
+00:10:32,925 --> 00:10:39,642
+Then deliberately run the global vitte --version and the repository-local version command side by side.
+
+94
+00:10:39,642 --> 00:10:40,537
+Record both.
+
+95
+00:10:40,537 --> 00:10:46,358
+If they differ, write down which one the lesson will use and why.
+
+96
+00:10:46,358 --> 00:10:52,179
+Do not edit the manifest until you understand what the initializer actually generated.
+
+97
+00:10:52,179 --> 00:11:01,179
+Initialize a clean project, inspect its generated manifest, and compare the global and checkout compiler versions.
+
+98
+00:15:52,179 --> 00:15:56,638
+Now I will search the configured registry for Math.
+
+99
+00:15:56,638 --> 00:16:08,527
+The registry returns Math version 0.1.0 and describes it as a source package for arithmetic, numerical analysis, algebra, geometry, statistics, and transforms.
+
+100
+00:16:08,527 --> 00:16:21,903
+The info command provides more detail: the package depends on Core, it is published as source, and the registry lists its compiler compatibility as 1.0_12.2026.
+
+101
+00:16:21,903 --> 00:16:30,821
+That compatibility field is not the same as the current local compiler version, which is 2.1_01.2026.
+
+102
+00:16:30,821 --> 00:16:36,270
+I will run the exact install command in the initialized project.
+
+103
+00:16:36,270 --> 00:16:46,178
+The command fails with a dependency-resolution diagnostic saying there is no compatible release of Math for Vitte 2.1_01.2026.
+
+104
+00:16:46,178 --> 00:16:51,132
+This is an important limitation in the current release chain.
+
+105
+00:16:51,132 --> 00:17:03,517
+The registry has a package, the archive exists, and the package manager can discover it; nevertheless the resolver blocks installation because of the version constraint.
+
+106
+00:17:03,517 --> 00:17:06,490
+Search success is not installation success.
+
+107
+00:17:06,490 --> 00:17:15,902
+We will leave the manifest and lockfile unchanged and show the failure in the video exactly as it appears.
+
+108
+00:17:15,902 --> 00:17:19,865
+The repository also contains the Math source tree.
+
+109
+00:17:19,865 --> 00:17:24,324
+We can inspect its manifest and its package archive.
+
+110
+00:17:24,324 --> 00:17:29,774
+The tracked archive's checksum matches the digest shown by the registry.
+
+111
+00:17:29,774 --> 00:17:39,682
+That confirms these archive bytes match the published digest; it does not turn the source tree into a registry install.
+
+112
+00:17:39,682 --> 00:17:45,626
+For the examples, we will set VITTE_PACKAGE_PATH to the repository's package directory.
+
+113
+00:17:45,626 --> 00:17:49,094
+This is a supported module lookup setting.
+
+114
+00:17:49,094 --> 00:17:56,030
+It lets the compiler resolve imports such as math slash root to local source.
+
+115
+00:17:56,030 --> 00:18:05,443
+No lock entry is created, no installed package directory is claimed, and the course README will retain that distinction.
+
+116
+00:18:05,443 --> 00:18:08,910
+Let's inspect the folder before calling anything.
+
+117
+00:18:08,910 --> 00:18:16,837
+Find shows the module files for arithmetic, power, roots, trigonometry, exponentials, logarithms, factorials, and number theory.
+
+118
+00:18:16,837 --> 00:18:24,268
+The package includes many more modules than we have time to explore in one lesson.
+
+119
+00:18:24,268 --> 00:18:34,671
+I will use grep to locate exact procedure signatures and then open the implementation around the functions we plan to call.
+
+120
+00:18:34,671 --> 00:18:41,112
+The module names and procedure names are not guessed from a different language.
+
+121
+00:18:41,112 --> 00:18:48,543
+For example, the root module defines math_root_sqrt with one f64 input and a MathRootResult output.
+
+122
+00:18:48,543 --> 00:18:55,478
+That result has a value, an estimated error, an iteration count, and a status.
+
+123
+00:18:55,478 --> 00:19:02,414
+The function checks for a finite nonnegative input, then calls its scaled Newton implementation.
+
+124
+00:19:02,414 --> 00:19:07,863
+It is not a direct call to a platform libm routine.
+
+125
+00:19:07,863 --> 00:19:11,331
+A negative argument returns a domain status.
+
+126
+00:19:11,331 --> 00:19:16,781
+The trigonometry module exposes math_trig_sind for degrees and math_trig_sin for radians.
+
+127
+00:19:16,781 --> 00:19:22,230
+Both return a MathTrigResult structure rather than a bare floating-point value.
+
+128
+00:19:22,230 --> 00:19:27,679
+The exponential module exposes math_exp_exponential, and the logarithm module exposes math_log_ln.
+
+129
+00:19:27,679 --> 00:19:33,624
+Factorial and number-theory functions also return value-status structures where overflow is possible.
+
+130
+00:19:33,624 --> 00:19:44,523
+Before typing a call, I will keep the source file open and compare its signature with the argument types in our program.
+
+131
+00:19:44,523 --> 00:19:52,945
+An occasional implementation detail matters here: imported modules can depend on Core and on other Math modules.
+
+132
+00:19:52,945 --> 00:20:00,376
+The compiler resolves and compiles those source imports as part of the consuming Vitte program.
+
+133
+00:20:00,376 --> 00:20:12,266
+The local package test reports that all 53 Math .vitl modules check, and its executable package test passes with this compiler on this host.
+
+134
+00:20:12,266 --> 00:20:24,651
+That evidence is stronger than checking a single file, but it still does not override the registry's compatibility declaration or prove behavior on other platforms.
+
+135
+00:20:24,651 --> 00:20:31,586
+I will type one import now, slowly enough to read it: #import <math/root>.
+
+136
+00:20:31,586 --> 00:20:37,531
+The angle brackets tell the compiler that this is a module path.
+
+137
+00:20:37,531 --> 00:20:45,458
+The module path and exported procedure name are related, but they are not the same token.
+
+138
+00:20:45,458 --> 00:20:49,916
+Next I type math_root_sqrt, with the complete prefix visible.
+
+139
+00:20:49,916 --> 00:20:58,834
+When I want to know what the call accepts, I open root.vitl and read the procedure declaration.
+
+140
+00:20:58,834 --> 00:21:07,255
+I do not infer an API signature from the file name or from another language's standard library.
+
+141
+00:21:07,255 --> 00:21:11,219
+Let us trace one call through the source.
+
+142
+00:21:11,219 --> 00:21:15,677
+The public procedure accepts one f64 and returns MathRootResult.
+
+143
+00:21:15,677 --> 00:21:26,576
+The result structure is defined in that module and includes the numeric value, an error estimate, an iteration count, and a status.
+
+144
+00:21:26,576 --> 00:21:32,026
+Inside the implementation, the input is checked before the iteration begins.
+
+145
+00:21:32,026 --> 00:21:38,961
+The iteration updates an estimate, measures a change, and has an explicit iteration limit.
+
+146
+00:21:38,961 --> 00:21:42,924
+We can point to those lines in source.
+
+147
+00:21:42,924 --> 00:21:54,814
+We cannot infer from them that every hardware and compiler combination has the same last bit, because the package does not publish that guarantee.
+
+148
+00:21:54,814 --> 00:21:59,768
+This source-reading habit works for every module in today's tour.
+
+149
+00:21:59,768 --> 00:22:09,181
+Find the exported name, find the result type, find the status constants, and read the branches for exceptional inputs.
+
+150
+00:22:09,181 --> 00:22:13,144
+Then inspect the call site in the example.
+
+151
+00:22:13,144 --> 00:22:20,575
+If the example ignores a status, ask whether that is safe for the example's input.
+
+152
+00:22:20,575 --> 00:22:34,446
+In the orbit calculator I will keep the statuses visible and fix a validation gap I noticed while preparing the recording: a NaN comparison can slip past ordinary
+
+153
+00:22:34,446 --> 00:22:36,428
+less-than and greater-than checks.
+
+154
+00:22:36,428 --> 00:22:45,841
+The conversion module already provides a finite-value predicate, so the input boundary should use it before either solver starts.
+
+155
+00:22:45,841 --> 00:22:51,290
+Seven-minute source-reading exercise: choose one API from root, logarithm, or exponential.
+
+156
+00:22:51,290 --> 00:23:00,207
+Write its exact signature, result fields, accepted domain, error statuses, warning statuses, default iteration limit, and stopping condition.
+
+157
+00:23:00,207 --> 00:23:05,161
+Then point to the source lines that support each item.
+
+158
+00:23:05,161 --> 00:23:15,069
+If the source does not document a precision guarantee, write “not documented” rather than filling the gap with a guess.
+
+159
+00:23:15,069 --> 00:23:20,023
+Compare your notes with the technical audit after the timer.
+
+160
+00:23:20,023 --> 00:23:29,023
+Trace one Math function from its public signature through result structure, domain checks, and stopping rule.
+
+161
+00:28:20,023 --> 00:28:26,606
+All right, let's do arithmetic before we get hypnotized by the big orbit program.
+
+162
+00:28:26,606 --> 00:28:30,837
+I want a few plain values on screen first.
+
+163
+00:28:30,837 --> 00:28:35,068
+Open the first example and read it with me.
+
+164
+00:28:35,068 --> 00:28:39,299
+There is an i32, an i64, and an f64.
+
+165
+00:28:39,299 --> 00:28:41,650
+Those suffixes are not decoration.
+
+166
+00:28:41,650 --> 00:28:48,232
+They tell the compiler what sort of value we are asking it to represent.
+
+167
+00:28:48,232 --> 00:28:50,583
+The first integer is small.
+
+168
+00:28:50,583 --> 00:29:00,456
+The second one is deliberately larger than a signed 32-bit value can hold, so the example gives it the wider type.
+
+169
+00:29:00,456 --> 00:29:10,329
+That is a useful habit: choose the representation because the problem needs it, not because a number happened to compile once.
+
+170
+00:29:10,329 --> 00:29:11,739
+Run the file.
+
+171
+00:29:11,739 --> 00:29:16,911
+The output shows integer division, remainder, and a floating division separately.
+
+172
+00:29:16,911 --> 00:29:24,433
+Seventeen divided by five gives three when both operands are integers, and the remainder is two.
+
+173
+00:29:24,433 --> 00:29:28,194
+That is not rounding to the nearest integer.
+
+174
+00:29:28,194 --> 00:29:31,956
+The fractional part is represented by the remainder.
+
+175
+00:29:31,956 --> 00:29:41,358
+If I want a fractional quotient, I need floating operands, which is why the ratio is written with decimal points.
+
+176
+00:29:41,358 --> 00:29:50,761
+I am pausing here because this is one of those details that can quietly change a financial or scientific calculation.
+
+177
+00:29:50,761 --> 00:29:52,642
+Now look at precedence.
+
+178
+00:29:52,642 --> 00:29:57,814
+2 + 3 * 4 evaluates to fourteen because multiplication happens before addition.
+
+179
+00:29:57,814 --> 00:30:02,045
+Parentheses make the other intent explicit and give twenty.
+
+180
+00:30:02,045 --> 00:30:07,216
+I still use parentheses around formulas when they help a reader.
+
+181
+00:30:07,216 --> 00:30:18,030
+The compiler knows the precedence table; the next person opening the file should not have to keep the whole table in their head.
+
+182
+00:30:18,030 --> 00:30:19,910
+Let's inspect checked arithmetic.
+
+183
+00:30:19,910 --> 00:30:27,903
+The Math package has a checked multiply for i32, and this example also checks addition and division.
+
+184
+00:30:27,903 --> 00:30:33,074
+The call returns a record with a value and a status.
+
+185
+00:30:33,074 --> 00:30:41,067
+We print both for the safe sum and then the status for overflow and division by zero.
+
+186
+00:30:41,067 --> 00:30:50,470
+The first time I wrote this example, I used a sum that overflowed and described it as the safe case.
+
+187
+00:30:50,470 --> 00:30:57,522
+The result made me stop: I had mixed up the boundary I meant to demonstrate.
+
+188
+00:30:57,522 --> 00:31:07,865
+I changed the safe operands to one billion and one billion, and kept two billion plus one billion as the overflow case.
+
+189
+00:31:07,865 --> 00:31:12,096
+Watch the two statuses instead of trusting my label.
+
+190
+00:31:12,096 --> 00:31:19,148
+That is a tiny correction, but it is the kind I want us to practice.
+
+191
+00:31:19,148 --> 00:31:24,320
+A name like safe_sum is only a claim in the source.
+
+192
+00:31:24,320 --> 00:31:28,081
+The returned status and an assertion are evidence.
+
+193
+00:31:28,081 --> 00:31:33,253
+The checked arithmetic routines test bounds before forming the overflowing result.
+
+194
+00:31:33,253 --> 00:31:39,835
+If the operation is outside the type's range, the result status tells us so.
+
+195
+00:31:39,835 --> 00:31:46,417
+The value field on an error path is not a substitute for checking status.
+
+196
+00:31:46,417 --> 00:31:50,178
+In a real program, branch on status first.
+
+197
+00:31:50,178 --> 00:31:54,409
+The multiply example uses fifty thousand times fifty thousand.
+
+198
+00:31:54,409 --> 00:32:04,282
+That product is two and a half billion, larger than the maximum positive signed i32 value of 2,147,483,647.
+
+199
+00:32:04,282 --> 00:32:07,103
+So the checked function returns overflow.
+
+200
+00:32:07,103 --> 00:32:13,685
+The division call passes zero as the denominator, and it reports division by zero.
+
+201
+00:32:13,685 --> 00:32:21,208
+We did not ask the hardware to divide by zero and hope for a friendly result.
+
+202
+00:32:21,208 --> 00:32:27,790
+We asked a library function with a documented error result to validate the operation.
+
+203
+00:32:27,790 --> 00:32:30,140
+Here is a practical rule.
+
+204
+00:32:30,140 --> 00:32:36,722
+Before a calculation, ask whether the type can hold the inputs and the result.
+
+205
+00:32:36,722 --> 00:32:42,364
+For addition, the danger is not always obvious from each operand alone.
+
+206
+00:32:42,364 --> 00:32:46,125
+For multiplication, the product can grow much faster.
+
+207
+00:32:46,125 --> 00:32:49,416
+For division, zero is a domain condition.
+
+208
+00:32:49,416 --> 00:32:56,468
+For signed values, the most negative number has no positive counterpart in the same type.
+
+209
+00:32:56,468 --> 00:33:07,282
+The Math API has more checked helpers than we need today; the API table in the audit names the ones we actually verified.
+
+210
+00:33:07,282 --> 00:33:13,864
+I am going to type a tiny boundary table before I run another program.
+
+211
+00:33:13,864 --> 00:33:19,505
+The columns are operation, input types, expected mathematical result, and expected status.
+
+212
+00:33:19,505 --> 00:33:26,558
+For 1_000_000_000 + 1_000_000_000, the exact answer is two billion and it fits in signed i32.
+
+213
+00:33:26,558 --> 00:33:32,669
+For 2_000_000_000 + 1_000_000_000, the mathematical result is three billion and does not fit.
+
+214
+00:33:32,669 --> 00:33:39,251
+For 50_000 * 50_000, the product is 2.5 billion and also does not fit.
+
+215
+00:33:39,251 --> 00:33:43,483
+For 12 / 0, there is no ordinary integer quotient.
+
+216
+00:33:43,483 --> 00:33:51,475
+Writing the table first prevents us from reverse-engineering the expected status from the output after the run.
+
+217
+00:33:51,475 --> 00:33:55,707
+There is a subtle point about signed integer limits.
+
+218
+00:33:55,707 --> 00:34:03,699
+The positive maximum is 2,147,483,647, while the negative minimum is -2,147,483,648.
+
+219
+00:34:03,699 --> 00:34:14,042
+The ranges are not symmetric because the representation uses one bit for the sign and the negative side includes one extra value.
+
+220
+00:34:14,042 --> 00:34:22,505
+If we want to test the maximum, we should construct it with an expression that is itself representable.
+
+221
+00:34:22,505 --> 00:34:35,199
+We must not write max + 1 as an ordinary operation just to see what happens; that would rely on the very overflow behavior we are trying to
+
+222
+00:34:35,199 --> 00:34:35,669
+validate.
+
+223
+00:34:35,669 --> 00:34:39,900
+Use the checked API and assert the returned status.
+
+224
+00:34:39,900 --> 00:34:44,602
+Now I type a few result-field reads into the example.
+
+225
+00:34:44,602 --> 00:34:54,475
+I print value and status on separate lines, because a single compact display can hide which field we are looking at.
+
+226
+00:34:54,475 --> 00:35:01,997
+For the overflow call, I do not print the value as if it were the product.
+
+227
+00:35:01,997 --> 00:35:07,639
+It is an error payload, and the status is the contractual signal.
+
+228
+00:35:07,639 --> 00:35:17,512
+The API happens to initialize that payload in a particular way, but the caller should branch on status before using it.
+
+229
+00:35:17,512 --> 00:35:24,564
+Here is another useful distinction: range checking is not the same thing as input validation.
+
+230
+00:35:24,564 --> 00:35:31,146
+A valid i32 can still represent a semantically invalid count, distance, index, or duration.
+
+231
+00:35:31,146 --> 00:35:42,899
+If the domain says a count must be nonnegative, the caller needs that domain check even though the integer value fits perfectly in the type.
+
+232
+00:35:42,899 --> 00:35:49,952
+The checked arithmetic helpers protect operations; they do not decide what the application considers meaningful.
+
+233
+00:35:49,952 --> 00:36:03,116
+For floating-point calculations, the analogous question is not just “does the type hold it?” but also “does the model accept it?” The expression may produce infinity or NaN,
+
+234
+00:36:03,116 --> 00:36:07,347
+or may be finite but outside the function's domain.
+
+235
+00:36:07,347 --> 00:36:11,578
+Later, our math_conversion_is_finite call will make that distinction explicit.
+
+236
+00:36:11,578 --> 00:36:19,571
+The status structure is not an excuse to leave unvalidated input at the edge of a solver.
+
+237
+00:36:19,571 --> 00:36:23,802
+Now we can move from integers to floating point.
+
+238
+00:36:23,802 --> 00:36:25,683
+Run the third example.
+
+239
+00:36:25,683 --> 00:36:36,026
+It adds one tenth and two tenths, prints the result, tests exact equality with three tenths, and then compares with a tolerance.
+
+240
+00:36:36,026 --> 00:36:40,257
+On this formatter, both values print as 0.3.
+
+241
+00:36:40,257 --> 00:36:42,608
+But exact equality says false.
+
+242
+00:36:42,608 --> 00:36:45,899
+That is not the compiler being capricious.
+
+243
+00:36:45,899 --> 00:36:54,361
+Most decimal fractions do not have a finite binary representation, so the stored values are nearby binary numbers.
+
+244
+00:36:54,361 --> 00:36:58,593
+The display rounds them to the same short text.
+
+245
+00:36:58,593 --> 00:37:01,414
+Let me say that another way.
+
+246
+00:37:01,414 --> 00:37:05,175
+Printed digits are a view of the value.
+
+247
+00:37:05,175 --> 00:37:07,996
+They are not the value itself.
+
+248
+00:37:07,996 --> 00:37:14,107
+If I print six digits, I learn what those six digits look like.
+
+249
+00:37:14,107 --> 00:37:24,921
+I have not proved that two underlying f64 values are identical, and I have not proved that either is accurate for the model.
+
+250
+00:37:24,921 --> 00:37:27,742
+For exact counts, use integer types.
+
+251
+00:37:27,742 --> 00:37:34,324
+For a numerical comparison, define what amount of error is acceptable for the problem.
+
+252
+00:37:34,324 --> 00:37:39,495
+The package function math_power_relative_near compares a scaled difference to a tolerance.
+
+253
+00:37:39,495 --> 00:37:43,256
+It rejects non-finite inputs and invalid tolerance values.
+
+254
+00:37:43,256 --> 00:37:53,600
+That is better than scattering an unexplained literal comparison through a program, but it still does not choose the tolerance for us.
+
+255
+00:37:53,600 --> 00:38:00,182
+A tolerance of one times ten to the minus fourteen is a lesson example.
+
+256
+00:38:00,182 --> 00:38:08,174
+A measurement tool, orbit prediction, and a financial balance may need different tolerances and different error models.
+
+257
+00:38:08,174 --> 00:38:11,465
+Relative tolerance also needs care near zero.
+
+258
+00:38:11,465 --> 00:38:18,047
+If both values are close to zero, a relative test alone can be misleading.
+
+259
+00:38:18,047 --> 00:38:23,689
+A practical comparison often combines an absolute tolerance and a relative tolerance.
+
+260
+00:38:23,689 --> 00:38:34,032
+Our package helper uses the scale of the two operands; we are going to inspect that exact code before leaning on it.
+
+261
+00:38:34,032 --> 00:38:40,144
+If the problem's contract needs a separate absolute floor, write that condition explicitly.
+
+262
+00:38:40,144 --> 00:38:45,786
+Do not copy a familiar epsilon and call the result scientific rigor.
+
+263
+00:38:45,786 --> 00:38:52,368
+Quick check: if the output says two values match, ask what the comparison means.
+
+264
+00:38:52,368 --> 00:38:54,718
+Did we compare exact integers?
+
+265
+00:38:54,718 --> 00:38:58,950
+Did we compare floating values with a relative threshold?
+
+266
+00:38:58,950 --> 00:39:01,300
+Did we check a residual?
+
+267
+00:39:01,300 --> 00:39:04,591
+Each is evidence for a different claim.
+
+268
+00:39:04,591 --> 00:39:11,173
+We will use all three kinds by the time the orbit solver is done.
+
+269
+00:39:11,173 --> 00:39:13,054
+Take four minutes here.
+
+270
+00:39:13,054 --> 00:39:21,046
+Add a boundary case to the checked-add example, write down the status you expect, then run it.
+
+271
+00:39:21,046 --> 00:39:25,748
+Do not copy the answer yet; make a prediction first.
+
+272
+00:39:25,748 --> 00:39:34,748
+Check a signed i32 arithmetic boundary and write a status assertion.
+
+273
+00:43:25,748 --> 00:43:30,621
+There is one more short practice round after that first boundary check.
+
+274
+00:43:30,621 --> 00:43:36,712
+Pick two values near the signed limit and write down the exact sum on paper.
+
+275
+00:43:36,712 --> 00:43:41,179
+Then decide whether the checked function should return success or overflow.
+
+276
+00:43:41,179 --> 00:43:46,458
+Run the program and compare the status before looking at the value field.
+
+277
+00:43:46,458 --> 00:43:52,143
+If the result surprises you, check the literal types and the overload you imported.
+
+278
+00:43:52,143 --> 00:43:57,828
+Keep the test small enough that you can explain every input without a calculator.
+
+279
+00:43:57,828 --> 00:44:06,828
+Add two checked addition boundary cases and explain the expected status before running them.
+
+280
+00:48:57,828 --> 00:49:08,422
+Let's spend a few minutes on constants and precision, because this is where code can look more confident than the math really is.
+
+281
+00:49:08,422 --> 00:49:11,646
+The trigonometry module exports MATH_TRIG_PI and MATH_TRIG_TAU.
+
+282
+00:49:11,646 --> 00:49:13,489
+Tau is two pi.
+
+283
+00:49:13,489 --> 00:49:21,780
+In this lesson I will use the package's constants rather than typing a decimal approximation into every formula.
+
+284
+00:49:21,780 --> 00:49:32,374
+The literal is still finite precision; the named constant just gives the number one consistent source and tells the reader what it means.
+
+285
+00:49:32,374 --> 00:49:37,441
+Pi is irrational, so no finite f64 can store it exactly.
+
+286
+00:49:37,441 --> 00:49:44,350
+The value we see in source is a rounded binary64 approximation written in decimal notation.
+
+287
+00:49:44,350 --> 00:49:53,102
+That is perfectly useful for ordinary engineering calculations, but it is not the same thing as exact symbolic mathematics.
+
+288
+00:49:53,102 --> 00:49:57,708
+A const means the binding does not change during execution.
+
+289
+00:49:57,708 --> 00:50:01,854
+It does not mean the value is mathematically exact.
+
+290
+00:50:01,854 --> 00:50:06,460
+Take a look at the epsilon constant in math/power.
+
+291
+00:50:06,460 --> 00:50:14,291
+Epsilon is a scale that helps us reason about the spacing of nearby representable numbers around one.
+
+292
+00:50:14,291 --> 00:50:17,515
+It is a clue about floating-point resolution.
+
+293
+00:50:17,515 --> 00:50:22,121
+It is not a universal error bound for every function.
+
+294
+00:50:22,121 --> 00:50:26,727
+Operations can magnify errors, cancel significant digits, or accumulate roundoff.
+
+295
+00:50:26,727 --> 00:50:33,176
+We should talk about conditioning and the algorithm as well as the storage format.
+
+296
+00:50:33,176 --> 00:50:38,243
+For example, subtracting two nearly equal values can lose useful digits.
+
+297
+00:50:38,243 --> 00:50:44,231
+Suppose I take two large numbers that differ only by a small amount.
+
+298
+00:50:44,231 --> 00:50:52,983
+Each number may be represented with a small relative error, while their difference has a much larger relative error.
+
+299
+00:50:52,983 --> 00:51:01,274
+The subtraction is legal, and the output may look ordinary, but the operation is sensitive to small perturbations.
+
+300
+00:51:01,274 --> 00:51:03,577
+That is a conditioning issue.
+
+301
+00:51:03,577 --> 00:51:09,565
+Changing the tolerance after the fact does not fix a poorly conditioned calculation.
+
+302
+00:51:09,565 --> 00:51:12,789
+Now run the factorial and number-theory example.
+
+303
+00:51:12,789 --> 00:51:22,002
+Factorial twenty fits in an unsigned 64-bit integer and gives the exact value 2,432,902,008,176,640,000.
+
+304
+00:51:22,002 --> 00:51:26,608
+Factorial twenty-one exceeds that type, and the package reports overflow.
+
+305
+00:51:26,608 --> 00:51:39,505
+This is a nice contrast with floating point: the integer answer is exact in its supported range, and outside that range the status gives us a clear boundary.
+
+306
+00:51:39,505 --> 00:51:46,875
+We should not switch to a float and quietly claim that a large factorial remains exact.
+
+307
+00:51:46,875 --> 00:51:50,560
+Binary64 has only 53 bits of integer precision.
+
+308
+00:51:50,560 --> 00:51:56,088
+The same file computes the greatest common divisor of 84 and 30.
+
+309
+00:51:56,088 --> 00:51:57,930
+Euclid's algorithm gives 6.
+
+310
+00:51:57,930 --> 00:52:02,536
+The least common multiple of 21 and 6 is 42.
+
+311
+00:52:02,536 --> 00:52:12,670
+The package computes the LCM through a checked product after dividing by the gcd, which avoids needlessly multiplying the original pair first.
+
+312
+00:52:12,670 --> 00:52:18,658
+Zero has a special case: the least common multiple is zero, with success.
+
+313
+00:52:18,658 --> 00:52:26,949
+These are small examples, but they show how the library encodes a mathematical definition and its edge cases.
+
+314
+00:52:26,949 --> 00:52:29,252
+Let's look at display precision.
+
+315
+00:52:29,252 --> 00:52:33,398
+The terminal prints floating values in a short form.
+
+316
+00:52:33,398 --> 00:52:38,465
+It may show 2.71828 for a more detailed stored value.
+
+317
+00:52:38,465 --> 00:52:46,756
+That does not mean the function only calculated five digits; it means the formatter chose a compact representation.
+
+318
+00:52:46,756 --> 00:52:51,823
+For tests, compare against a reference with an explicitly selected tolerance.
+
+319
+00:52:51,823 --> 00:52:57,811
+For reports, format enough digits for the reader and include units and conditions.
+
+320
+00:52:57,811 --> 00:53:05,641
+For a scientific result, keep the raw value in the program and round only when presenting it.
+
+321
+00:53:05,641 --> 00:53:10,708
+There is a second kind of precision: uncertainty in the inputs.
+
+322
+00:53:10,708 --> 00:53:22,684
+If an orbit's semi-major axis is known only to a few kilometres, printing the computed radius to twelve decimal places would not create twelve useful digits.
+
+323
+00:53:22,684 --> 00:53:31,436
+The numerical method has its own error, the input has measurement uncertainty, and the model may omit physical effects.
+
+324
+00:53:31,436 --> 00:53:39,267
+We can reduce solver residual while the final physical answer is still limited by the input data.
+
+325
+00:53:39,267 --> 00:53:43,873
+Here is the distinction I want you to carry forward.
+
+326
+00:53:43,873 --> 00:53:48,018
+Representation error is about what the type can encode.
+
+327
+00:53:48,018 --> 00:53:51,703
+Algorithmic error is about what our method does.
+
+328
+00:53:51,703 --> 00:53:55,849
+Input uncertainty is about the information we start with.
+
+329
+00:53:55,849 --> 00:54:00,916
+Model error is about whether the equations describe the real situation.
+
+330
+00:54:00,916 --> 00:54:04,601
+They are related, but they are not interchangeable.
+
+331
+00:54:04,601 --> 00:54:09,667
+In the Kepler example, we can make the equation residual tiny.
+
+332
+00:54:09,667 --> 00:54:17,037
+That proves only that our computed value nearly satisfies the simplified equation for the chosen inputs.
+
+333
+00:54:17,037 --> 00:54:22,104
+It does not prove that the orbit prediction is physically exact.
+
+334
+00:54:22,104 --> 00:54:29,014
+Before moving on, inspect the package source for the precision constants and the comparison helper.
+
+335
+00:54:29,014 --> 00:54:35,462
+Read the actual formulas; the API names alone do not tell the whole story.
+
+336
+00:54:35,462 --> 00:54:37,765
+We have already seen why.
+
+337
+00:54:37,765 --> 00:54:45,135
+The display, the type, and the returned status each tell us only part of what happened.
+
+338
+00:54:45,135 --> 00:54:50,202
+Take three minutes and change the tolerance in the floating-point example.
+
+339
+00:54:50,202 --> 00:54:57,572
+Try a tolerance that is too tight and one that is comfortably above the observed difference.
+
+340
+00:54:57,572 --> 00:55:00,796
+Keep the exact-equality result beside both results.
+
+341
+00:55:00,796 --> 00:55:11,391
+Now I want to add a second floating-point experiment, because a tolerance comparison is only useful when we know what it is comparing.
+
+342
+00:55:11,391 --> 00:55:20,603
+The first pair is two alternative ways to form the same decimal-looking quantity: 0.1 + 0.2 and 0.3.
+
+343
+00:55:20,603 --> 00:55:27,512
+The second pair should be two values whose difference is small relative to their scale.
+
+344
+00:55:27,512 --> 00:55:34,422
+The third pair should be near zero, where a relative comparison alone needs special thought.
+
+345
+00:55:34,422 --> 00:55:38,567
+Write all three pairs down before choosing a tolerance.
+
+346
+00:55:38,567 --> 00:55:44,095
+Suppose the values are about one million and differ by one ten-thousandth.
+
+347
+00:55:44,095 --> 00:55:52,846
+That absolute difference is 0.0001, and its relative scale is about one times ten to the minus ten.
+
+348
+00:55:52,846 --> 00:56:04,822
+A relative threshold of one times ten to the minus nine would treat that difference as close; one times ten to the minus twelve would not.
+
+349
+00:56:04,822 --> 00:56:07,586
+That is not a universal recommendation.
+
+350
+00:56:07,586 --> 00:56:16,338
+It is a worked example showing that the tolerance has units relative to the scale of the compared quantities.
+
+351
+00:56:16,338 --> 00:56:21,405
+Near zero, the scale of both operands can also be tiny.
+
+352
+00:56:21,405 --> 00:56:31,538
+If one value is zero and another is a measurement noise floor, a pure relative error may not match the application's intent.
+
+353
+00:56:31,538 --> 00:56:39,369
+A combined rule often looks like an absolute tolerance plus a relative tolerance multiplied by a scale.
+
+354
+00:56:39,369 --> 00:56:48,121
+This package helper implements a scaled comparison, so inspect its exact formula before reusing it for data near zero.
+
+355
+00:56:48,121 --> 00:56:54,109
+If you need a separate absolute floor, write it explicitly and test it.
+
+356
+00:56:54,109 --> 00:57:07,006
+I am now typing three named constants: one for a generous tolerance, one for a tight tolerance, and one for the absolute floor used in the near-zero case.
+
+357
+00:57:07,006 --> 00:57:10,691
+The names tell us which experiment is which.
+
+358
+00:57:10,691 --> 00:57:15,758
+I print the raw difference as well as the boolean result.
+
+359
+00:57:15,758 --> 00:57:24,970
+That is more useful than just seeing true or false, because it shows how far we are from the boundary.
+
+360
+00:57:24,970 --> 00:57:35,104
+When we build automated tests, we assert a rule and keep the raw values in the failure message or the debug output.
+
+361
+00:57:35,104 --> 00:57:38,789
+Take seven minutes to edit the precision example.
+
+362
+00:57:38,789 --> 00:57:49,383
+Add the three pairs, write your expected comparison beside each, and run once with the tight threshold and once with the loose threshold.
+
+363
+00:57:49,383 --> 00:57:51,226
+Record the observed differences.
+
+364
+00:57:51,226 --> 00:57:58,596
+Then add an absolute check for the near-zero pair and explain why it changes the interpretation.
+
+365
+00:57:58,596 --> 00:58:07,596
+Compare 0.1 plus 0.2 with 0.3 using exact equality and a tolerance.
+
+366
+01:00:58,596 --> 01:01:07,596
+Compare scaled and near-zero floating values, print raw differences, and justify the selected tolerance.
+
+367
+01:05:58,596 --> 01:06:02,113
+Now we can look at powers and roots.
+
+368
+01:06:02,113 --> 01:06:06,509
+Open the example and read the imports at the top.
+
+369
+01:06:06,509 --> 01:06:10,026
+It asks for math/power and math/root.
+
+370
+01:06:10,026 --> 01:06:11,784
+That is deliberately specific.
+
+371
+01:06:11,784 --> 01:06:17,938
+The Vitte source file does not magically see every procedure in every package module.
+
+372
+01:06:17,938 --> 01:06:23,653
+If I forget an import, the compiler will say the name is unknown.
+
+373
+01:06:23,653 --> 01:06:28,489
+We will make that mistake in a minute and fix it.
+
+374
+01:06:28,489 --> 01:06:32,446
+The first calculation is three to the fourth power.
+
+375
+01:06:32,446 --> 01:06:37,281
+The result is a structure with a value and a status.
+
+376
+01:06:37,281 --> 01:06:41,677
+Then we ask for two to the negative third power.
+
+377
+01:06:41,677 --> 01:06:45,634
+That should be one over eight, or 0.125.
+
+378
+01:06:45,634 --> 01:06:48,711
+A negative integer exponent means reciprocal power.
+
+379
+01:06:48,711 --> 01:06:55,745
+But there is a domain issue: zero to a negative exponent would require division by zero.
+
+380
+01:06:55,745 --> 01:07:01,460
+The library checks for that instead of quietly handing back an infinite value.
+
+381
+01:07:01,460 --> 01:07:04,537
+Look at the status for both calls.
+
+382
+01:07:04,537 --> 01:07:13,329
+I want to slow down on the return type because it can feel repetitive when you first use this library.
+
+383
+01:07:13,329 --> 01:07:15,967
+Why not just return a float?
+
+384
+01:07:15,967 --> 01:07:25,199
+Because the function can fail or report an exceptional condition, and a bare number does not leave room for that status.
+
+385
+01:07:25,199 --> 01:07:29,595
+The result structure makes the possibility visible in the type.
+
+386
+01:07:29,595 --> 01:07:36,629
+In our own code, we should read status before treating the value as a successful answer.
+
+387
+01:07:36,629 --> 01:07:39,706
+Next is the square root of eighty-one.
+
+388
+01:07:39,706 --> 01:07:45,421
+The output is nine, with a small error estimate and an iteration count.
+
+389
+01:07:45,421 --> 01:07:50,696
+The package uses a scaled Newton method for the default square root.
+
+390
+01:07:50,696 --> 01:08:01,686
+We can inspect root.vitl and follow how the starting estimate is chosen, how the next estimate is formed, and what the stopping rule checks.
+
+391
+01:08:01,686 --> 01:08:06,083
+The reported error is based on the change between iterations.
+
+392
+01:08:06,083 --> 01:08:11,797
+It is an estimate, not a certificate that the result is correctly rounded.
+
+393
+01:08:11,797 --> 01:08:13,116
+That wording matters.
+
+394
+01:08:13,116 --> 01:08:18,831
+If I say “the error is zero,” I am making a strong claim.
+
+395
+01:08:18,831 --> 01:08:24,546
+Here, the package reports an estimate that gets small as the method converges.
+
+396
+01:08:24,546 --> 01:08:32,899
+It is useful for understanding the iteration, but we can also independently square the answer and check the residual.
+
+397
+01:08:32,899 --> 01:08:39,053
+For square root of x, one simple residual is result times result minus x.
+
+398
+01:08:39,053 --> 01:08:45,647
+If that residual is near zero, the computed answer satisfies the equation to that scale.
+
+399
+01:08:45,647 --> 01:08:52,242
+It still does not prove how many correct bits were delivered for every possible input.
+
+400
+01:08:52,242 --> 01:08:55,319
+The cube root of twenty-seven is three.
+
+401
+01:08:55,319 --> 01:09:02,353
+Negative values are meaningful for odd roots, unlike square root, so domain rules differ by function.
+
+402
+01:09:02,353 --> 01:09:07,188
+The negative square root in the example gives a domain status.
+
+403
+01:09:07,188 --> 01:09:14,662
+It does not attempt to return a complex number, because this API is a real-valued root API.
+
+404
+01:09:14,662 --> 01:09:22,135
+If the problem requires complex arithmetic, we need a complex type and an API that says so.
+
+405
+01:09:22,135 --> 01:09:26,092
+Let's compare two square-root methods for the value two.
+
+406
+01:09:26,092 --> 01:09:33,565
+The root example calls the default Newton method and a bisection method with the package's default options.
+
+407
+01:09:33,565 --> 01:09:39,280
+Newton usually gets close in fewer iterations once its starting estimate is reasonable.
+
+408
+01:09:39,280 --> 01:09:50,270
+Bisection is slower, but it maintains an interval with the answer inside, provided the initial interval brackets a root and the function behaves continuously there.
+
+409
+01:09:50,270 --> 01:09:54,227
+Those are different kinds of evidence and different tradeoffs.
+
+410
+01:09:54,227 --> 01:09:58,183
+Let me work through three bisection steps on paper.
+
+411
+01:09:58,183 --> 01:10:01,700
+Start with the interval from one to two.
+
+412
+01:10:01,700 --> 01:10:03,898
+The midpoint is 1.5.
+
+413
+01:10:03,898 --> 01:10:10,492
+Squaring 1.5 gives 2.25, so the function x*x - 2 is positive there.
+
+414
+01:10:10,492 --> 01:10:17,086
+The root must be between one and 1.5, so that becomes the next interval.
+
+415
+01:10:17,086 --> 01:10:21,482
+Its midpoint is 1.25, whose square is 1.5625.
+
+416
+01:10:21,482 --> 01:10:27,637
+The function is negative, so now the interval is 1.25 to 1.5.
+
+417
+01:10:27,637 --> 01:10:32,473
+The next midpoint is 1.375, whose square is 1.890625.
+
+418
+01:10:32,473 --> 01:10:34,671
+We keep the upper half.
+
+419
+01:10:34,671 --> 01:10:41,265
+After only three steps the interval is 1.375 to 1.5, width 0.125.
+
+420
+01:10:41,265 --> 01:10:47,419
+Notice what the algorithm knows: it has a bracket, not just a plausible-looking number.
+
+421
+01:10:47,419 --> 01:10:50,057
+Each sign test preserves that bracket.
+
+422
+01:10:50,057 --> 01:10:54,014
+For Newton, the same function has derivative 2*x.
+
+423
+01:10:54,014 --> 01:10:55,772
+Start at 1.5.
+
+424
+01:10:55,772 --> 01:11:06,323
+The function value is 0.25, and the derivative is 3, so the next estimate is 1.5 - 0.25/3, about 1.4166667.
+
+425
+01:11:06,323 --> 01:11:08,960
+The next step moves closer again.
+
+426
+01:11:08,960 --> 01:11:13,796
+This is why a tangent method can win on iteration count.
+
+427
+01:11:13,796 --> 01:11:17,313
+But the derivative is part of the contract.
+
+428
+01:11:17,313 --> 01:11:27,424
+If it is zero, not finite, or too small for the scale of the problem, dividing by it is not a valid update.
+
+429
+01:11:27,424 --> 01:11:33,139
+The caller needs a stopping and failure policy instead of an unbounded loop.
+
+430
+01:11:33,139 --> 01:11:44,129
+The root API's default method is not identical to this handwritten Newton iteration; we are comparing general ideas and then inspecting the exact package implementation.
+
+431
+01:11:44,129 --> 01:11:45,887
+Keep those claims separate.
+
+432
+01:11:45,887 --> 01:11:51,163
+A library may scale its initial estimate and use a particular tolerance.
+
+433
+01:11:51,163 --> 01:11:56,878
+Our capstone's Newton iteration solves a different equation and evaluates a different derivative.
+
+434
+01:11:56,878 --> 01:12:06,110
+The shared lesson is the structure: choose a starting point, compute a residual and derivative, update, and verify a stopping condition.
+
+435
+01:12:06,110 --> 01:12:10,506
+One common test-design trap is to choose only perfect squares.
+
+436
+01:12:10,506 --> 01:12:21,056
+If the input is 81, the result 9 is easy to recognize, but we have learned little about the approximation near an irrational answer.
+
+437
+01:12:21,056 --> 01:12:25,013
+Add sqrt(2) and sqrt(10) to the experiment.
+
+438
+01:12:25,013 --> 01:12:33,365
+Compare the returned values against trusted reference digits only within a stated tolerance, then also compute root * root - x.
+
+439
+01:12:33,365 --> 01:12:37,322
+The reference difference and equation residual answer different questions.
+
+440
+01:12:37,322 --> 01:12:46,114
+The first compares two implementations; the second measures how well the candidate satisfies the equation it was meant to solve.
+
+441
+01:12:46,114 --> 01:12:50,950
+For x*x - 2, the root is square root of two.
+
+442
+01:12:50,950 --> 01:12:56,665
+At the endpoints one and two, the function is negative and positive respectively.
+
+443
+01:12:56,665 --> 01:12:59,742
+So the root lies in that interval.
+
+444
+01:12:59,742 --> 01:13:02,380
+Bisection halves the interval each step.
+
+445
+01:13:02,380 --> 01:13:09,413
+After n iterations, the interval is roughly its starting width divided by two to the n.
+
+446
+01:13:09,413 --> 01:13:14,249
+That is why the iteration count gives an easy worst-case bound.
+
+447
+01:13:14,249 --> 01:13:25,679
+Newton uses a tangent line and can converge much faster, but a poor starting point or a bad derivative can make it leave the safe region.
+
+448
+01:13:25,679 --> 01:13:29,635
+For this simple function near two, it behaves well.
+
+449
+01:13:29,635 --> 01:13:34,032
+This is a good place for a real debugging moment.
+
+450
+01:13:34,032 --> 01:13:42,384
+I am going to remove the root import in a scratch copy and ask the compiler to check it.
+
+451
+01:13:42,384 --> 01:13:45,461
+Here the function name should become unknown.
+
+452
+01:13:45,461 --> 01:13:50,297
+I used the API in the body before including the module.
+
+453
+01:13:50,297 --> 01:13:53,814
+That is my mistake; the diagnostic is accurate.
+
+454
+01:13:53,814 --> 01:13:59,969
+Add #import <math/root>, run the check again, and the unknown name goes away.
+
+455
+01:13:59,969 --> 01:14:06,563
+If the editor shows another message, read the first error before reacting to later messages.
+
+456
+01:14:06,563 --> 01:14:12,717
+A parser or type checker can report follow-on problems caused by one missing name.
+
+457
+01:14:12,717 --> 01:14:19,311
+Now let's make a different mistake on purpose and let the type checker catch it.
+
+458
+01:14:19,311 --> 01:14:21,949
+The square-root function expects an f64.
+
+459
+01:14:21,949 --> 01:14:26,345
+I will type the word four as a string argument.
+
+460
+01:14:26,345 --> 01:14:33,379
+This is not a floating-point precision problem; it is a type mismatch before the program runs.
+
+461
+01:14:33,379 --> 01:14:39,973
+The compiler points to the argument and says that str is not assignable to f64.
+
+462
+01:14:39,973 --> 01:14:45,688
+I replace it with 4.0, rerun the check, and inspect the value.
+
+463
+01:14:45,688 --> 01:14:53,601
+That is the useful rhythm: look at the location, understand the expected type, change one thing, run again.
+
+464
+01:14:53,601 --> 01:14:57,997
+Here is a mistake I made while writing the example.
+
+465
+01:14:57,997 --> 01:15:05,031
+I initially added a call that the package did not expose under the name I expected.
+
+466
+01:15:05,031 --> 01:15:08,548
+I had guessed the shape from another language.
+
+467
+01:15:08,548 --> 01:15:11,625
+The compiler said the object was unknown.
+
+468
+01:15:11,625 --> 01:15:19,098
+I stopped guessing, searched the module, read the exact procedure signature, and then used the exported name.
+
+469
+01:15:19,098 --> 01:15:22,615
+That is why the examples have long names.
+
+470
+01:15:22,615 --> 01:15:30,089
+They are less pretty than sqrt, but they make the module boundary and contract easier to check.
+
+471
+01:15:30,089 --> 01:15:36,243
+Before we leave roots, run the example and look at the iterations and residual.
+
+472
+01:15:36,243 --> 01:15:39,760
+Do not compare only the number of loops.
+
+473
+01:15:39,760 --> 01:15:44,596
+A fast method that returns the wrong root is not better.
+
+474
+01:15:44,596 --> 01:15:48,113
+Do not compare only the displayed digits either.
+
+475
+01:15:48,113 --> 01:15:52,069
+Use the equation residual, status, and a reference value.
+
+476
+01:15:52,069 --> 01:15:59,103
+In a real system, you might also impose a maximum iteration count and a failure path.
+
+477
+01:15:59,103 --> 01:16:01,740
+The Kepler solver will do both.
+
+478
+01:16:01,740 --> 01:16:04,818
+You have four minutes for this one.
+
+479
+01:16:04,818 --> 01:16:10,972
+Predict the bisection interval after eight halvings of the interval from one to two.
+
+480
+01:16:10,972 --> 01:16:16,248
+Then run the methods, square each returned value, and compare the residuals.
+
+481
+01:16:16,248 --> 01:16:25,248
+Compare Newton and bisection on sqrt(2), then check both equation residuals.
+
+482
+01:20:16,248 --> 01:20:25,500
+Trigonometry is where a lot of ordinary code bugs begin with something very small: the angle is in the wrong unit.
+
+483
+01:20:25,500 --> 01:20:29,466
+In this package, math_trig_sin accepts radians. math_trig_sind accepts degrees.
+
+484
+01:20:29,466 --> 01:20:39,599
+The extra letter is easy to miss when you are typing, so let's make the convention visible in the source and on screen.
+
+485
+01:20:39,599 --> 01:20:41,362
+Run the trigonometry example.
+
+486
+01:20:41,362 --> 01:20:44,446
+Sine of thirty degrees is one half.
+
+487
+01:20:44,446 --> 01:20:48,852
+Sine of pi over six radians is also one half.
+
+488
+01:20:48,852 --> 01:20:51,496
+Same angle, two units, two functions.
+
+489
+01:20:51,496 --> 01:20:56,783
+The example also asks for tangent of forty-five degrees, which is one.
+
+490
+01:20:56,783 --> 01:21:04,273
+Those are useful checkpoint values because we can reason about them without looking up a numerical table.
+
+491
+01:21:04,273 --> 01:21:11,763
+The unit circle gives us a picture even though this course is being recorded in a terminal.
+
+492
+01:21:11,763 --> 01:21:19,694
+At zero radians, the point is at one on the x axis and zero on the y axis.
+
+493
+01:21:19,694 --> 01:21:21,897
+Sine is the y coordinate.
+
+494
+01:21:21,897 --> 01:21:29,387
+At pi over two, the point is at the top of the circle, so sine is one.
+
+495
+01:21:29,387 --> 01:21:35,115
+At pi, the point is on the left and sine returns to zero.
+
+496
+01:21:35,115 --> 01:21:39,080
+At three pi over two, sine is negative one.
+
+497
+01:21:39,080 --> 01:21:46,130
+A full turn is two pi, which is tau, and we are back where we started.
+
+498
+01:21:46,130 --> 01:21:50,536
+That is why the package exports both pi and tau.
+
+499
+01:21:50,536 --> 01:21:54,942
+When I want to describe a half-turn, pi is natural.
+
+500
+01:21:54,942 --> 01:22:01,992
+When I want a full cycle, tau makes the expression frequency * tau * time easier to recognize.
+
+501
+01:22:01,992 --> 01:22:06,838
+A formula should communicate the relationship, not just produce a number.
+
+502
+01:22:06,838 --> 01:22:12,566
+Let me show the mistake I keep making if I move too fast.
+
+503
+01:22:12,566 --> 01:22:21,378
+I see a value of ninety and call the radian sine function, because I have ninety degrees in my head.
+
+504
+01:22:21,378 --> 01:22:24,903
+The program does not know what I meant.
+
+505
+01:22:24,903 --> 01:22:28,428
+Ninety radians is more than fourteen complete turns.
+
+506
+01:22:28,428 --> 01:22:31,953
+The result is not sine of ninety degrees.
+
+507
+01:22:31,953 --> 01:22:35,918
+This code can compile perfectly and still be wrong.
+
+508
+01:22:35,918 --> 01:22:40,324
+The type f64 does not carry a unit tag here.
+
+509
+01:22:40,324 --> 01:22:49,136
+The names and a clear variable name are doing some of that documentation work, but they cannot fully protect us.
+
+510
+01:22:49,136 --> 01:22:54,864
+So I change the call to math_trig_sind(90.0) and run it again.
+
+511
+01:22:54,864 --> 01:22:59,270
+Now the answer is one within the package's numerical behavior.
+
+512
+01:22:59,270 --> 01:23:07,641
+We can make the mistake more obvious by naming the variable angle_degrees, then passing it to the radians function.
+
+513
+01:23:07,641 --> 01:23:10,285
+A reviewer can spot the mismatch.
+
+514
+01:23:10,285 --> 01:23:17,775
+Better yet, wrap degrees and radians in distinct types in an application that needs stronger unit safety.
+
+515
+01:23:17,775 --> 01:23:25,265
+This Math module accepts f64, so that stronger distinction is not enforced by the function signature itself.
+
+516
+01:23:25,265 --> 01:23:30,552
+We are not claiming correctly rounded trig values for every possible input.
+
+517
+01:23:30,552 --> 01:23:40,246
+The package source includes argument reduction and finite checks, but its public comments do not promise a precision bound for enormous angles.
+
+518
+01:23:40,246 --> 01:23:45,533
+Our examples use ordinary values around zero and a few standard angles.
+
+519
+01:23:45,533 --> 01:23:52,582
+If your input is a huge accumulated phase, test the actual range and error you need.
+
+520
+01:23:52,582 --> 01:23:57,429
+Do not extrapolate the simple thirty-degree example to one trillion radians.
+
+521
+01:23:57,429 --> 01:24:00,513
+Now look at the result structure again.
+
+522
+01:24:00,513 --> 01:24:04,479
+A successful sine call gives a value and status.
+
+523
+01:24:04,479 --> 01:24:09,325
+If the input is not finite, the function can report that.
+
+524
+01:24:09,325 --> 01:24:15,053
+We should not throw the status away just because the typical example succeeds.
+
+525
+01:24:15,053 --> 01:24:20,781
+For a sequence of values, one bad input should have a defined path.
+
+526
+01:24:20,781 --> 01:24:26,949
+That might be a diagnostic, a rejected data row, or an explicit failure result.
+
+527
+01:24:26,949 --> 01:24:30,474
+Sine and cosine appear in the Kepler project.
+
+528
+01:24:30,474 --> 01:24:33,999
+The equation uses sine of the eccentric anomaly.
+
+529
+01:24:33,999 --> 01:24:37,083
+The radius uses cosine of that anomaly.
+
+530
+01:24:37,083 --> 01:24:42,811
+Both procedures take radians, and our mean anomaly is stored in radians too.
+
+531
+01:24:42,811 --> 01:24:47,217
+We need to keep that consistent from input to output.
+
+532
+01:24:47,217 --> 01:24:58,232
+This is a nice example of why unit labels belong in variable names and printed headings. mean_anomaly alone does not tell a reader its unit.
+
+533
+01:24:58,232 --> 01:25:01,757
+The program prints “in radians” next to it.
+
+534
+01:25:01,757 --> 01:25:07,485
+There are some helpful identities we can test without implementing a large table.
+
+535
+01:25:07,485 --> 01:25:11,891
+Sine squared plus cosine squared should be close to one.
+
+536
+01:25:11,891 --> 01:25:17,178
+Sine of negative angle should be the negative of sine of angle.
+
+537
+01:25:17,178 --> 01:25:18,500
+Cosine is even.
+
+538
+01:25:18,500 --> 01:25:23,787
+For our test values, we can check those properties using a tolerance.
+
+539
+01:25:23,787 --> 01:25:27,752
+These are property checks, not just memorized single outputs.
+
+540
+01:25:27,752 --> 01:25:33,921
+If the test fails, we have a clue about a wider range of behavior.
+
+541
+01:25:33,921 --> 01:25:41,411
+Pause for a moment and calculate sine of forty-five degrees in your head as sqrt(2)/2.
+
+542
+01:25:41,411 --> 01:25:48,460
+When you resume, compare it with the package call and compare the difference with a tolerance.
+
+543
+01:25:48,460 --> 01:25:52,426
+The point is not to demand an exact decimal.
+
+544
+01:25:52,426 --> 01:26:00,797
+The point is to make a prediction, measure the output, and state what difference you are willing to accept.
+
+545
+01:26:00,797 --> 01:26:02,119
+One more detail.
+
+546
+01:26:02,119 --> 01:26:05,203
+Degrees-to-radians conversion multiplies by pi over 180.
+
+547
+01:26:05,203 --> 01:26:07,847
+Radians-to-degrees multiplies by 180 over pi.
+
+548
+01:26:07,847 --> 01:26:12,253
+These are approximate because pi is approximate in the machine.
+
+549
+01:26:12,253 --> 01:26:15,337
+On normal values, that is entirely useful.
+
+550
+01:26:15,337 --> 01:26:25,030
+On repeated conversions, avoid converting back and forth unnecessarily; keep one unit internally and convert at a clear input or output boundary.
+
+551
+01:26:25,030 --> 01:26:27,233
+The safe habit is simple.
+
+552
+01:26:27,233 --> 01:26:36,045
+Put units in the names, put units in the output, read the exact function signature, and test a known checkpoint.
+
+553
+01:26:36,045 --> 01:26:41,332
+If a number looks wrong, check units before blaming the trig implementation.
+
+554
+01:26:41,332 --> 01:26:48,823
+That is often the bug, and it is usually cheaper to fix than a sophisticated numerical issue.
+
+555
+01:26:48,823 --> 01:26:53,669
+I am adding a small identity check to the test now.
+
+556
+01:26:53,669 --> 01:27:01,160
+Take an angle in radians, call both sine and cosine, square each value, and add the squares.
+
+557
+01:27:01,160 --> 01:27:06,447
+The result should be close to one for an ordinary finite angle.
+
+558
+01:27:06,447 --> 01:27:16,581
+Then test the odd symmetry of sine: the value at negative x should be close to the negative of the value at x.
+
+559
+01:27:16,581 --> 01:27:18,784
+Finally test cosine's even symmetry.
+
+560
+01:27:18,784 --> 01:27:24,952
+These properties cover more than one exact checkpoint because they relate pairs of computations.
+
+561
+01:27:24,952 --> 01:27:33,764
+They still do not prove the implementation over every possible input; they give us a useful set of regression checks.
+
+562
+01:27:33,764 --> 01:27:43,017
+Please notice that this property test can accidentally become a test of our comparison helper instead of a test of sine.
+
+563
+01:27:43,017 --> 01:27:50,066
+If the helper has a bug, the property might pass or fail for the wrong reason.
+
+564
+01:27:50,066 --> 01:27:58,878
+That is why the package's existing test suite also has explicit reference points, and why we inspect the helper separately.
+
+565
+01:27:58,878 --> 01:28:02,844
+Good tests use more than one kind of evidence.
+
+566
+01:28:02,844 --> 01:28:12,096
+I will type the names angle_radians and angle_degrees into the scratch example, even though both variables have the same machine type.
+
+567
+01:28:12,096 --> 01:28:20,468
+That costs a few extra characters and prevents me from forgetting the unit while I read the formula aloud.
+
+568
+01:28:20,468 --> 01:28:30,601
+If this were an application with many conversions, I would consider small wrapper types to make the distinction part of the type system.
+
+569
+01:28:30,601 --> 01:28:39,854
+Here we are being honest about the current API: both functions take f64, so the compiler cannot enforce degrees versus radians.
+
+570
+01:28:39,854 --> 01:28:45,141
+Stop for three minutes and write down what math_trig_sin(90.0) means.
+
+571
+01:28:45,141 --> 01:28:50,869
+Then run the deliberate unit-mismatch example and compare it with the degree API.
+
+572
+01:28:50,869 --> 01:28:53,072
+The compiler accepts both calls.
+
+573
+01:28:53,072 --> 01:28:57,037
+Your job is to notice that the units differ.
+
+574
+01:28:57,037 --> 01:29:06,037
+Predict the difference between sine of 90 radians and sine of 90 degrees.
+
+575
+01:31:57,037 --> 01:32:06,798
+Exponential growth and logarithms show up in finance, physics, signal processing, and lots of places where values change by a factor.
+
+576
+01:32:06,798 --> 01:32:14,699
+The Math package exposes math_exp_exponential for e to the power x, and math_log_ln for the natural logarithm.
+
+577
+01:32:14,699 --> 01:32:16,558
+Both return result structures.
+
+578
+01:32:16,558 --> 01:32:21,205
+We will inspect the value and the status each time.
+
+579
+01:32:21,205 --> 01:32:24,459
+Run the example with exponential of one.
+
+580
+01:32:24,459 --> 01:32:30,501
+The displayed value begins 2.71828, which is a useful check against e.
+
+581
+01:32:30,501 --> 01:32:34,219
+This implementation uses range reduction and binary scaling.
+
+582
+01:32:34,219 --> 01:32:38,867
+Its result has an estimated error and an iteration count.
+
+583
+01:32:38,867 --> 01:32:43,979
+In this verified run, it returns a positive status named MATH_WARNING_APPROXIMATION.
+
+584
+01:32:43,979 --> 01:32:50,021
+Positive means warning here, not the same thing as a negative error status.
+
+585
+01:32:50,021 --> 01:32:59,781
+Read the constants in the module; do not assume that zero is the only success-like code unless the API says that.
+
+586
+01:32:59,781 --> 01:33:03,964
+For the logarithm, ln(10) is about 2.302585.
+
+587
+01:33:03,964 --> 01:33:15,584
+The log function is the inverse of the exponential over the positive real numbers: if y is ln(x), then e to y is x,
+
+588
+01:33:15,584 --> 01:33:17,443
+within the numerical error.
+
+589
+01:33:17,443 --> 01:33:23,020
+We can test that relationship with the package functions and a tolerance.
+
+590
+01:33:23,020 --> 01:33:25,808
+The logarithm has a domain restriction.
+
+591
+01:33:25,808 --> 01:33:34,174
+Zero does not have a finite natural logarithm, and negative real inputs are outside the real-valued API's domain.
+
+592
+01:33:34,174 --> 01:33:38,822
+The code uses a binary decomposition and an atanh series.
+
+593
+01:33:38,822 --> 01:33:41,611
+The default iteration limit is finite.
+
+594
+01:33:41,611 --> 01:33:53,230
+That means there is a clear way to avoid an unbounded loop, but it does not mean every input will converge to the same quality.
+
+595
+01:33:53,230 --> 01:33:56,483
+Inspect the returned status and error estimate.
+
+596
+01:33:56,483 --> 01:34:07,638
+For values near the ends of the supported range, test the function separately rather than assuming the nice middle-range example tells the whole story.
+
+597
+01:34:07,638 --> 01:34:09,962
+Here is an application example.
+
+598
+01:34:09,962 --> 01:34:20,651
+If a balance grows by five percent once each year for ten years, the factor is (1 + 0.05) to the tenth power.
+
+599
+01:34:20,651 --> 01:34:23,905
+Multiply that factor by the starting principal.
+
+600
+01:34:23,905 --> 01:34:31,806
+For one thousand dollars, the result is around 1,628 dollars and 89 cents before display rounding.
+
+601
+01:34:31,806 --> 01:34:38,777
+Our small Vitte example calls the package's real-power API and prints the factor and balance.
+
+602
+01:34:38,777 --> 01:34:49,467
+It uses fixed teaching inputs; it is not an interactive financial calculator and it does not model fees, taxes, deposits, or monthly compounding.
+
+603
+01:34:49,467 --> 01:34:51,326
+That distinction is useful.
+
+604
+01:34:51,326 --> 01:34:56,903
+A formula can be correct and still answer only a narrow question.
+
+605
+01:34:56,903 --> 01:34:58,298
+Name your assumptions.
+
+606
+01:34:58,298 --> 01:35:07,593
+State whether the rate is nominal or effective, how often it compounds, and whether the period count is an integer.
+
+607
+01:35:07,593 --> 01:35:13,635
+The sample is annual compounding because that is the formula we actually wrote.
+
+608
+01:35:13,635 --> 01:35:19,677
+Let us verify the inverse relationship with two test inputs rather than one.
+
+609
+01:35:19,677 --> 01:35:28,508
+Choose a moderate negative x, such as negative 0.5, and a moderate positive x, such as 0.5.
+
+610
+01:35:28,508 --> 01:35:37,803
+Compute the exponential, pass that positive result into the natural logarithm, and compare the recovered value with the original x.
+
+611
+01:35:37,803 --> 01:35:42,451
+That test exercises both functions and the connection between them.
+
+612
+01:35:42,451 --> 01:35:54,070
+It is not enough to compare the displayed digits by eye, so print the difference and assert that its magnitude is within your selected tolerance.
+
+613
+01:35:54,070 --> 01:35:57,323
+Check the domain before drawing a conclusion.
+
+614
+01:35:57,323 --> 01:36:10,337
+The exponential of a finite real value is positive in exact mathematics, but a floating result may underflow toward zero for a very negative input or overflow for
+
+615
+01:36:10,337 --> 01:36:12,196
+a very positive one.
+
+616
+01:36:12,196 --> 01:36:24,745
+If the exponential call reports an overflow or underflow warning, do not immediately feed its payload to ln and call the inverse test a failure of logarithm.
+
+617
+01:36:24,745 --> 01:36:28,928
+The earlier status changed the meaning of that value.
+
+618
+01:36:28,928 --> 01:36:34,970
+Treat the pair as a sequence of operations with two possible failure points.
+
+619
+01:36:34,970 --> 01:36:41,012
+Now I will type the status branch first and the value calculation second.
+
+620
+01:36:41,012 --> 01:36:48,448
+If the exponential status is an error, we print a short label and stop the example.
+
+621
+01:36:48,448 --> 01:36:58,208
+If the status is the approximation warning we observed for one, we keep going but preserve the warning in the output.
+
+622
+01:36:58,208 --> 01:37:01,926
+After the logarithm, we print its status too.
+
+623
+01:37:01,926 --> 01:37:10,292
+This is a small example of error propagation: later computations should not erase the context of earlier warnings.
+
+624
+01:37:10,292 --> 01:37:16,799
+For compound growth, compute the factor once and print it separately from the balance.
+
+625
+01:37:16,799 --> 01:37:24,235
+That makes it possible to review the financial formula without confusing it with the starting principal.
+
+626
+01:37:24,235 --> 01:37:28,418
+Change the annual rate and number of years independently.
+
+627
+01:37:28,418 --> 01:37:37,249
+Doubling the rate is not the same experiment as doubling the time horizon, because the exponent amplifies repeated growth.
+
+628
+01:37:37,249 --> 01:37:41,432
+The lesson's sample assumes one compounding step per year.
+
+629
+01:37:41,432 --> 01:37:50,262
+Monthly or continuous compounding would require a different expression and a clear definition of what the quoted rate means.
+
+630
+01:37:50,262 --> 01:37:56,271
+Let's collect the error cases instead of treating them as one generic failure.
+
+631
+01:37:56,271 --> 01:38:04,128
+A compile-time type error, a package domain error, floating-point roundoff, and failure to converge are different events.
+
+632
+01:38:04,128 --> 01:38:10,136
+They happen at different stages, and the repair is different for each one.
+
+633
+01:38:10,136 --> 01:38:11,985
+First, the type error.
+
+634
+01:38:11,985 --> 01:38:16,606
+The compiler sees a string where math_root_sqrt expects an f64.
+
+635
+01:38:16,606 --> 01:38:20,766
+It can reject that before producing a native program.
+
+636
+01:38:20,766 --> 01:38:23,077
+This is a good failure.
+
+637
+01:38:23,077 --> 01:38:30,471
+We correct the argument to 4.0, run vitte check again, and the source is valid.
+
+638
+01:38:30,471 --> 01:38:42,026
+We did not have to wait for the executable to crash and we did not have to guess what memory the bad value might touch.
+
+639
+01:38:42,026 --> 01:38:43,875
+Second, a missing import.
+
+640
+01:38:43,875 --> 01:38:48,958
+The code names math_root_sqrt, but it does not import math/root.
+
+641
+01:38:48,958 --> 01:38:51,731
+The compiler reports an unknown object.
+
+642
+01:38:51,731 --> 01:38:54,505
+Add the import, rerun the check.
+
+643
+01:38:54,505 --> 01:39:05,135
+If another diagnostic follows from the unknown result type, look at the first one and see whether the second disappears after the import.
+
+644
+01:39:05,135 --> 01:39:11,143
+This compiler can produce a follow-on message when it cannot infer a result.
+
+645
+01:39:11,143 --> 01:39:16,227
+We should fix the cause before trying to silence every symptom.
+
+646
+01:39:16,227 --> 01:39:17,613
+Third, bad indentation.
+
+647
+01:39:17,613 --> 01:39:22,235
+Vitte requires indentation in four-space steps in this code style.
+
+648
+01:39:22,235 --> 01:39:25,008
+The malformed example uses two spaces.
+
+649
+01:39:25,008 --> 01:39:32,403
+The compiler points to the line and reports that indentation must use multiples of four spaces.
+
+650
+01:39:32,403 --> 01:39:38,411
+I correct the indentation; the body now sits one level under the procedure.
+
+651
+01:39:38,411 --> 01:39:44,881
+That is a syntax error, separate from the type system and the math package.
+
+652
+01:39:44,881 --> 01:39:47,192
+Fourth, a mathematical domain error.
+
+653
+01:39:47,192 --> 01:39:52,276
+Square root of a negative real value has no real result.
+
+654
+01:39:52,276 --> 01:39:54,587
+The function can report MATH_ROOT_DOMAIN.
+
+655
+01:39:54,587 --> 01:40:01,520
+Natural logarithm of zero returns the zero-argument status; a negative input returns a domain status.
+
+656
+01:40:01,520 --> 01:40:09,377
+Those are not compiler failures, because the program is well-typed and can ask the question at runtime.
+
+657
+01:40:09,377 --> 01:40:12,612
+The caller needs to handle the result.
+
+658
+01:40:12,612 --> 01:40:20,469
+Fifth, an approximation warning. exp(1) in this package returns a positive warning status in our test.
+
+659
+01:40:20,469 --> 01:40:27,401
+The result is useful, but the library is telling us how it classifies that result.
+
+660
+01:40:27,401 --> 01:40:34,334
+The program can accept a warning, display it, or reject it according to its contract.
+
+661
+01:40:34,334 --> 01:40:41,267
+Do not write a single if status != 0 unless all nonzero codes truly mean failure.
+
+662
+01:40:41,267 --> 01:40:45,426
+Here they do not all mean the same thing.
+
+663
+01:40:45,426 --> 01:40:46,351
+Sixth, overflow.
+
+664
+01:40:46,351 --> 01:40:52,359
+Checked integer operations return a status rather than claiming the mathematical answer fits.
+
+665
+01:40:52,359 --> 01:40:57,443
+The maximum representable value and the mathematical result are different ideas.
+
+666
+01:40:57,443 --> 01:41:02,989
+For the factorial example, twenty fits in u64 and twenty-one does not.
+
+667
+01:41:02,989 --> 01:41:05,762
+We can test that boundary directly.
+
+668
+01:41:05,762 --> 01:41:11,770
+For floating exponential, large inputs can overflow and very small inputs can underflow.
+
+669
+01:41:11,770 --> 01:41:16,854
+Those are range conditions, and the API defines statuses for them.
+
+670
+01:41:16,854 --> 01:41:17,778
+Seventh, convergence.
+
+671
+01:41:17,778 --> 01:41:22,400
+An iterative method needs a stop rule and a limit.
+
+672
+01:41:22,400 --> 01:41:27,022
+The root APIs return an iteration count and a status.
+
+673
+01:41:27,022 --> 01:41:31,644
+Our own Kepler methods use a maximum number of steps.
+
+674
+01:41:31,644 --> 01:41:37,652
+If the limit is reached before the required test succeeds, we return not-converged.
+
+675
+01:41:37,652 --> 01:41:44,122
+We do not print the last estimate as if it were a successful answer.
+
+676
+01:41:44,122 --> 01:41:51,055
+We can still show it for debugging, but the status must make the uncertainty visible.
+
+677
+01:41:51,055 --> 01:41:54,290
+Now, the phrase “numerical error” is overloaded.
+
+678
+01:41:54,290 --> 01:41:56,601
+Roundoff comes from finite representation.
+
+679
+01:41:56,601 --> 01:42:02,147
+Truncation comes from stopping an approximation after finitely many terms or iterations.
+
+680
+01:42:02,147 --> 01:42:08,155
+Residual is the amount by which a candidate fails to satisfy the equation.
+
+681
+01:42:08,155 --> 01:42:12,315
+Forward error compares the candidate with the true answer.
+
+682
+01:42:12,315 --> 01:42:19,247
+A small residual does not always imply small forward error when the problem is ill-conditioned.
+
+683
+01:42:19,247 --> 01:42:26,180
+That is why we use a stable algorithm and understand the function around the root.
+
+684
+01:42:26,180 --> 01:42:30,802
+For Kepler's equation, f(E) = E - e sin(E) - M.
+
+685
+01:42:30,802 --> 01:42:34,499
+The residual is f evaluated at our candidate.
+
+686
+01:42:34,499 --> 01:42:37,734
+Its derivative is 1 - e cos(E).
+
+687
+01:42:37,734 --> 01:42:46,516
+For an elliptical orbit with eccentricity less than one, the derivative is at least 1 - e, which remains positive.
+
+688
+01:42:46,516 --> 01:42:56,684
+That gives us a unique root over the interval from zero to one full turn for a mean anomaly in that range.
+
+689
+01:42:56,684 --> 01:43:04,541
+When eccentricity approaches one, the lower derivative bound gets small, so the problem can be more sensitive.
+
+690
+01:43:04,541 --> 01:43:09,624
+We will not hide that by choosing only a gentle input.
+
+691
+01:43:09,624 --> 01:43:14,708
+This also tells us why Newton's method can behave well here.
+
+692
+01:43:14,708 --> 01:43:24,876
+The derivative does not cross zero for valid elliptic eccentricity, but it can become small near high eccentricity and anomaly near zero.
+
+693
+01:43:24,876 --> 01:43:30,884
+We cap iterations, check the derivative, and recompute the residual after each correction.
+
+694
+01:43:30,884 --> 01:43:35,968
+Bisection is our safer comparison method because it keeps a bracket.
+
+695
+01:43:35,968 --> 01:43:41,977
+Neither method gets a free correctness certificate just because it returned a number.
+
+696
+01:43:41,977 --> 01:43:52,144
+When reading a result, check the status first, then the domain, then the error estimate or residual, and then the printed value.
+
+697
+01:43:52,144 --> 01:43:54,455
+That order is not ceremonial.
+
+698
+01:43:54,455 --> 01:44:01,388
+It avoids spending ten minutes polishing a number that the routine already marked as invalid.
+
+699
+01:44:01,388 --> 01:44:09,245
+If the status says domain error, fix the input or choose a model with a different domain.
+
+700
+01:44:09,245 --> 01:44:14,791
+If it says overflow, choose a wider representation or redesign the calculation.
+
+701
+01:44:14,791 --> 01:44:19,875
+If it says not converged, investigate the method and stopping condition.
+
+702
+01:44:19,875 --> 01:44:22,186
+Here is a three-minute pause.
+
+703
+01:44:22,186 --> 01:44:33,740
+In the terminal, classify the three examples we just ran: the string passed to square root, the logarithm of zero, and the positive exponential warning.
+
+704
+01:44:33,740 --> 01:44:38,824
+Write the stage and the caller's next action for each one.
+
+705
+01:44:38,824 --> 01:44:43,446
+One more category is a finite but invalid model input.
+
+706
+01:44:43,446 --> 01:44:49,916
+The Kepler eccentricity must be in the range from zero inclusive to one exclusive.
+
+707
+01:44:49,916 --> 01:44:59,160
+A value of 1.2 is finite, but it describes a hyperbolic case rather than the elliptical model implemented here.
+
+708
+01:44:59,160 --> 01:45:03,319
+We return the invalid-input status before starting either iteration.
+
+709
+01:45:03,319 --> 01:45:12,563
+That message is an application decision, not a claim that the number 1.2 is invalid in all orbital mechanics.
+
+710
+01:45:12,563 --> 01:45:16,260
+The other input is an angle in radians.
+
+711
+01:45:16,260 --> 01:45:23,193
+The code accepts values from zero through tau for this teaching path, including the endpoints.
+
+712
+01:45:23,193 --> 01:45:27,352
+Some libraries would normalize an angle outside that interval.
+
+713
+01:45:27,352 --> 01:45:33,823
+This program chooses to reject it so our bracket and printed assumptions stay simple.
+
+714
+01:45:33,823 --> 01:45:38,907
+Either policy can be reasonable if it is documented and tested.
+
+715
+01:45:38,907 --> 01:45:43,990
+A silent mixture of both policies is where callers get surprised.
+
+716
+01:45:43,990 --> 01:45:50,461
+While reviewing this function, I found a case that ordinary comparisons do not catch.
+
+717
+01:45:50,461 --> 01:45:57,394
+NaN is unordered: checks like value < 0 and value >= 1 both return false for NaN.
+
+718
+01:45:57,394 --> 01:46:10,334
+That means “the bound comparisons did not reject it” does not mean “the value is finite and valid.” I am adding the package's actual math_conversion_is_finite call to both
+
+719
+01:46:10,334 --> 01:46:11,721
+solver entry points.
+
+720
+01:46:11,721 --> 01:46:14,032
+This is not hypothetical polish.
+
+721
+01:46:14,032 --> 01:46:22,351
+It closes the exact gap between the intended input contract and the code we were about to record.
+
+722
+01:46:22,351 --> 01:46:29,746
+After the change, we check the file, run the program, and inspect the ordinary results again.
+
+723
+01:46:29,746 --> 01:46:36,216
+We also pass an eccentricity of exactly one and confirm the visible invalid-input status.
+
+724
+01:46:36,216 --> 01:46:44,535
+We do not synthesize a NaN using an operation whose own behavior may be unclear in this language.
+
+725
+01:46:44,535 --> 01:46:53,317
+The source review identifies why the guard is needed, and the finite predicate is tested elsewhere in the package.
+
+726
+01:46:53,317 --> 01:46:57,938
+That keeps the regression example within the language's defined operations.
+
+727
+01:46:57,938 --> 01:47:06,938
+Classify the type error, logarithm domain error, and exponential warning.
+
+728
+01:49:57,938 --> 01:50:02,942
+We have enough pieces now to assemble a small scientific calculation.
+
+729
+01:50:02,942 --> 01:50:06,125
+First, the compound-growth example is deliberately small.
+
+730
+01:50:06,125 --> 01:50:12,493
+It has a rate, a year count, and a call to the real-power API.
+
+731
+01:50:12,493 --> 01:50:15,677
+It prints a factor and a balance.
+
+732
+01:50:15,677 --> 01:50:28,413
+That is a reusable calculation, but it is not an interactive calculator: the input values are constants, and the current lesson does not assume a terminal input API
+
+733
+01:50:28,413 --> 01:50:30,687
+that we have not verified.
+
+734
+01:50:30,687 --> 01:50:32,961
+Now for the real project.
+
+735
+01:50:32,961 --> 01:50:36,600
+We are going to solve an orbit problem.
+
+736
+01:50:36,600 --> 01:50:41,603
+Kepler's equation for an ellipse is E - e sin(E) = M.
+
+737
+01:50:41,603 --> 01:50:46,151
+The known values are eccentricity e and mean anomaly M.
+
+738
+01:50:46,151 --> 01:50:48,426
+We want eccentric anomaly E.
+
+739
+01:50:48,426 --> 01:50:56,158
+There is no algebraic rearrangement that gives E directly with elementary functions, so we use numerical methods.
+
+740
+01:50:56,158 --> 01:50:58,887
+The first decision is the domain.
+
+741
+01:50:58,887 --> 01:51:04,800
+For an ellipse, eccentricity must be at least zero and less than one.
+
+742
+01:51:04,800 --> 01:51:11,168
+The mean anomaly is in radians and we keep it between zero and tau.
+
+743
+01:51:11,168 --> 01:51:14,806
+That gives a convenient bracket for the solution.
+
+744
+01:51:14,806 --> 01:51:22,084
+If the input is outside that region, our function returns an invalid-input status before calling sine.
+
+745
+01:51:22,084 --> 01:51:28,452
+This is better than letting a later calculation fail in a less obvious way.
+
+746
+01:51:28,452 --> 01:51:35,729
+I am going to type this file in layers so each compiler run has one job.
+
+747
+01:51:35,729 --> 01:51:37,549
+First come the imports.
+
+748
+01:51:37,549 --> 01:51:49,374
+The conversion import is for the finite check; the trigonometry import supplies sine, cosine, and tau; the root import is used later for the true-anomaly component.
+
+749
+01:51:49,374 --> 01:51:54,833
+Then I type four status constants and the tolerance and maximum-iteration settings.
+
+750
+01:51:54,833 --> 01:52:03,020
+Those names keep a raw integer such as negative three from appearing without context in the solver body.
+
+751
+01:52:03,020 --> 01:52:05,749
+Next I type the KeplerSolution structure.
+
+752
+01:52:05,749 --> 01:52:10,752
+It has four fields: eccentric anomaly, residual, iteration count, and status.
+
+753
+01:52:10,752 --> 01:52:14,391
+That lets both algorithms return the same shape.
+
+754
+01:52:14,391 --> 01:52:22,123
+A caller can print or check the outcome without guessing whether a bare floating value means success.
+
+755
+01:52:22,123 --> 01:52:26,671
+The small constructor function below it fills each field explicitly.
+
+756
+01:52:26,671 --> 01:52:37,133
+I like this because the success and failure paths now return a complete record, even when there is no valid anomaly to report.
+
+757
+01:52:37,133 --> 01:52:40,317
+Now the residual function is intentionally short.
+
+758
+01:52:40,317 --> 01:52:46,684
+I type E - e * sin(E) - M in terms of the Vitte variable names.
+
+759
+01:52:46,684 --> 01:52:55,326
+Before we move on, check the sign: we want the expression to be zero when Kepler's equation is satisfied.
+
+760
+01:52:55,326 --> 01:53:06,243
+If I had written plus M, my solver could still iterate and eventually return a number, but it would be solving the wrong equation.
+
+761
+01:53:06,243 --> 01:53:15,794
+A one-line unit test of the residual at a known point is a good way to catch that kind of mistake.
+
+762
+01:53:15,794 --> 01:53:22,617
+At the top of each solver I type the finite checks before the range checks.
+
+763
+01:53:22,617 --> 01:53:25,346
+Then the ordinary domain comparisons follow.
+
+764
+01:53:25,346 --> 01:53:34,898
+This ordering makes the contract easy to read: first reject NaN and infinity, then reject finite values outside the model's range.
+
+765
+01:53:34,898 --> 01:53:47,633
+I am not trying to convert every invalid input into a compiler error; the values arrive at runtime, so the solver returns a status that the caller can
+
+766
+01:53:47,633 --> 01:53:48,088
+inspect.
+
+767
+01:53:48,088 --> 01:53:53,546
+When you follow along, pause after each layer and run vitte check.
+
+768
+01:53:53,546 --> 01:53:59,459
+If the import fails, fix the import path before adding a function body.
+
+769
+01:53:59,459 --> 01:54:04,462
+If the structure fails, fix the declaration before creating the constructor.
+
+770
+01:54:04,462 --> 01:54:08,101
+This small cadence makes diagnostics easier to read.
+
+771
+01:54:08,101 --> 01:54:17,653
+A single missing import can make several later names unknown, and editing all of them at once obscures the original cause.
+
+772
+01:54:17,653 --> 01:54:24,475
+The residual function is one line: E minus e times sine of E minus M.
+
+773
+01:54:24,475 --> 01:54:26,295
+Keep the units consistent.
+
+774
+01:54:26,295 --> 01:54:29,024
+E and M are both radians.
+
+775
+01:54:29,024 --> 01:54:31,298
+The trig call takes radians.
+
+776
+01:54:31,298 --> 01:54:39,030
+If I slip and call the degree version, the program might still compile but the equation changes.
+
+777
+01:54:39,030 --> 01:54:45,853
+The compiler cannot infer the unit from an f64, so variable names and tests matter.
+
+778
+01:54:45,853 --> 01:54:47,672
+Let's look at bisection.
+
+779
+01:54:47,672 --> 01:54:51,311
+We begin with lower zero and upper tau.
+
+780
+01:54:51,311 --> 01:54:55,405
+At each step, the midpoint is halfway between them.
+
+781
+01:54:55,405 --> 01:54:56,769
+Compute the residual.
+
+782
+01:54:56,769 --> 01:55:04,047
+If it is small enough, return the midpoint, the residual, the number of iterations, and success.
+
+783
+01:55:04,047 --> 01:55:11,324
+If the residual is negative, the root lies to the right, so move the lower boundary.
+
+784
+01:55:11,324 --> 01:55:13,598
+Otherwise move the upper boundary.
+
+785
+01:55:13,598 --> 01:55:16,782
+Then repeat, up to the maximum count.
+
+786
+01:55:16,782 --> 01:55:19,966
+Why does that bracket contain a root?
+
+787
+01:55:19,966 --> 01:55:28,608
+At E equal to zero, the residual is minus M, which is not positive for M in our domain.
+
+788
+01:55:28,608 --> 01:55:37,250
+At E equal to tau, sine is zero and the residual is tau minus M, which is not negative.
+
+789
+01:55:37,250 --> 01:55:41,798
+The function is continuous, so it crosses zero somewhere between.
+
+790
+01:55:41,798 --> 01:55:50,440
+And because the derivative is positive for eccentricity less than one, there is only one root in that interval.
+
+791
+01:55:50,440 --> 01:55:53,169
+Those statements justify the bisection setup.
+
+792
+01:55:53,169 --> 01:55:54,534
+Now Newton's method.
+
+793
+01:55:54,534 --> 01:55:55,899
+Start from M.
+
+794
+01:55:55,899 --> 01:55:59,537
+Evaluate sine and cosine at the current estimate.
+
+795
+01:55:59,537 --> 01:56:05,450
+The residual is f(E), and the derivative is 1 - e cos(E).
+
+796
+01:56:05,450 --> 01:56:08,179
+Newton subtracts residual divided by derivative.
+
+797
+01:56:08,179 --> 01:56:19,095
+We check the trig statuses, check that the derivative is positive, cap the loop at thirty-two iterations, and stop when the correction is small.
+
+798
+01:56:19,095 --> 01:56:23,189
+Then we recompute the residual at the new estimate.
+
+799
+01:56:23,189 --> 01:56:32,286
+That last recomputation catches a common reporting mistake: printing the residual from the old iterate next to the new value.
+
+800
+01:56:32,286 --> 01:56:38,654
+The correction and the residual have different units, even though both are angles here.
+
+801
+01:56:38,654 --> 01:56:41,838
+A small correction is one convergence signal.
+
+802
+01:56:41,838 --> 01:56:44,112
+A small residual is another.
+
+803
+01:56:44,112 --> 01:56:51,844
+We report the residual because it directly tells us how well the returned value satisfies the equation.
+
+804
+01:56:51,844 --> 01:56:54,118
+We use both while solving.
+
+805
+01:56:54,118 --> 01:57:04,125
+For a production numerical library, we would analyze the stopping rule and range of inputs more deeply than this lesson project does.
+
+806
+01:57:04,125 --> 01:57:10,947
+The example uses eccentricity 0.8, mean anomaly 2 radians, and semi-major axis 7000 kilometres.
+
+807
+01:57:10,947 --> 01:57:14,586
+Bisection takes about forty-two iterations for our tolerance.
+
+808
+01:57:14,586 --> 01:57:16,405
+Newton takes about five.
+
+809
+01:57:16,405 --> 01:57:20,044
+The displayed E is around 2.48704 radians.
+
+810
+01:57:20,044 --> 01:57:33,689
+The residuals are about 7.8 times ten to the minus thirteen for bisection and around negative 2.2 times ten to the minus sixteen for Newton in this verified
+
+811
+01:57:33,689 --> 01:57:34,144
+run.
+
+812
+01:57:34,144 --> 01:57:37,783
+Watch what I type around the bisection loop.
+
+813
+01:57:37,783 --> 01:57:44,151
+The lower and upper bounds are mutable because every successful iteration narrows the interval.
+
+814
+01:57:44,151 --> 01:57:49,154
+The midpoint is computed as lower plus half of the width.
+
+815
+01:57:49,154 --> 01:57:59,615
+That spelling avoids forming lower plus upper first, which can overflow for very large endpoints even when the midpoint itself would be representable.
+
+816
+01:57:59,615 --> 01:58:06,438
+Our current endpoints are small, but the form is a useful habit in numerical code.
+
+817
+01:58:06,438 --> 01:58:13,261
+I calculate the residual at the midpoint and test its absolute size against the tolerance.
+
+818
+01:58:13,261 --> 01:58:21,903
+If it is small enough, I return the midpoint with the number of completed iterations and the success code.
+
+819
+01:58:21,903 --> 01:58:25,996
+Otherwise the sign tells us which endpoint to move.
+
+820
+01:58:25,996 --> 01:58:30,090
+I increment the counter exactly once per attempted midpoint.
+
+821
+01:58:30,090 --> 01:58:36,003
+When the loop limit is reached, I return the last estimate with not-converged.
+
+822
+01:58:36,003 --> 01:58:45,100
+We can inspect that estimate for debugging, but the status prevents the caller from treating it as a guaranteed solution.
+
+823
+01:58:45,100 --> 01:58:49,193
+Now I type Newton's derivative next to the residual.
+
+824
+01:58:49,193 --> 01:59:01,929
+Deriving it by hand is worth a pause: the derivative of E is one, and the derivative of negative e times sine E is negative e times cosine
+
+825
+01:59:01,929 --> 01:59:02,384
+E.
+
+826
+01:59:02,384 --> 01:59:08,751
+Mean anomaly is a constant with respect to E, so its derivative is zero.
+
+827
+01:59:08,751 --> 01:59:11,480
+That gives 1 - e cos(E).
+
+828
+01:59:11,480 --> 01:59:14,209
+The update is estimate -= residual / derivative.
+
+829
+01:59:14,209 --> 01:59:21,942
+If I accidentally use a plus sign there, I move away from the root for this formulation.
+
+830
+01:59:21,942 --> 01:59:31,039
+The sign in the equation, the sign in the derivative, and the subtraction in Newton's update all have to agree.
+
+831
+01:59:31,039 --> 01:59:37,406
+After the update I compute the residual again at the new estimate before returning.
+
+832
+01:59:37,406 --> 01:59:44,229
+That is a tiny line with a big effect on the honesty of the output.
+
+833
+01:59:44,229 --> 01:59:52,416
+Without it, the displayed E would refer to one iterate and the displayed residual to the previous one.
+
+834
+01:59:52,416 --> 01:59:56,055
+Those numbers would not describe the same candidate.
+
+835
+01:59:56,055 --> 02:00:04,242
+A good result structure should contain measurements of the returned value, not stale measurements from an earlier step.
+
+836
+02:00:04,242 --> 02:00:11,974
+Before we finish the terminal pass, I want to make one small, real type mistake on purpose.
+
+837
+02:00:11,974 --> 02:00:16,978
+In the debugging example, the square-root call receives the string four.
+
+838
+02:00:16,978 --> 02:00:25,165
+I run the check and read E0401: the function expects an f64, while this argument is a string.
+
+839
+02:00:25,165 --> 02:00:28,349
+The compiler points to the exact call.
+
+840
+02:00:28,349 --> 02:00:37,445
+I switch to the corrected copy, where that argument is 4.0, run the check again, and the diagnostic disappears.
+
+841
+02:00:37,445 --> 02:00:40,174
+Nothing about the numerical algorithm changed.
+
+842
+02:00:40,174 --> 02:00:50,181
+This is a type error caught before execution, and the compiler's message gives us the expected type we need to fix it.
+
+843
+02:00:50,181 --> 02:00:56,094
+I am also typing the finite-input guard that we added during the review.
+
+844
+02:00:56,094 --> 02:01:01,097
+Before this correction, a NaN could pass both ordinary interval comparisons.
+
+845
+02:01:01,097 --> 02:01:11,104
+The status checks in the trigonometry call might eventually stop the method, but that is a much later and less precise report.
+
+846
+02:01:11,104 --> 02:01:18,381
+The conversion helper lets us reject non-finite eccentricity and anomaly directly at the public solver boundary.
+
+847
+02:01:18,381 --> 02:01:28,843
+I run the check now; if it fails, I read the first compiler message and correct that one issue before changing anything else.
+
+848
+02:01:28,843 --> 02:01:34,755
+The first attempt at a numerical program does not have to be perfect.
+
+849
+02:01:34,755 --> 02:01:40,214
+What matters is that we notice the assumption and can revise it.
+
+850
+02:01:40,214 --> 02:01:45,217
+I started with range comparisons because the ellipse domain is clear.
+
+851
+02:01:45,217 --> 02:01:54,314
+During review, I asked what happens to unordered values and checked the language's NaN comparison behavior against the package source.
+
+852
+02:01:54,314 --> 02:01:58,862
+Then I added the finite predicate already present in Math.
+
+853
+02:01:58,862 --> 02:02:10,688
+That is the kind of small, explainable correction we want in a real code review: identify a concrete input, explain why the old check misses it,
+
+854
+02:02:10,688 --> 02:02:14,327
+and add a guard with a tested contract.
+
+855
+02:02:14,327 --> 02:02:20,694
+I found one more issue while checking the final source against the status contract.
+
+856
+02:02:20,694 --> 02:02:24,333
+The residual helper originally returned only an f64.
+
+857
+02:02:24,333 --> 02:02:29,336
+It called the package sine function but discarded the accompanying status.
+
+858
+02:02:29,336 --> 02:02:42,072
+The validated orbit range makes ordinary sine calls succeed in our sample, so the printed answer did not change; still, the helper erased information it was supposed to
+
+859
+02:02:42,072 --> 02:02:42,527
+preserve.
+
+860
+02:02:42,527 --> 02:02:53,898
+I changed the return type to MathTrigResult, kept the sine status, and made both solvers stop with the math-error status if the residual calculation fails.
+
+861
+02:02:53,898 --> 02:02:58,901
+Newton also recomputes and checks the final residual before reporting success.
+
+862
+02:02:58,901 --> 02:03:08,453
+This is a review correction, not a failure hidden in the output, and it keeps the source honest for future inputs.
+
+863
+02:03:08,453 --> 02:03:14,821
+The radius formula is typed only after the solver output has a successful status.
+
+864
+02:03:14,821 --> 02:03:18,459
+In this fixed demonstration, both methods report success.
+
+865
+02:03:18,459 --> 02:03:25,737
+In an interactive application, the caller should branch on each result status before calculating the radius.
+
+866
+02:03:25,737 --> 02:03:36,198
+If the bisection result succeeds but Newton does not, the program may still display the bisection answer while clearly reporting the Newton failure.
+
+867
+02:03:36,198 --> 02:03:44,385
+Do not silently substitute one method's value for the other's; that would erase which algorithm actually produced it.
+
+868
+02:03:44,385 --> 02:03:48,934
+The orbital formula also gives us a convenient unit check.
+
+869
+02:03:48,934 --> 02:03:57,576
+The factor in parentheses is dimensionless, and the semi-major axis is in kilometres, so the radius remains in kilometres.
+
+870
+02:03:57,576 --> 02:04:03,489
+If the semi-major axis were entered in metres, the output would be metres.
+
+871
+02:04:03,489 --> 02:04:07,127
+The floating type does not encode those units.
+
+872
+02:04:07,127 --> 02:04:14,405
+We print the unit alongside the field and keep it consistent in the variable name semi_major_axis_km.
+
+873
+02:04:14,405 --> 02:04:22,137
+Let us connect that radius expression to the geometry instead of treating it as a memorized formula.
+
+874
+02:04:22,137 --> 02:04:33,053
+In the ellipse's plane, the eccentric anomaly gives the coordinates x = a * (cos(E) - e) and y = a * sqrt(1 - e*e) * sin(E).
+
+875
+02:04:33,053 --> 02:04:44,424
+The radius is the distance from the focus, so we can derive it from the distance relation and simplify to a * (1 - e*cos(E)).
+
+876
+02:04:44,424 --> 02:04:53,976
+The result is positive for a valid ellipse: because cosine is at most one, the factor is at least 1 - e,
+
+877
+02:04:53,976 --> 02:04:58,070
+and our domain requires e to stay below one.
+
+878
+02:04:58,070 --> 02:05:04,892
+This is a useful guard against a hidden zero denominator in the later angle formulas.
+
+879
+02:05:04,892 --> 02:05:09,441
+The true anomaly is the geometric angle at the focus.
+
+880
+02:05:09,441 --> 02:05:14,899
+We do not have to call an inverse tangent to inspect it.
+
+881
+02:05:14,899 --> 02:05:21,721
+The sine and cosine identities can be written directly in terms of E and e.
+
+882
+02:05:21,721 --> 02:05:28,089
+Sine is sqrt(1 - e*e) * sin(E) divided by 1 - e*cos(E).
+
+883
+02:05:28,089 --> 02:05:33,092
+Cosine is cos(E) - e divided by that same positive denominator.
+
+884
+02:05:33,092 --> 02:05:36,731
+Those are the two expressions in the program.
+
+885
+02:05:36,731 --> 02:05:44,009
+I am keeping both values because they preserve quadrant information that a single ratio could lose.
+
+886
+02:05:44,009 --> 02:05:53,560
+The package source currently gives us the pieces we verified, so this is a concrete derivation with no unverified arctangent shortcut.
+
+887
+02:05:53,560 --> 02:05:59,473
+As a consistency check, square the computed sine and cosine and add them.
+
+888
+02:05:59,473 --> 02:06:04,476
+The result should be close to one within the chosen tolerance.
+
+889
+02:06:04,476 --> 02:06:10,389
+If it is far away, inspect the denominator and the square-root term first.
+
+890
+02:06:10,389 --> 02:06:19,031
+Also print the original eccentric anomaly and both derived values on the same run so the output is traceable.
+
+891
+02:06:19,031 --> 02:06:29,038
+This identity check cannot certify every orbital case, but it can catch a sign typo in one of these two formulas quickly.
+
+892
+02:06:29,038 --> 02:06:31,767
+There is a modeling boundary here.
+
+893
+02:06:31,767 --> 02:06:34,951
+The equations describe the idealized two-body ellipse.
+
+894
+02:06:34,951 --> 02:06:41,773
+A real spacecraft trajectory may need perturbations, forces, coordinate frames, time standards, and uncertainty estimates.
+
+895
+02:06:41,773 --> 02:06:44,957
+Our code is a numerical-method teaching project.
+
+896
+02:06:44,957 --> 02:06:57,238
+The geometry is useful and the calculation is real, but this executable does not claim to plan a mission or predict a flight path to operational standards.
+
+897
+02:06:57,238 --> 02:07:02,696
+Then the orbital radius follows from r = a * (1 - e cos(E)).
+
+898
+02:07:02,696 --> 02:07:09,064
+The program also derives sine and cosine of true anomaly from E and e.
+
+899
+02:07:09,064 --> 02:07:16,341
+We print sine and cosine rather than pretending to have an arctangent API in the project.
+
+900
+02:07:16,341 --> 02:07:19,070
+Every trig call has a status.
+
+901
+02:07:19,070 --> 02:07:21,345
+We print those statuses too.
+
+902
+02:07:21,345 --> 02:07:26,348
+The result is around 11,442.6 kilometres for these inputs.
+
+903
+02:07:26,348 --> 02:07:31,351
+Let's compare the values with the independent reference in the audit.
+
+904
+02:07:31,351 --> 02:07:36,809
+It was computed with Python's standard-library math and a separate bisection calculation.
+
+905
+02:07:36,809 --> 02:07:42,267
+The references agree to the digits justified by the residual and display.
+
+906
+02:07:42,267 --> 02:07:49,090
+This is not a formal proof, and Python's math library is not an exact oracle.
+
+907
+02:07:49,090 --> 02:07:56,367
+It is an independent cross-check that gives us more confidence than running the same function twice.
+
+908
+02:07:56,367 --> 02:08:01,826
+The recorded run uses eccentricity 0.8 and mean anomaly 2.0.
+
+909
+02:08:01,826 --> 02:08:12,287
+The source keeps those values visible near the bottom of the file so that changing an input does not require changing either solver.
+
+910
+02:08:12,287 --> 02:08:22,748
+On your copy, first set eccentricity to 0.2 and mean anomaly to 1.0, then run the program and read both statuses.
+
+911
+02:08:22,748 --> 02:08:28,206
+Note the iteration counts, residuals, and difference between the two returned anomalies.
+
+912
+02:08:28,206 --> 02:08:34,574
+Restore the original values and try eccentricity 0.95 with mean anomaly 0.1.
+
+913
+02:08:34,574 --> 02:08:40,032
+That second case is closer to the edge of the ellipse model.
+
+914
+02:08:40,032 --> 02:08:46,400
+Watch whether Newton's correction remains well behaved and whether the bracket still protects bisection.
+
+915
+02:08:46,400 --> 02:08:55,042
+We are observing this implementation on these inputs; we are not proving every high-eccentricity case by sampling two values.
+
+916
+02:08:55,042 --> 02:08:58,226
+Next change eccentricity to exactly 1.0.
+
+917
+02:08:58,226 --> 02:09:05,503
+The domain guard should return the invalid-input status immediately, and the iteration count should remain zero.
+
+918
+02:09:05,503 --> 02:09:10,052
+This is a useful check of where the failure occurred.
+
+919
+02:09:10,052 --> 02:09:18,694
+If the solver had entered its loop and failed later, the count and status would tell a different story.
+
+920
+02:09:18,694 --> 02:09:23,242
+Keep both outputs on screen long enough to compare them.
+
+921
+02:09:23,242 --> 02:09:29,155
+After those experiments, return to the default inputs and compile and run again.
+
+922
+02:09:29,155 --> 02:09:33,249
+That final run belongs in your numerical test record.
+
+923
+02:09:33,249 --> 02:09:40,071
+It ensures that the interesting experiments did not leave the source in a modified state.
+
+924
+02:09:40,071 --> 02:09:49,168
+In the recorded terminal pass I show the exact compiler version, the default input run, and the real diagnostic example.
+
+925
+02:09:49,168 --> 02:10:01,449
+The result is reproducible only with the same source, same compiler, package source path, and host behavior; the command line records the first three of those conditions.
+
+926
+02:10:01,449 --> 02:10:07,817
+A quick honest limitation: this project is a teaching calculator with fixed input values.
+
+927
+02:10:07,817 --> 02:10:10,546
+It is not a mission-planning tool.
+
+928
+02:10:10,546 --> 02:10:17,368
+It omits perturbations, uncertainty propagation, time systems, coordinate transformations, and validation against flight dynamics software.
+
+929
+02:10:17,368 --> 02:10:27,375
+What it does show is the complete path from a mathematical equation to a typed Vitte program with domain checks, two solvers,
+
+930
+02:10:27,375 --> 02:10:30,104
+statuses, residuals, and an independent comparison.
+
+931
+02:10:30,104 --> 02:10:36,926
+We're going to spend six minutes changing one orbit input and checking what actually changed.
+
+932
+02:10:36,926 --> 02:10:45,568
+Try eccentricity 0.2 and mean anomaly 1.0, then try eccentricity 0.95 and mean anomaly 0.1.
+
+933
+02:10:45,568 --> 02:10:49,662
+Record E, iterations, residual, and status for each solver.
+
+934
+02:10:49,662 --> 02:10:57,849
+Do not just say that one method is faster; compare the cases and say what the evidence supports.
+
+935
+02:10:57,849 --> 02:11:06,849
+Change Kepler inputs and record both solutions, iteration counts, residuals, and statuses.
+
+936
+02:16:57,849 --> 02:17:00,626
+Let's finish with a few exercises.
+
+937
+02:17:00,626 --> 02:17:04,329
+Pause the video if you need more time.
+
+938
+02:17:04,329 --> 02:17:09,420
+The exercise folder has fifteen prompts and the solutions are separate.
+
+939
+02:17:09,420 --> 02:17:20,528
+I will not rush through all fifteen on screen; the goal is for you to work them, not watch me read an answer key.
+
+940
+02:17:20,528 --> 02:17:33,024
+First exercise: extend the checked-arithmetic test with the largest signed i32 value you can construct safely, and test the boundary just above it with a checked addition.
+
+941
+02:17:33,024 --> 02:17:37,190
+Before you code, write down what status you expect.
+
+942
+02:17:37,190 --> 02:17:41,355
+Then run the program and compare the actual status.
+
+943
+02:17:41,355 --> 02:17:50,149
+The solution notes explain the selected inputs and why the test avoids overflowing while it creates the input values.
+
+944
+02:17:50,149 --> 02:17:52,926
+Pause here for about a minute.
+
+945
+02:17:52,926 --> 02:17:54,314
+Try it now.
+
+946
+02:17:54,314 --> 02:18:03,571
+If the test fails, check whether you are asserting the returned status or accidentally using the result payload after failure.
+
+947
+02:18:03,571 --> 02:18:09,125
+Second exercise: add sine at ninety degrees and one hundred eighty degrees.
+
+948
+02:18:09,125 --> 02:18:16,067
+Use the degree-specific function and compare the values against one and zero with a tolerance.
+
+949
+02:18:16,067 --> 02:18:22,084
+Then make a deliberate unit mistake by passing ninety to the radians function.
+
+950
+02:18:22,084 --> 02:18:23,010
+What changes?
+
+951
+02:18:23,010 --> 02:18:32,266
+The answer should remind you that a type checker cannot detect every semantic unit mismatch when both inputs are f64.
+
+952
+02:18:32,266 --> 02:18:33,192
+Pause again.
+
+953
+02:18:33,192 --> 02:18:36,895
+Write the test before looking at the solution.
+
+954
+02:18:36,895 --> 02:18:43,837
+A short property test can catch a unit mistake earlier than a long code review.
+
+955
+02:18:43,837 --> 02:18:51,242
+Third exercise: change the orbit inputs to eccentricity 0.2 and mean anomaly 1.0 radian.
+
+956
+02:18:51,242 --> 02:18:58,648
+Predict whether Newton will need more or fewer iterations than it did for eccentricity 0.8.
+
+957
+02:18:58,648 --> 02:19:00,036
+Run both methods.
+
+958
+02:19:00,036 --> 02:19:06,516
+Check that both report success, inspect both residuals, and compare the two E values.
+
+959
+02:19:06,516 --> 02:19:09,756
+Do not compare only the iteration count.
+
+960
+02:19:09,756 --> 02:19:16,698
+Record the input values next to your output so you can reproduce the result later.
+
+961
+02:19:16,698 --> 02:19:18,549
+Pause for another minute.
+
+962
+02:19:18,549 --> 02:19:25,955
+If your Newton result is not converged, inspect the correction threshold, derivative, and maximum iteration count.
+
+963
+02:19:25,955 --> 02:19:30,583
+Do not just raise the limit until the status disappears.
+
+964
+02:19:30,583 --> 02:19:33,823
+First ask why the current method stopped.
+
+965
+02:19:33,823 --> 02:19:36,137
+Here are short solution checks.
+
+966
+02:19:36,137 --> 02:19:43,079
+The safe checked multiply of 125 by 8 should return 1000 and the success status.
+
+967
+02:19:43,079 --> 02:19:46,782
+The overflow case should return the overflow status.
+
+968
+02:19:46,782 --> 02:19:50,485
+Sine of ninety degrees should be near one.
+
+969
+02:19:50,485 --> 02:19:56,964
+The two orbit methods should return close values, while bisection may use more iterations.
+
+970
+02:19:56,964 --> 02:20:03,907
+The compound factor for five percent over ten annual periods should be near 1.6288946268.
+
+971
+02:20:03,907 --> 02:20:10,386
+The tolerances are in the test file; the printed output is not the assertion.
+
+972
+02:20:10,386 --> 02:20:21,494
+The remaining exercises ask you to add a negative factorial input, test a logarithm just above zero, compare the square-root methods over several inputs,
+
+973
+02:20:21,494 --> 02:20:26,585
+change the integration interval count, and add an invalid orbit input.
+
+974
+02:20:26,585 --> 02:20:37,693
+There are also API-reading tasks: find the exact result structures, record which statuses are warnings, and explain which guarantees the package does not document.
+
+975
+02:20:37,693 --> 02:20:39,545
+These are not busywork.
+
+976
+02:20:39,545 --> 02:20:44,173
+Reading a contract is part of using a library safely.
+
+977
+02:20:44,173 --> 02:20:49,727
+When you have worked through the set, run the entire validation script.
+
+978
+02:20:49,727 --> 02:20:59,909
+It checks the valid examples, runs the assertion program and capstone, and confirms that selected invalid examples still produce their intended diagnostics.
+
+979
+02:20:59,909 --> 02:21:08,240
+A test that passes only because the invalid case was silently removed is not a useful regression test.
+
+980
+02:21:08,240 --> 02:21:11,480
+Keep the negative examples in the course.
+
+981
+02:21:11,480 --> 02:21:17,960
+Use the next six minutes for the three guided tasks in your own checkout.
+
+982
+02:21:17,960 --> 02:21:21,199
+First, add a checked integer boundary assertion.
+
+983
+02:21:21,199 --> 02:21:24,902
+Second, add both degree and radian sine checks.
+
+984
+02:21:24,902 --> 02:21:29,993
+Third, run the two Kepler solvers on a new valid input.
+
+985
+02:21:29,993 --> 02:21:35,084
+When the timer ends, compare your output with the solution notes.
+
+986
+02:21:35,084 --> 02:21:42,489
+The terminal will stay on the task list while you work; there is no sped-up footage.
+
+987
+02:21:42,489 --> 02:21:51,489
+Complete the guided arithmetic, unit, and Kepler regression exercises before checking the solutions.
+
+988
+02:27:42,489 --> 02:27:44,047
+Let's wrap up.
+
+989
+02:27:44,047 --> 02:27:50,278
+We used explicit integer and floating-point types, checked arithmetic, and status values.
+
+990
+02:27:50,278 --> 02:27:56,509
+We saw why decimal-looking values can compare differently in binary floating point.
+
+991
+02:27:56,509 --> 02:28:05,856
+We inspected constants, roots, powers, trig functions, exponentials, logarithms, factorials, and number theory from the actual Math source.
+
+992
+02:28:05,856 --> 02:28:09,490
+Then we solved Kepler's equation two ways.
+
+993
+02:28:09,490 --> 02:28:12,606
+Bisection gave us a reliable bracket.
+
+994
+02:28:12,606 --> 02:28:15,721
+Newton converged faster on this input.
+
+995
+02:28:15,721 --> 02:28:23,510
+We checked status, iterations, residual, units, and an independent reference before trusting the printed radius.
+
+996
+02:28:23,510 --> 02:28:30,260
+That is a much stronger habit than asking whether the program merely compiled.
+
+997
+02:28:30,260 --> 02:28:35,453
+The code and exercise files are in the lesson directory.
+
+998
+02:28:35,453 --> 02:28:47,395
+The registry cannot currently install the published Math release into this compiler version, so the working examples use the repository's local source path.
+
+999
+02:28:47,395 --> 02:28:53,107
+That limitation is documented and visible in the actual install attempt.
+
+1000
+02:28:53,107 --> 02:29:06,088
+For the next lesson, we can build on this with numerical integration, interpolation, and error propagation after verifying the exact APIs available in the package.
+
+1001
+02:29:06,088 --> 02:29:16,473
+Until then, change the inputs, break one assumption at a time, and make the program tell you what it knows.
+
+1002
+02:29:16,473 --> 02:29:20,627
+Thanks for working through the details with me.

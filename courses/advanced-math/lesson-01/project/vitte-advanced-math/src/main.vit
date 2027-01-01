@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
+#import <math/arithmetic>
+#import <math/conversion>
+#import <math/error>
+#import <math/exponential>
+#import <math/factorial>
+#import <math/logarithm>
+#import <math/number_theory>
+#import <math/power>
+#import <math/root>
+#import <math/trigonometry>
+
+const KEPLER_OK: i32 = 0
+const KEPLER_INVALID_INPUT: i32 = -1
+const KEPLER_MATH_ERROR: i32 = -2
+const KEPLER_NOT_CONVERGED: i32 = -3
+const KEPLER_TOLERANCE: f64 = 1.0e-12
+const KEPLER_MAX_ITERATIONS: i32 = 128
+
+struct KeplerSolution
+    eccentric_anomaly: f64
+    residual: f64
+    iterations: i32
+    status: i32
+
+proc kepler_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+
+    return value
+
+proc kepler_solution(value: f64, residual: f64, iterations: i32, status: i32) -> KeplerSolution
+    mut result: KeplerSolution
+
+    result.eccentric_anomaly = value
+    result.residual = residual
+    result.iterations = iterations
+    result.status = status
+
+    return result
+
+proc kepler_residual(eccentric_anomaly: f64, eccentricity: f64, mean_anomaly: f64) -> MathTrigResult
+    const sine = math_trig_sin(eccentric_anomaly)
+    mut result: MathTrigResult
+
+    result.value = 0.0
+    result.status = sine.status
+
+    if sine.status != MATH_TRIG_OK
+        return result
+
+    result.value = eccentric_anomaly - eccentricity * sine.value - mean_anomaly
+    return result
+
+proc kepler_bisection(eccentricity: f64, mean_anomaly: f64) -> KeplerSolution
+    if not math_conversion_is_finite(eccentricity) or not math_conversion_is_finite(mean_anomaly)
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    if eccentricity < 0.0 or eccentricity >= 1.0
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    if mean_anomaly < 0.0 or mean_anomaly > MATH_TRIG_TAU
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    mut lower: f64 = 0.0
+    mut upper: f64 = MATH_TRIG_TAU
+    mut middle: f64 = 0.0
+    mut residual: f64 = 0.0
+    mut iteration: i32 = 0
+
+    while iteration < KEPLER_MAX_ITERATIONS
+        middle = lower + (upper - lower) / 2.0
+        const residual_result = kepler_residual(middle, eccentricity, mean_anomaly)
+
+        if residual_result.status != MATH_TRIG_OK
+            return kepler_solution(middle, residual, iteration, KEPLER_MATH_ERROR)
+
+        residual = residual_result.value
+
+        if kepler_abs(residual) <= KEPLER_TOLERANCE
+            return kepler_solution(middle, residual, iteration + 1, KEPLER_OK)
+
+        if residual < 0.0
+            lower = middle
+        else
+            upper = middle
+
+        iteration += 1
+
+    return kepler_solution(middle, residual, iteration, KEPLER_NOT_CONVERGED)
+
+proc kepler_newton(eccentricity: f64, mean_anomaly: f64) -> KeplerSolution
+    if not math_conversion_is_finite(eccentricity) or not math_conversion_is_finite(mean_anomaly)
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    if eccentricity < 0.0 or eccentricity >= 1.0
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    if mean_anomaly < 0.0 or mean_anomaly > MATH_TRIG_TAU
+        return kepler_solution(0.0, 0.0, 0, KEPLER_INVALID_INPUT)
+
+    mut estimate = mean_anomaly
+    mut residual: f64 = 0.0
+    mut iteration: i32 = 0
+
+    while iteration < 32
+        const sine = math_trig_sin(estimate)
+        const cosine = math_trig_cos(estimate)
+        const residual_result = kepler_residual(estimate, eccentricity, mean_anomaly)
+        const derivative = 1.0 - eccentricity * cosine.value
+
+        if sine.status != MATH_TRIG_OK or cosine.status != MATH_TRIG_OK or residual_result.status != MATH_TRIG_OK
+            return kepler_solution(estimate, residual, iteration, KEPLER_MATH_ERROR)
+
+        residual = residual_result.value
+
+        if derivative <= 0.0
+            return kepler_solution(estimate, residual, iteration, KEPLER_MATH_ERROR)
+
+        const correction = residual / derivative
+        estimate -= correction
+        iteration += 1
+
+        if kepler_abs(correction) <= KEPLER_TOLERANCE
+            const final_residual = kepler_residual(estimate, eccentricity, mean_anomaly)
+
+            if final_residual.status != MATH_TRIG_OK
+                return kepler_solution(estimate, residual, iteration, KEPLER_MATH_ERROR)
+
+            residual = final_residual.value
+            return kepler_solution(estimate, residual, iteration, KEPLER_OK)
+
+    const final_residual = kepler_residual(estimate, eccentricity, mean_anomaly)
+
+    if final_residual.status != MATH_TRIG_OK
+        return kepler_solution(estimate, residual, iteration, KEPLER_MATH_ERROR)
+
+    residual = final_residual.value
+    return kepler_solution(estimate, residual, iteration, KEPLER_NOT_CONVERGED)
+
+proc main()
+    # Fixed, disclosed example inputs: no interactive terminal API is assumed.
+    const eccentricity: f64 = 0.8
+    const mean_anomaly: f64 = 2.0
+    const semi_major_axis_km: f64 = 7000.0
+    const bisection = kepler_bisection(eccentricity, mean_anomaly)
+    const newton = kepler_newton(eccentricity, mean_anomaly)
+    const invalid_eccentricity = kepler_newton(1.0, mean_anomaly)
+    const sine_e = math_trig_sin(bisection.eccentric_anomaly)
+    const cosine_e = math_trig_cos(bisection.eccentric_anomaly)
+    const root_term = math_root_sqrt(1.0 - eccentricity * eccentricity)
+    const radius_km = semi_major_axis_km * (1.0 - eccentricity * cosine_e.value)
+    const true_sine = root_term.value * sine_e.value / (1.0 - eccentricity * cosine_e.value)
+    const true_cosine = (cosine_e.value - eccentricity) / (1.0 - eccentricity * cosine_e.value)
+
+    println("Kepler orbit calculator — elliptical orbit")
+    println("eccentricity e")
+    println(eccentricity)
+    println("mean anomaly M in radians")
+    println(mean_anomaly)
+    println("bisection: eccentric anomaly, residual, iterations, status")
+    println(bisection.eccentric_anomaly)
+    println(bisection.residual)
+    println(bisection.iterations)
+    println(bisection.status)
+    println("Newton: eccentric anomaly, residual, iterations, status")
+    println(newton.eccentric_anomaly)
+    println(newton.residual)
+    println(newton.iterations)
+    println(newton.status)
+    println("radius for semi-major axis 7000 km")
+    println(radius_km)
+    println("true anomaly sine and cosine")
+    println(true_sine)
+    println(true_cosine)
+    println("sine and cosine API statuses")
+    println(sine_e.status)
+    println(cosine_e.status)
+    println(root_term.status)
+    println("rejected eccentricity e = 1 status")
+    println(invalid_eccentricity.status)

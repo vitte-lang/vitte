@@ -8,9 +8,24 @@ section_url: /downloads/
 
 # Downloads
 
-The recorded macOS installer is a historical artifact from the former QBE backend. It is not a package for the LLVM-only compiler in this checkout. No Linux, Windows, FreeBSD, or Solaris compiler installer is attached to that release. Formats supported by source scripts are not published downloads.
+The recorded macOS installer is a historical artifact from the former QBE backend. It is not a package for the LLVM-only compiler candidate in this checkout. No Linux, Windows, FreeBSD, or Solaris compiler installer is attached to that release. Formats supported by source scripts are not automatically published downloads.
 
-The separate [Debian/Ubuntu APT repository](https://github.com/vitte-lang/apt-vitte) lists a package with source version `1.0_12.2026_4`; its repository README says the binary bundles QBE 1.3. It is not a validated distribution of this checkout's LLVM backend. This page does not present it as an LLVM compiler download.
+The signed [Debian/Ubuntu APT repository](https://github.com/vitte-lang/apt-vitte) currently publishes `1.0_12.2026_4` for amd64 and arm64. That package uses QBE 1.3; it is not the unpublished LLVM candidate `2.1_01.2026`.
+
+## Package-manager status
+
+APT is the only one of these channels with a public signed stable repository,
+and its current package is the earlier QBE compiler. The FreeBSD port is an
+out-of-tree QBE candidate with no public `pkg` repository and no native FreeBSD
+validation. An RPM candidate passed Fedora 45 x86_64 and aarch64 build/install
+smoke checks, but publication is disabled. The public Homebrew and MacPorts
+recipes still point to the QBE compiler; their LLVM candidates are not
+published. See the [installation status table]({{ '/installation/' | relative_url }})
+and the individual [APT]({{ '/installation/apt/' | relative_url }}),
+[FreeBSD]({{ '/installation/freebsd/' | relative_url }}),
+[RPM]({{ '/installation/rpm/' | relative_url }}),
+[Homebrew]({{ '/installation/homebrew/' | relative_url }}), and
+[MacPorts]({{ '/installation/macports/' | relative_url }}) pages.
 
 ## Historical compiler asset (QBE backend)
 
@@ -39,10 +54,6 @@ shasum -a 256 Vitte-Core-1.0_12.2026-macOS_ARM64.pkg
 The recorded package bundles QBE and was built for the previous compiler
 pipeline. Do not use it as an LLVM compiler installer. A future LLVM macOS
 package must carry its matching LLVM runtime libraries and dependency notices.
-
-## MacPorts source installation
-
-Vitte also maintains a separate [MacPorts overlay](https://github.com/vitte-lang/macports-vitte). It is not a downloadable installer or a port in the official `macports-ports` catalogue. The overlay lives outside this checkout and its formula must be updated for the LLVM-only compiler before it can be treated as compatible. See [Installation]({{ '/installation/' | relative_url }}) for the current source-install path.
 
 ## Payload audit
 

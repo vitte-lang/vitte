@@ -24,6 +24,12 @@ jobs:
       - name: Check out the tagged source
         uses: actions/checkout@v4
 
+      - name: Read Core version
+        run: |
+          version=$(awk -F '"' '/^version = / {print $2; exit}' package/core/vitte.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "CORE_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Install LLVM
         run: |
           brew install llvm openssl@3
@@ -92,7 +98,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Registry already contains this exact release."
           else
-            git commit -m "Publish Vitte Core 1.0.0"
+            git commit -m "Publish Vitte Core $CORE_VERSION"
             git push origin HEAD:main
           fi
 
@@ -104,7 +110,7 @@ jobs:
               && curl --fail --silent https://vitte-lang.org/packages/core/documentation.txt -o "$RUNNER_TEMP/core-documentation.txt" \
               && test "$(wc -c < "$RUNNER_TEMP/core-documentation.txt")" -ge 5000000 \
               && curl --fail --silent https://vitte-lang.org/packages/core/ -o "$RUNNER_TEMP/core-page.html" \
-              && grep -q 'vitte install core@1.0.0' "$RUNNER_TEMP/core-page.html" \
+              && grep -Fq "vitte install core@$CORE_VERSION" "$RUNNER_TEMP/core-page.html" \
               && grep -q 'core/boolean' "$RUNNER_TEMP/core-page.html"; then
               exit 0
             fi
