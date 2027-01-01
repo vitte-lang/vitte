@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-only AND LicenseRef-VFPL-1.0
+# VITTEFOUNDATION PUBLIC LICENSE
+# Version 1.0 — 2026
+# Copyright (C) 2026 VitteFoundation
+# https://vitte-lang.org/
+
+#import <core/assert>
+#import <math/hyperbolic>
+
+struct OdeState
+    y: f64
+    velocity: f64
+
+proc ode_rhs(state: OdeState) -> OdeState
+    mut derivative: OdeState
+    derivative.y = state.velocity
+    derivative.velocity = state.y
+    return derivative
+
+proc ode_stage(base: OdeState, derivative: OdeState, scale: f64) -> OdeState
+    mut staged: OdeState
+    staged.y = base.y + scale * derivative.y
+    staged.velocity = base.velocity + scale * derivative.velocity
+    return staged
+
+proc ode_rk4_step(state: OdeState, step: f64) -> OdeState
+    const k1 = ode_rhs(state)
+    const k2 = ode_rhs(ode_stage(state, k_1, step * 0.5))
+    const k3 = ode_rhs(ode_stage(state, k2, step * 0.5))
+    const k4 = ode_rhs(ode_stage(state, k3, step))
+
+    mut next: OdeState
+    next.y = state.y + (step / 6.0) * (k1.y + 2.0 * k2.y + 2.0 * k3.y + k4.y)
+    next.velocity = state.velocity + (step / 6.0) * (k1.velocity + 2.0 * k2.velocity + 2.0 * k3.velocity + k4.velocity)
+    return next
+
+proc ode_solve_rk4(endpoint: f64, steps: i32) -> OdeState
+    mut state: OdeState
+    state.y = 0.0
+    state.velocity = 1.0
+
+    if steps <= 0
+        return state
+
+    const step = endpoint / (steps as f64)
+    mut index: i32 = 0
+    while index < steps
+        state = ode_rk4_step(state, step)
+        index += 1
+    return state
+
+proc ode_abs(value: f64) -> f64
+    if value < 0.0
+        return -value
+    return value
+
+proc ode_max_energy_drift(endpoint: f64, steps: i32) -> f64
+    mut state: OdeState
+    state.y = 0.0
+    state.velocity = 1.0
+
+    if steps <= 0
+        return 0.0
+
+    const step = endpoint / (steps as f64)
+    mut maximum: f64 = 0.0
+    mut index: i32 = 0
+    while index < steps
+        state = ode_rk4_step(state, step)
+        const residual = ode_abs(state.velocity * state.velocity - state.y * state.y - 1.0)
+        if residual > maximum
+            maximum = residual
+        index += 1
+    return maximum
+
+proc ode_endpoint_error(endpoint: f64, steps: i32) -> f64
+    const computed = ode_solve_rk4(endpoint, steps)
+    const exact = math_hyperbolic_sinh_checked(endpoint)
+    return ode_abs(computed.y - exact.value)
+
+proc main()
+    const endpoint: f64 = 3.0
+    const steps_24: i32 = 24
+    const steps_48: i32 = 48
+    const steps_96: i32 = 96
+    const steps_192: i32 = 192
+
+    const exact_y = math_hyperbolic_sinh_checked(endpoint)
+    const exact_velocity = math_hyperbolic_cosh_checked(endpoint)
+    const approximation = ode_solve_rk4(endpoint, steps_192)
+    const error_24 = ode_endpoint_error(endpoint, steps_24)
+    const error_48 = ode_endpoint_error(endpoint, steps_48)
+    const error_96 = ode_endpoint_error(endpoint, steps_96)
+    const error_192 = ode_endpoint_error(endpoint, steps_192)
+    const ratio_24_48 = error_24 / error_48
+    const ratio_48_96 = error_48 / error_96
+    const ratio_96_192 = error_96 / error_192
+    const energy_drift = ode_max_energy_drift(endpoint, steps_192)
+
+    core_assert(exact_y.status == MATH_HYPERBOLIC_OK)
+    core_assert(exact_velocity.status == MATH_HYPERBOLIC_OK)
+    core_assert(ode_abs(approximation.y - exact_y.value) < 1.0e-7)
+    core_assert(ode_abs(approximation.velocity - exact_velocity.value) < 1.0e-7)
+    core_assert(error_24 > error_48 and error_48 > error_96 and error_96 > error_192)
+    core_assert(ratio_24_48 > 14.0 and ratio_24_48 < 18.0)
+    core_assert(ratio_48_96 > 14.0 and ratio_48_96 < 18.0)
+    core_assert(ratio_96_192 > 14.0 and ratio_96_192 < 18.0)
+    core_assert(energy_drift < 1.0e-6)
+
+    println("RK4 solution of y'' = y, y(0) = 0, y'(0) = 1")
+    println("endpoint and exact sinh(endpoint)")
+    println(endpoint)
+    println(exact_y.value)
+    println("RK4 y and y' at 192 steps")
+    println(approximation.y)
+    println(approximation.velocity)
+    println("endpoint absolute errors for 24, 48, 96, 192 steps")
+    println(error_24)
+    println(error_48)
+    println(error_96)
+    println(error_192)
+    println("error ratios after each step halving; fourth order approaches 16")
+    println(ratio_24_48)
+    println(ratio_48_96)
+    println(ratio_96_192)
+    println("maximum drift in invariant y_prime squared minus y squared = 1 (192 steps)")
+    println(energy_drift)
+    println("all numerical checks passed")

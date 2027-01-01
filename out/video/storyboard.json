@@ -1,0 +1,565 @@
+{
+  "schema": "vitte-math-video-storyboard@1",
+  "title": "Vitte Math — One-hour numerical methods workshop",
+  "language": "en",
+  "resolution": "1920x1080",
+  "frameRate": 30,
+  "chapterCount": 1,
+  "visualStyle": {
+    "palette": [
+      "#061321",
+      "#0b2637",
+      "#55d9f3",
+      "#ff3e59",
+      "#eaf4fb"
+    ],
+    "font": "Avenir with Menlo code panels",
+    "motion": "slow camera push, moving graph marker, progressive code focus, gentle chapter fades",
+    "logo": "docs/assets/images/vitte-logo.png"
+  },
+  "sections": [
+    {
+      "title": "Vitte Math — From checked arithmetic to an orbital calculator",
+      "events": [
+        {
+          "beats": [
+            {
+              "title": "A real numerical problem",
+              "kind": "orbit",
+              "formula": "E − e sin(E) = M",
+              "code": [
+                "const eccentricity: f64 = 0.8",
+                "const mean_anomaly: f64 = 2.0",
+                "const newton = kepler_newton(eccentricity, mean_anomaly)"
+              ],
+              "result": "An ellipse turns one equation into a distance.",
+              "note": "Vitte Math · Lesson 01"
+            },
+            {
+              "title": "From anomaly to orbit",
+              "kind": "orbit",
+              "formula": "r = a (1 − e cos(E))",
+              "code": [
+                "const semi_major_axis_km: f64 = 7000.0",
+                "const radius_km = a * (1.0 - e * cos(E))"
+              ],
+              "result": "Units and domain are part of the calculation.",
+              "note": "Model the inputs before trusting the output."
+            },
+            {
+              "title": "Evidence, not just output",
+              "kind": "result",
+              "formula": "status · residual · iterations",
+              "code": [
+                "if result.status != KEPLER_OK",
+                "    return result",
+                "println(result.residual)",
+                "println(result.status)"
+              ],
+              "result": "Every reported result carries checks.",
+              "note": "vitte-lang.org"
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Select the compiler explicitly",
+              "kind": "terminal",
+              "formula": "vittec 2.1_01.2026",
+              "code": [
+                "./.bin/vitte --version",
+                "./.bin/vitte check src/main.vit",
+                "./.bin/vitte run src/main.vit"
+              ],
+              "result": "Use one known compiler binary.",
+              "note": "Observed on the repository checkout."
+            },
+            {
+              "title": "Create a valid project",
+              "kind": "terminal",
+              "formula": "manifest → source → check → run",
+              "code": [
+                "./.bin/vitte init",
+                "vitte.toml",
+                "src/main.vit",
+                "./.bin/vitte check src/main.vit"
+              ],
+              "result": "Inspect generated files before editing.",
+              "note": "A successful check and a successful run are distinct evidence."
+            },
+            {
+              "title": "Read package compatibility",
+              "kind": "diagnostic",
+              "formula": "Math 0.1.0 targets Vitte 1.0_12.2026",
+              "code": [
+                "./.bin/vitte install math",
+                "# resolver: no compatible release",
+                "VITTE_PACKAGE_PATH=$PWD/package"
+              ],
+              "result": "Use the checked-out Math source path.",
+              "note": "The registry install is not claimed to succeed."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Project setup checkpoint",
+              "kind": "exercise",
+              "formula": "compiler → check → run",
+              "code": [
+                "record vittec --version",
+                "check the starter source",
+                "run the initialized project"
+              ],
+              "result": "Use the exact compiler path.",
+              "note": "Two-minute exercise pause."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Import the module you inspected",
+              "kind": "modules",
+              "formula": "source modules · explicit imports",
+              "code": [
+                "#import <math/root>",
+                "const root = math_root_sqrt(2.0)",
+                "println(root.value)"
+              ],
+              "result": "The actual import and procedure compile.",
+              "note": "Package source is resolved through VITTE_PACKAGE_PATH."
+            },
+            {
+              "title": "A result includes its status",
+              "kind": "modules",
+              "formula": "value + error + iterations + status",
+              "code": [
+                "struct MathRootResult",
+                "    value: f64",
+                "    error: f64",
+                "    iterations: i32",
+                "    status: i32"
+              ],
+              "result": "Callers can inspect failure and convergence.",
+              "note": "The fields follow the checked-in API."
+            },
+            {
+              "title": "Trace the dependency",
+              "kind": "modules",
+              "formula": "program → Math → Core",
+              "code": [
+                "math/root",
+                "math/trigonometry",
+                "math/error",
+                "core/result"
+              ],
+              "result": "Search the source before choosing an API.",
+              "note": "No registry compatibility claim is made."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Inspect one Math API",
+              "kind": "exercise",
+              "formula": "import → signature → result → status",
+              "code": [
+                "open the module source",
+                "trace accepted inputs",
+                "record its domain and statuses"
+              ],
+              "result": "Do not infer a contract from a name alone.",
+              "note": "Two-minute source-reading pause."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Choose a representation",
+              "kind": "arithmetic",
+              "formula": "i32 · i64 · f64",
+              "code": [
+                "const count: i32 = 12",
+                "const total: i64 = 12000000000",
+                "const ratio: f64 = 7.0 / 4.0"
+              ],
+              "result": "Type and range are visible in the declaration.",
+              "note": "The example compiles and runs."
+            },
+            {
+              "title": "Operator precedence is testable",
+              "kind": "arithmetic",
+              "formula": "2 + 3 × 4 = 14",
+              "code": [
+                "println(2 + 3 * 4)",
+                "println((2 + 3) * 4)"
+              ],
+              "result": "14 versus 20",
+              "note": "Parentheses make the intended grouping explicit."
+            },
+            {
+              "title": "Check arithmetic outcomes",
+              "kind": "arithmetic",
+              "formula": "checked operation → value + status",
+              "code": [
+                "math_arithmetic_checked_add_i32",
+                "math_arithmetic_checked_mul_i32",
+                "math_arithmetic_checked_div_i32"
+              ],
+              "result": "Overflow and division by zero return statuses.",
+              "note": "Do not infer safety from a printed number alone."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "A decimal is a binary value",
+              "kind": "precision",
+              "formula": "representation ≠ printed decimal",
+              "code": [
+                "const tenth: f64 = 0.1",
+                "const third: f64 = 1.0 / 3.0",
+                "println(third)"
+              ],
+              "result": "Formatting hides low-order bits.",
+              "note": "Displayed digits are not the full stored value."
+            },
+            {
+              "title": "Scale the tolerance to the problem",
+              "kind": "precision",
+              "formula": "relative difference ≤ tolerance",
+              "code": [
+                "const expected: f64 = 0.3",
+                "const equal_with_tolerance =",
+                "    math_power_relative_near(sum, expected, 1.0e-14)"
+              ],
+              "result": "Near zero needs special care.",
+              "note": "State absolute and relative tolerances."
+            },
+            {
+              "title": "Separate sources of error",
+              "kind": "precision",
+              "formula": "input · model · algorithm · representation",
+              "code": [
+                "measure input uncertainty",
+                "check the mathematical model",
+                "inspect residual and stopping rule"
+              ],
+              "result": "Rounding is only one part of accuracy.",
+              "note": "A test must match the intended contract."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Solve x² − 2 = 0",
+              "kind": "root",
+              "formula": "f(x) = x² − 2",
+              "code": [
+                "const value = 2.0",
+                "const newton = math_root_sqrt(value)",
+                "const residual = newton.value * newton.value - value"
+              ],
+              "result": "√2 ≈ 1.41421",
+              "note": "Observed residual: about −4.44 × 10⁻¹⁶."
+            },
+            {
+              "title": "Newton's method",
+              "kind": "root",
+              "formula": "xₙ₊₁ = xₙ − f(xₙ)/f′(xₙ)",
+              "code": [
+                "const correction = residual / derivative",
+                "estimate -= correction",
+                "if abs(correction) <= tolerance"
+              ],
+              "result": "Five iterations in the checked example.",
+              "note": "The method uses a derivative and a stopping rule."
+            },
+            {
+              "title": "Bisection keeps a bracket",
+              "kind": "root",
+              "formula": "f(lower) · f(upper) ≤ 0",
+              "code": [
+                "middle = lower + (upper - lower) / 2.0",
+                "if residual < 0.0",
+                "    lower = middle"
+              ],
+              "result": "47 iterations in the checked example.",
+              "note": "Slower here, but the root stays bracketed."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Compare the square-root methods",
+              "kind": "exercise",
+              "formula": "predict → run → inspect",
+              "code": [
+                "run Newton and bisection",
+                "compare iteration counts",
+                "check both residuals"
+              ],
+              "result": "Write a prediction before running.",
+              "note": "Three-minute numerical exercise."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Radians and degrees are different inputs",
+              "kind": "trig",
+              "formula": "π radians = 180°",
+              "code": [
+                "math_trig_sin(radians)",
+                "math_trig_sind(degrees)"
+              ],
+              "result": "Choose the API that matches the unit.",
+              "note": "Names expose the input unit."
+            },
+            {
+              "title": "Check a known angle",
+              "kind": "trig",
+              "formula": "sin(30°) = 0.5",
+              "code": [
+                "const result = math_trig_sind(30.0)",
+                "println(result.value)",
+                "println(result.status)"
+              ],
+              "result": "0.5 · status 0",
+              "note": "Observed by running the Vitte example."
+            },
+            {
+              "title": "Make the unit visible",
+              "kind": "trig",
+              "formula": "sin(90°) = 1",
+              "code": [
+                "const quarter_turn = MATH_TRIG_PI / 2.0",
+                "math_trig_sin(quarter_turn)",
+                "math_trig_sind(90.0)"
+              ],
+              "result": "Both forms describe the same angle.",
+              "note": "Do not pass 90 as radians by accident."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Exponential growth",
+              "kind": "exp",
+              "formula": "y = exp(x)",
+              "code": [
+                "const result = math_exp_exponential(x)",
+                "println(result.value)",
+                "println(result.status)"
+              ],
+              "result": "Growth accelerates as x increases.",
+              "note": "The checked API reports status."
+            },
+            {
+              "title": "Logarithm reverses the exponential",
+              "kind": "exp",
+              "formula": "ln(exp(x)) ≈ x",
+              "code": [
+                "const growth = math_exp_exponential(1.0)",
+                "const natural_log = math_log_ln(growth.value)",
+                "math_power_relative_near(natural_log.value, 1.0, 1.0e-12)"
+              ],
+              "result": "Use finite inputs in the valid domain.",
+              "note": "The checked test uses the real relative-near API."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Read the compiler diagnostic",
+              "kind": "diagnostic",
+              "formula": "E0401 · wrong argument type",
+              "code": [
+                "math_root_sqrt(\"four\")",
+                "error[E0401]: Argument type str",
+                "is not assignable to f64"
+              ],
+              "result": "Replace the string with a numeric value.",
+              "note": "Captured from the real Vitte compiler."
+            },
+            {
+              "title": "Imports define available names",
+              "kind": "diagnostic",
+              "formula": "E0501 · unknown object",
+              "code": [
+                "#import <math/root>",
+                "const result = math_root_sqrt(4.0)",
+                "error[E0501]: Unknown object"
+              ],
+              "result": "Add the import and rerun check.",
+              "note": "Captured from the real Vitte compiler."
+            },
+            {
+              "title": "A domain is part of the API",
+              "kind": "diagnostic",
+              "formula": "0 ≤ e < 1",
+              "code": [
+                "if eccentricity < 0.0 or eccentricity >= 1.0",
+                "    return kepler_solution(0.0, 0.0, 0,",
+                "        KEPLER_INVALID_INPUT)",
+                "if sine.status != MATH_TRIG_OK",
+                "    return kepler_solution(estimate, residual, iteration, KEPLER_MATH_ERROR)"
+              ],
+              "result": "Reject invalid input before iteration.",
+              "note": "Statuses and domain checks stay visible."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Build the solver around a residual",
+              "kind": "orbit",
+              "formula": "f(E) = E − e sin(E) − M",
+              "code": [
+                "proc kepler_residual(eccentric_anomaly: f64,",
+                "    eccentricity: f64, mean_anomaly: f64)",
+                "    result.value = eccentric_anomaly",
+                "        - eccentricity * sine.value - mean_anomaly"
+              ],
+              "result": "The residual is the equation's remaining error.",
+              "note": "Real capstone source from main.vit."
+            },
+            {
+              "title": "Verify the compiler and begin the real program",
+              "kind": "live",
+              "sourceStart": 0,
+              "seconds": 60,
+              "formula": "vittec 2.1_01.2026 · main.vit",
+              "code": [],
+              "result": "Actual version and source typing from the terminal recording.",
+              "note": "Repository recording, not simulated terminal text."
+            },
+            {
+              "title": "Trace the solver update",
+              "kind": "root",
+              "formula": "Eₙ₊₁ = Eₙ − f(Eₙ)/f′(Eₙ)",
+              "code": [
+                "const correction = residual / derivative",
+                "estimate -= correction",
+                "if abs(correction) <= KEPLER_TOLERANCE"
+              ],
+              "result": "Newton updates the estimate; bisection keeps a bracket.",
+              "note": "The code and stopping rule are from the checked-in capstone."
+            },
+            {
+              "title": "Inspect the real output and diagnostic",
+              "kind": "live",
+              "sourceStart": 500,
+              "seconds": 90,
+              "formula": "42 steps · 5 steps · status 0",
+              "code": [],
+              "result": "Real numeric output and a real compiler diagnostic.",
+              "note": "Actual terminal capture from the repository."
+            },
+            {
+              "title": "Compare methods and calculate radius",
+              "kind": "orbit",
+              "formula": "r = a (1 − e cos(E))",
+              "code": [
+                "e = 0.8",
+                "M = 2.0 rad",
+                "a = 7000.0 km"
+              ],
+              "result": "E ≈ 2.48704 · r ≈ 11,442.6 km",
+              "note": "Bisection 42 steps · Newton 5 · status 0."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Change the orbit inputs",
+              "kind": "exercise",
+              "formula": "e and M → E → residual",
+              "code": [
+                "try e = 0.2 and M = 1.0",
+                "run both methods",
+                "check status and residual"
+              ],
+              "result": "Restore the verified inputs after the experiment.",
+              "note": "Four-minute capstone exercise."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Predict, then run",
+              "kind": "exercise",
+              "formula": "input → expected → observed",
+              "code": [
+                "write one boundary case",
+                "state the expected status",
+                "run the test"
+              ],
+              "result": "Keep the command and compiler version.",
+              "note": "Evidence should be reproducible."
+            },
+            {
+              "title": "Compare and explain",
+              "kind": "exercise",
+              "formula": "value · units · residual · status",
+              "code": [
+                "check a floating tolerance",
+                "check a root residual",
+                "explain the iteration count"
+              ],
+              "result": "Use the separate solution notes after trying.",
+              "note": "Pause on the exercises before continuing."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "Final regression checkpoint",
+              "kind": "exercise",
+              "formula": "compile → assert → compare",
+              "code": [
+                "run numerical-tests.vit",
+                "run the Kepler project",
+                "review value, status, and units"
+              ],
+              "result": "Keep the command and compiler version in your notes.",
+              "note": "Two-minute final check."
+            }
+          ]
+        },
+        {
+          "beats": [
+            {
+              "title": "A careful numerical result",
+              "kind": "recap",
+              "formula": "status · units · residual · evidence",
+              "code": [
+                "validate inputs",
+                "run a bounded method",
+                "inspect the residual",
+                "report the status"
+              ],
+              "result": "Vitte Math · Numerical Methods",
+              "note": "vitte-lang.org"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
