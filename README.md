@@ -43,6 +43,29 @@ this repository's `docs/` directory. Release notes and contributor
 instructions are maintained in [`CHANGELOG.md`](CHANGELOG.md) and
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Vitte Beginner Video Course
+
+**Vitte Programming for Beginners — Lesson 1: Your First Program** is an
+approximately 30-minute English lesson for absolute beginners. The recording
+uses only a terminal, Nano, and the Vitte command line. It includes local
+English narration and selectable English subtitles. The lesson covers compiler
+installation checks, a first `.vit` program, constants and mutable values,
+primitive types, arithmetic, comparisons, conditions, and `while` loops.
+
+[![Watch Vitte Programming for Beginners — Lesson 1](courses/beginner/lesson-01/assets/thumbnail.png)](courses/beginner/lesson-01/video/lesson-01.mp4)
+
+- [Watch the generated MP4](courses/beginner/lesson-01/video/lesson-01.mp4) (not uploaded to YouTube)
+- Subtitles: [English SRT](courses/beginner/lesson-01/subtitles/lesson-01.en.srt) · [English WebVTT](courses/beginner/lesson-01/subtitles/lesson-01.en.vtt)
+- [Source examples and expected output](courses/beginner/lesson-01/examples/)
+- [Ten exercises](courses/beginner/lesson-01/exercises/README.md) · [solutions](courses/beginner/lesson-01/solutions/)
+- [Course README and regeneration commands](courses/beginner/lesson-01/README.md)
+- [Official Vitte installation guide](https://vitte-lang.org/installation/)
+
+The lesson's source examples and exercise solutions are validated with the
+current checkout compiler. The local recording was tested on macOS arm64; the
+course does not claim that its native executions were tested on Linux or
+Windows.
+
 ## License
 
 GNU General Public License v3.0 only, with applicable Vitte Core supplemental
